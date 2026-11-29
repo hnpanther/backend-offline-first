@@ -1955,7 +1955,7 @@ Three fields on the summary exist for consumers rather than for us:
   approved round from one it already knew about. The same is true of a **void**: a voided round
   keeps its `completed_at` and gains no published timestamp, so the status itself is the
   retraction. Both are written up for the consumer in
-  [integration-api.md §12](integration-api.md#12-three-things-that-will-catch-you-out).
+  [integration-api.md §12](integration-api.md#12-four-things-that-will-catch-you-out).
 - **`assetCount: 0`** — a questions-only round, whose entire content is the detail's `sheetForm`.
 
 **An expiry-finalised draft is genuinely `SUBMITTED`** (see [jobs.md](jobs.md#log-sheet-expiry))

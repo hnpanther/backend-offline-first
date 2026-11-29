@@ -18,7 +18,7 @@
 #
 # What it does NOT change is PostgreSQL. Every package from the PostgreSQL project's own
 # repository is held at the version the tag names, so the server here is the official binary,
-# byte for byte. docs/deployment.md § "The derived PostgreSQL image" has the measurements, the
+# byte for byte. deploy/README.md § "The derived PostgreSQL image" has the measurements, the
 # permissions it needs on the host, and when to stop using it.
 #
 # Build on the build machine — it needs the Debian and PostgreSQL mirrors — never on the plant
@@ -33,7 +33,7 @@
 #
 # A MINOR upgrade (18.7 -> 18.8) is a rebuild, `--build-arg PG_TAG=18.8-trixie` and a new tag; the
 # data volume is opened as it is. A MAJOR upgrade (18 -> 19) is not a rebuild — see
-# logsheet-entrypoint.sh and docs/deployment.md § "Major version upgrade".
+# logsheet-entrypoint.sh and deploy/README.md § "Major version upgrade".
 
 ARG PG_TAG=18.7-trixie
 FROM postgres:${PG_TAG}
@@ -91,7 +91,7 @@ RUN sed -i 's/\r$//' /usr/local/bin/logsheet-entrypoint.sh
 #    The one consequence for the host: the entrypoint can no longer chown anything. A named volume
 #    is already right — Docker copies /var/lib/postgresql's ownership (999) into it, and a volume
 #    the official image initialised is 999 too. A host directory must be handed over first:
-#    `chown 999:999` for the data directory and for ./backups (docs/deployment.md).
+#    `chown 999:999` for the data directory and for ./backups (deploy/README.md).
 USER 999:999
 
 # 6. The same probe the compose file runs, so the image passes on its own. pg_isready asks whether

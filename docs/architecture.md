@@ -99,8 +99,8 @@ Three things follow, and they explain most of the client's design:
   it has got, and a handover carries the previous operator's work — but that report is a separate,
   best-effort queue that never touches the submission.
 
-Details: PWA [`docs/sync.md`](../../../FrontEnd/offline-first-pwa/docs/sync.md) and
-[`docs/storage.md`](../../../FrontEnd/offline-first-pwa/docs/storage.md).
+Details: PWA [`docs/sync.md`](../../offline-first-pwa/docs/sync.md) and
+[`docs/storage.md`](../../offline-first-pwa/docs/storage.md).
 
 ## nginx is the only thing the tablet talks to
 
@@ -381,6 +381,44 @@ question — it keeps it only as its store key.
 | Ad-hoc forms: units, draft/final, review, panel fill | [security.md](security.md), [schema.md](schema.md) (V29–V32) |
 | Schedulers, runners, async pools | [jobs.md](jobs.md) |
 | Every report and the formula behind each number | [reports.md](reports.md) |
-| Running it as a service, backups, certificates | [deployment.md](deployment.md) |
+| Running native services, certificates | [deployment.md](deployment.md) |
+| Docker deployment and recovery | [Container runbook](../deploy/README.md), [backup and restore](backup.md) |
 | Designs that are deliberately not built | [roadmap.md](roadmap.md) |
 | Traps found by debugging | [AGENTS.md](../AGENTS.md) |
+
+## Java package guide
+
+Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table names representative classes and the decision each package owns. Start a change at the normal entry point, then follow the service to its stored evidence.
+
+| Package | Contents and responsibility |
+|---|---|
+| root | `BackendOfflineFirstApplication` starts Spring, component discovery and application configuration. |
+| `controller` | Mobile JWT API. `LogSheetController` serves the round workflow, `FormApiController` serves field forms and history, `LookupDeviceController` serves authorized lookup pages. Bind DTOs and delegate scope checks. |
+| `controller.advice` | `ApiExceptionHandler` translates mobile failures into the API response contract. |
+| `controller.integration` | `IntegrationLogSheetController` exposes the scoped read-only integration contract through its own filter chain and English exception handler. |
+| `web` | Session-backed panel routes. `LogSheetWebController` renders entries and editor fragments, `FormSubmissionWebController` handles filing and review. Templates and same-origin JS live under `src/main/resources`. |
+| `web.advice`, `web.support` | Shared navigation/model and panel error rendering (`FormNavAdvice`, `WebExceptionHandler`), plus MVC infrastructure (`ListStateRedirectInterceptor`). Infrastructure objects stay outside business argument logging. |
+| `service` | Transactional application behavior. `LogSheetGenerationService` and `CustomLogSheetService` issue rounds. `LogSheetFieldDefinitionsService` resolves issued fields. `FormAccessService` gates filing and review. `LogSheetScheduler` drives generation and expiry here. |
+| `service.alarm` | `AlarmEvaluationProcessor` consumes queued work. `AlarmEvaluationService` evaluates readings, `AlarmLifecycle` records transitions, `AlarmWebhookDispatcher` delivers queued notifications. |
+| `service.importjob` | `ImportJobRunner`, `ImportFileStorageService` and `ImportJobWatchdog` manage asynchronous imports, input files and abandoned jobs. |
+| `domain` | Workflow enums and reusable calculations. `AssetFieldResolver`, `TemplateParameterPlan` and `IssuedEntrySchema` resolve, select and freeze definitions. Keep these calculations independent of HTTP. |
+| `entity`, `repository` | JPA persistence types such as `LogSheetEntry` and Spring Data queries such as `LogSheetEntryRepository`. Put joins, pagination and atomic update predicates close to the data. Flyway under `resources/db/migration` owns DDL. |
+| `dto`, `dto.device`, `dto.integration` | Transfer models for mobile, panel and reports, device enrolment messages (`DeviceDtos`), and the separately versioned external surface (`IntegrationLogSheetDetail`, `IntegrationPage`). |
+| `mapper` | `LogSheetEntryMapper` and `NfcFaultReportMapper` map stored records to wire representations. |
+| `security`, `config` | Credentials, principal, capabilities and authentication in `security`; filter-chain wiring, async executors and startup recovery in `config`. Endpoint authority and service object scope must both hold. |
+| `aspect`, `audit`, `logging` | `LoggingAspect` and `RepositoryAuditAspect` intercept calls. `AuditEntitySupport` defines auditable data. `AuditTrailLogger`, `BusinessEventLogger` and request MDC separate row history from operational events. |
+| `ui`, `util` | `FaMessages`, `ErrorTranslator` and list helpers adapt domain outcomes for Persian clients. `DateUtils`, `ExcelUtils` and view helpers handle time, exports and presentation. |
+
+**Trace a selected parameter.** Template editing reaches `LogSheetTemplateService`. Preview and issuance resolve class and equipment selections through `TemplateParameterPlan`. A generated sheet owns its versioned entry dictionary. Web fill, the mobile bundle and server submission resolve that sheet's fields. When investigating a disputed historical value, inspect the issued field, entry answer and revision before consulting present-day master data. See [log sheets](log-sheets.md), [schema](schema.md) and [administrator SQL](query.md).
+
+### Choosing the owner of a change
+
+| Change | Follow these production classes | First regression to write |
+|---|---|---|
+| Changing where an asset belongs | `AssetHierarchyService` → hierarchy repositories → template scope resolution | Move an asset and check its old/new scope, descendants and explicit assignments. |
+| Selecting and issuing parameters | `LogSheetTemplateService` → `LogSheetGenerationService` → `LogSheetBundleService` → `LogSheetService` | Issue two different sheets for the same asset, edit the template and fill both original snapshots. |
+| Form definition, submission or review | `FormFieldService` → `FormSchemaService` → `FormCatalogService`; writes pass through `FormAccessService`, `FormSubmissionService` and its revision/action services. | Exercise an authorized filing, a denied unit, and a retry after the first commit. |
+| Attachment or lookup | `AttachmentService` validates owner and field; `LookupGrantService` calculates permitted list membership. | Verify the granted field and an otherwise identical field on a different sheet or filing. |
+| Numeric history and alarm state | `AssetParameterReportService` and `LogSheetEntryRepository` read the history; `AlarmEvaluationService` and `AlarmLifecycle` own alarm state and evidence. | Compare stored answers and times against the chart, including zero, a correction and a void. |
+
+Use service unit tests for pure rules and PostgreSQL integration tests for locking, grants, migrations and JSONB queries. Verify rendered panel changes under the deployment CSP with local assets. See [performance measurements](performance.md) for reproducible timings.

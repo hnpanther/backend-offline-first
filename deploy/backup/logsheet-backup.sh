@@ -2,13 +2,8 @@
 #
 # Nightly backup for the containerised deployment — the database half and the attachments half.
 #
-# This is the Docker variant of the script in docs/deployment.md § "Backups — Linux". The order,
-# the format and the pairing rule are identical; what changes is that pg_dump runs INSIDE the
-# container and the attachments live in a named volume rather than on the host.
-#
-# Install:   /usr/local/bin/logsheet-backup.sh   (chmod 755, owned root:root)
-# Schedule:  logsheet-backup.service + .timer in this directory
-# Procedure: docs/deployment.md § "Backups — Docker on Linux"
+# Existing Linux Docker job for the database and attachments. For a coordinated recovery set
+# including imports and template guides, see docs/backup.md.
 #
 # -e stops on error, -u on an unset variable, pipefail on a failure mid-pipe. Without these a
 # failed step is skipped in silence and the job still reports success — which is the only kind of
@@ -69,7 +64,7 @@ echo "run $stamp — previous: ${PREV:-none} — db=$DO_DB files=$DO_FILES"
 #
 # Why first: a reading row that points at an attachment which is not in the backup is a broken
 # link you can see and investigate. An attachment with no row is an orphan nobody ever finds.
-# Dumping the database first makes the file half a superset, which is the recoverable direction.
+# A concurrent delete can still remove a referenced file. See docs/backup.md for a quiesced copy.
 # ---------------------------------------------------------------------------------------------
 if [ "$DO_DB" = 1 ]; then
     # --format=custom, never plain SQL: it is the only format pg_restore can filter, reorder and
@@ -78,8 +73,8 @@ if [ "$DO_DB" = 1 ]; then
         pg_dump --username="$DB_USER" --dbname="$DB_NAME" --no-password \
                 --format=custom --compress=6 --file="/backups/$stamp.dump"
 
-    # Prove the dump is readable NOW, not on the day it is needed. Cheap, and the only thing that
-    # catches a zero-byte or truncated file. Run inside the container: its pg_restore always
+    # Check the archive catalogue here. A full restore drill, described in docs/backup.md, also
+    # checks the compressed data blocks. Run inside the container: its pg_restore always
     # matches its server, and a host client one major behind refuses outright.
     docker compose -f "$DB_COMPOSE" exec -T "$DB_SERVICE" \
         pg_restore --list "/backups/$stamp.dump" > /dev/null

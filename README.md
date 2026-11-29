@@ -14,13 +14,22 @@ the same commit.
 
 | Document | What it answers |
 |---|---|
+| [README.md](README.md) | Feature overview, installation and operator workflows. |
+| [docs/query.md](docs/query.md) | Tested PostgreSQL administrator queries, CSV exports, attribution and transactional bulk maintenance. |
+| [docs/forms.md](docs/forms.md) | Published form versions, filing units, offline recovery and edit conflicts. |
+| [docs/roadmap.md](docs/roadmap.md) | Design proposals, implementation status and acceptance criteria. |
+| [docs/issue.md](docs/issue.md) | Investigation findings and remediation status. |
+| [docs/integration-api.md](docs/integration-api.md) | External read-only API contract, authentication and response examples. |
+| [docs/alarms.md](docs/alarms.md) | Alarm evaluation, response lifecycle and webhook delivery. |
+| [src/test/resources/ldap-tls/README.md](src/test/resources/ldap-tls/README.md) | LDAP TLS test certificates and fixture maintenance. |
 | **[docs/architecture.md](docs/architecture.md)** | **The map, and the place to start.** The four tiers and what each is for, a diagram of the whole system, how a round flows from generation to submission, the four runtime principles, and the three identifiers that cross the tablet/server boundary. |
 | **[docs/schema.md](docs/schema.md)** | Every table, column, index and constraint, with the reasoning. Describes the schema **as it is now** rather than as a replay of migrations. |
 | **[docs/hierarchy.md](docs/hierarchy.md)** | Location → Plant System → Main Function → Sub Function → Asset, how access scope is derived from it, and **what must happen when you move something**. |
 | **[docs/security.md](docs/security.md)** | The five system roles and exactly what each may do, how endpoint / scope / object checks combine, and the access rules that depend on a role's **code** rather than its permissions. |
 | **[docs/log-sheets.md](docs/log-sheets.md)** | The core business object: how a sheet is created, its seven states, every transition, every endpoint, and the asset-status request workflow. |
 | **[docs/jobs.md](docs/jobs.md)** | Every scheduler, startup runner and async pool — what it does, where it lives, how it is configured, and how it fails. |
-| **[docs/deployment.md](docs/deployment.md)** | Running it as a service — WinSW on Windows, systemd on Linux, or **Docker** — with PostgreSQL, secrets, backups, upgrade/rollback, and what to read when it will not start. The container route has a complete Ubuntu runbook and its own backup job. |
+| [docs/deployment.md](docs/deployment.md) | Native JAR deployment, PostgreSQL, TLS, upgrades and service troubleshooting on Linux and Windows. |
+| [docs/backup.md](docs/backup.md) | Operator procedures for scheduled backups, off-host copies, paired restores and recovery drills across native and Docker installations. |
 | **[deploy/README.md](deploy/README.md)** | The container artefacts themselves — the image, the two compose stacks, what `initdb/` is and what must never go in it, and which variables compose reads about itself rather than passing into the container. |
 | **[docs/performance.md](docs/performance.md)** | Measured numbers for every list page and the mobile API, how to reproduce them, the N+1s that were fixed, and the one deliberately left — with what would make it urgent and how to fix it. |
 | **[docs/reports.md](docs/reports.md)** | The eight report pages **and the landing dashboard** (§0), with the exact formula behind every number. |
@@ -1438,7 +1447,7 @@ ALTER DATABASE offline_first_db OWNER TO offline_app;
 
 Still one statement, still no `GRANT`, and the role can from then on drop and recreate `public`
 itself — which is what makes a restore two commands instead of five. See
-[deployment.md](docs/deployment.md) § "What actually decides ownership after a restore".
+[restore ownership and grants](docs/backup.md#restore).
 
 ```
 jdbc:postgresql://localhost:5432/offline_first_db
@@ -1549,7 +1558,7 @@ SPRING_FLYWAY_ENABLED=false \
 | Symptom | Cause |
 |---|---|
 | `SQL State 42501 — permission denied for schema public` at startup | The connecting role cannot create. **Option A: it does not own the database** — `ALTER DATABASE … OWNER TO offline_app`. Option B: you left Flyway enabled. |
-| `relation "users" does not exist` from the application, with the table plainly there | The role has no `USAGE` on the schema, so the table is invisible rather than forbidden. Usually a restore run as the wrong role — see [deployment.md](docs/deployment.md) § "What actually decides ownership after a restore". |
+| `relation "users" does not exist` from the application, with the table plainly there | The role has no `USAGE` on the schema, so the table is invisible rather than forbidden. Usually a restore run as the wrong role — see [restore ownership and grants](docs/backup.md#restore). |
 | `permission denied for table …` right after a restore | Same cause, one step further on: the restoring role owns the tables and the runtime role was granted nothing. |
 | `permission denied for table <something>` at runtime, after a deployment | Option B without `ALTER DEFAULT PRIVILEGES` — the new migration's table was granted to nobody. |
 | `permission denied for schema public` although you ran `GRANT ALL ON SCHEMA public` | The grant landed on a different database. `GRANT ... ON SCHEMA` is per-database; you must `\c` into it first. |
@@ -1590,11 +1599,9 @@ SELECT has_database_privilege('offline_app','offline_first_db','CONNECT') AS can
 - For personal development, create an `application-local.properties` file (ignored by
   `.gitignore`) to override values, then run with the `local` profile.
 
-#### The three situations you will actually be in
+#### Preparing a PostgreSQL installation
 
-Everything above is the *why*. These are the runbooks. All three were executed end to end
-against **PostgreSQL 18.4** with the real application and a real 2 MB dump; the outputs quoted
-are what came back.
+Use the following procedure for a new installation. For recovery, start with the [backup guide](docs/backup.md#restore).
 
 They assume Option A — one role that owns the database. **The SQL is the same whether or not
 you use Docker**; two things differ, and both are mechanical.
@@ -1610,10 +1617,7 @@ sudo -u postgres psql
 ```
 
 Everywhere below, `docker exec -i logsheet-db psql -U postgres …` and
-`sudo -u postgres psql …` are interchangeable. The same holds for `pg_restore`: under Docker run
-it **inside** the container (`docker exec -i logsheet-db pg_restore … < file`), because the
-container's client always matches its server and a host client one major version behind refuses
-outright.
+`sudo -u postgres psql …` are interchangeable for these setup commands.
 
 **2. Whether the database already exists.**
 
@@ -1648,7 +1652,7 @@ like the configuration file it is.
 
 ---
 
-##### Situation 1 — clean install, no backup
+##### Clean install
 
 A new plant, or a test host. Flyway builds the schema from nothing.
 
@@ -1693,186 +1697,9 @@ and the bootstrap `admin` / `admin123` account — **change that password at fir
 
 ---
 
-##### Situation 2 — clean install, restoring a backup
+##### Restoring an installation
 
-Same two statements, then the dump instead of Flyway's first run.
-
-```bash
-# 1. as postgres
-docker exec -i logsheet-db psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
-CREATE USER offline_first_app WITH PASSWORD 'StrongPassword';
-ALTER DATABASE offline_first_db OWNER TO offline_first_app;
-SQL
-
-# 2. restore — as postgres or as offline_first_app; both are correct, see below
-docker exec -i logsheet-db pg_restore \
-    --username=postgres --dbname=offline_first_db --exit-on-error \
-    < /path/to/db.dump
-```
-
-Without Docker, the same two steps are:
-
-```bash
-sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
-CREATE USER offline_first_app WITH PASSWORD 'StrongPassword';
-CREATE DATABASE offline_first_db OWNER offline_first_app;
-SQL
-
-sudo -u postgres pg_restore --dbname=offline_first_db --exit-on-error /path/to/db.dump
-```
-
-— `CREATE DATABASE … OWNER` rather than `ALTER`, because here nothing made it for you.
-
-
-> **The dump carries its own ownership, so either role works.** A custom-format dump records an
-> owner per object — `pg_restore --list` prints it as the last field — and replays it as
-> `ALTER ... OWNER TO`. Rehearsed against a real 2 MB backup of this system, both
-> `--username=postgres` and `--username=offline_first_app` produced **37 tables owned by
-> `offline_first_app`, 0 owned by anything else**.
->
-> What *does* matter:
->
-> 1. **The role must already exist, under the exact name the dump uses.** 355 of the 356 entries
->    in that backup said `offline_first_app`. Without it every `OWNER TO` fails —
->    `ERROR: role "offline_first_app" does not exist`, once per object.
-> 2. **Do not add `--no-owner`** when the names match: it discards what the dump is carrying
->    correctly, and ownership then falls to whoever is restoring.
-> 3. The `ALTER DATABASE ... OWNER` in step 1 is **not for the restore**. It is so Flyway can
->    apply migrations newer than the dump afterwards.
->
-> **From pgAdmin:** Format `Custom or tar`, *Number of jobs* empty, *Role name* may be left
-> empty — but turn **Options -> Exit on error** ON (pgAdmin defaults it off, so a failed restore
-> finishes looking successful) and leave *Data Options -> Do not save Owner* OFF.
-
-Then verify before starting anything:
-
-```bash
-docker exec logsheet-db psql -U postgres -d offline_first_db -c "
-SELECT count(*) FILTER (WHERE tableowner='offline_first_app') AS owned_by_app,
-       count(*) FILTER (WHERE tableowner<>'offline_first_app') AS owned_by_other
-  FROM pg_tables WHERE schemaname='public';"
-```
-
-`owned_by_other` must be **0**. Anything else means the restore ran as the wrong role and the
-application will not be able to read its own tables.
-
-Then start the application, which applies whatever migrations are newer than the dump:
-
-```
-Current version of schema "public": 6
-Migrating schema "public" to version "7 - field definition disable permission"
-Successfully applied 1 migration, now at version v7
-Started BackendOfflineFirstApplication in 15.085 seconds
-```
-
-**And restore the attachments**, or every photograph in the restored rows is a broken link:
-
-```bash
-sudo docker run --rm \
-  -v logsheet-app_attachments:/dst \
-  -v /path/to/backup/attachments:/src:ro \
-  alpine sh -c 'cp -a /src/. /dst/ && chown -R 10001:10001 /dst'
-```
-
-The `chown` is not optional — copied files arrive owned by root and the application is uid
-10001. It will serve nothing, and the error reads like a code fault.
-
----
-
-##### Situation 3 — the database already has data, and a backup goes on top
-
-The only difference from situation 2 is one statement: **empty the schema first**, because
-restoring over existing objects fails on every `CREATE`.
-
-```bash
-# 0. stop the application first — otherwise Flyway rebuilds the schema under the restore
-cd /opt/logsheet/deploy/app && sudo docker compose down
-
-# 1. as postgres — ONLY if the role does not exist or does not own the database yet
-docker exec -i logsheet-db psql -U postgres -v ON_ERROR_STOP=1 \
-    -c "ALTER DATABASE offline_first_db OWNER TO offline_first_app;"
-
-# 2. as offline_first_app — empty it. THE ROLE MATTERS, see below.
-docker exec -i logsheet-db psql -U offline_first_app -v ON_ERROR_STOP=1 -d offline_first_db \
-    -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
-
-# 3. restore — either role; the dump carries its own ownership (see situation 2)
-docker exec -i logsheet-db pg_restore \
-    --username=postgres --dbname=offline_first_db --exit-on-error \
-    < /path/to/db.dump
-```
-
-Without Docker:
-
-```bash
-# 0. stop the application (systemctl stop logsheet, or however it is run)
-
-# 1. as postgres — only if the role does not own the database yet
-sudo -u postgres psql -v ON_ERROR_STOP=1 \
-    -c "ALTER DATABASE offline_first_db OWNER TO offline_first_app;"
-
-# 2. as offline_first_app — empty it. THE ROLE MATTERS, see below.
-psql -h 127.0.0.1 -U offline_first_app -v ON_ERROR_STOP=1 -d offline_first_db \
-    -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
-# If need with postgres user: ALTER SCHEMA public OWNER TO offline_first_app;
-# 3. restore
-sudo -u postgres pg_restore --dbname=offline_first_db --exit-on-error /path/to/db.dump
-```
-
-
-> ⚠ **Run step 2 as `offline_first_app`, never as `postgres`.** `CREATE SCHEMA` makes the
-> *creating* role the owner, and every `GRANT … ON SCHEMA public` was attached to the object
-> that was just dropped. Do it as the superuser and you get this, which is about neither schemas
-> nor selection:
->
-> ```
-> postgres: DROP SCHEMA public CASCADE; CREATE SCHEMA public;
->           public owner -> postgres          (was pg_database_owner)
-> app:      CREATE TABLE …
->           ERROR:  no schema has been selected to create in
-> ```
->
-> Because `offline_first_app` owns the database it may drop and recreate `public` itself, and
-> the new schema is its own. That is the entire reason this guide prefers ownership over
-> `GRANT USAGE, CREATE`: with a grant, the role cannot drop the schema
-> (`ERROR: must be owner of schema public`), the superuser has to, and the grant has to be
-> re-issued **every single restore**.
-
-Then steps 4–6 are identical to situation 2: check `owned_by_other` is 0, start the
-application, restore the attachments.
-
----
-
-##### The three at a glance
-
-| | Create role | Transfer ownership | Empty schema | Restore | Start app |
-|---|---|---|---|---|---|
-| **1. Clean, no backup** | `postgres` | `postgres` | — | — | Flyway builds all 7 |
-| **2. Clean + backup** | `postgres` | `postgres` | — (already empty) | either role | applies what is newer |
-| **3. Existing DB + backup** | (already done) | (already done) | **`offline_first_app`** | either role | applies what is newer |
-
-**The rule behind all three.** The superuser creates the role and hands over the database, once.
-After that:
-
-- **the restore** may run as either role, because a custom-format dump replays its own
-  `OWNER TO` statements — provided those roles exist and you did not pass `--no-owner`;
-- **emptying the schema** must run as `offline_first_app`: `CREATE SCHEMA` makes the creating
-  role the owner, and drops every grant with the old object;
-- **the application's role must own the database**, or Flyway cannot apply the next migration.
-
-Whichever path you took, and in either environment, confirm it before starting the application:
-
-```sql
-SELECT count(*) FILTER (WHERE tableowner<>'offline_first_app') AS owned_by_other
-  FROM pg_tables WHERE schemaname='public';      -- must be 0
-```
-
-```bash
-docker exec logsheet-db psql -U postgres -d offline_first_db -c "<the query above>"
-sudo -u postgres  psql            -d offline_first_db -c "<the query above>"
-```
-
----
+For a fresh recovery target or replacement of an existing installation, restore into a new database and fresh storage directories. Check the saved ownership, grants and attachment bytes before switching traffic. See the [backup and restore procedure](docs/backup.md#restore).
 
 ### 2. Run migrations and start the app
 
@@ -1902,32 +1729,7 @@ Open `http://localhost:8081/login` in your browser and sign in with the default 
 
 ### 4. Or build the container image
 
-The image is built **from a jar that already exists**, not by compiling inside Docker: this
-project deploys to hosts with no internet route, so the build happens where there is one and the
-artefact is carried over. Both halves, from the repository root:
-
-```bash
-mvn -o clean package && docker build -f deploy/Dockerfile -t logsheet-backend:1.0.0 --build-arg APP_VERSION=1.0.0 .
-```
-
-The first command produces the jar and knows nothing about Docker; the second copies that jar out
-of the build context and assembles the image, compiling nothing. Run in the wrong order it fails
-at `COPY target/backend-offline-first-*.jar`, and that is the whole error. The trailing `.` is the
-build context and has to stay the repository root — that is where `target/` and `.dockerignore`
-are, and `.dockerignore` narrows the context to exactly that one jar.
-
-**Tag every build; never `latest`.** The tag is the answer to "which version is in production",
-and it is what makes a rollback two lines instead of a rebuild.
-
-To carry it to a host with no registry:
-
-```bash
-docker save logsheet-backend:1.0.0 | gzip > logsheet-backend-1.0.0.tar.gz
-```
-
-Everything after that — the two compose stacks, the environment files, the firewall, the backup
-timer — is [docs/deployment.md § "Docker on Linux — the complete runbook"](docs/deployment.md),
-and the artefacts are in [`deploy/`](deploy/).
+Follow the [Docker deployment README](deploy/README.md) for the pinned image, offline transfer, app and database Compose projects, host permissions, readiness and upgrades. Use the [backup guide](docs/backup.md) for the recovery schedule and restore drill.
 
 ---
 
@@ -3288,7 +3090,7 @@ Nothing uses a CDN, external font service or internet-only dependency. The appli
 is still required; local-only does not mean the panel works disconnected from its server.
 
 See [performance §4e](docs/performance.md#4e-fixed-first-paint-ui-restyling) for the regression
-checks and [the UI change report](docs/ui-first-paint.md) for scope and rollout notes.
+checks and [the first-paint measurements](docs/performance.md#4e-fixed-first-paint-ui-restyling) for scope and rollout notes.
 
 ### Field keys are identifiers
 

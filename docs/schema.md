@@ -16,7 +16,7 @@ each index exists.
 | V1 | `V1__initial_schema.sql` | Everything below except where noted. **Closed — never edit it.** |
 | V2 | `V2__reading_time_and_import_heartbeat.sql` | Two changes, consolidated while the schema was still development-only: `asset_status_change_requests.reading_recorded_at`, and `import_jobs.heartbeat_at` + `ix_import_jobs_status_heartbeat` (lets a wedged import be detected without a restart). **Applied — do not merge into it again; the next change is V3.** |
 | V3 | `V3__capabilities_integration_api_and_answered_form_data.sql` | **Everything between the V2 release and the next one.** Seven parts, in one file because production has run none of them — it is still on V2, so it advances by one version instead of several for changes it has never seen. **(a)** Eleven `CAP:*` rows in `permissions` (`category = 'capability'`, null method/path) plus the `role_permissions` grants that reproduce the previous role-code behaviour exactly — this is what makes a duplicated role behave like its original, see [security.md](security.md#3-capabilities--access-that-is-not-about-an-endpoint). **(b)** `users.org_unit` and `users.org_position`: optional free-text personnel attributes (150 chars, nullable, not unique), deliberately unrelated to `operational_units`. **(c)** Seeds `attachments.image_annotation_enabled`, `nfc.strict_serial_match` and `nfc.manual_entry_enabled` (all `true`) into `app_settings`, `ON CONFLICT DO NOTHING` so an installation that already chose a value keeps it. **(d)** The Integration API: `api_keys`, `api_key_usage`, four `/integration-keys` admin permissions granted to `ADMIN` only, and `idx_log_sheets_status_finalized_at`. **(e)** Drops `fk_audit_log_actor_user` entirely, so `audit_log.actor_user_id` has **no foreign key** — an audit row is written whether or not its actor still exists (gotcha #84). **(f)** Rewrites every `log_sheet_entries.form_data` without its **unanswered** keys — JSON null, blank or whitespace-only strings, empty arrays, and attachment references with no ids — so an asset nobody filled stores `{}`; repairs the rows the web fill form contaminated by posting every field of every entry on every save, and is idempotent. **(g)** `api_sessions` gains **`ux_api_sessions_one_active`**, a UNIQUE partial index on `(user_id) WHERE revoked_at IS NULL`, replacing V1's non-unique `idx_api_sessions_active`; duplicates the old race left behind are superseded first, newest row per user surviving. **Applied.** Consolidated twice: first from `V3__role_capabilities.sql` + a user-fields migration, then from four unreleased files. Both times development databases were repaired by hand, because Flyway validates `description` and `script` as well as the checksum — see AGENTS.md gotcha #86 for the exact procedure, including the stale copies under `target/classes` that otherwise stop the boot. |
-| V4 | `V4__entry_revisions_progress_sync_and_approval.sql` | **Everything between the V3 release and the next one**, in one file because production has run none of it — it is still on V3, so it advances by one version instead of three. Three sections, each keeping its own header. **(1)** `log_sheet_entry_revisions` — the reading a correction replaced, append-only, with the two indexes the entry and sheet panels read it by. Before it, a supervisor editing a delivered round destroyed the operator's measurement with no trace anywhere on the server. **(2)** Progress reporting from a round still being walked: `log_sheets.draft_saved_by_user_id` and `draft_source`, the `POST:/api/log-sheets/progress` permission granted *derived from the existing `batch` grant* so a duplicated role inherits it, and `idx_log_sheet_entries_filled` (partial, `WHERE max_severity IS NOT NULL`) so the «پیشرفت» column costs one indexed count per sheet instead of a scan. **(3)** Approval and the two review queues: `log_sheets.approved_at` + `approved_by_user_id` with the `/approve` and `/unapprove` permissions granted *derived from the existing `void` grant*, `idx_log_sheets_awaiting_approval` (partial, `WHERE status = 'SUBMITTED'`) — **no backfill**, existing `SUBMITTED` rows stayed `SUBMITTED` because nobody approved them; `log_sheet_entry_revisions.attachment_snapshot JSONB`, what each attachment a replaced value referenced actually *was*, so a photo the correction deleted can be described rather than reported missing; and `idx_nfc_fault_reports_created_at (created_at DESC, id DESC)` for the now-paginated fault-report queue. **Not yet released — still editable until it is.** Consolidated from three unreleased files (`V4__log_sheet_entry_revisions`, `V5__log_sheet_progress_sync`, `V6__log_sheet_approval_and_attachment_snapshots`); development databases were repaired by hand, see AGENTS.md gotcha #86. |
+| V4 | `V4__entry_revisions_progress_sync_and_approval.sql` | **Everything between the V3 release and the next one**, in one file because production has run none of it — it is still on V3, so it advances by one version instead of three. Three sections, each keeping its own header. **(1)** `log_sheet_entry_revisions` — the reading a correction replaced, append-only, with the two indexes the entry and sheet panels read it by. Before it, a supervisor editing a delivered round destroyed the operator's measurement with no trace anywhere on the server. **(2)** Progress reporting from a round still being walked: `log_sheets.draft_saved_by_user_id` and `draft_source`, the `POST:/api/log-sheets/progress` permission granted *derived from the existing `batch` grant* so a duplicated role inherits it, and `idx_log_sheet_entries_filled` (partial, `WHERE max_severity IS NOT NULL`) so the «پیشرفت» column costs one indexed count per sheet instead of a scan. **(3)** Approval and the two review queues: `log_sheets.approved_at` + `approved_by_user_id` with the `/approve` and `/unapprove` permissions granted *derived from the existing `void` grant*, `idx_log_sheets_awaiting_approval` (partial, `WHERE status = 'SUBMITTED'`) — **no backfill**, existing `SUBMITTED` rows stayed `SUBMITTED` because nobody approved them; `log_sheet_entry_revisions.attachment_snapshot JSONB`, what each attachment a replaced value referenced actually *was*, so a photo the correction deleted can be described rather than reported missing; and `idx_nfc_fault_reports_created_at (created_at DESC, id DESC)` for the now-paginated fault-report queue. Applied migrations are immutable. Consolidated from three unreleased files (`V4__log_sheet_entry_revisions`, `V5__log_sheet_progress_sync`, `V6__log_sheet_approval_and_attachment_snapshots`); development databases were repaired by hand, see AGENTS.md gotcha #86. |
 | V5 | `V5__class_hierarchy_and_per_asset_field_overrides.sql` | **Per-asset parameters and bands** — [roadmap §20](roadmap.md). `asset_classes.parent_id` with a partial index and `trg_asset_classes_single_level`, a trigger because the Excel import writes this table too and a one-level cap enforced only in Java is not a cap. `asset_entries.field_source VARCHAR(16) NOT NULL DEFAULT 'INHERIT'` + `field_overrides JSONB` with two CHECK constraints tying them together, and `log_sheets.field_overrides_snapshot JSONB` so a re-banded machine freezes its own thresholds beside the schema. Measured on a clone of the operational database: ~25 ms, 10,900 assets unchanged. |
 | V6 | `V6__rename_field_keys_that_are_not_identifiers.sql` | **A data migration, not a schema change.** Four pump parameters had been created with spaces in their `field_key`; the key is an identity and appears in seven places, so renaming one in the panel orphaned every reading taken under the old name — 1,201 entries for one of them. Renames the definition and carries all seven places with it, one pair at a time inside a loop (`UPDATE … FROM` applies at most one source row per target row, so a joined version renamed one key of four and looked plausible — AGENTS.md #158), and ends with a verification block that raises if any old key survived. Nothing is deleted; a value moves from one key to another. |
 | V7 | `V7__field_definition_disable_permission.sql` | **The permission behind switching a class parameter off** — `POST:/asset-classes/{classId}/fields/{fieldId}/state`, category `master-data`. `field_definitions.deleted` had been inert since V1: eight readers honoured it and nothing wrote it. One row in `permissions`, granted *derived from the existing `…/delete` grant* so a duplicated role inherits it and ADMIN is reached by the same rule (V1's blanket CROSS JOIN was a one-time snapshot). No schema change — the column already exists and defaults to `false`. |
@@ -217,6 +217,10 @@ hit on **every request** to build the authenticated principal.
 
 ```sql
 CREATE TABLE api_sessions (
+    backlog_reported_at bigint,
+    undelivered_oldest_at bigint,
+    undelivered_count integer,
+    device_id bigint REFERENCES devices(id) ON DELETE RESTRICT,
     id            BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     jti           VARCHAR(64)  NOT NULL,
     user_id       BIGINT       NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -618,6 +622,7 @@ CREATE TRIGGER trg_asset_classes_single_level
     FOR EACH ROW EXECUTE FUNCTION asset_classes_enforce_single_level();
 
 CREATE TABLE field_definitions (
+    binding_id UUID NOT NULL DEFAULT gen_random_uuid(),
     id         BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     class_id   BIGINT NOT NULL REFERENCES asset_classes(id) ON DELETE RESTRICT,
     field_key  VARCHAR(255) NOT NULL,
@@ -928,6 +933,7 @@ them; it is the template for the next one.
 
 ```sql
 CREATE TABLE asset_entries (
+    field_bindings JSONB NOT NULL DEFAULT '{}'::jsonb,
     id              BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     asset_code      VARCHAR(255) NOT NULL,
     nfc_tag_id      VARCHAR(255),
@@ -1188,6 +1194,7 @@ and which reaches a tablet only for a round that needs it (V23). The pages are `
 
 ```sql
 CREATE TABLE lookup_lists (
+    device_lease_hours integer NOT NULL DEFAULT 24,
     id             BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     code           VARCHAR(50)   NOT NULL,      -- [A-Za-z0-9_-], upper-cased, never changes
     name           VARCHAR(255)  NOT NULL,
@@ -1403,6 +1410,10 @@ unrelated edit.
 
 ```sql
 CREATE TABLE log_sheet_templates (
+    category_id bigint REFERENCES log_sheet_categories(id),
+    scan_mode character varying(20) NOT NULL DEFAULT 'NFC'::character varying,
+    parameter_rules JSONB,
+    parameter_revision BIGINT NOT NULL DEFAULT 0,
     id                        BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     name                      VARCHAR(255) NOT NULL,
     description               VARCHAR(255),
@@ -1486,6 +1497,14 @@ carried to the tablet. The table and the storage contract exist; no controller s
 
 ```sql
 CREATE TABLE log_sheets (
+    category_name character varying(255),
+    category_id bigint REFERENCES log_sheet_categories(id),
+    sheet_form_source character varying(20),
+    sheet_form_updated_at bigint,
+    sheet_form_filled_by_user_id bigint REFERENCES users(id) ON DELETE RESTRICT,
+    sheet_form_data jsonb,
+    sheet_field_definitions_snapshot jsonb,
+    entry_schema JSONB,
     id                         BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     template_id                BIGINT REFERENCES log_sheet_templates(id) ON DELETE RESTRICT,
     template_name              VARCHAR(255),
@@ -2133,24 +2152,24 @@ CREATE TABLE form_fields ( … same columns as log_sheet_fields … );
 CREATE UNIQUE INDEX ux_form_fields_form_key_lower ON form_fields (form_definition_id, lower(field_key));
 -- NON-partial on deleted (§23)
 CREATE TABLE form_submissions (
-    form_definition_id, status DRAFT|SUBMITTED|APPROVED|VOIDED,  -- V30
+    id, form_definition_id, status DRAFT|SUBMITTED|APPROVED|VOIDED,  -- V30
     reporter_unit_id, subject_unit_id,  -- on every write path: subject_unit_id = reporter_unit_id
     form_data, field_definitions_snapshot,  -- freeze on first draft
-    reported_by_user_id, history_position,  -- V37 unique (reporter, position)
-    local_id, client_action_id UNIQUE,
+    reported_by_user_id, reported_by_name, source, history_position,  -- V37 unique (reporter, position)
+    local_id, client_action_id UNIQUE, draft_client_action_id,
     last_saved_by_user_id, last_saved_by_name,  -- V35: nullable FK (ON DELETE RESTRICT), partial index idx_form_submissions_last_saved_by, display name at save
     created_at, updated_at, submitted_at,
     approved_at, approved_by_user_id,       -- V30
     synced_at, device_time_at
 );
 CREATE TABLE form_submission_action_log (   -- V30 review; REOPEN V31; SUBMIT V33
-    form_submission_id, action APPROVE|UNAPPROVE|VOID|UNVOID|REOPEN|SUBMIT,
+    id, form_submission_id, action APPROVE|UNAPPROVE|VOID|UNVOID|REOPEN|SUBMIT,
     source, actor_user_id, action_at, recorded_at, comment,
     client_action_id  -- V36 unique non-null SUBMIT receipt
 );
 CREATE TABLE form_history_counters (reporter_id PRIMARY KEY, position); -- V37
 CREATE TABLE form_submission_revisions (    -- V31, twin of log_sheet_revisions; attachment_snapshot V33
-    form_submission_id, form_data,
+    id, form_submission_id, form_data,
     recorded_by_user_id, recorded_at,
     superseded_by_user_id, superseded_at, superseded_source,
     submission_status,
@@ -2401,6 +2420,7 @@ and the audit retention purge for how it is trimmed.
 
 ```sql
 CREATE TABLE api_keys (
+    scope_statuses character varying(100),
     id                 BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     client_name        VARCHAR(255) NOT NULL,
     description        VARCHAR(1000),
@@ -2827,3 +2847,104 @@ PWA cache. See [forms.md](forms.md) for validation and offline recording-time se
 The field key identifies the measuring point and direction when these distinguish measurements.
 For example, give drive-end horizontal vibration and drive-end axial vibration different keys.
 Changing a display label preserves the binding and the meaning of existing readings.
+
+## V38 physical table and column inventory
+
+Verified against PostgreSQL 16 after applying V1 through V38 in order. The earlier sections explain constraints and relationships. This inventory lists public application tables in physical column order. Flyway manages its own history separately. For operational examples see [administrator SQL](query.md).
+
+| Table | Columns |
+|---|---|
+| `alarm_evaluation_requests` | `id`, `log_sheet_id`, `reason`, `attempts`, `next_attempt_at`, `last_error`, `created_at` |
+| `alarm_events` | `id`, `alarm_id`, `event_type`, `occurred_at`, `actor_user_id`, `log_sheet_id`, `severity`, `value_text`, `comment` |
+| `alarm_rule_fields` | `alarm_rule_id`, `field_definition_id` |
+| `alarm_rules` | `id`, `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `window_days`, `priority`, `expected_action`, `active`, `created_by_user_id`, `updated_by_user_id`, `created_at`, `updated_at`, `scope`, `name` |
+| `alarm_webhook_deliveries` | `id`, `event_id`, `event_type`, `alarm_id`, `payload`, `state`, `attempts`, `next_attempt_at`, `last_attempt_at`, `last_status_code`, `last_error`, `delivered_at`, `created_at`, `endpoint_id`, `endpoint_name` |
+| `alarm_webhook_endpoint_rules` | `endpoint_id`, `alarm_rule_id` |
+| `alarm_webhook_endpoints` | `id`, `name`, `url`, `api_key`, `signing_secret`, `active`, `include_contact_details`, `event_types`, `rule_scope`, `created_at`, `created_by_user_id`, `updated_at` |
+| `alarms` | `id`, `alarm_rule_id`, `asset_id`, `field_definition_id`, `field_key`, `field_label`, `field_unit`, `asset_name`, `operational_unit_id`, `log_sheet_id`, `state`, `severity`, `priority`, `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `expected_action`, `occurrence_count`, `condition_met_at`, `first_reading_at`, `last_reading_at`, `last_value`, `returned_to_normal_at`, `acknowledged_by_user_id`, `acknowledged_at`, `ack_comment`, `closed_by_user_id`, `closed_at`, `close_reason`, `close_comment`, `created_at`, `updated_at`, `version` |
+| `api_key_categories` | `api_key_id`, `category_id` |
+| `api_key_usage` | `id`, `api_key_id`, `key_id`, `client_name`, `method`, `path`, `query_string`, `status_code`, `outcome`, `result_count`, `duration_ms`, `ip_address`, `user_agent`, `requested_at` |
+| `api_keys` | `id`, `client_name`, `description`, `key_id`, `secret_hash`, `prefix`, `active`, `created_at`, `created_by_user_id`, `expires_at`, `revoked_at`, `revoked_by`, `revoke_reason`, `last_used_at`, `scope_statuses` |
+| `api_sessions` | `id`, `jti`, `user_id`, `username`, `device_label`, `user_agent`, `ip_address`, `issued_at`, `expires_at`, `last_seen_at`, `revoked_at`, `revoked_by`, `revoke_reason`, `device_id`, `undelivered_count`, `undelivered_oldest_at`, `backlog_reported_at` |
+| `app_settings` | `setting_key`, `value`, `updated_at` |
+| `asset_activation_history` | `id`, `asset_id`, `was_active`, `is_active`, `change_type`, `actor_user_id`, `changed_at` |
+| `asset_classes` | `id`, `name`, `created_at`, `updated_at`, `parent_id` |
+| `asset_entries` | `id`, `asset_code`, `nfc_tag_id`, `nfc_serial`, `class_id`, `asset_name`, `asset_name_fa`, `sub_function_id`, `description`, `active`, `status`, `created_at`, `updated_at`, `field_source`, `field_overrides`, `field_bindings` |
+| `asset_status_change_requests` | `id`, `asset_id`, `requested_status`, `previous_status`, `applied_old_status`, `status`, `source`, `log_sheet_id`, `log_sheet_entry_id`, `field_key`, `reason`, `requested_by_user_id`, `requested_at`, `decided_by_user_id`, `decided_at`, `decision_note`, `created_at`, `updated_at`, `reading_recorded_at` |
+| `asset_status_history` | `id`, `asset_id`, `old_status`, `new_status`, `change_type`, `source`, `log_sheet_id`, `log_sheet_entry_id`, `field_key`, `actor_user_id`, `changed_at`, `reverted_at`, `request_id` |
+| `attachments` | `id`, `log_sheet_id`, `asset_id`, `field_key`, `kind`, `mime_type`, `size_bytes`, `sha256`, `width`, `height`, `duration_ms`, `storage_key`, `uploaded_at`, `created_by_user_id`, `void_submission_id`, `form_submission_id` |
+| `audit_log` | `id`, `entity_type`, `entity_id`, `action`, `actor_user_id`, `actor_username`, `source`, `request_id`, `changes`, `recorded_at` |
+| `device_auth_challenges` | `nonce`, `device_id`, `created_at`, `expires_at` |
+| `devices` | `id`, `public_key`, `key_fingerprint`, `label`, `user_agent`, `request_ip`, `status`, `requested_at`, `request_expires_at`, `code_hash`, `code_issued_at`, `code_expires_at`, `code_issued_by`, `code_failed_attempts`, `approved_at`, `approved_by`, `revoked_at`, `revoked_by`, `revoke_reason`, `last_seen_at`, `wipe_requested_at`, `wipe_requested_by`, `wipe_signalled_at`, `wipe_confirmed_at` |
+| `field_definitions` | `id`, `class_id`, `field_key`, `label`, `data_type`, `unit`, `required`, `validation`, `sort_order`, `version`, `deleted`, `synced`, `created_at`, `updated_at`, `binding_id` |
+| `form_definition_units` | `form_definition_id`, `operational_unit_id` |
+| `form_definitions` | `id`, `code`, `title`, `description`, `active`, `created_at`, `updated_at`, `created_by_user_id` |
+| `form_fields` | `id`, `form_definition_id`, `field_key`, `label`, `data_type`, `unit`, `required`, `validation`, `sort_order`, `version`, `deleted`, `created_at`, `updated_at` |
+| `form_history_counters` | `reporter_id`, `position` |
+| `form_schema_versions` | `id`, `form_definition_id`, `fields`, `created_at` |
+| `form_submission_action_log` | `id`, `form_submission_id`, `action`, `source`, `actor_user_id`, `action_at`, `recorded_at`, `comment`, `client_action_id` |
+| `form_submission_revisions` | `id`, `form_submission_id`, `form_data`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `submission_status`, `attachment_snapshot` |
+| `form_submissions` | `id`, `form_definition_id`, `status`, `reporter_unit_id`, `subject_unit_id`, `form_data`, `field_definitions_snapshot`, `reported_by_user_id`, `reported_by_name`, `source`, `local_id`, `client_action_id`, `draft_client_action_id`, `created_at`, `updated_at`, `submitted_at`, `synced_at`, `device_time_at`, `approved_at`, `approved_by_user_id`, `last_saved_by_user_id`, `last_saved_by_name`, `history_position` |
+| `import_job_errors` | `id`, `job_id`, `row_num`, `message_en` |
+| `import_jobs` | `id`, `job_uuid`, `entity_type`, `status`, `file_name`, `file_path`, `file_size`, `total_rows`, `processed_rows`, `success_count`, `error_count`, `submitted_by_user_id`, `error_message`, `created_at`, `started_at`, `completed_at`, `heartbeat_at` |
+| `location_units` | `location_id`, `unit_id` |
+| `locations` | `id`, `code`, `name`, `name_fa`, `parent_id`, `status`, `created_at`, `updated_at` |
+| `log_sheet_action_log` | `id`, `log_sheet_id`, `action`, `actor_user_id`, `from_user_id`, `to_user_id`, `source`, `action_at`, `recorded_at`, `client_action_id`, `comment` |
+| `log_sheet_categories` | `id`, `code`, `name`, `active`, `created_at`, `updated_at` |
+| `log_sheet_entries` | `id`, `log_sheet_id`, `asset_id`, `asset_name`, `nfc_tag_id`, `nfc_serial`, `sub_function_code`, `sub_function_tag`, `class_id`, `form_data`, `max_severity`, `breached_fields`, `entry_source`, `filled_by_user_id`, `created_at`, `updated_at` |
+| `log_sheet_entry_revisions` | `id`, `log_sheet_entry_id`, `log_sheet_id`, `asset_id`, `form_data`, `max_severity`, `breached_fields`, `entry_source`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `sheet_status`, `attachment_snapshot` |
+| `log_sheet_fields` | `id`, `template_id`, `log_sheet_id`, `field_key`, `label`, `data_type`, `unit`, `required`, `validation`, `sort_order`, `version`, `deleted`, `created_at`, `updated_at` |
+| `log_sheet_revisions` | `id`, `log_sheet_id`, `form_data`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `sheet_status` |
+| `log_sheet_template_assets` | `template_id`, `asset_id` |
+| `log_sheet_template_guides` | `id`, `template_id`, `title`, `description`, `file_name`, `mime_type`, `size_bytes`, `sha256`, `storage_key`, `sort_order`, `active`, `uploaded_at`, `created_by_user_id` |
+| `log_sheet_templates` | `id`, `name`, `description`, `scope_type`, `scope_id`, `class_id`, `asset_selection_mode`, `operational_unit_id`, `restrict_scope_to_unit`, `generation_mode`, `recurrence_unit`, `recurrence_every`, `schedule_start_at`, `schedule_active`, `next_run_at`, `last_run_at`, `completion_window_minutes`, `active`, `created_at`, `updated_at`, `scan_mode`, `category_id`, `parameter_rules`, `parameter_revision` |
+| `log_sheet_void_submissions` | `id`, `log_sheet_id`, `submitted_by_user_id`, `completed_at`, `synced_at`, `reason`, `payload`, `sheet_form_data`, `late_progress`, `payload_hash`, `completed_at_reported`, `client_clock_offset_ms` |
+| `log_sheets` | `id`, `template_id`, `template_name`, `scope_summary`, `operational_unit_id`, `status`, `origin`, `assignee_user_id`, `assignment_type`, `assigned_by_user_id`, `completed_by_user_id`, `operator_name`, `notes`, `due_at`, `assigned_at`, `claimed_at`, `started_at`, `completed_at`, `expired_at`, `cancelled_at`, `submitted_at`, `synced_at`, `draft_saved_at`, `sync_status`, `field_definitions_snapshot`, `created_at`, `updated_at`, `draft_saved_by_user_id`, `draft_source`, `approved_at`, `approved_by_user_id`, `field_overrides_snapshot`, `sheet_field_definitions_snapshot`, `sheet_form_data`, `sheet_form_filled_by_user_id`, `sheet_form_updated_at`, `sheet_form_source`, `scan_mode`, `category_id`, `category_name`, `completed_at_reported`, `client_clock_offset_ms`, `entry_schema` |
+| `lookup_downloads` | `id`, `list_id`, `user_id`, `session_jti`, `revision`, `item_count`, `since_updated_at`, `since_id`, `fetched_at` |
+| `lookup_items` | `id`, `list_id`, `code`, `label`, `attributes`, `parent_item_id`, `sort_order`, `active`, `deactivated_at`, `anonymised_at`, `search_text`, `created_at`, `updated_at` |
+| `lookup_list_imports` | `id`, `list_id`, `mode`, `file_name`, `file_sha256`, `rows_read`, `added`, `updated`, `unchanged`, `deactivated`, `reactivated`, `revision_after`, `actor_user_id`, `created_at` |
+| `lookup_lists` | `id`, `code`, `name`, `description`, `columns`, `parent_list_id`, `revision`, `active`, `created_at`, `updated_at`, `device_lease_hours` |
+| `main_functions` | `id`, `code`, `name`, `name_fa`, `parent_id`, `system_id`, `location_id`, `status`, `created_at`, `updated_at` |
+| `nfc_fault_reports` | `id`, `log_sheet_id`, `asset_id`, `operational_unit_id`, `reported_by_user_id`, `reported_by_name`, `source`, `reason`, `status`, `reviewed_by_user_id`, `reviewed_at`, `created_at`, `synced_at`, `client_action_id`, `local_id` |
+| `operational_units` | `id`, `code`, `name`, `parent_id`, `created_at`, `updated_at` |
+| `permissions` | `id`, `code`, `name`, `category`, `http_method`, `endpoint_path` |
+| `plant_systems` | `id`, `code`, `name`, `name_fa`, `parent_id`, `location_id`, `status`, `created_at`, `updated_at` |
+| `role_permissions` | `role_id`, `permission_id` |
+| `roles` | `id`, `code`, `name`, `description`, `system_role`, `created_at`, `updated_at` |
+| `sub_functions` | `id`, `code`, `name`, `name_fa`, `tag`, `parent_id`, `main_function_id`, `system_id`, `location_id`, `status`, `created_at`, `updated_at` |
+| `unit_operators` | `unit_id`, `user_id` |
+| `unit_supervisors` | `unit_id`, `user_id` |
+| `user_roles` | `user_id`, `role_id` |
+| `users` | `id`, `username`, `password_hash`, `auth_type`, `full_name`, `personnel_code`, `shift`, `national_code`, `phone_number`, `nfc_tag_id`, `active`, `created_at`, `updated_at`, `org_unit`, `org_position` |
+
+### Additional access paths in V38
+
+These PostgreSQL definitions cover the queue polling, lookup, filing-history and deduplication indexes referenced by their consumers. Partial predicates determine which rows participate in uniqueness or lookup.
+
+```sql
+CREATE INDEX idx_alarm_eval_due ON public.alarm_evaluation_requests USING btree (next_attempt_at, id);
+CREATE INDEX idx_alarm_events_alarm ON public.alarm_events USING btree (alarm_id, occurred_at);
+CREATE INDEX idx_alarm_webhook_deliveries_endpoint ON public.alarm_webhook_deliveries USING btree (endpoint_id) WHERE (endpoint_id IS NOT NULL);
+CREATE INDEX idx_alarm_webhook_due ON public.alarm_webhook_deliveries USING btree (state, next_attempt_at, id);
+CREATE INDEX idx_alarm_webhook_endpoint_rules_rule ON public.alarm_webhook_endpoint_rules USING btree (alarm_rule_id);
+CREATE INDEX idx_device_auth_challenges_device ON public.device_auth_challenges USING btree (device_id, created_at DESC);
+CREATE INDEX idx_device_auth_challenges_expires ON public.device_auth_challenges USING btree (expires_at);
+CREATE INDEX idx_form_definition_units_unit ON public.form_definition_units USING btree (operational_unit_id);
+CREATE INDEX idx_form_definitions_active ON public.form_definitions USING btree (active);
+CREATE INDEX idx_form_fields_form_id ON public.form_fields USING btree (form_definition_id);
+CREATE INDEX idx_form_submission_action_log_submission ON public.form_submission_action_log USING btree (form_submission_id, recorded_at DESC);
+CREATE INDEX idx_form_submissions_form_status ON public.form_submissions USING btree (form_definition_id, status);
+CREATE INDEX idx_form_submissions_reporter ON public.form_submissions USING btree (reported_by_user_id, updated_at DESC);
+CREATE INDEX idx_form_submissions_reporter_unit ON public.form_submissions USING btree (reporter_unit_id, updated_at DESC);
+CREATE INDEX idx_form_submissions_subject_unit ON public.form_submissions USING btree (subject_unit_id, updated_at DESC);
+CREATE INDEX idx_fsr_submission ON public.form_submission_revisions USING btree (form_submission_id, id DESC);
+CREATE INDEX idx_log_sheet_templates_category_id ON public.log_sheet_templates USING btree (category_id) WHERE (category_id IS NOT NULL);
+CREATE INDEX idx_log_sheets_category_id ON public.log_sheets USING btree (category_id) WHERE (category_id IS NOT NULL);
+CREATE UNIQUE INDEX ux_alarm_webhook_endpoints_name_lower ON public.alarm_webhook_endpoints USING btree (lower((name)::text));
+CREATE UNIQUE INDEX ux_form_definitions_code_lower ON public.form_definitions USING btree (lower((code)::text));
+CREATE UNIQUE INDEX ux_form_submissions_client_action_id ON public.form_submissions USING btree (client_action_id) WHERE (client_action_id IS NOT NULL);
+CREATE UNIQUE INDEX ux_form_submissions_local_id_user ON public.form_submissions USING btree (reported_by_user_id, local_id) WHERE ((local_id IS NOT NULL) AND (reported_by_user_id IS NOT NULL));
+CREATE UNIQUE INDEX ux_form_submit_receipt ON public.form_submission_action_log USING btree (client_action_id) WHERE (client_action_id IS NOT NULL);
+```
+
+To inspect a deployment, compare its successful Flyway version with this inventory, then run `\d+ public.log_sheets` (substitute the table name) in psql for exact types, defaults, constraints, triggers and indexes.

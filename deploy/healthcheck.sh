@@ -7,7 +7,7 @@
 # /dev/tcp, so the probe costs no package at all.
 #
 # Readiness, not liveness and not /api/health: only this endpoint includes the database, so a
-# container cannot report healthy while PostgreSQL is unreachable (docs/deployment.md).
+# container cannot report healthy while PostgreSQL is unreachable (deploy/README.md).
 #
 # Exit 0 only for "HTTP/1.x 200". Anything else — connection refused while the JVM is still
 # starting, a 503 while the database is down, no answer within the timeout — is unhealthy.

@@ -17,7 +17,7 @@
 #
 # So: when PGDATA holds no cluster but this volume already holds one from another version, stop
 # before anything is created. A major upgrade is pg_upgrade, done on purpose —
-# docs/deployment.md § "Major version upgrade". LOGSHEET_ALLOW_NEW_CLUSTER=1 lets one start
+# deploy/README.md § "Major version upgrade". LOGSHEET_ALLOW_NEW_CLUSTER=1 lets one start
 # through for the step of that procedure where a new cluster beside the old one is the intent.
 #
 # Only a server start is checked. `docker run <image> psql …` and `docker exec` are not affected.
@@ -47,7 +47,7 @@ if [ "$first" = 'postgres' ] || [ "${first:0:1}" = '-' ]; then
                     echo "This image is PostgreSQL ${PG_MAJOR:-?}. Starting it here would create an EMPTY database"
                     echo "beside your data, and the application would connect to the empty one."
                     echo "  - Wrong image?  Put back the tag whose major version matches the data."
-                    echo "  - Upgrading?    That is pg_upgrade, not a tag change: docs/deployment.md § Major version upgrade."
+                    echo "  - Upgrading?    That is pg_upgrade, not a tag change: deploy/README.md § Major version upgrade."
                     echo "Nothing has been written."
                 } >&2
                 exit 1

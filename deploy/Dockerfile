@@ -2,7 +2,7 @@
 #
 # Build it from a jar that `mvn -o package` already produced, rather than building inside Docker:
 # this project's deployment rule is "build on a machine with network access, deploy the artefact"
-# (docs/deployment.md), and a Maven build inside the image would need a repository mirror on a
+# (deploy/README.md), and a Maven build inside the image would need a repository mirror on a
 # host that deliberately has no internet route.
 #
 # Both commands run from the REPOSITORY ROOT, not from this directory: the build context is the
@@ -75,7 +75,7 @@ LABEL org.opencontainers.image.title="backend-offline-first" \
 #   fontconfig         fonts for AWT. Nothing here draws: the Excel exports set column widths by
 #                      number and never call autoSizeColumn, which is the one POI path that asks
 #                      for a font. Verified against a running container — every export, the import
-#                      template and an import round trip (docs/deployment.md). IF A FUTURE EXPORT
+#                      template and an import round trip (deploy/README.md). IF A FUTURE EXPORT
 #                      CALLS autoSizeColumn, OR ANYTHING STARTS RENDERING AN IMAGE, put this
 #                      package back: without it that call fails at run time, not at build time.
 #

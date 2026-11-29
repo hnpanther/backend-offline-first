@@ -48,11 +48,11 @@ and the entry is marked `Fixed` with the commit, not deleted.
 | [D-10](#d-10--setuid-and-setgid-files-low) | Low | Deployment | setuid / setgid files (CIS 4.8) | **Fixed in 1.0.2** |
 
 **Status on 2026-11-17.** `logsheet-backend:1.0.2` and `mfdcs-pwa:1.0.2` are built and verified
-([deployment.md](deployment.md), "Again on 2026-11-16/17"; the PWA's `docker/DEPLOY.md`). They close
+([Docker verification](../deploy/README.md#what-was-verified-and-on-what), "Again on 2026-11-16/17"; the PWA's `docker/DEPLOY.md`). They close
 D-03, D-05, D-09, D-10 here and D-01, D-02, D-03, D-06, D-08 in the PWA's file, and mitigate B-06.
 **No application code changed**: the jar inside 1.0.2 is the one 1.0.1 was built from, so every
 B-entry above that is a code defect is still open in 1.0.2. The per-CVE answer to the security
-unit's scans is [cve-report-1.0.2.md](cve-report-1.0.2.md) (Persian).
+unit's scans is the separately supplied `cve-report-1.0.2.md` (Persian).
 
 Suggested order: **B-01, B-02, B-03** (with P-01, P-02, P-03 — they are one change across both
 repositories), then **B-04, B-05, B-09**, then the deployment group **B-06, B-07, B-08**.
@@ -738,7 +738,7 @@ settings that must not stay as they ship».
 ## D-02 — the database link is clear text when the two hosts differ (Medium)
 
 `app.env.example` points at `jdbc:postgresql://10.0.0.11:5432/…` with no `sslmode`, and the
-database image runs with `ssl = off` ([deployment.md](deployment.md)). On two hosts, every
+database image runs with `ssl = off` ([Docker deployment](../deploy/README.md)). On two hosts, every
 reading, every name and the SCRAM exchange cross the plant LAN unencrypted, and the stock
 `pg_hba.conf` accepts any address that can reach the port.
 

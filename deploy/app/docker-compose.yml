@@ -13,7 +13,7 @@
 # To build the image from a jar this checkout already produced, from the REPOSITORY ROOT:
 #   mvn -o clean package && docker compose -f deploy/app/docker-compose.yml build
 #
-# The full Linux runbook, in order and with every command, is docs/deployment.md
+# The full Linux runbook, in order and with every command, is deploy/README.md
 # § "Docker on Linux — the complete runbook".
 #
 # SIZED FOR a dedicated application host of 4 vCPU and 16 GB of RAM: the limits, and why, are
@@ -84,7 +84,7 @@ services:
       # which are evaluated before ufw's INPUT chain ever sees the packet, so
       # `ufw deny 8081` does not close a port published on 0.0.0.0. Binding to one address is
       # the control that actually works; a firewall rule in the DOCKER-USER chain is the other.
-      # See docs/deployment.md § "Publishing on port 80 instead of 8081".
+      # See deploy/README.md § "Publishing on port 80 instead of 8081".
       - "${APP_BIND_IP:-127.0.0.1}:${APP_PORT:-8081}:8081"
 
     # ---- Files on the host: owner and mode ------------------------------------------------------
@@ -109,7 +109,7 @@ services:
     #
     #   sudo chown root:root app.env && sudo chmod 0600 app.env
     #
-    # Tested with the image's own user on 2026-11-17 (docs/deployment.md § "Host directories"):
+    # Tested with the image's own user on 2026-11-17 (deploy/README.md § "Host directories"):
     #   /logs owned 10001:10001 0750      starts, writes app.log and the other three files
     #   /logs owned root:root 0755        the container exits at start (exit 1); the first lines say
     #                                     "RollingFileAppender[FILE] - openFile(/logs/app.log,true)

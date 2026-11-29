@@ -12,7 +12,7 @@
 #   docker compose up -d
 #   docker compose logs -f db
 #
-# The full Linux runbook, in order and with every command, is docs/deployment.md
+# The full Linux runbook, in order and with every command, is deploy/README.md
 # § "Docker on Linux — the complete runbook".
 #
 # SIZED FOR: a dedicated database host with 4 vCPU and 16 GB of RAM (`free -h` reports about
@@ -34,7 +34,7 @@ services:
     #
     # DB_IMAGE, in the .env beside this file, switches to the derived image built from
     # image/Dockerfile — a thin layer that adds a non-root USER, a HEALTHCHECK and Debian's newer
-    # security updates, for when an audit requires them (docs/deployment.md § "The derived
+    # security updates, for when an audit requires them (deploy/README.md § "The derived
     # PostgreSQL image"). Build it only for that. Either image opens the same volume: the data
     # path, the postgres uid (999) and the server binaries are identical, so switching in either
     # direction is a restart — but read § "Host permissions" there before switching TO the
@@ -46,7 +46,7 @@ services:
     # tag is the answer to "which version is in production". A minor upgrade (18.7 -> 18.8) is
     # this tag and a restart. A MAJOR one (18 -> 19) is not — the 19 image looks for its cluster
     # in /var/lib/postgresql/19/docker, finds it empty and initialises a NEW, EMPTY database
-    # beside the real one (docs/deployment.md § "Major version upgrade").
+    # beside the real one (deploy/README.md § "Major version upgrade").
     image: ${DB_IMAGE:-postgres:18.7-trixie}
     container_name: logsheet-db
     restart: unless-stopped
@@ -108,7 +108,7 @@ services:
       - ./initdb:/docker-entrypoint-initdb.d:ro
 
       # Where `pg_dump` writes, so the dump lands on the host without a pipe through the TTY.
-      # See "Backups — Docker on Linux" in docs/deployment.md for the whole procedure.
+      # See docs/backup.md for the whole procedure.
       #
       # This is an OUTPUT directory. Do not also park a dump here that something restores from:
       # the next backup writes over it under a name you chose for a reason.

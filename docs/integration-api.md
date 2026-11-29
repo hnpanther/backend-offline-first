@@ -104,7 +104,7 @@ not an empty page.
 |---|---|
 | `SUBMITTED` | Completed by the operator and received by the server |
 | `APPROVED` | Completed **and** reviewed by a supervisor. More trustworthy than `SUBMITTED`, not a different outcome |
-| `VOIDED` | Completed, then **invalidated**. The readings are not to be trusted — see [§12](#12-three-things-that-will-catch-you-out) |
+| `VOIDED` | Completed, then **invalidated**. The readings are not to be trusted — see [§12](#12-four-things-that-will-catch-you-out) |
 | `EXPIRED` | The deadline passed with nothing recorded |
 | `CANCELLED` | Called off before it was done |
 
@@ -318,7 +318,7 @@ per-installation configuration; read them off the response rather than hard-codi
 | `completedAt` | When the operator finished. **Device time** — it may precede `submittedAt`, and on a round finished offline it may precede it by days. Never more than a few minutes **after** the server received the round (see [§12](#12-four-things-that-will-catch-you-out), point 2) |
 | `submittedAt` | When the server received it |
 | `finalizedAt` | The instant the window matched on. Always populated |
-| `approvedAt` / `approvedBy` | When a supervisor accepted the round, and who. Null if nobody has. **Not the same instant as the window** — see [§12](#12-three-things-that-will-catch-you-out) |
+| `approvedAt` / `approvedBy` | When a supervisor accepted the round, and who. Null if nobody has. **Not the same instant as the window** — see [§12](#12-four-things-that-will-catch-you-out) |
 | `assignedTo` | Who the round was assigned to, if anyone |
 | `completedBy` | Who completed it. Null for an unattended expiry |
 | `operatorName` | Free-text operator name captured on the device, when present |
@@ -704,7 +704,7 @@ Three details that make it correct:
   free.
 * **Leave a small lag on `boundary`** (a minute or two). A round completed offline arrives later
   than it finished, and `completedAt` — the instant the window matches — is device time. A lag
-  does not fix that on its own (see [§12](#12-three-things-that-will-catch-you-out)); it just
+  does not fix that on its own (see [§12](#12-four-things-that-will-catch-you-out)); it just
   stops you racing the current second.
 * **Upsert, never insert.** You will legitimately see the same round again.
 

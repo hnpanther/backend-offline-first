@@ -13,9 +13,9 @@ Sections come in two kinds, and the difference matters when you read one:
 
 **2026-11-25 · CBM implementation plan (proposed).** [Template parameter selection](#cbm-selection),
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
-[time-varying warning and danger limits](#cbm-limits), and [delivery and acceptance](#cbm-delivery).
+[time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), and [technical delivery details](#cbm-technical).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §46, §47, §48, §49, §51, §52) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 step 1 is built** — the panel info mark; steps 2–3 remain.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 step 1 is built** — the panel info mark; steps 2–3 remain.)
 - **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -903,7 +903,7 @@ answer depends on a scale and a durability requirement neither of which is estab
 | Writes are already atomic (temp file + `Files.move`) and reads never trust a client-declared MIME type — both properties an object store gives natively | `AttachmentStorageService.store`, `.detectMimeType` |
 | **The server makes no outbound HTTP call anywhere** — no `RestTemplate`, `WebClient`, or `HttpClient` in `src/main`, confirmed already in [§11](#11-telling-another-system-that-a-round-breached-a-band) | — |
 | `UiAssetsStayLocalTest` fails the build on any `https://` reference in a template, stylesheet or script | — |
-| Photos are never deleted by age; the orphan sweep removes *files with no row*, not old files — see [README § Disk for attachments](../README.md#disk-for-attachments-the-one-number-to-plan) | — |
+| Photos are never deleted by age; the orphan sweep removes *files with no row*, not old files — see [README § Disk for attachments](../README.md#disk-for-attachments--the-one-number-to-plan) | — |
 | The application is single-node today: `SessionRegistryImpl` and `LoginAttemptService` are in-memory, and all five `@Scheduled` jobs run with no distributed lock | `WebSecurityConfig`, `LoginAttemptService`, `AttachmentSweepService` + 4 others |
 | `attachments.log_sheet_id` is `ON DELETE CASCADE`, but **nothing in the codebase deletes a log sheet row** — the cascade is unarmed, not inert by design | V1 migration |
 | Testcontainers is already the pattern for an infrastructure dependency in tests — `AbstractPostgresIntegrationTest` runs a real `postgres:16-alpine` per test class | — |
@@ -956,7 +956,7 @@ on, with no dedicated operations team to run it.
 
 **The actual problem is retention, and it is orthogonal to where the bytes live.** Nothing here —
 filesystem or object store — currently deletes an attachment by age; that is a policy nobody has
-written yet, on either substrate. See [README § Disk for attachments](../README.md#disk-for-attachments-the-one-number-to-plan)
+written yet, on either substrate. See [README § Disk for attachments](../README.md#disk-for-attachments--the-one-number-to-plan)
 for the current growth curve. If the requirement is genuinely "never delete, may be recalled
 later," retention stops being a knob to add and starts arguing for exactly the Object Lock case
 above — the two are connected, not independent choices.
@@ -1008,7 +1008,7 @@ plausible range for this deployment. The triggers are qualitative:
    better answer once the requirement crosses into erasure coding across multiple machines.
 
 Absent one of these, the lower-risk work is the retention policy itself (see [README § Disk for
-attachments](../README.md#disk-for-attachments-the-one-number-to-plan)) and a periodic
+attachments](../README.md#disk-for-attachments--the-one-number-to-plan)) and a periodic
 `sha256` re-verification job — both buildable on the current filesystem, both needed regardless of
 which storage this project ends up on.
 
@@ -1101,7 +1101,7 @@ that becomes a paginated `ListObjectsV2`. Two things change with it:
 - **Backup stops being `rsync --link-dest`.** Today that is cheap precisely because the files are
   immutable once written and the shards are date-ordered. An object store needs `mc mirror`,
   rclone or snapshotting set up **deliberately**, and nobody notices it is missing until a
-  restore. [deployment.md](deployment.md) would need the new procedure in the same commit.
+  restore. [backup.md](backup.md) would need the new procedure in the same commit.
 - **Verify your store actually implements Object Lock before relying on it.** If it does not,
   the strongest argument for the whole migration evaporates and what remains is a change of
   address for the same bytes.
@@ -1112,7 +1112,7 @@ that becomes a paginated `ListObjectsV2`. Two things change with it:
    one refactor.
 2. **A retention policy**, on the filesystem you already have. Nothing deletes an attachment by
    age on *either* substrate; this is orthogonal to storage and is the actual unanswered
-   question. See [README § Disk for attachments](../README.md#disk-for-attachments-the-one-number-to-plan).
+   question. See [README § Disk for attachments](../README.md#disk-for-attachments--the-one-number-to-plan).
 3. **A periodic `sha256` re-verification job.** It closes the bit-rot gap, which is the strongest
    *technical* argument for object storage — and it closes it without object storage.
 
@@ -1189,7 +1189,7 @@ Same repository, same deployment, same APK. In order of weight:
 3. **One identity and scope model.** HSE users are the same people in the same units.
 4. **The data references the same hierarchy** — a record names a unit, a location, sometimes an
    asset. A separate database turns those into foreign ids with no constraint, and splits the
-   backup and restore story `deployment.md` is built around.
+   backup and restore story `backup.md` is built around.
 5. Ten forms does not justify a second system.
 
 **What that costs, and how it is contained.** The real tension is release cadence: an HSE change
@@ -1401,7 +1401,7 @@ for a log sheet (§6).
   at 200,000 assets — V3 even rewrote every `form_data` in place.
 - The trap to avoid is **EAV** (a row per field value), which turns every read into a pivot and
   every report into a join ladder.
-- One datastore means one backup, restore, security and retention story. `deployment.md` is built
+- One datastore means one backup, restore, security and retention story. `backup.md` is built
   around `pg_dump`; a document store would mean a second one of each, for a site with no dedicated
   infrastructure team.
 - Where it needs care is querying *across* submissions by a field's value. The levers are a GIN
@@ -6347,7 +6347,7 @@ on the tablet»), and the PWA's `docs/sync.md` and `AGENTS.md`. Three settings i
   never deleted automatically. The design said «cleared by hand, after being offered the archive»;
   nothing in the app offers it yet, and that is now the only way such a round can leave a tablet
   other than by being delivered. **The two ways out — by hand, or a hard ceiling set in the panel —
-  are weighed in [§42](#42-readings-that-exist-only-on-the-tablet--clearing-them-and-bounding-how-long-they-live--not-built-undecided),
+  are weighed in [§42](#tablet-readings-retention),
   with a recommendation; undecided.**
 - ~~The backlog is not visible~~ — **built (V25)**: the tablet's dashboard card «ارسال‌نشده», the
   count on its device-check page, and per session on «نشست‌های اپ موبایل» (`POST /api/sync/backlog`).
@@ -6356,6 +6356,8 @@ on the tablet»), and the PWA's `docs/sync.md` and `AGENTS.md`. Three settings i
   [log-sheets.md](log-sheets.md) §3.5 «After the deadline» and §6.
 
 ---
+
+<a id="tablet-readings-retention"></a>
 
 # 42. Readings that exist only on the tablet — clearing them, and bounding how long they live — **wipe on revoke and the offline-session ceiling built (`V28`); Options 1 and 2 undecided**
 
@@ -6642,7 +6644,9 @@ than queries.
 
 ---
 
-# 46. `docs/important-queries.md` — maintenance SQL, above all for the jsonb columns — **not written**
+# 46. Administrator SQL — initial collection published
+
+[docs/query.md](query.md) covers readings, three-month averages, CSV export, operator attribution, NFC reviews and alarm closures. The list below records the broader backlog.
 
 Asked on 2026-11-18: one file of the queries needed to correct data behind the system, especially
 reading and updating JSON.
@@ -7254,7 +7258,7 @@ called from submit, approve, unapprove, void, unvoid and reopen (reopen clears i
 | 1 | The migration above. `published_at` backfill: `COALESCE(approved_at, submitted_at)` where status is already `SUBMITTED` or `APPROVED`. A historical void has no void timestamp; backfill those with `updated_at` and say so in the migration comment. New writes use the helper, not the backfill | half a day |
 | 2 | `IntegrationFormSubmissionQuery` + repository method whose status predicate is the literal. List and detail services, DTOs, the two GET handlers on the existing integration controller (or a sibling in the same package and the same chain). Wire `published_at` into the six transitions. Key grant on issue and edit, with the RESTRICT delete guard and a Persian message | 2–3 days |
 | 3 | Tests: a key with no form grant gets an empty list and 404; a granted key sees `SUBMITTED` and not `DRAFT`; naming `DRAFT` is 400; a voided filing appears only when `VOIDED` is requested; reopen then 404; a category-limited key with no form rows still sees its rounds and no filings; page ceiling; a form definition named by a key cannot be deleted | 1 day |
-| 4 | Docs in the same change: [integration-api.md](integration-api.md) (a new resource, the grant, the window, the 404-after-reopen trap), [log-sheets.md](log-sheets.md) §7 (one paragraph and the route table — the two files change together), [schema.md](schema.md), [security.md](security.md) §7 (the grant is not a permission row), [README.md](README.md). Then delete this section's «not built» claim | with step 2 |
+| 4 | Docs in the same change: [integration-api.md](integration-api.md) (a new resource, the grant, the window, the 404-after-reopen trap), [log-sheets.md](log-sheets.md) §7 (one paragraph and the route table — the two files change together), [schema.md](schema.md), [security.md](security.md) §7 (the grant is not a permission row), [README.md](../README.md). Then delete this section's «not built» claim | with step 2 |
 
 No PWA change. No new filter chain. No file-byte endpoint until a named consumer needs the bytes;
 if it does, it is a third route that checks the same grant and the same finished-status literal,
@@ -7376,7 +7380,7 @@ Changing the asset requires reconfirming dependent selections and values before 
 
 | Component | Proposed change |
 |---|---|
-| Form definition and answer | In `FormFieldService`, form editor (`FormWebController`), published snapshot and validators, introduce form-only `assetRef` and dependent multi-valued `affectedParameters` naming the asset field's key. Reject an absent/ambiguous parent when publishing a schema. Offer all effective parameters of the scanned asset by default, independently of the daily sheet's selection. Support one equipment subject per defect filing in the first release. Keep symptom code, reported priority and optional measured value distinct. Only a configured numeric field with a confirmed binding feeds §53C. |
+| Form definition and answer | In `FormFieldService`, form editor (`FormWebController`), published snapshot and validators, introduce form-only `assetRef` and dependent multi-valued `affectedParameters` naming the asset field's key. Reject an absent/ambiguous parent when publishing a schema. Offer all effective parameters of the scanned asset by default, independently of the daily sheet's selection. Support one equipment subject per defect filing in the first release. Its repeatable problem rows (§53G) share that subject. Keep symptom code, reported priority and optional measured value distinct. Only a configured numeric field with a confirmed binding feeds §53C. |
 | Directory grant | Compute the scope on the server from form eligibility, user's current filing rights and the explicitly permitted registry locations/units. A user's reporting visibility and access to a particular out-of-unit round do not implicitly authorize downloading that area's registry. Allow a roaming technician a deliberately granted full-site scope. `reporter_unit_id` still identifies the filing unit, and `subject_unit_id` still mirrors it. Store asset/position and any maintenance routing unit separately. Review current scope on delivery. |
 | Minimal payload | Proposed authenticated manifest and paged registry endpoints under `/api`, e.g. `/api/asset-directory/manifest` and `/api/asset-directory/pages`. Ship (1) stable asset id, code, short title, position/location ids, active installation identity, effective logical tag and serial where policy requires it, class id and revision, (2) deduplicated location labels and flattened class definitions with stable binding ids, (3) sparse per-asset overrides, additions and removals, including FULL structure. For observation-only profiles omit history, full hierarchy objects, media, personnel and unused validation. Include the versioned unit/value constraints if numeric capture is enabled. |
 | Consistent sync | Issue a grant-bound manifest with dataset generation, schema version, upper revision, expected counts and lease expiry. Page a consistent materialized version by a stable opaque cursor, using bounded pages, SQL scope joins and batched class/override reads. Initial build stages all parts. Commit each page and cursor together and activate the generation only once all dependencies and counts match. Resume after interruption. Send later upserts and tombstones for moves, swaps, deletions and lost scope. A class edit can invalidate many assets without sending 200k copies of the class. If a cursor expires or scope changes, renew from a fresh authorized generation. A generation id must identify reproducible data rather than a series of reads of changing live rows. |
@@ -7468,7 +7472,7 @@ catches up. Expose the success watermark or lag for users of freshness-sensitive
 
 | Source change | Effect on current measurements |
 |---|---|
-| Log sheet submitted/approved; form submitted/approved with confirmed binding | Project eligible answered values. Approval and withdrawal to SUBMITTED retain one set of points under the proposed submitted-or-approved policy. |
+| Log sheet submitted/approved; form reaches its frozen approval threshold (§53F) with a confirmed binding | Project eligible answers once per source occurrence. Withdrawing mandatory approval removes those form points until approved again. The no-review and legacy rules are defined in §53F. |
 | Void, reopen to draft, source deletion where allowed, or loss of confirmed asset link | Withdraw its facts. Exclude refused late/superseded submissions, revision copies, partial progress and drafts from normal trends. Preserve their source evidence. |
 | Restore, re-submit, correction, review resolution or approved change of association | Rebuild from the currently eligible revision, remove keys no longer answered, and record the corrected source link. A form schema edit or a class retune alone never rewrites prior points. |
 
@@ -7485,7 +7489,7 @@ severity and rule **applied at capture**. A fixed user-entered numeric filter is
 Keep existing dashboard/compliance/alarm measures on their documented source until separately
 validated. A casual observation must never credit completion of a scheduled visit.
 
-**Measurement source in reports.** Include a confirmed numeric measurement entered against an asset/parameter in a submitted or approved defect form alongside eligible log-sheet measurements for that same binding, point and unit. Return a source kind and an authorized source reference per observation. Give form readings their own color and marker (for example, purple diamonds versus blue circles for log sheets), a visible legend, accessible text and a source label in the tooltip. Keep source styling independent of warning/danger colors. Show coincident observations individually. Offer all eligible sources, log sheets only or forms only; use the same filter for totals, weekly/monthly averages and XLSX. In mixed aggregates show counts by source and identify the aggregate as mixed. Tables and Excel include an explicit source column on raw rows so provenance survives printing, filtering and copying. Reuse the historical bands in section D.
+**Measurement source in reports.** Include a confirmed numeric measurement entered against an asset/parameter in a defect filing eligible under its frozen review policy (§53F), keyed by its stable item id for a repeated measurement (§53G), alongside eligible log-sheet measurements for that same binding, point and unit. Return a source kind and an authorized source reference per observation. Give form readings their own color and marker (for example, purple diamonds versus blue circles for log sheets), a visible legend, accessible text and a source label in the tooltip. Keep source styling independent of warning/danger colors. Show coincident observations individually. Offer all eligible sources, log sheets only or forms only; use the same filter for totals, weekly/monthly averages and XLSX. In mixed aggregates show counts by source and identify the aggregate as mixed. Tables and Excel include an explicit source column on raw rows so provenance survives printing, filtering and copying. Reuse the historical bands in section D.
 
 Acceptance example: a log sheet records 5 mm/s and an operator measures 7 mm/s in a defect form at the same motor, point and direction in the same week. An authorized all-source report shows two distinct markers, mean 6 and one reading from each source. Log-sheet-only shows 5. A second complaint selecting vibration without a value adds no point. Voiding the measured form removes its point and its contribution to the average. A reader without access to that filing sees neither the point nor its contribution to totals or exports.
 
@@ -7571,7 +7575,7 @@ and severity remain as recorded. Identify both limits when they differ.
 |---|---|
 | 1. Agree on identity, clock, grants and scale. Capture a representative fixture and baseline the existing reports. | Maintenance and operations identify which fields are comparable, an installation swap, and representative readings. Measure initial and delta download budgets, registry bytes, report latency, acceptable projection lag and required offline duration with the actual devices/site. |
 | 2. Add identity, installation and effective-limit history, capture baseline, then start preserving revisions on every writer. | Legacy reads continue, edits/imports populate consistent history, and the first date with trustworthy calendar limits is documented. Begin this before promising historical charts. |
-| 3. Add template selection, backend generation and all read/write consumers, then versioned PWA consumption. | Shadow-preview old templates against current output, deploy the compatible backend, upgrade devices, then enable selection per pilot unit. An old client can finish its existing work and cannot claim an incompatible new round. |
+| 3. Template selection, backend generation and versioned PWA consumption shipped in §53A (V38). Keep its regression checks in later releases. | Shadow-preview old templates against current output, deploy the compatible backend, upgrade devices, then enable selection per pilot unit. An old client can finish its existing work and cannot claim an incompatible new round. |
 | 4. Add authorized directory sync and form subject/parameter fields; pilot one area, then a roaming profile. | New endpoints validate grants, old clients do not get unsupported form schemas, the directory can resume, and a device can record a multi-parameter defect and photo offline and deliver them once. Ship server support before the PWA, enable new form definitions last. |
 | 5. Build the reporting projection and historical chart under a read switch. | Start change capture before backfill. Process bounded id-keyset batches with persisted checkpoints and version fences; retry safely alongside live changes. Count eligible sources/answers by day, unit and status, reconcile values, exclusions and band evidence with source snapshots. Publish unmatched legacy mappings for review. Compare old and new results on the same clock; document intended differences. |
 | 6. Roll out after representative load and recovery drills. | Monitor registry generation lag, incompleteness, cache bytes, unresolved scans, refused data, oldest queued projection, reconciliation drift and p95. Disable new authoring/downloads or switch report reads back independently. Continue accepting already-issued supported work and pinned offline drafts. A previous PWA binary must not erase a newer IndexedDB containing unsent work. |
@@ -7583,7 +7587,7 @@ and severity remain as recorded. Identify both limits when they differ.
 | Operations and maintenance: should future parameters automatically appear? May an asset have no selected questions? | ALL-EXCEPT for broad rounds, ONLY for specialist CBM. Show inheritance and scope drift in preview; require an explicit inspection-only decision for empty assets. Offer per-template reusable parameter sets later if repeated configurations justify them. |
 | Maintenance engineering: what identifies a comparable reading? Which time is accurate enough, and can limits be backdated? | Approve quantity/point/direction/unit mappings. Capture actual observation time prospectively. Use server-effective changes going forward. If retroactive corrections are required, add effective time **and** recorded time with audited amendments and agree what version of history exports use. |
 | Operations and access owner: who can see which directory, for how long offline, and who may reconcile a scan? | Start with authorized local areas and a separately granted roaming profile. Agree lease length, strict serial/manual policy, reviewer authority, clock tolerance and procedure for unresolved equipment. Form eligibility, installation ownership and reporting scope require separate checks. |
-| Maintenance and form owner: does a complaint require a measured value, approval or a work order? | Allow multiple affected parameters or a general defect and no numeric value. Optionally enable a typed reading. Count confirmed submitted/approved readings; agree an approved-only report if required. §38's triage, duplicate open defects and CMMS handoff can follow independently. |
+| Maintenance and form owner: does a complaint require a measured value, approval or a work order? | Allow multiple affected parameters or a general defect and no numeric value. Optionally enable a typed reading. Apply the approval policy frozen on each filing (§53F). Model several defects on one asset as distinct rows (§53G). §38's triage, duplicate open defects and CMMS handoff can follow independently. |
 | DBA and product owner: what must stay fast, for how long and on which devices? | Record p95 targets for indexed NFC/manual search, full/delta synchronization, a one-year trend and fleet filters. Set retention, permitted projection lag, chart resolution, cache/storage ceiling and maximum offline interval from the pilot. These are sign-off inputs, not measured guarantees. |
 
 **Acceptance and regression matrix**
@@ -7606,7 +7610,7 @@ representative wire fixtures between the suites. Add PostgreSQL integration cove
 boundaries, concurrency and projection reconciliation, a rendered chart check and a real offline
 tablet run. Record the actual measurements with the pilot dataset.
 
-Use new Flyway versions for each shippable schema/seed change (V34 is the latest reviewed here).
+Use the next unused Flyway version for each shippable schema/seed change. V38 shipped the §53A parameter bindings and issued schema.
 Introduce or reuse authorities deliberately; new authorities need explicit system-role grants,
 service-level scope checks and role-duplication coverage. Keep Persian messages and panel CSP
 in all new screens. On delivery update [schema](schema.md), [hierarchy](hierarchy.md),
@@ -7615,10 +7619,191 @@ in all new screens. On delivery update [schema](schema.md), [hierarchy](hierarch
 `docs/sync.md` and `docs/device-features.md` alongside each implemented slice.
 
 
-## F. Future review: online-only forms and online lookup fields
+<a id="cbm-form-policy"></a>
 
-Keep offline-first as the default. Evaluate two independent form-builder settings with form owners: «ثبت فقط آنلاین» on a definition, and «جست‌وجو فقط آنلاین» on a lookup field. A sensitive personnel list might need server-side search while the rest of a safety form can still be drafted offline.
+## F. سیاست اتصال و تأیید فرم‌های عملیاتی (پیشنهادی)
 
-- Pin the settings to the published schema; advertise required client capabilities. Gate restricted schemas on compatible clients and enforce search/filing grants on the server. For a truly online-only form, consider a short-lived authenticated server session for submission and prohibit persistent local answers, photos and queued finals. A browser connectivity flag alone cannot prove live authorization. Decide explicitly whether transient in-memory edits may survive a short disconnect, and what can be recovered after a lost acknowledgement.
-- Online-search fields use scoped, indexed server search with minimum input, debouncing, bounded pages and no persistent list/result cache. Define whether the selected id or display label may be retained in a draft; if policy forbids retaining either, require reselection online. Revalidate the selection on delivery. Keep other permitted draft fields when the connection drops; a missing required selection blocks finalization with a field-level explanation. Never silently send an empty or stale selection.
-- Before rollout, test disconnection before selection, during upload and after server acceptance, permission revocation, shared-device logout, app restart and schema-policy changes with pre-existing offline drafts. Decide migration/review for previously authorized work before enabling a stricter policy. Show the online requirement before the operator starts entering information.
+این سند جزئیات پیشنهادی بخش‌های ۵۳B تا ۵۳F برای فرم‌های عملیاتی وب و PWA است. بخش ۵۳A در V38 پیاده شده است. قواعد این سند مربوط به توسعهٔ آینده‌اند. قرارداد فعلی فرم‌ها در [مستند فرم‌ها](forms.md) و تعریف صادرشدهٔ لاگ‌شیت در [مستند لاگ‌شیت](log-sheets.md#template-equipment-parameters) آمده است.
+
+### ۱. تصمیمی که سازندهٔ فرم می‌گیرد
+
+سه کنترل مستقل در فرم‌ساز پیشنهاد می‌شود. پیش از انتشار، پیش‌نمایش یک‌بار در حالت «سرور در دسترس» و یک‌بار در حالت «قطع ارتباط» نشان دهد اپراتور چه چیزهایی را می‌تواند ببیند، وارد کند، ذخیره کند و نهایی کند.
+
+| کنترل | انتخاب | اثر پیشنهادی |
+|---|---|---|
+| زمان ثبت فرم | «آنلاین و آفلاین» یا «فقط با اتصال به سرور» | حالت دوم همهٔ فیلدها، پیوست، امضا، پیش‌نویس و ثبت نهایی را تابع ثبت مستقیم روی سرور می‌کند. |
+| زمان ثبت فیلد | «پیروی از فرم» یا «فقط با اتصال به سرور» | برای هر نوع فیلد، از عدد و متن تا انتخاب چندتایی، مرجع و عکس. تنظیم فرم حداقل محدودیت همهٔ فرزندان است. برای مرجع محدود، انتخاب با جست‌وجوی زنده انجام می‌شود. |
+| پس از ثبت | «با ثبت نهایی تمام شود» یا «به تأیید مسئول نیاز دارد» | تعیین می‌کند چه زمانی ارسال، قطعی و قابل احتساب در گزارش رسمی باشد. روی حق ثبت، شیوهٔ اتصال و مجوز مشاهده اثر ندارد. |
+
+**مثال پایلوت.** در فرم «اعلام خرابی موتور»، تجهیز و پارامترهای درگیر از محدودهٔ مجاز اپراتور قابل انتخاب آفلاین باشند. شرح نشتی و عکس هم آفلاین ذخیره شوند. «کارشناس مسئول» از مرجع پرسنل فقط آنلاین انتخاب شود. اگر کارشناس اختیاری و خالی است، اپراتور بتواند گزارش را همان شیفت بدون شبکه در صف بگذارد. اگر اجباری است، بقیهٔ کار حفظ شود و نام فیلد مانع کنار دکمهٔ ثبت نهایی دیده شود. می‌توان برای این فرم تأیید مسئول خواست و برای یک فرم سادهٔ ثبت شیفت، ثبت نهایی را کافی دانست.
+
+### ۲. قرارداد ورود، ذخیره و قطع ارتباط
+
+«آنلاین» یعنی همین سرور سایت، در شبکهٔ داخلی یا از مسیر مجاز، نشست معتبر را پذیرفته و عملیات را تأیید کرده است. اینترنت عمومی لازم نیست. نشانگر شبکه، باز بودن PWA، اتصال Wi-Fi یا زمان اعلامی دستگاه به‌تنهایی مجوز ثبت ایجاد نمی‌کند.
+
+| وضعیت | رفتار پیشنهادی روی تبلت و وب |
+|---|---|
+| فرم کاملاً آنلاین، دستگاه قطع | در فهرست مجازها نام فرم و دلیل قفل دیده شود. باز کردن فرم جدید، ورود از لینک مستقیم، ویرایش پیش‌نویس سرور و گرفتن رسانه قفل باشند. روی دستگاه فقط اطلاعات حداقلی فهرست و وضعیت نگهداری شود. |
+| فرم ترکیبی، دستگاه قطع | فیلدهای مجاز آفلاین قابل ویرایش‌اند. فیلد محدود با برچسب «برای ثبت به سرور وصل شوید» نمایش داده شود. انتخاب، تغییر، پاک‌کردن، ورود دستی کد، اسکن جایگزین یا الصاق فایل به آن قفل باشد. |
+| قطع پس از جست‌وجو یا هنگام ویرایش | پاسخ جست‌وجوی در راه کنار گذاشته شود. مقدار محدودِ تأییدنشده در حافظه با وضعیت «ذخیره نشد» بسته شود و پس از اتصال دوباره انتخاب یا وارد شود. سایر پاسخ‌های آفلاین پیش‌نویس باقی بمانند. برای ورود طولانی، امکان ذخیرهٔ مرحله‌ای مستقیم روی سرور فراهم شود. |
+| ثبت نهایی فرم ترکیبی | اگر همهٔ فیلدهای محدود اختیاری و خالی‌اند، صف عادی مجاز است. اگر مقدار محدود الزامی است یا قبلاً روی سرور ذخیره شده، نهایی‌سازی با اتصال و بازبینی نسخهٔ سرور انجام شود. پیش‌نویس می‌تواند ناقص بماند. تصمیم نهایی دربارهٔ الزام شرطی با سرور است. |
+| سرور ذخیره کرده و پاسخ گم شده | پس از اتصال، نتیجه با شناسهٔ عملیات و مالکیت ارسال بازیابی شود. تکرار همان عملیات همان رسید را برگرداند. تغییر جدید با نسخهٔ پایهٔ قدیمی، خطای تعارضِ قابل اصلاح بگیرد. |
+
+**قرارداد نوشتن.** برای مقدار محدود، یک عملیات مستقیمِ تغییر/پاک‌کردن روی پیش‌نویس سرور پیشنهاد می‌شود. سرور در آغاز و هنگام نوشتن، کاربر، واحد ثبت، فرم، نسخه، شناسهٔ پیش‌نویس، کلید فیلد و مجوز جاری را می‌سنجد. برای اولین پاسخ محدود، ابتدا پیش‌نویس سرور با همان مالک و شناسهٔ پایدار ایجاد شود. در صورت استفاده از مجوز کوتاه‌عمر، آن را به همین بافت و ویرایش پایه ببندید. ساعت دستگاه یا یک پرچم ارسالی مانند «آنلاین بودم» مدرک ثبت نیست. تضمین قابل ارائه، پذیرش پاسخ در یک تعامل زنده و مجاز با سرور است.
+
+در فرم ترکیبی، همگام‌سازی عادی فقط تغییرات فیلدهای مجاز آفلاین را اعمال کند. غیبت یک کلید محدود در payload، مقدار ذخیره‌شدهٔ سرور را حفظ کند. ارسال صریح مقدار یا درخواست پاک‌کردن فیلد محدود از مسیر صف، خطای قابل اصلاح بدهد و کل عملیات بدون اثر بماند. ثبت نهایی، اعتبارسنجی را روی ترکیب آخرین مقادیر سرور و تغییرات مجاز انجام دهد. این قاعده برای ایجاد همراه ثبت نهایی، پیش‌نویس، بازگشایی، نسخهٔ بازیابی‌شده و مسیر وب هم اجرا شود.
+
+**پیوست و سابقه.** عکس، صدا و امضای فیلد محدود فقط به پیش‌نویس مجاز سرور بارگذاری شوند. مالک، نوع، کلید فیلد، شناسهٔ فایل و اندازه در هر درخواست بررسی شود. قطع وسط بارگذاری، زمان انقضای فایل موقت و تکرار بعد از قطع پاسخ، به‌ترتیب وضعیت ناقص، پاک‌سازی و بازگشت همان رسید داشته باشند. فرم ترکیبی برای پیوست‌های عادی همچنان از صف فعلی استفاده کند. شناسه/برچسب انتخاب، متن محدود، فایل یا نتایج جست‌وجو در Dexie، حافظهٔ پیش‌نویس پایدار، آرشیو، صف، کش HTTP/Service Worker و لاگ درخواست ذخیره نشوند. جزئیات فرم، صفحه‌های تغییرات سابقه، نسخه‌ها و دانلود پیوست هم باید همین قرارداد را رعایت کنند. برای سابقهٔ آفلاین فقط وضعیت و نشانگر «مقدار روی سرور ثبت شده» کافی است. جزئیات کامل در مشاهدهٔ آنلاین با حق VIEW در دسترس باشد.
+
+### ۳. مرجع فقط آنلاین و سطح دسترسی
+
+امروز `FormCatalogService` فهرست‌های لازم را از فیلدها محاسبه می‌کند. `LookupGrantService` مجوز نگهداری را از اجتماع فرم‌های قابل‌ثبت و لاگ‌شیت‌های باز تخصیص‌یافته به‌دست می‌آورد. `GET /api/lookups/{code}/items` مسیر دریافت صفحه‌های فهرست برای استفادهٔ آفلاین است. جست‌وجوی پنل برای فرم تازه و پیش‌نویس نیز مسیرهای جداگانه دارد. فیلتر والد در رفتار فعلی برای محدود کردن گزینه‌هاست. [رفتار فعلی مرجع](forms.md#reference-labels-and-parent-filtering)
+
+1. **مجوز جست‌وجو و مجوز دانلود را جدا کنید.** یک محاسبهٔ مشترک سرور برای ساخت `requiredLookups` در کاتالوگ، bootstrap، بستهٔ لاگ‌شیت و بررسی تک‌تک درخواست‌های صفحهٔ دانلود تعریف شود. فرم یا فیلد آنلاین هیچ مجوز دانلودی برای مرجع خود ایجاد نکند. همین تصمیم هنگام بررسی صفحهٔ دوم، ادامهٔ دانلود و تمدید مجوز دوباره اعمال شود. فهرست اقلام، گزینه‌های اولیه و برچسب‌ها هم از داخل DTO تعریف فرم یا سابقه به دستگاه نرسند.
+2. **اشتراک فهرست را روشن کنید.** اگر فرم دیگری یا یک لاگ‌شیت صادرشده مستقلاً حق استفادهٔ آفلاین از همان فهرست را دارد، فقط پوشش مجاز آن مصرف‌کننده می‌تواند روی تبلت بماند. فیلد آنلاین همیشه سرویس زنده را صدا بزند، حتی اگر نسخهٔ محلی همان فهرست موجود است. اگر مالک داده می‌خواهد «فهرست پرسنل هرگز روی هیچ تبلتی نباشد»، سیاست سراسری «دانلود این مرجع ممنوع» بر همهٔ مصرف‌کننده‌ها مقدم باشد. پیش از اعمال، مصرف‌کننده‌های آفلاین و راندهای باز متأثر نمایش داده شوند و برای موارد ناسازگار مسیر آنلاین یا مرجع بدیل تعیین شود.
+3. **جست‌وجو را به فیلد ببندید.** برای فرم تازه، قرارداد پیشنهادی `POST /api/forms/{id}/fields/{key}/search` نسخهٔ فرم، واحد ثبت، عبارت، والدها و نشانگر صفحه را بگیرد. برای پیش‌نویس، مسیر متناظر زیر شناسهٔ ارسال، فرم و نسخه را از خود پیش‌نویس بخواند. وب و موبایل از یک سرویس استفاده کنند. نام فهرست، ستون‌های قابل نمایش و دامنهٔ مجاز را سرور از تعریف فیلد استخراج کند. حق دیدن سابقه، حق جست‌وجوی مرجع برای ثبت ایجاد نکند.
+4. **محدوده را پیش از جست‌وجو اعمال کنید.** برای فرم تازه، فعال بودن فرم و مجوز FILL در واحد ثبت مؤثر لازم است. برای پیش‌نویس، وضعیت و حق ویرایش همان ارسال نیز بررسی شود. ردیف‌ها از تقاطع دسترسی کاربر، واحد/سایت مجاز، دامنهٔ تعریف‌شدهٔ مرجع و والدهای معتبر به‌دست آیند. مجوز فراواحدی صریح و محدود به همان موضوع باشد. اگر فهرست محدود به واحد است ولی رابطهٔ مالکیت داده موجود نیست، انتشار آن تنظیم تا تعریف رابطه متوقف شود. فیلتر والد و حد دسترسی دو شرط جدا در پرس‌وجو باشند. تغییر والد، انتخاب فرزند و پاسخ جست‌وجوی قبلی را بی‌اعتبار کند.
+5. **پاسخ حداقلی و موقت باشد.** پیشنهاد پایلوت، شروع از دو نویسه، تأخیر حدود ۳۰۰ میلی‌ثانیه پس از تایپ، حداکثر ۲۰ نتیجه در صفحه و نشانگر صفحهٔ مقید به کاربر، فیلد، عبارت و دامنه است. جست‌وجوی دقیق کد/NFC فقط در صورت مجاز بودن همان فیلد ارائه شود. پاسخ فقط شناسهٔ انتخاب و ستون‌های نمایشی مجاز با `Cache-Control: no-store` را حمل کند. نتایج فقط در حافظهٔ همان نما بمانند. عبارت یا شناسهٔ حدسی، تعداد کل، گزینهٔ خارج از محدوده و ستون پنهان را آشکار نکند. پیش از ثبت، عضویت فعلی شناسه، مجوز ردیف و رابطهٔ والد دوباره بررسی شود. حالت قدیمی «کد فهرست‌نشده» برای این فیلد بسته باشد.
+6. **با تغییر حق دسترسی پاک‌سازی کنید.** هنگام خروج، تعویض کاربر/سرور، انقضای مجوز یا لغو حق، دسترسی به کش قبلی مسدود و درخواست‌های در حال پرواز بی‌اعتبار شوند. اگر آخرین مصرف‌کنندهٔ مجاز آفلاین حذف شد، ردیف‌ها، شاخص‌های جست‌وجو و دانلود نیمه‌تمام همان پوشش حذف شوند. دادهٔ مستقل کاربر برای ارسال، طبق سیاست بازیابی خودش باقی بماند. دستگاه قطع، لغو جدید را فقط با پایان مهلت محلی یا اتصال مجدد می‌فهمد. برای مرجع کاملاً محرمانه، این محدودیت باید پیش از اولین اعطای دانلود لحاظ شود.
+
+### ۴. ثبت با تأیید یا بدون تأیید
+
+امروز ثبت نهایی پاسخ‌ها را در `SUBMITTED` ثابت می‌کند. مسئول مجاز می‌تواند به `APPROVED` ببرد، تأیید را پس بگیرد، ارسال را باطل کند یا برای اصلاح باز کند. پیشنهاد این است که سیاست تأیید همراه ارسال ثابت شود و چهار وضعیت موجود حفظ شوند.
+
+| سیاست ثبت‌شده روی ارسال | نتیجهٔ ثبت نهایی | صف و گزارش رسمی CBM |
+|---|---|---|
+| نیازمند تأیید | `SUBMITTED` با عنوان «در انتظار تأیید» | یک مورد در صف مسئول. دادهٔ اندازه‌گیریِ تأیید هویت‌شده پس از `APPROVED` وارد گزارش قطعی می‌شود. |
+| بدون نیاز به تأیید | `SUBMITTED` با عنوان «ثبت قطعی» | بلافاصله واجد شرایط گزارش، بدون مورد در صف، نام تأییدکننده یا زمان تأیید. سرویس درخواست approve/unapprove این نوع ارسال را رد کند. |
+| رفتار قدیمی | عنوان و امکان تأیید فعلی | برای ارسال‌ها و نسخه‌های قدیمی، بازبینی اختیاری و سابقهٔ موجود حفظ شود. در گزارش پیشنهادی CBM، `SUBMITTED` و `APPROVED` قدیمی هر کدام تنها یک بار قابل احتساب باشند. |
+
+پیشنهاد پیش‌فرض برای **فرم تازه** «بدون نیاز به تأیید» است. فرم موجود تا انتشار تصمیم صریح سازنده در حالت سازگار قدیمی بماند. تغییر سیاست فردا، تکلیف پروندهٔ دیروز، تأیید واقعی آن یا تاریخ گزارش را بازنویسی نکند. صفحهٔ اپراتور میان «در صف ارسال دستگاه»، «رسید سرور»، «در انتظار تأیید» و «قطعی» فرق بگذارد.
+
+صف، شمارنده، جزئیات و عمل تأیید همگی با مجوز endpoint و `FormAccessService.assertCanReview` محدود شوند. امروز این بررسی برای سرپرست واحد موضوع یا دارندهٔ قابلیت سرپرستی سراسری است و واحد موضوع در ثبت فعلی برابر واحد ثبت است. در گزارش عیب فراواحدی، ارجاع تجهیز به واحد تعمیرات به‌خودی‌خود حق تأیید فرم نمی‌دهد. پیشنهاد پایلوت برای فرم‌های جدیدِ نیازمند تأیید، جدا بودن ثبت‌کننده و تأییدکننده است. پیش از فعال‌سازی، وجود مسئول دوم مجاز در واحد بررسی شود. عملیات تأیید در پنل آنلاین بماند و PWA وضعیت را از سابقهٔ سرور دریافت کند.
+
+لغو تأیید، ارسال نیازمند تأیید را به صف برگرداند و نقطهٔ قطعی را از گزارش جاری بردارد. برای اصلاح ارسال تأییدشده ابتدا تأیید پس گرفته شود. بازگشایی از `SUBMITTED` نسخهٔ قبلی را ثبت کند و بازثبتِ فرم نیازمند تأیید، چرخهٔ تأیید تازه بسازد. ابطال از گزارش و صف حذف کند و رفع ابطال مطابق سیاست ثابت همان ارسال عمل کند. ثبت، تأیید، لغو، بازگشایی و ابطال با عامل، زمان سرور، نسخه و دلیل لازم ممیزی شوند. در رقابت دو مسئول یا تکرار درخواست، قفل/نسخهٔ پایه و رسید پایدار از تصمیم تکراری جلوگیری کند. سابقهٔ ثبت عیب برای پیگیری عملیاتی می‌تواند بلافاصله به مسئول مجاز نمایش داده شود، با وضعیت صریحِ در انتظار بررسی.
+
+### ۵. اثر روی چهار بخش CBM
+
+| بخش | قاعدهٔ مشترک و معیار پذیرش |
+|---|---|
+| ۵۳A، قالب و لاگ‌شیت صادرشده | تعریف ثابت هر تجهیز و رفتار لاگ‌شیت سفارشی حفظ شود. سیاست اتصال یا تأیید فرم عملیاتی مسیر تکمیل لاگ‌شیت موجود را تغییر ندهد. |
+| ۵۳B، اعلام عیب و فرهنگ تجهیزات | اگر `assetRef` یا «پارامترهای درگیر» آنلاین است، فقط از سرویس مجاز همان فرم استفاده کند و برای آن فیلد دانلود دایرکتوری شروع نشود. در نشر، وابستگی فرزند به والد آنلاین مشخص شود؛ اگر انتخاب مجاز والد برای کار آفلاین قابل نگهداری نیست، فرزند هم آنلاین باشد. انتخاب مستقل «عیب عمومی/شناسه نامشخص» فقط اگر در طراحی فرم مجاز است فعال باشد. تعویض تجهیز در یک موقعیت، دسترسی فراواحدی و نیاز به حل هویت تجهیز در زمان مشاهده مطابق ۵۳B بماند. |
+| ۵۳C، تاریخچه و تجمیع | فقط مقدار عددی پاسخ‌داده‌شده با اتصال تأییدشده به تجهیز، پارامتر، واحد و زمان مشاهده وارد سری شود. گزارش عیب یا عکس، نقطهٔ عددی تولید نمی‌کند. وضعیت قطعیِ جدول بالا برای فرم و قواعد مستقل لاگ‌شیت در همهٔ جزئیات، نمودار، میانگین، شمارش و Excel یکسان باشند. تغییر وضعیت، بازسازی قابل‌تکرار همان نقطه را فعال کند. تا پایان بازسازی نیز دسترسی و وضعیت جاری در خواندن کنترل شود. |
+| ۵۳D، حدود هشدار و خطر | زمان مشاهده، زمان تحویل و زمان تأیید جدا ثبت شوند. تأیید دیرهنگام جای نقطه را روی محور زمان تغییر ندهد. اگر بین مشاهده و تأیید حد یا تجهیز عوض شده، معنی اندازه‌گیری، حدود مؤثر آن زمان و قاعدهٔ ثابت استفاده‌شده برای ارزیابی از شواهد همان رخداد خوانده شوند. |
+
+### ۶. ترتیب تحویل و آزمون پذیرش
+
+1. **نسخه و سازگاری.** با migration جدید، سیاست فرم، سیاست فیلد و سیاست تأیید وارد تعریف و نسخهٔ منتشرشده شوند. `FormSchemaService.publish/publishAll` امروز برابری فهرست فیلدها را مقایسه می‌کنند. تغییر صرفاً در سیاست فرم هم باید نسخهٔ تازه بسازد. شناسهٔ نسخه به همان فرم تعلق داشته باشد. ارسال در اولین ذخیره به نسخهٔ معتبر و سیاست تأیید همان نسخه مقید شود. مسیر تطبیق قدیمی فقط برای نسخه‌های سازگار فعال بماند. تغییر مجوز دسترسی جاری فوراً در عملیات بعدی سرور اعمال شود.
+2. **سرور و پنل.** ابتدا جداسازی جست‌وجو/دانلود، محدودیت ردیف‌ها و سرویس نوشتن و بازخوانی دادهٔ محدود پیاده شود. همهٔ مسیرهای ایجاد، اصلاح، پیوست، نهایی‌سازی و تاریخچه همین کنترل‌ها را طی کنند. اختیارات جدید با migration و اعطای صریح به نقش‌های هدف منتشر شوند. سپس کنترل‌های فرم‌ساز، اعتبارسنجی وابستگی‌ها، وضعیت‌های فارسی، صف تأیید و گزارش‌ها اضافه شوند.
+3. **PWA و APK.** در `formCatalogSync`، `lookupSync`، `LookupFieldInput`، `FormFillPage`، پیش‌نویس و صف‌های ارسال/رسانه، روش ثبت از نسخهٔ فرم خوانده شود. تاریخچه و بازیابی نیز فقط دادهٔ مجاز همان کاربر را نگه دارند. نسخهٔ قابلیت کلاینت در کاتالوگ و سرور بررسی شود. کلاینت قدیمی فرم محدود جدید را نگیرد و نتواند با مسیر قدیمی آن را ثبت کند. مرورگر وب، PWA نصب‌شده و APK روی شبکهٔ داخلی بدون اینترنت عمومی آزموده شوند.
+4. **سخت‌تر شدن سیاست و بازگشت نسخه.** پیش از تغییر، فرم‌ها و راندهای مشترک، مهلت کش و پیش‌نویس‌های باز فهرست شوند. پیش‌نویس قدیمی شناخته‌شدهٔ سرور با نسخهٔ خودش و مجوز جاری قابل رسیدگی بماند. برای داده‌ای که فقط روی دستگاه مانده و پیش از تغییر بودنش قابل اثبات نیست، نسخهٔ قدیمی یا ساعت دستگاه مجوز دور زدن محدودیت جدید نشود. دادهٔ ارسال‌نشده حفظ و برای تطبیق آنلاین به صاحبش نمایش داده شود. در بازگشت نسخه، ایجاد فرم‌های محدود تازه متوقف شود و رسیدها، نسخه‌ها و کار در انتظار حفظ شوند.
+
+| آزمون پیش از انتشار | نتیجهٔ قابل اندازه‌گیری |
+|---|---|
+| کاربر فقط یک فرم آنلاین با مرجع پرسنل دارد؛ ورود، bootstrap، باز کردن فرم، جست‌وجو و قطع اتصال | صفر صفحهٔ دانلود و صفر ردیف پرسنل در پایگاه محلی. فقط نتایج مجاز در حافظهٔ نما دیده شوند. جست‌وجو در حالت پرواز قفل باشد. |
+| یک مرجع مشترک بین دو فرم و یک راند؛ لغو یک حق، سپس آخرین حق؛ تعویض کاربر وسط پاسخ | کش فقط تا وجود مجوز آفلاین مستقل باقی بماند. فیلد آنلاین هیچ‌گاه از کش پاسخ ندهد. پاسخ دیررس دادهٔ کاربر پیشین را برنگرداند. ممنوعیت سراسری دانلود جداگانه آزموده شود. |
+| کاربر فقط دارای VIEW، واحد مجاور، تغییر شناسهٔ فیلد/ارسال، والد نامعتبر، انتخاب بازنشسته، درخواست صفحه با نشانگر کاربر دیگر | جست‌وجو، ثبت و دانلود در سطح سرویس و پایگاه محدود شوند. هیچ ردیف، ستون یا شمارندهٔ خارج از مجوز برنگردد و پاسخ قبلی دست‌نخورده بماند. |
+| فرم ترکیبی با مرجع اجباری و اختیاری؛ قطع ارتباط پیش/پس از انتخاب، وسط عکس، پس از ذخیرهٔ سرور و پیش از رسید؛ راه‌اندازی دوباره | سایر پاسخ‌ها باقی بمانند. مقدار محدود از مسیر صف ساخته یا پاک نشود. مقدار الزامی دلیل مشخص برای توقف نشان دهد. تکرار یک ثبت، یک پاسخ، یک فایل و یک رسید بسازد. |
+| فرم کاملاً آنلاین در حالت پرواز، لینک مستقیم و تاریخچه؛ دسترسی مجدد پس از لغو حق؛ تحویل از کلاینت قدیمی | ورود و بازیابی محدود مسدود باشند. بازرسی Dexie، کش مرورگر/Service Worker، آرشیو و صف فایل، هیچ محتوای محدود نشان ندهد. |
+| دو فرم با سیاست تأیید متفاوت؛ دو مسئول همزمان؛ لغو تأیید، ابطال، بازگشایی، بازثبت، تغییر سیاست روی قالب | صف فقط پروندهٔ مجاز و نیازمند تأیید را نشان دهد. فرم بدون تأیید هیچ تأییدکنندهٔ ساختگی نداشته باشد. تاریخچه و نسخه‌ها باقی بمانند. عدد رسمی مطابق سیاست دقیقاً یک بار وارد یا خارج شود. |
+| یک موتور در راند روزانه و هفتگی و در فرم عیب؛ تعویض موتور، تغییر حد بین مشاهده و تأیید، لغو دسترسی گزارش | تعریف هر راند مستقل، عیب عمومی بدون عدد، اندازه‌گیری معتبر دارای منبع و حدود تاریخی باشد. مجموع و خروجی Excel با نمودار هم‌خوان باشند و دسترسی به عیب، تاریخچهٔ خارج از مجوز را باز نکند. |
+
+برای پایلوت، مالک داده تعیین کند کدام مرجع ممنوعیت سراسری دانلود دارد، سرپرست واحد مسئول دوم را معرفی کند و روی تبلت واقعی زمان جست‌وجو در شبکهٔ سایت، تعداد صفحه‌ها و حجم دادهٔ محلی ثبت شود. خروج از پایلوت منوط به مشاهدهٔ نتایج جدول بالا روی همان نسخهٔ سرور و APK باشد.
+
+<a id="cbm-repeatable"></a>
+
+## G. اقلام و زیرفرم تکرارشونده (پیشنهادی)
+
+**نمونهٔ پایلوت.** اپراتور برای موتور M-12 یک فرم خرابی باز می‌کند. تجهیز، محل نصب، واحد ثبت و گزارش‌دهنده در سربرگ‌اند. در گروه «مشکلات» دو ردیف اضافه می‌کند. ردیف اول «نشتی روغن» با یک عکس و بدون اندازه‌گیری است. ردیف دوم «لرزش غیرعادی» با محل اندازه‌گیری، جهت، مقدار ۷ و واحد mm/s است. نتیجه یک شمارهٔ پیگیری، دو مشکل و یک نقطهٔ اندازه‌گیری است. عکس متعلق به ردیف نشتی می‌ماند، حتی اگر ترتیب ردیف‌ها عوض شود. همین قابلیت برای فرم‌های دیگری که چند قلم هم‌ساختار دارند نیز قابل تعریف باشد.
+
+### تعریف و تجربهٔ ثبت
+
+- فرم‌ساز بتواند صفر یا چند گروه نام‌دار بسازد. هر گروه کلید ثابت، عنوان مفرد/جمع، ترتیب، حداقل و حداکثر ردیف و تعریف مستقل فیلدهای فرزند داشته باشد. گروه با بازهٔ صفر تا یک یا یک تا یک، زیرفرم تک‌نمونه است. برای پایلوت، گروه در گروه و گردش تأیید جدا برای هر ردیف خارج از محدوده‌اند. فرم‌های ساده همان فرم فعلی باقی بمانند.
+- در فرم خرابی یک تجهیز برای کل ارسال انتخاب شود. ردیف‌ها بتوانند نوع مشکل، شرح، پارامترهای درگیر، زمان مشاهده، شدت گزارش‌شده، عکس و در صورت نیاز یک اندازه‌گیری نوع‌دار داشته باشند. «لرزش حس شد» به‌تنهایی اندازه‌گیری عددی نیست. تغییر تجهیز، اعتبار ارجاعات وابستهٔ **تمام ردیف‌ها** را برای تجهیز جدید دوباره بررسی کند. شرح و عکس برای بازبینی حفظ شوند و انتساب به تجهیز جدید تا تأیید اپراتور معلق بماند.
+- در وب و تبلت، در حالت بسته خلاصه‌ای مانند «۲ · لرزش غیرعادی · ۷ mm/s» دیده شود. افزودن، ویرایش، جابه‌جایی و حذف ردیف با نمایش تعداد و وضعیت ناقص هر ردیف ممکن باشد. حذف ردیف دارای داده یا عکس امکان بازگشت تا ذخیره داشته باشد. در پیش‌نویس، ردیف ناقص مجاز است. در ثبت نهایی، حداقل/حداکثر و فیلدهای اجباری هر ردیف کنترل شوند و لمس خطا همان ردیف و فیلد را باز کند. سقف اندازهٔ payload، تعداد ردیف و حجم رسانه روی سرور نیز اعمال شود. سقف پایلوت با داده و تبلت واقعی تعیین شود.
+
+### تعریف نسخه‌دار، داده و پیوست
+
+| مؤلفه | طراحی پیشنهادی |
+|---|---|
+| نسخهٔ فرم | کلید گروه و فیلدهای فرزند، نوع، الزام، واحد، مرجع و والد آن، سیاست اتصال و حدود تعداد ردیف داخل نسخهٔ منتشرشده قرار بگیرند. تغییر فیلد فرزند به‌تنهایی نسخهٔ جدید بسازد. پیش‌نویس قدیمی و بازگشایی آن با نسخهٔ ثابت خود خوانده شوند. در نشر، کلید تکراری در یک گروه، وابستگی دوری و ارجاع مبهم بین ردیف‌ها رد شوند. |
+| ثبت در سرور | فیلدهای سربرگ در مسیر فعلی `form_data` بمانند. برای اقلام، جدول فرزند پیشنهادی با مالک ارسال، کلید گروه، UUID ردیف، ترتیب و نقشهٔ پاسخ همان ردیف داشته باشیم. قید یکتایی روی (ارسال، گروه، UUID ردیف) و کلید خارجی به ارسال برقرار باشد. ترتیب فقط برای نمایش است. نسخهٔ پایهٔ ارسال، تغییر سربرگ و اقلام را با هم پوشش دهد. درخواست نهایی همهٔ ردیف‌ها و آثار گردش کار را در یک تراکنش ثبت کند. |
+| قرارداد وب و PWA | آرایه‌های گروه‌ها از پاسخ‌های ساده جدا برگردند. نشانی پایدار هر پاسخ شامل گروه، UUID ردیف و کلید فیلد است. برای مثال `problems / <uuid> / vibration`. دو ردیف با متن یکسان همچنان مستقل‌اند. خطای سرویس شامل همین نشانی و پیام فارسی باشد. نمای چاپ، تاریخچه و بخش بررسی از همان ترتیب و نسخه استفاده کنند. |
+| رسانه | مالک فعلی رسانهٔ فرم، شناسهٔ ارسال و کلید فیلد را دارد. برای فیلدِ فرزند، هویت گروه و ردیف هم در مرجع، مجوز آپلود/دانلود، ضمیمهٔ محلی و تحویل دیرهنگام کنترل شود. نخست پیش‌نویس و ردیف سرور ایجاد شوند، سپس فایل با شناسهٔ پایدار برسد. حذف ردیف حین آپلود، اتصال فایل دیررس به ردیف دیگر را ناممکن کند. فایل دارای ارجاع تاریخی طبق نگهداری نسخه‌ها حفظ شود و فایل موقتِ بی‌مرجع در مهلت مشخص پاک شود. |
+
+### ذخیرهٔ آفلاین، اتصال و دسترسی
+
+1. دستگاه از لحظهٔ افزودن، UUID پایدار ردیف را بسازد. پیش‌نویس، تغییر ترتیب، حذف صریح، مرجع عکس و نیت عملیات در تراکنش محلی سازگار ذخیره شوند. در اتصال مجدد، ابتدا پیش‌نویس/ردیف، سپس رسانه و سپس ثبت نهایی با همان شناسه‌های عملیات تحویل شوند. سربرگ یا ردیف غایب در یک تغییر جزئی به معنی حذف نیست. تکرار پس از گم‌شدن رسید، ردیف یا عکس اضافه نسازد.
+2. برای ویرایش همزمان از نسخهٔ پایهٔ والد استفاده شود. تغییرِ یک نسخهٔ قدیمی، به‌خصوص «حذف ردیف روی وب، ویرایش آفلاین همان ردیف»، تعارض قابل‌حل بدهد. هر دو نسخه برای مقایسه در دسترس صاحب مجاز باشند. تکرار یا همگام‌سازی دیرهنگام ردیف حذف‌شده را احیا نکند. شناسهٔ ردیف حذف‌شده تا پایان پنجرهٔ تکرار و نگهداری تاریخچه بازاستفاده نشود.
+3. سیاست مؤثر اتصال از فرم، گروه و فیلد به ترتیب محدودکننده‌ترین انتخاب محاسبه شود. اگر کل گروه آنلاین است، ساخت/ویرایش/حذف/تغییر ترتیب آن مستقیم روی سرور انجام شود. اگر فقط «کارشناس مسئول» در ردیف آنلاین است، اپراتور بتواند چند مشکل و عکس مجاز را آفلاین وارد کند. حذفِ آفلاینِ ردیف دارای پاسخ محافظت‌شده نیز نباید راهی برای پاک‌کردن آن پاسخ باشد؛ تصمیم حذف روی سرور و با نسخهٔ جاری تأیید شود. الزام یک فیلد آنلاین طبق ۵۳F می‌تواند نهایی‌سازی را تا اتصال متوقف کند.
+4. جست‌وجوی مرجع فرزند با همان فرم، واحد، نسخه، گروه، فیلد و در پیش‌نویس موجود با مالکیت همان ردیف انجام شود. والد از سربرگ یا **همان ردیف** طبق تعریف گرفته شود. تغییر والد در ردیف اول، فهرست ردیف دوم را تغییر ندهد. برای ردیف تازه‌ای که هنوز روی سرور شناسهٔ ثبت ندارد، سرور ابتدا پیش‌نویس و ردیف مجاز بسازد یا فقط جست‌وجوی بافت فرم تازه را طبق ۵۳F بپذیرد. در هر نوشتن، شناسهٔ ردیف و فایل از ارسال، گروه یا واحد دیگر رد شود. اعطای دانلود برای ردیف‌ها به همان منبع و دامنهٔ مجاز محدود بماند.
+5. هنگام ثبت نهایی، **کل ارسال** یک تصمیم تأیید داشته باشد. مسئول بتواند در بازگشاییِ برای اصلاح، ردیف مشکل‌دار را با شناسه‌اش مشخص کند. نسخهٔ قبلی شامل سربرگ، اقلام، ترتیب و ارجاع رسانه ثابت بماند. اصلاح و بازثبت، ابطال و رفع ابطال مطابق سیاست ۵۳F برای همهٔ اقلام اثر کنند.
+
+### گزارش، ترتیب اجرا و معیار پایان
+
+در گزارش CBM «تعداد ارسال خرابی»، «تعداد مشکلات» و «تعداد اندازه‌گیری معتبر» سه شمارندهٔ جدا باشند. در ۵۳C هویت رخداد شامل ارسال، گروه، UUID ردیف و فیلد اندازه‌گیری باشد. دو خوانش یک پارامتر در دو ردیف دو رخدادند. جابه‌جایی ردیف مقدار جدیدی تولید نکند. اصلاح یا حذف یک قلم فقط واقعیت‌های جاری همان قلم را بازسازی کند. تأیید الزامی شرط احتساب فرم قطعی است. زمان مشاهدهٔ ردیف و حدود مؤثر همان زمان مبنای ۵۳D بمانند. در Excel، یک شیت برای سربرگ‌ها و یک شیت برای اقلام با شمارهٔ پیگیری مشترک پیشنهاد می‌شود. فیلتر زمانی، واحد، وضعیت، منبع و سطح دسترسی در هر دو اعمال شود.
+
+| گام | معیار پذیرش پیش از تحویل |
+|---|---|
+| ۱. قرارداد فرم‌ساز، نسخه و مجوز | فرم ساده، زیرفرم تک‌نمونه و گروه تکرارشونده منتشر شوند. انتشار نسخهٔ جدید، فرم باز قدیمی را تغییر ندهد. نسخهٔ کلاینت فاقد پشتیبانی اقلام نتواند فرمی را با حذف بی‌صدای ردیف‌ها ذخیره یا نهایی کند. |
+| ۲. سرور و پنل وب | دو مشکل هم‌نوع روی یک تجهیز، دو UUID داشته باشند. جابه‌جایی، ارجاع‌های عکس و خطا را حفظ کند. حد ردیف، الزام شرطی و مالکیت فایل با درخواست مستقیم هم کنترل شوند. شکست اعتبارسنجی یک ردیف هیچ ثبت نهایی جزئی ایجاد نکند. |
+| ۳. PWA و APK | در حالت پرواز دو ردیف با عکس ثبت شوند، برنامه بسته و باز شود، ترتیب عوض شود و پاسخ اولین ارسال شبکه گم شود. پس از تکرار دقیقاً یک فرم، دو ردیف و هر عکس یک‌بار روی سرور موجود باشد. ردیف حذف‌شده حین آپلود و تعویض کاربر وسط بازیابی جداگانه آزموده شوند. |
+| ۴. تأیید، گزارش و پایلوت | برای سناریوی M-12، پس از رسیدن به وضعیت قطعی، وب، تبلت، نمودار و Excel روی «یک فرم، دو مشکل، یک مقدار عددی» توافق کنند. لغو تأیید، بازگشایی، اصلاح و ثبت مجدد هیچ خوانش تکراری نسازند. تعداد زیاد ردیف/عکس، زمان بازشدن و مصرف حافظه روی تبلت پایلوت اندازه‌گیری شوند. |
+
+**ترتیب مشترک تحویل ۵۳B تا G.** ابتدا شناسایی تجهیز/پارامتر، مرز واحدها و مبنای زمان را با مالک داده قطعی کنید. سپس قرارداد نسخه‌دار سیاست‌های ۵۳F و گروه‌های ۵۳G را روی سرور و پنل عرضه کنید. مسیرهای مجاز ثبت، تأیید و جست‌وجو باید پیش از انتشار فرم محدود آماده باشند. در گام بعد کلاینت سازگار، ذخیره و بازیابی آفلاین و فرهنگ تجهیزات ۵۳B را برای یک واحد فعال کنید. پیش از آغاز پایلوت شواهد تاریخی حدود و تغییر نصب را جمع‌آوری کنید. بعد از تطبیق رخدادها با فرم مبدأ، گزارش و Excel بخش‌های ۵۳C و ۵۳D را فعال کنید. انتشار تعریف فرم برای هر واحد آخرین گام است. خاموش‌کردن قابلیت برای ثبت‌های تازه باید امکان تحویل و رسیدگی به کارهای نسخه‌های قبلی را حفظ کند.
+
+<a id="cbm-technical"></a>
+
+## H. جزئیات فنی پیشنهادی برای پیاده‌سازی ۵۳F و ۵۳G
+
+این بخش یک قرارداد پیشنهادی برای تیم بک‌اند و PWA است. نام جداول و مسیرهای زیر در API فعلی تعهدی ایجاد نمی‌کند. هر گام با تست قابل تحویل است.
+
+### ۱. تعریف، انتشار و سازگاری داده
+
+- در migration بعدی آزاد، برای تعریف فرم `capture_policy` و `review_policy` و برای فیلد سیاست اتصال اضافه شود. مقادیر اولیه برای دادهٔ موجود معادل «ثبت آفلاین مجاز / بررسی اختیاری قدیمی» باشند. CHECK مقادیر مجاز را محدود کند. فرم تازه در فرم‌ساز با «بدون نیاز به تأیید» آغاز شود.
+- تعریف گروه با مالک فرم، کلید ثابت، ترتیب، حداقل/حداکثر و سیاست اتصال ذخیره شود. برای فرزندها شناسهٔ پایدار و قید یکتایی کلید در همان گروه بگذارید. `FormSchemaService.publish` و `publishAll` یک مدل نسخه‌دار شامل تنظیمات سربرگ، گروه‌های مرتب و فرزندان بسازند. انتشار دوباره با محتوای یکسان از نسخهٔ قبلی استفاده کند. وابستگی والد/فرزند و دسترسی به منبع مرجع پیش از انتشار بررسی شود.
+- روی ارسال، شناسهٔ نسخه و سیاست تأیید مؤثر در اولین ذخیره ثابت شوند. در مدل پیشنهادی اقلام، کلید اصلی منطقی `(submission_id, group_key, item_uuid)`، ترتیب و پاسخ‌های JSONB ذخیره شوند. شاخص مرور اقلام روی `(submission_id, group_key, sort_order, item_uuid)` باشد. رسانهٔ فرزند از FK مرکب به همان ردیف استفاده کند. ردیف حذف‌شده تا زمانی که تاریخچه یا فایل به آن ارجاع دارد با نشان حذف نگهداری شود. سربرگ و پیوست‌های قدیمی با هویت فعلی خوانده شوند.
+- ابتدا ستون‌ها/قراردادهای افزایشی، سپس خواندن هر دو قالب و در آخر قابلیت انتشار فرم محدود فعال شوند. نسخهٔ قدیمی فقط نسخه‌های قابل نمایش را در کاتالوگ ببیند. کنترل قابلیت در endpoint نوشتن هم تکرار شود. بازگشت نسخهٔ UI نباید ارسال‌های صف یا ساختار جدید IndexedDB را بازنشانی کند.
+
+### ۲. قرارداد API و تراکنش نوشتن
+
+| عمل پیشنهادی | ورودی و پاسخ | قاعدهٔ سرویس |
+|---|---|---|
+| دریافت کاتالوگ | نسخهٔ فرم، قابلیت لازم، سیاست فرم/فیلد/گروه و روش دسترسی به مرجع | `FormCatalogService` و `LookupGrantService` از یک محاسبهٔ دامنه استفاده کنند. پاسخ تاریخچه نمای آفلاینِ پالایش‌شده داشته باشد. |
+| جست‌وجوی فیلد آنلاین | فرم یا ارسال، گروه و UUID ردیف در صورت وجود، کلید فیلد، نسخه، واحد ثبت، عبارت، والدها و cursor | سرور نام فهرست و ستون‌ها را تعیین کند. محدودیت ردیف و والد در SQL پیش از LIMIT اعمال شود. cursor با بافت متفاوت پذیرفته نشود. نتیجهٔ جست‌وجو در لاگ و کش ثبت نشود. |
+| تغییر مستقیم فیلد محدود | پیش‌نویس سرور، مسیر فیلد، مقدار یا clear صریح، نسخهٔ پایه و شناسهٔ عملیات | پس از احراز دسترسی و اعتبار مرجع، مقدار روی سرور ثبت شود. رسید فقط هویت عملیات، نسخهٔ جدید و نشانگر ثبت مقدار را برای ماندگاری محلی برگرداند. |
+| ذخیرهٔ اقلام و سربرگ | تغییرات مجزا با عملیات ایجاد/ویرایش/حذف/ترتیب، UUID پایدار هر قلم و نسخهٔ پایهٔ والد | یک تراکنش برای سربرگ، اقلام و رسید. پس از قفل والد، هیچ تغییر متعارض یا خارج از نسخهٔ فرم پذیرفته نشود. حذف فقط با عملیات صریح. |
+| ثبت نهایی و بررسی | مسیرهای فعلی draft/submit و review با تشخیص نسخه، شناسهٔ تکرار و نسخهٔ پایه | بررسی دادهٔ ترکیبی پایگاه و درخواست، مالکیت همهٔ رسانه‌ها و تمام ردیف‌ها قبل از تغییر وضعیت. تغییر وضعیت، سابقه و درخواست بازسازی گزارش در همان تراکنش ثبت شوند. |
+
+نمونهٔ بدنهٔ پیشنهادی برای ذخیرهٔ بخش آفلاین یک پیش‌نویس:
+
+```json
+{
+  "schemaVersionId": 81,
+  "expectedUpdatedAt": 1795000000000,
+  "clientActionId": "659b9581-a845-4f61-90bb-4ba76d32e378",
+  "itemChanges": [{
+    "op": "create",
+    "groupKey": "problems",
+    "itemId": "df11b963-e726-47d6-ae26-48df064a6a58",
+    "position": 0,
+    "answers": {"symptom": "oil_leak", "description": "نشتی کنار آب‌بند"}
+  }]
+}
+```
+
+در `FormSubmissionService` بعد از شناسایی کاربر و مالک ارسال، رسید قبلی همان عملیات و محتوای آن بررسی شود. تکرار معتبر پس از گم‌شدن پاسخ حتی با نسخهٔ پایهٔ قدیمی همان نتیجه را بگیرد. استفادهٔ مجدد از شناسه برای محتوای متفاوت تعارض است. سپس قفل والد، کنترل نسخه، واحد و حق جاری، مجاز بودن مسیر و نوع فیلد، اعتبار شرط/مرجع، تعداد اقلام و رسانه‌ها بررسی شوند. خطای اعتبارسنجی با مسیر `groupKey/itemId/fieldKey`، کد ماشین‌خوان و پیام فارسی برگردد. تعارض نسخه، لغو دسترسی و قطع ارتباط در UI اقدامات متفاوت دارند. هر handler جدید باید authority موجود مناسب یا مجوز جدید با grant صریح داشته باشد.
+
+### ۳. جزئیات PWA، وب و تحویل
+
+- در PWA مدل wire و مدل محلی را جدا تغییر دهید. `formCatalogSync` نسخه و قابلیت را بررسی کند. `FormFillPage` ردیف‌ها را با UUID به‌عنوان React key رندر کند و خطا را به همان ردیف ببرد. در `LookupFieldInput` مسیر cache یا جست‌وجوی زنده از policy انتخاب شود. کلید درخواست شامل نشست، واحد، فرم/نسخه، ردیف و والد باشد. درخواست قبلی با تغییر هرکدام لغو شود و پاسخ دیررس دوباره بررسی شود.
+- `formSubmissions`، پیش‌نویس محلی و آرشیو فقط قسمت مجاز آفلاین را serialize کنند. سیاست باید پیش از نوشتن blob یا پاسخ به Dexie اعمال شود. `formDraftSync` ابتدا مالک ردیف روی سرور را ایجاد کند، `attachmentSync` فایل را به همان مالک وصل کند و `formSubmitSync` پس از رسیدن تمام پیش‌نیازها همان اقدام نهایی را تکرار کند. حذف یا تغییر حساب وسط وعدهٔ ناهمگام، نوشتن تحت نشست قبلی را قطع کند. نشانگر وضعیت فیلد آنلاین هرگز جای مقدار در payload ننشیند.
+- در وب، fragment سربرگ/ردیف و خطاهای همان مسیر به سرویس مشترک متصل شوند. برای گروه پرحجم فقط ردیف بازشده ویرایشگر کامل بسازد. اسکریپت، آیکون، فونت و تقویم از فایل‌های محلی بارگیری شوند. جست‌وجوی آنلاین با دسترسی به سرور سایت کار کند. در قطع سرور، پیش‌نویس مجاز PWA از صفحهٔ فقط‌سروری پنل قابل تشخیص باشد.
+- در ۵۳C، کلید یکتای مشاهده، منبع، ارسال، UUID قلم و شناسهٔ فیلد را پوشش دهد. کارگر projection پس از commit از صف پایدار بخواند، نسخهٔ منبع را بررسی کند و وضعیت/مجوز/تأیید را دوباره بسنجد. لغو تأیید یا اصلاح یک قلم باید همان نقاط قبلی را حذف یا جایگزین کند. زمان مشاهدهٔ ثبت‌شده و زمان تأیید در خروجی جدا باشند.
+
+### ۴. ترتیب PR و معیار فنی پذیرش
+
+1. **قرارداد و migration.** تست PostgreSQL روی فرم قدیمی، انتشار دوباره، تغییر فقط policy، کلید تکراری و FK فایل به ردیف متعلق به ارسال دیگر. نسخه‌های قدیمی بدون تغییر معنی خوانده شوند.
+2. **سرور ثبت و مرجع.** تست HTTP وب و موبایل برای واحد مجاور، VIEW بدون FILL، والد تغییرکرده، retry بعد از commit، حذف همزمان با آپلود و دو تصمیم همزمان مسئول. بازرسی پاسخ کاتالوگ، دانلود صفحه و سابقه ثابت کند مرجع فقط آنلاین هیچ صفحهٔ آفلاین ایجاد نمی‌کند.
+3. **کلاینت و پایلوت.** تست Dexie برای restart بین ایجاد ردیف و بارگذاری عکس، صف تکراری و آرشیو؛ تست مرورگر و APK با اینترنت عمومی مسدود، سپس شبکهٔ سایت قطع و وصل شود. نمونهٔ M-12 در بخش G و یک کلاینت قدیمی اجرا شوند. تعداد درخواست، حجم HTML/بسته، مصرف محلی، تأخیر جست‌وجو و زمان باز شدن فرم پیش و پس از تغییر با دادهٔ پایلوت مقایسه شوند.
+4. **گزارش و انتشار.** هم‌سنجی شمارنده‌ها و Excel با همان اسناد مبدأ قبل و بعد از تأیید، ابطال و بازگشایی. ابتدا قابلیت را در یک واحد فعال کنید و سپس انتشار عمومی را پس از بررسی صف، تعارض‌ها و زمان بازسازی انجام دهید.
