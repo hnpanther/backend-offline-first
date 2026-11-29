@@ -11,7 +11,7 @@
 
 Sections come in two kinds, and the difference matters when you read one:
 
-**2026-11-25 · CBM implementation plan (proposed).** [Template parameter selection](#cbm-selection),
+**CBM status.** [Template parameter selection (53A)](#cbm-selection) shipped in V38. Planned work includes
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), and [technical delivery details](#cbm-technical).
 
@@ -7274,7 +7274,7 @@ nothing to poll.
 
 # 53. CBM rounds, equipment observations offline, and historical parameter reports
 
-**Proposed 2026-11-25.** Design for the backend and the sibling `offline-first-pwa`. Names of new
+**Implementation status.** Section A shipped in V38 across the backend and PWA. Sections B–H describe proposed follow-up work. Names of new
 tables and wire fields below are proposed. The first release should support one motor on a daily
 operations round (voltage, current, temperature), on a weekly maintenance round (vibration),
 and in a passer-by's offline defect report (select vibration and attach a photo). Each event
@@ -7370,6 +7370,10 @@ and assignment continue to live on the template/round.
 <a id="cbm-offline"></a>
 
 ## B. Scan equipment and choose affected parameters without a round
+
+**تصمیم باز پیش از پیاده‌سازی ۵۳B.** دانلود پارامترهای مجازِ تجهیزات محدودهٔ کاربر برای اپراتوری که یک شیفت را بدون ارتباط در محدوده‌ای مشخص کار می‌کند، گزینهٔ مناسبی است. اپراتور هنگام اسکن می‌تواند همان‌جا پارامتر درست را انتخاب کند. برای کاربر سیار با هزاران تجهیز یا در سایتی که لغو دسترسی باید فوری اثر کند، حجم دانلود، تازگی فهرست و مدت اعتبار دسترسی آفلاین می‌تواند این انتخاب را نامناسب کند. در هر گزینه، سرور باید حق ثبت در فرم و دسترسی به تجهیز و پارامتر را کنترل کند.
+
+**پیش از شروع توسعه از توسعه‌دهنده بپرسید و پاسخ را در همین بخش ثبت کنید.** «با توجه به تعداد تجهیزات و پارامترهای هر کاربر، حافظهٔ تبلت، طول قطعی معمول و حداکثر تأخیر قابل قبول برای لغو دسترسی، کدام روش را برای پایلوت تأیید می‌کنید؟ دانلود کل محدودهٔ مجاز، دانلود فقط ناحیهٔ مأموریت با جست‌وجوی آنلاین برای سایر نواحی مجاز، یا جست‌وجوی آنلاین با امکان ثبت شرح و عکس آفلاین و تعیین پارامتر پس از اتصال؟» طراحی فهرست آفلاین در ادامه پیشنهادِ قابل ارزیابی است. پیاده‌سازی آن منوط به ثبت انتخاب توسعه‌دهنده است.
 
 **User journey.** Open «اعلام خرابی», scan the NFC, confirm equipment name, code and position,
 select one or more affected parameters, optionally record a symptom, note and photo, then save
@@ -7492,6 +7496,14 @@ validated. A casual observation must never credit completion of a scheduled visi
 **Measurement source in reports.** Include a confirmed numeric measurement entered against an asset/parameter in a defect filing eligible under its frozen review policy (§53F), keyed by its stable item id for a repeated measurement (§53G), alongside eligible log-sheet measurements for that same binding, point and unit. Return a source kind and an authorized source reference per observation. Give form readings their own color and marker (for example, purple diamonds versus blue circles for log sheets), a visible legend, accessible text and a source label in the tooltip. Keep source styling independent of warning/danger colors. Show coincident observations individually. Offer all eligible sources, log sheets only or forms only; use the same filter for totals, weekly/monthly averages and XLSX. In mixed aggregates show counts by source and identify the aggregate as mixed. Tables and Excel include an explicit source column on raw rows so provenance survives printing, filtering and copying. Reuse the historical bands in section D.
 
 Acceptance example: a log sheet records 5 mm/s and an operator measures 7 mm/s in a defect form at the same motor, point and direction in the same week. An authorized all-source report shows two distinct markers, mean 6 and one reading from each source. Log-sheet-only shows 5. A second complaint selecting vibration without a value adds no point. Voiding the measured form removes its point and its contribution to the average. A reader without access to that filing sees neither the point nor its contribution to totals or exports.
+
+<a id="cbm-chart-options"></a>
+
+**طراحی پیشنهادی نمودار توسط کاربر.** کاربر از صفحهٔ تجهیز، بازهٔ زمانی و یک یا چند پارامتر را انتخاب می‌کند. برای هر پارامتر، منابع قابل انتخاب عبارت‌اند از لاگ‌شیت‌ها (همهٔ قالب‌های مجاز، چند قالب مشخص، یا لاگ‌شیت سفارشی بدون قالب) و یک یا چند فرم عملیاتی مشخص. فقط منابعی پیشنهاد شوند که کاربر حق دیدنشان را دارد و فیلد اندازه‌گیری آن‌ها به آن پارامتر نگاشت شده است. برای هر پارامتر بتوان منابع را کنار هم دید یا قرائت‌های قابل مقایسهٔ آن‌ها را در یک سری ترکیب کرد. دما و ارتعاش سری‌های مستقل با واحد مشخص داشته باشند.
+
+- **نمایش و محاسبه.** کاربر نمایش نقطه‌ای، خطی یا ستونی و محاسبهٔ مقدار خام، میانگین، کمینه یا بیشینه را انتخاب کند. برای محاسبه، بازهٔ گروه‌بندی روزانه، هفتگی، ماهانه یا کل بازه مشخص باشد. مبنای گروه‌بندی، زمان مشاهده در تقویم و منطقهٔ زمانی گزارش است. میانگین از مجموع مقادیر عددی معتبر تقسیم بر تعداد همان قرائت‌ها به‌دست آید. کنار هر نقطه تعداد نمونه و سهم هر منبع دیده شود. بازهٔ بدون قرائت خالی بماند.
+- **اجرای درخواست.** تعریف نمودار شامل شناسهٔ تجهیز، شناسهٔ پایدار پارامتر هر سری، انتخاب صریح منابع، بازه، روش تجمیع و نوع نمایش باشد. سرور انتخاب‌ها را اعتبارسنجی کند و پیش از تجمیع، دسترسی جاری به تجهیز و سند مبدأ، سیاست تأیید، ابطال و سازگاری واحد و نقطهٔ اندازه‌گیری را اعمال کند. گزارش ذخیره‌شدهٔ شخصی فقط این تنظیمات را نگه دارد؛ هنگام بازکردن مجدد، گزینه‌های خارج‌شده از دسترسی مشخص شوند و دامنه به «همهٔ منابع» گسترش نیابد. نمودار و Excel از همان نتیجه استفاده کنند.
+- **آزمون پذیرش.** برای ارتعاش افقی موتور M-12 در یک هفته، قالب «بازدید هفتگی» دو قرائت ۴ و ۶ و فرم «اندازه‌گیری ارتعاش» یک قرائت ۸ mm/s دارد. انتخاب این دو منبع و «میانگین هفتگی ترکیبی» باید عدد ۶ با سه نمونه بدهد. نمایش جداگانه باید ۵ برای لاگ‌شیت و ۸ برای فرم بدهد. قرائت ۱۰ از یک فرم انتخاب‌نشده و ردیف خرابیِ فاقد مقدار عددی وارد هیچ‌یک نشوند. پس از لغو دسترسی به فرم ارتعاش، بازکردن نمای ذخیره‌شده و خروجی Excel فقط دو نمونهٔ مجاز و میانگین ۵ را نشان دهند.
 
 **Report catalogue and Excel acceptance.** Offer a filtered XLSX export on every report in this plan, including raw asset/parameter history, the chart's underlying points and band intervals, weekly/monthly summaries, problem equipment, alarms and defect observations. From each asset and each of its parameters allow exporting the selected date range directly. Preserve screen filters, units, time basis, timezone, access scope and the same consistent data cutoff. Export the entire filtered result across pages. Stream bounded batches; for large results use a scoped background export, split sheets at Excel limits and recheck download access. Keep numeric cells numeric and free-text evidence literal.
 
@@ -7718,6 +7730,8 @@ in all new screens. On delivery update [schema](schema.md), [hierarchy](hierarch
 
 ### تعریف و تجربهٔ ثبت
 
+**نمونهٔ HSE.** در فرم «گزارش تخلف HSE»، سربرگ یک رویداد را با زمان، محل و شرح «چه اتفاقی افتاد؟» ثبت می‌کند. فرم‌ساز گروه «تخلف‌های مشاهده‌شده» را با حداقل یک ردیف تعریف می‌کند. هر ردیف نوع تخلف، توضیح و فیلد عکس خودش را دارد. اگر سازنده برای هر تخلف دقیقاً یک عکس بخواهد، تا پیش از ثبت نهایی هر ردیف باید یک عکس داشته باشد. مثلاً «استفاده نکردن از عینک» و «مسدود بودن مسیر خروج» دو ردیف یک گزارش‌اند. عکس ردیف اول الزام ردیف دوم را برآورده نمی‌کند. پیش‌نویس می‌تواند ناقص بماند و خطای ثبت نهایی باید ردیف فاقد عکس را مشخص کند. گزارش‌گیری برای این مثال یک رویداد و دو تخلف می‌شمارد.
+
 - فرم‌ساز بتواند صفر یا چند گروه نام‌دار بسازد. هر گروه کلید ثابت، عنوان مفرد/جمع، ترتیب، حداقل و حداکثر ردیف و تعریف مستقل فیلدهای فرزند داشته باشد. گروه با بازهٔ صفر تا یک یا یک تا یک، زیرفرم تک‌نمونه است. برای پایلوت، گروه در گروه و گردش تأیید جدا برای هر ردیف خارج از محدوده‌اند. فرم‌های ساده همان فرم فعلی باقی بمانند.
 - در فرم خرابی یک تجهیز برای کل ارسال انتخاب شود. ردیف‌ها بتوانند نوع مشکل، شرح، پارامترهای درگیر، زمان مشاهده، شدت گزارش‌شده، عکس و در صورت نیاز یک اندازه‌گیری نوع‌دار داشته باشند. «لرزش حس شد» به‌تنهایی اندازه‌گیری عددی نیست. تغییر تجهیز، اعتبار ارجاعات وابستهٔ **تمام ردیف‌ها** را برای تجهیز جدید دوباره بررسی کند. شرح و عکس برای بازبینی حفظ شوند و انتساب به تجهیز جدید تا تأیید اپراتور معلق بماند.
 - در وب و تبلت، در حالت بسته خلاصه‌ای مانند «۲ · لرزش غیرعادی · ۷ mm/s» دیده شود. افزودن، ویرایش، جابه‌جایی و حذف ردیف با نمایش تعداد و وضعیت ناقص هر ردیف ممکن باشد. حذف ردیف دارای داده یا عکس امکان بازگشت تا ذخیره داشته باشد. در پیش‌نویس، ردیف ناقص مجاز است. در ثبت نهایی، حداقل/حداکثر و فیلدهای اجباری هر ردیف کنترل شوند و لمس خطا همان ردیف و فیلد را باز کند. سقف اندازهٔ payload، تعداد ردیف و حجم رسانه روی سرور نیز اعمال شود. سقف پایلوت با داده و تبلت واقعی تعیین شود.
@@ -7759,6 +7773,26 @@ in all new screens. On delivery update [schema](schema.md), [hierarchy](hierarch
 این بخش یک قرارداد پیشنهادی برای تیم بک‌اند و PWA است. نام جداول و مسیرهای زیر در API فعلی تعهدی ایجاد نمی‌کند. هر گام با تست قابل تحویل است.
 
 ### ۱. تعریف، انتشار و سازگاری داده
+
+<a id="cbm-form-versioning"></a>
+
+#### نسخهٔ فرم از انتشار تا تحویل آفلاین
+
+**رفتار موجود از V34.** نسخهٔ فرم تعریف منتشرشدهٔ سؤال‌هاست. برای دو ارسال مختلف از یک فرم می‌توان تعریف یکسان داشت و پاسخ‌های متفاوت ثبت کرد. `FormSchemaService` تعریف فیلدها را برای همان فرم نگه می‌دارد. اگر تعریف با آخرین نسخه برابر باشد، انتشار عادی همان شناسه را برمی‌گرداند. پیش‌نویس تبلت تعریف زمان شروع را حفظ می‌کند. در اولین تحویل، سرور نسخه را در همان فرم پیدا می‌کند و تعریف معتبر خودش را روی ارسال ذخیره می‌کند. ذخیره‌ها و ثبت نهایی بعدی از تعریف ثابت همان ارسال استفاده می‌کنند. [قرارداد فعلی و بازیابی پیش‌نویس قدیمی](forms.md#offline-form-recovery-f-02-and-f-05)
+
+| داده | به کدام پرسش پاسخ می‌دهد؟ | کاربرد در وب و PWA |
+|---|---|---|
+| `schemaVersionId` | اپراتور کدام تعریفِ این فرم را پر کرده است؟ | تغییر تعریف برای کار تازه، سؤال‌ها یا واحد اندازه‌گیری پیش‌نویس قبلی را عوض نمی‌کند. شماره‌های ۳ و ۴ در مثال پایین صرفاً برای خوانایی‌اند؛ کلاینت شناسهٔ صادرشدهٔ سرور را نگه می‌دارد. |
+| `expectedUpdatedAt` | هنگام ویرایش، آخرین وضعیت تأییدشدهٔ این **ارسال** چه بود؟ | از V36–V37 وب و تبلت نسخهٔ پایه را می‌فرستند. اگر دو نفر همان پیش‌نویس را با تعریف فرم یکسان تغییر دهند، قفل و کنترل نسخه از بازنویسی بی‌خبر جلوگیری می‌کند. تبلت پاسخ‌های محلی را برای مقایسه حفظ می‌کند. |
+| شناسهٔ عملیات و رسید ثبت | آیا سرور همین درخواست را پیش‌تر پذیرفته است؟ | اگر ثبت انجام شد و پاسخ در شبکه گم شد، تکرار همان اقدام در چرخهٔ ثبت جاری باید همان رسید را بازیابی کند. بازگشایی، چرخهٔ تازه‌ای برای اصلاح و ثبت ایجاد می‌کند. [قرارداد تعارض و رسید](forms.md#concurrent-edits-and-incremental-form-history-v36v37) |
+
+**مثال پذیرش.** اپراتور صبح «اعلام خرابی» نسخهٔ ۳ را روی تبلت باز می‌کند، شرح نشتی را می‌نویسد و پیش‌نویس را آفلاین نگه می‌دارد. ظهر مدیر نسخهٔ ۴ را با فیلد اجباری «علت توقف» منتشر می‌کند. عصر، حتی اگر تبلت ابتدا کاتالوگ تازه را بگیرد و سپس صف را بفرستد، پیش‌نویس صبح باید با تعریف ۳ تحویل شود. برای ارسال تازه‌ای که با نسخهٔ ۴ آغاز شده، سرور علت توقف را الزامی می‌داند. نمایش جزئیات، چاپ و بازگشایی پروندهٔ صبح نیز باید عنوان‌ها، واحدها و قواعد نسخهٔ خودش را نشان دهند.
+
+**گسترش پیشنهادی در ۵۳F و ۵۳G.** محتوای نسخهٔ منتشرشده علاوه بر فیلدها، سیاست اتصال فرم و هر فیلد، سیاست تأیید و تعریف گروه‌های تکرارشونده را دربر بگیرد. تعریف هر گروه شامل کلید ثابت، ترتیب، حداقل و حداکثر تعداد اقلام، سیاست اتصال و فیلدهای فرزند باشد. تغییر فقط یکی از این موارد هم نسخهٔ جدید می‌سازد. برای نمونه، تغییر سقف مشکلات از پنج به سه یا تغییر سیاست فرم به «نیازمند تأیید» نباید یک پیش‌نویس چهارقلمی قبلی را نامعتبر کند یا یک ارسال قطعی قبلی را وارد صف تأیید کند. UUID و پاسخ هر ردیف متعلق به ارسال است؛ فرم‌ساز فقط ساختار ردیف‌ها را منتشر می‌کند.
+
+**کنترل دسترسی هنگام تحویل.** نسخهٔ محفوظ می‌گوید چه فیلدی وجود داشت و چه مقداری معتبر بود. سرور در هر جست‌وجوی زنده، ذخیره، ثبت نهایی یا تأیید، حق جاری همان عمل، واحد، تجهیز و مرجع را نیز بررسی کند. اگر کاربر پس از ثبت آفلاین دسترسی به واحد را از دست داده باشد، داشتن نسخهٔ معتبر مجوز تحویل نیست. کلاینت علت رد را نمایش دهد و پیش‌نویس را طبق سیاست نگهداری برای صاحبش نگه دارد. برای مرجعی که افشای آن باید فوراً متوقف شود، لغو مجوز و پاک‌سازی پوشش آفلاین مسیر مستقل ۵۳F را دارند.
+
+**پیش‌نویس قدیمی و آزمون ارتقا.** برای پیش‌نویس پیش از شناسهٔ نسخه، تطبیق کامل `legacyFields` با تعریف معتبر همان فرم حفظ شود. با اضافه‌شدن سیاست‌ها، دو نسخه می‌توانند فیلدهای یکسان و سیاست تأیید یا اتصال متفاوت داشته باشند. برای اولین تحویل قدیمی، تطبیق فیلدها فقط در قالب سازگاری قدیمی و با سیاست قابل اثبات پذیرفته شود. در حالت مبهم، پاسخ‌ها برای بازبینی حفظ شوند و سرور علت رد را برگرداند. در تست انتشار، همین ابهام، شناسهٔ متعلق به فرم دیگر، تعارض وب و تبلت روی یک نسخه، لغو دسترسی و گم‌شدن رسید را جداگانه بسنجید.
 
 - در migration بعدی آزاد، برای تعریف فرم `capture_policy` و `review_policy` و برای فیلد سیاست اتصال اضافه شود. مقادیر اولیه برای دادهٔ موجود معادل «ثبت آفلاین مجاز / بررسی اختیاری قدیمی» باشند. CHECK مقادیر مجاز را محدود کند. فرم تازه در فرم‌ساز با «بدون نیاز به تأیید» آغاز شود.
 - تعریف گروه با مالک فرم، کلید ثابت، ترتیب، حداقل/حداکثر و سیاست اتصال ذخیره شود. برای فرزندها شناسهٔ پایدار و قید یکتایی کلید در همان گروه بگذارید. `FormSchemaService.publish` و `publishAll` یک مدل نسخه‌دار شامل تنظیمات سربرگ، گروه‌های مرتب و فرزندان بسازند. انتشار دوباره با محتوای یکسان از نسخهٔ قبلی استفاده کند. وابستگی والد/فرزند و دسترسی به منبع مرجع پیش از انتشار بررسی شود.
