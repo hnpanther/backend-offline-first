@@ -1,10 +1,10 @@
-# راهنمای SQL مدیر پایگاه داده
+# PostgreSQL administrator queries
 
-نمونه‌ها برای PostgreSQL 16، کلاینت `psql` و schema تا V38 هستند. جدول‌ها، زمان‌ها و تعریف ثابت فرم در [schema.md](schema.md) و مبنای ساعت گزارش در [reports.md](reports.md) مستند شده‌اند. SQL مستقیم محدودهٔ واحد و نقش برنامه را اعمال نمی‌کند. گزارش را با حساب فقط‌خواندنی و برای واحدهای مجاز بگیرید. خروجی CSV ممکن است حاوی اطلاعات کارکنان باشد.
+These examples use PostgreSQL 16, `psql` and the schema through V38. See [schema.md](schema.md) for tables, timestamps and frozen form definitions and [reports.md](reports.md) for report clocks. Direct SQL bypasses application role and unit scoping. Use a read-only reporting account, restrict results to authorized units and protect CSVs containing personnel data.
 
-## انتخاب ورودی‌ها
+## Set the inputs
 
-در نشست psql مقادیر نمونه را جایگزین کنید. ساعت‌ها epoch میلی‌ثانیه‌اند. محدودهٔ زیر سه ماه تقویمی اخیر تا لحظهٔ تهیهٔ گزارش است. برای گزارش واحد، شرط `s.operational_unit_id = ...` را در پرس‌وجوی پایه اعمال کنید.
+Replace the sample values in the psql session. Timestamps use epoch milliseconds. The interval covers the last three calendar months up to report time. For a unit report apply `s.operational_unit_id = ...` in the base query.
 
 ```sql
 \set ON_ERROR_STOP on
@@ -14,7 +14,7 @@
 SET TIME ZONE 'Asia/Tehran';
 ```
 
-## ۱. فهرست تجهیزات و کلیدهایی که واقعاً برای تجهیز صادر شده‌اند
+## 1. List assets and parameter keys actually issued for an asset
 
 ```sql
 SELECT a.id, a.asset_code, a.asset_name, a.class_id, a.active, a.field_source
@@ -30,11 +30,11 @@ WHERE e.asset_id = :'asset_id'::bigint AND s.entry_schema->>'version' = '1'
 ORDER BY field_key, unit, binding_id;
 ```
 
-فهرست دوم تعریف زمان صدور را حتی برای پارامتر بی‌پاسخ نشان می‌دهد. سوابق قدیمی بدون دیکشنری V38 را در گزارش خام پایین می‌بینید. معرفی پارامترهای فعال کلاس به‌تنهایی استثناهای تجهیز و انتخاب قالب را پوشش نمی‌دهد.
+The second query lists the issued definition even for unanswered parameters. The raw report below includes older records without a V38 dictionary. Current class parameters alone omit equipment exceptions and template selections.
 
-## ۲. ریز قرائت، میانگین سه‌ماهه و خروجی CSV
+## 2. Raw readings, three-month mean and CSV export
 
-نما در همان نشست psql و فقط برای تجهیز و کلید انتخابی است. مبنای زمانی مطابق نمودار فعلی، زمان تکمیل برگه و در نبود آن زمان ثبت نهایی است. هر ردیف پاسخ جاری یک تجهیز روی یک برگه است. گزارش‌های باطل و پیش‌نویس وارد محاسبه نمی‌شوند.
+The session view selects one asset and field key. It follows the current chart clock, using completion time with final submission time as fallback. Each row is the current answer for one asset entry on one sheet. Exclude voided sheets and drafts from the calculation.
 
 ```sql
 CREATE OR REPLACE TEMP VIEW admin_asset_readings AS
@@ -65,13 +65,13 @@ WHERE binding_id IS NOT NULL AND lower(data_type)='number' AND number_value IS N
 GROUP BY binding_id, unit ORDER BY binding_id, unit;
 ```
 
-میانگین، متوسط حسابی نمونه‌هاست. صفر در شمارش می‌آید. مقدار خالی، غیرعددی یا فاقد هویت قابل مقایسه در ریزخروجی قابل بررسی است. برای ترکیب دادهٔ قدیمی، ابتدا کلید، واحد و نقطهٔ اندازه‌گیری را با snapshot و override همان برگه تطبیق دهید. تغییر واحد یا ایجاد مجدد پارامتر می‌تواند برای یک کلید چند گروه بسازد. در psql برای نوشتن فایل روی رایانهٔ مدیر اجرا کنید:
+The mean is the arithmetic mean of comparable samples, including zero. Inspect blank, nonnumeric or unidentified values in the detail output. Before combining legacy readings, verify the key, unit and measurement point against the snapshot and overrides for that sheet. A changed unit or recreated parameter can produce several groups for one key. Export the file on the administrator's workstation through psql.
 
 ```psql
 \copy (SELECT * FROM admin_asset_readings ORDER BY reading_time, entry_id) TO 'asset-readings.csv' WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')
 ```
 
-## ۳. چه کسی برگه را تکمیل کرد و چه کسی مقدار تجهیز را وارد کرد؟
+## 3. Identify who completed the sheet and who recorded an asset entry
 
 ```sql
 SELECT s.id, s.template_name, s.status, s.completed_at, s.submitted_at
@@ -91,11 +91,11 @@ FROM log_sheet_entry_revisions WHERE recorded_by_user_id=:'user_id'::bigint
 ORDER BY recorded_at DESC NULLS LAST, id;
 ```
 
-پرس‌وجوی دوم آخرین نقشهٔ پاسخ منتسب به ثبت‌کنندهٔ **ردیف تجهیز** را می‌دهد. انتساب جداگانهٔ هر کلید به آخرین ویرایش‌کننده از این ستون قابل استنتاج نیست. پرس‌وجوی سوم نسخه‌های جایگزین‌شده را می‌دهد. پرسش‌های سطح برگه در `log_sheets.sheet_form_data` با `sheet_form_filled_by_user_id` نگهداری می‌شوند.
+The second query returns the latest answer map attributed to the **asset entry's** recorder. That column cannot identify the last editor of each individual key. The third query returns superseded revisions. Sheet-level answers use `log_sheets.sheet_form_data` and `sheet_form_filled_by_user_id`.
 
-## ۴. بازبینی یکجای همهٔ خرابی‌های باز NFC
+## 4. Mark all open NFC fault reports as reviewed
 
-برای عملیات نگهداری مجاز، ابتدا پشتیبان قابل بازیابی (مثلاً با `pg_dump -Fc`) و شناسهٔ واقعی مدیر فعال را بررسی کنید. `REVIEWED` به معنی بررسی گزارش است و هیچ تگی را تعمیر نمی‌کند. هر بلوک زیر مستقل است و به‌صورت پیش‌فرض به ROLLBACK ختم می‌شود. برای اعمال، پس از کنترل تعداد و نمونه‌ها در همان تراکنش، دستور پایانی را با COMMIT جایگزین کنید. در خطای همزمانی از ابتدا شمارش کنید. SQL از ممیزی لایهٔ Java عبور می‌کند؛ زمان، مجری، دلیل و تعداد تغییر را در سوابق نگهداری ثبت کنید.
+For authorized maintenance, verify a restorable backup (for example `pg_dump -Fc`) and the active administrator's real ID. `REVIEWED` records review of the report. Physical tag repair is separate. Each block is independent and ends with ROLLBACK by default. To apply it, verify counts and samples within the transaction and replace the last statement with COMMIT. Recount from the beginning after a concurrency failure. Direct SQL bypasses Java auditing, so record time, actor, reason and affected count in the maintenance record.
 
 ```sql
 \set actor_id 7
@@ -111,9 +111,9 @@ WITH reviewed AS (
 ROLLBACK;
 ```
 
-## ۵. بستن همهٔ آلارم‌های زنده، همراه با رویداد تاریخچه
+## 5. Close all live alarms and record each closure in history
 
-این عملیات برای وقتی است که مسئول مربوطه واقعاً دربارهٔ آلارم‌ها تصمیم گرفته باشد. پیش از تغییر، توزیع وضعیت و علت مشترک را بررسی کنید. مطابق `AlarmService.close`، آلارم OPEN هنگام بستن تأیید دریافت نیز می‌گیرد و تأیید قبلی آلارم ACKNOWLEDGED حفظ می‌شود. `AlarmLifecycle` یک رویداد CLOSED برای هر مورد ثبت می‌کند. پس از بستن با دلیل RESOLVED، آخرین زمان قرائت آلارم مبنای تشخیص شواهد جدید است. بستن، قوانین ارزیابی را فعال نگه می‌دارد؛ رخداد جدید واجد شرایط می‌تواند آلارم تازه ایجاد کند. صف ارزیابی و تحویل webhook و سوابق بسته‌شده حفظ می‌شوند. [چرخهٔ آلارم](alarms.md)
+Use this procedure after the responsible person has decided how to resolve the alarms. Check the distribution of states and the common cause first. As in `AlarmService.close`, closing an OPEN alarm acknowledges it and closing an ACKNOWLEDGED alarm preserves its acknowledgement. Record a CLOSED event per alarm as `AlarmLifecycle` does. With reason RESOLVED, the latest alarm reading time provides the baseline for new evidence. Evaluation stays enabled and qualifying new evidence can raise a fresh alarm. Preserve evaluation and webhook queues and closed history. [Alarm lifecycle](alarms.md)
 
 ```sql
 \set actor_id 7
@@ -141,4 +141,4 @@ WITH operator_input AS (
 ROLLBACK;
 ```
 
-برای افزودن دستور جدید، منبع زمان، وضعیت‌های مجاز، دامنهٔ دسترسی و اثر تکرار را کنار مثال بنویسید. پس از تغییر schema یا گردش کار، نمونه را روی PostgreSQL موقت با دادهٔ نمونه اجرا کنید.
+For each new example document the time source, eligible states, access scope and effect of retries. After a schema or workflow change run the example against disposable PostgreSQL data.

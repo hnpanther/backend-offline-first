@@ -1,42 +1,42 @@
-# بک‌آپ و بازیابی سامانهٔ لاگ‌شیت
+# LogSheet backup and recovery
 
-برای بازیابی یک شیفت، **دیتابیس و فایل‌های همان نوبت** را کنار هم برگردانید. PostgreSQL مقدارها، نسخهٔ فرم، وضعیت ارسال و کلید فایل را نگه می‌دارد. بایت‌های فایل روی سرور برنامه هستند. روی تبلتی که هنوز همگام نشده، پاسخ و عکس ممکن است فقط روی همان دستگاه موجود باشد. قبل از تعمیر، اپ یا دادهٔ محلی تبلت را پاک نکنید.
+Restore the database and application files from the same run. PostgreSQL stores readings, form definitions, submission state and file keys. The application host stores the file contents. Unsent readings and photos may still exist only on a tablet. Preserve the app and its local storage during recovery.
 
-[انتخاب سناریو](#topology) · [آماده‌سازی](#prepare) · [لینوکس و systemd](#linux) · [ویندوز و WinSW](#windows) · [نسخه‌های قدیمی Docker](#legacy) · [بازیابی و آزمون](#restore) · [نگهداری و پایش](#retention)
+[Choose a topology](#topology) · [Prepare](#prepare) · [Linux and systemd](#linux) · [Windows and WinSW](#windows) · [Existing Docker backups](#legacy) · [Restore](#restore) · [Retention and drills](#retention)
 
 <a id="topology"></a>
 
-## ۱. کدام دستور را روی کدام ماشین اجرا کنم؟
+## 1. Choose the host and connection
 
-**هماهنگ‌کننده را روی میزبان برنامه اجرا کنید.** همان ماشین فایل‌ها را می‌بیند، برنامه را متوقف می‌کند و با ابزارهای کلاینت PostgreSQL از دیتابیس dump می‌گیرد. PostgreSQL در طول بک‌آپ روشن می‌ماند. در دو سرور، یک ساعت و یک job برای هر دو نیمه کافی است.
+Run the backup job on the **application host**. It can stop the application, read its files and run PostgreSQL client tools against the database. Keep PostgreSQL running. A single job coordinates both captures even on a two-server installation.
 
-| روش اجرای برنامه | PostgreSQL | یک سرور | دو سرور |
+| Application | PostgreSQL | One host | Separate hosts |
 |---|---|---|---|
-| سرویس عادی | سرویس عادی | فایل‌ها از مسیرهای سرویس، اتصال DB به loopback و پورت واقعی | همان مسیرها، اتصال DB به نام خصوصی سرور دیتابیس |
-| سرویس عادی | Docker | همان فایل‌ها، اتصال به پورت منتشرشدهٔ DB روی میزبان | همان فایل‌ها، اتصال به نام و پورت خصوصی منتشرشدهٔ میزبان DB |
-| Docker | سرویس عادی | فایل‌ها از mountهای کانتینر برنامه، اتصال کلاینت میزبان به DB محلی | همان mountها، اتصال کلاینت به سرور DB |
-| Docker | Docker | همان mountها، کلاینت از آدرس و پورت منتشرشدهٔ DB استفاده می‌کند | همان mountها، روی سرور DB پورت فقط روی رابط موردنیاز منتشر می‌شود |
+| Native service | Native service | Read the service directories and connect to the local DB port on loopback | Read the same directories and connect to the DB host's private name and port |
+| Native service | Docker | Read the service directories and connect to the published DB port on the host | Connect to the privately published port on the DB host |
+| Docker | Native service | Read the app container mounts and connect from the host to the local DB | Read the same mounts and connect to the remote DB service |
+| Docker | Docker | Read the app mounts and connect to the published DB port | Publish the DB port on the required private interface and connect from the app host |
 
-- برنامه روی **لینوکس** باشد، [اسکریپت Bash و timer](#linux) را اجرا کنید. برنامه روی **ویندوز** باشد، [PowerShell و Task Scheduler](#windows) را اجرا کنید. سیستم‌عامل سرور DB در انتخاب اسکریپت نقشی ندارد. برای مثال WinSW با PostgreSQL لینوکسی همان دستور ویندوز و systemd با PostgreSQL ویندوزی همان دستور لینوکس را دارد.
-- در نمونه‌های Docker، daemon محلی و **کانتینر لینوکسی** پروژه فرض شده است. اگر Docker واقعاً داخل VM لینوکسی روی Windows Server اجرا می‌شود، آن VM میزبان کانتینر است. راهنمای لینوکس را داخل VM اجرا کنید. روی Docker با daemon محلی ویندوز و Linux containers، مسیر bind بک‌آپ باید برای daemon قابل دسترسی باشد. مسیر mountpoint داخلی VM را از ویندوز کپی نکنید.
-- در شبکهٔ مشترک سازمان، نام، پورت و اثر انگشت نصب را با DBA تطبیق دهید. نام Compose مانند `db` معمولاً از شِل میزبان resolve نمی‌شود. با تنظیمات ارسال‌شدهٔ پروژه، bind پیش‌فرض DB می‌تواند فقط loopback باشد. برای دو سرور دسترسی آی‌پی میزبان برنامه را در فایروال و `pg_hba.conf` محدود کنید. برای TLS بین دو میزبان، ابتدا PostgreSQL را با گواهی نام سرور پیکربندی کنید، سپس در کلاینت `PGSSLMODE=verify-full` و `PGSSLROOTCERT` را بدهید. نمونهٔ Compose به‌تنهایی TLS دیتابیس را فعال نمی‌کند. [تنظیمات Docker](../deploy/README.md)
+- Use the [Bash job and timer](#linux) on a Linux app host and [PowerShell and Task Scheduler](#windows) on a Windows app host. The DB host can run either OS. A WinSW app with a Linux DB uses the Windows job. A systemd app with a Windows DB uses the Linux job.
+- The Docker examples use a local daemon and the project's Linux containers. If the engine runs in a Linux VM on Windows Server, run the Linux job inside that VM. With a local Windows daemon running Linux containers, grant the daemon access to the backup bind path. Use Docker to read its volumes.
+- Confirm the target installation, DNS name and port with the DBA. Compose names such as `db` usually resolve only inside the Compose network. The default published DB address may be loopback. Across hosts restrict the firewall and `pg_hba.conf` to the app host. Configure PostgreSQL TLS with a certificate for its hostname, then set `PGSSLMODE=verify-full` and `PGSSLROOTCERT` on the client. The supplied Compose file alone does not enable DB TLS. [Docker deployment](../deploy/README.md)
 
 <a id="prepare"></a>
 
-## ۲. پیش از اولین اجرا
+## 2. Prepare for the first run
 
-| چه چیزی | محل و نحوهٔ نگهداری |
+| Recovery item | Location and handling |
 |---|---|
-| تمام DB برنامه | `pg_dump -Fc` شامل داده، schema، sequence، تاریخچهٔ Flyway و مجوزهای داخل دیتابیس. نام دیتابیس نمونه `offline_first_db` است. |
-| فایل‌های اپراتور | `APP_ATTACHMENTS_STORAGE_DIR`، پیش‌فرض `./data/attachments`، در Compose برابر `/data/attachments`. |
-| فایل‌های import | `APP_IMPORT_STORAGE_PATH`، پیش‌فرض `./data/imports`، در Compose برابر `/data/imports`. پیش از بک‌آپ صبر کنید import فعال تمام شود. پس از بوت وضعیت job را بررسی کنید. |
-| راهنمای قالب | `APP_TEMPLATE_GUIDES_STORAGE_DIR`، پیش‌فرض `./data/template-guides`، در Compose برابر `/data/template-guides`. پوشهٔ خالی هم در مجموعه ثبت شود. |
-| بازسازی نصب | جدا و رمزگذاری‌شده نگه دارید. نسخه و checksum فایل JAR یا image و بستهٔ PWA، XML سرویس WinSW یا unit و EnvironmentFile، فایل‌های Compose و env، پیکربندی PostgreSQL و فایروال، nginx، کلیدها، truststore و گواهی‌ها. یک نسخه از ابزارهای restore را هم برای سایت بدون اینترنت آماده کنید. |
-| نقش‌های کلاستر و شواهد ممیزی | DBA فهرست roleها، عضویت‌ها، تنظیمات سطح دیتابیس، tablespace و grantها را نگه دارد. برای خروجی نقش‌ها بدون hash گذرواژه، با حساب DBA از `pg_dumpall --roles-only --no-role-passwords --file=roles.sql` استفاده کنید. فقط نقش‌های موردنیاز را پس از بررسی روی مقصد بازسازی کنید. اسرار از مخزن امن سایت برگردند. `ProdLog` یا volume لاگ را طبق سیاست ممیزی جداگانه نگه دارید. |
+| Application database | `pg_dump -Fc` captures data, schema, sequences, Flyway history and in-database privileges. The example database is `offline_first_db`. |
+| Operator attachments | `APP_ATTACHMENTS_STORAGE_DIR`, default `./data/attachments`, mounted at `/data/attachments` in Compose. |
+| Import files | `APP_IMPORT_STORAGE_PATH`, default `./data/imports`, mounted at `/data/imports`. Let active imports finish before capture. Check job state after startup. |
+| Template guides | `APP_TEMPLATE_GUIDES_STORAGE_DIR`, default `./data/template-guides`, mounted at `/data/template-guides`. Include the directory even when empty. |
+| Installation recovery kit | Keep an encrypted copy of the JAR or image and PWA package with versions and checksums, WinSW XML or systemd unit and environment file, Compose files and environment, PostgreSQL, firewall and nginx configuration, keys, truststore and certificates. Stage restore tools for the disconnected site. |
+| Cluster roles and audit evidence | Record roles, memberships, database settings, tablespaces and grants. A DBA can export role definitions without password hashes using `pg_dumpall --roles-only --no-role-passwords --file=roles.sql`. Review and recreate the required roles on the target. Recover secrets from the site vault. Retain `ProdLog` or the logs volume under the audit policy. |
 
-۱. مسیرها را از تنظیمات **سرویس در حال کار** بخوانید. مسیر نسبی به WorkingDirectory مربوط است. در Docker با `docker inspect --format '{{json .Mounts}}' logsheet-app` مقصد هر سه mount را ببینید. نمونه‌ها حجم نام‌دار و bind mount را از همان کانتینر می‌خوانند. اگر برنامه مسیر سفارشی دارد، مسیر اسکریپت را تطبیق دهید. پوشهٔ گمشده یا volume اشتباه را با ساختن یک پوشهٔ خالی پنهان نکنید. برای نصب تازه، پس از تأیید مسیر و خالی‌بودن واقعی، پوشه را با مالک برنامه آماده کنید.
+1. Read the effective settings of the **running service**. Relative paths resolve against its working directory. For Docker, inspect the three mount destinations with `docker inspect --format '{{json .Mounts}}' logsheet-app`. Adjust the examples for custom paths. Investigate a missing directory before creating it. On a new installation, create a confirmed empty directory with the application's ownership.
 
-۲. روی میزبان برنامه `pg_dump`، `pg_restore`، `psql` و `createdb` هم‌نسخهٔ major سرور نصب کنید. نسخهٔ کلاینت و خروجی دستور زیر را با نصب موردنظر مقایسه کنید. حساب بک‌آپ به CONNECT و خواندن همهٔ داده‌ها و sequenceهای لازم، از جمله اشیای آینده، نیاز دارد. روی محیط واقعی یک dump کامل با همان حساب بگیرید. حساب DML محدود و حساب مالک migration ممکن است جدا باشند.
+2. Install `pg_dump`, `pg_restore`, `psql` and `createdb` of the server's major version on the app host. Verify the client version and run the following queries against the intended installation. The backup account needs CONNECT and read access to all relevant tables and sequences, including future objects. Test a complete dump with this account. The migration owner and runtime DML role may be different.
 
 ```sql
 SELECT current_database(), current_user, inet_server_addr(), inet_server_port(), version();
@@ -44,7 +44,7 @@ SELECT version, description FROM flyway_schema_history
 WHERE success ORDER BY installed_rank DESC LIMIT 1;
 ```
 
-برای نصب با schema پیش‌فرض `public`، DBA می‌تواند با `psql` متصل به **دیتابیس برنامه** این الگو را استفاده کند. نقش `logsheet` در خط‌های آخر باید هویتی باشد که واقعاً جدول‌های جدید را ایجاد می‌کند (در نصب split-role ممکن است `offline_owner` باشد). برای schema یا سازندهٔ دیگری که در همین DB داده دارد، grant متناظر لازم است. گذرواژهٔ تولیدی را در اعلان تعاملی `\password logsheet_backup` وارد کنید.
+For the default `public` schema, the DBA can run the following SQL in **the application database**. Replace `logsheet` in the default privileges statements with the actual object creator, such as `offline_owner`. Repeat the appropriate grants for any other schema or creator. Set the generated password at the interactive `\password logsheet_backup` prompt in psql.
 
 ```sql
 CREATE ROLE logsheet_backup LOGIN;
@@ -56,17 +56,17 @@ ALTER DEFAULT PRIVILEGES FOR ROLE logsheet IN SCHEMA public GRANT SELECT ON TABL
 ALTER DEFAULT PRIVILEGES FOR ROLE logsheet IN SCHEMA public GRANT SELECT ON SEQUENCES TO logsheet_backup;
 ```
 
-۳. رمز را در فایل گذرواژهٔ libpq مخصوص **حساب اجراکنندهٔ job** ذخیره کنید. قالب یک خط `hostname:port:database:username:password` است. `:` و `\` در مقدار با بک‌اسلش escape می‌شوند. روی لینوکس فایل `0600`، روی ویندوز ACL محدود به حساب job و مدیران بازیابی باشد. `PGPASSFILE` را به مسیر مطلق آن بدهید. نام میزبان و دیتابیس باید عین اتصال باشند. برای restore، مدخل جدا برای مقصد آزمایش و کاربر DBA لازم است.
+3. Set `PGPASSFILE` to the absolute path of the libpq password file for the **job account**. Each entry uses `hostname:port:database:username:password`. Escape literal colons and backslashes with a backslash. Use mode `0600` on Linux and restrict the Windows ACL to the job account and recovery administrators. Match the connection host and database exactly. Add separate entries for the drill destination and recovery account.
 
-۴. یک دیسک بک‌آپ با فضای کافی برای dump و هر سه آرشیو آماده کنید. مقصد بیرون از مسیر دادهٔ برنامه باشد. حساب job باید بتواند سرویس را stop/start کند، منابع را بخواند و در مقصد بنویسد. در Docker دسترسی به daemon در حد مدیریت میزبان است. نوشتن روی فایل اسکریپت، تنظیمات و واحد زمان‌بندی فقط برای مدیر مجاز باشد. نسخهٔ خارج از میزبان را با اعتبارنامهٔ جدا نگه دارید.
+4. Provision a backup disk outside the application data tree with room for the dump and all three archives. The job account needs service control, source read access and destination write access. Docker daemon access grants host-level control. Restrict write access to scripts, settings and scheduling units to administrators. Use separate credentials for the off-host copy.
 
-۵. **نقطهٔ مشترک بازیابی** در نمونه‌های زیر مستلزم یک وقفهٔ برنامه است. زمان را با شیفت هماهنگ کنید، ورود کار تازه را ببندید، اتمام درخواست‌ها و importها را بررسی کنید و نویسنده‌های بیرونی DB یا پوشه‌ها را نیز متوقف کنید. فقط یک نمونهٔ برنامه باید به این DB بنویسد. سپس job برنامه را متوقف می‌کند، DB و فایل‌ها را می‌خواند و برنامه را دوباره بالا می‌آورد. خواندن فهرست آرشیو، checksum و انتقال خارج از میزبان به توقف نیاز ندارد. اگر زمان کپی بزرگ است، طول وقفه را اندازه بگیرید. برای وقفهٔ کوتاه‌تر، DBA و تیم ذخیره‌سازی باید snapshot سازگار فایل‌ها و نقطهٔ DB را در همان بازهٔ توقف بگیرند و بازیابی ترکیبی را ثابت کنند.
+5. Schedule downtime with the shift lead. Block new work, drain requests and imports, and stop any external writers to the DB or directories. Only one application instance should write to this database. The job stops the app, captures the dump and files, then restarts it before listing archives, hashing and transferring off-host. Measure the outage on representative data. For a shorter window, coordinate a consistent DB recovery point and file snapshots during the pause and rehearse restoring them together.
 
 <a id="linux"></a>
 
-## ۳. لینوکس، اجرای دستی و زمان‌بندی با systemd
+## 3. Linux manual backup and systemd schedule
 
-در نمونهٔ زیر مقصد یک دیسک محلی mountشده در `/backup` است. ابتدا با `findmnt /backup` و `df -h /backup` مقصد را کنترل کنید. فایل `/etc/logsheet-recovery.env` را با مالک root و حالت `0600` بسازید. بک‌آپ با حساب root سرویس اجرا می‌شود. برای نصب با حساب محدود، مجوز stop/start همان سرویس و مجوز خواندن داده‌ها را جداگانه واگذار کنید.
+Mount the backup disk at `/backup` for this example. Confirm it with `findmnt /backup` and `df -h /backup`. Create `/etc/logsheet-recovery.env` owned by root with mode `0600`. The example unit runs as root. For a restricted account, delegate control of the specific app service and read access to its data.
 
 ```ini
 APP_MODE=native
@@ -83,7 +83,7 @@ PGUSER=logsheet_backup
 PGPASSFILE=/etc/logsheet-backup.pgpass
 ```
 
-برای اپ Docker مقدار `APP_MODE=docker` و سه مسیر را به `/data/attachments`، `/data/imports` و `/data/template-guides` تغییر دهید. برای DB راه دور، `PGHOST`، پورت و تنظیمات TLS نصب را تنظیم کنید. اگر یک کپی بک‌آپ مانده از اجرای قبلی موجود است، ابتدا وضعیت همان job را بررسی کنید. برای هر اجرا یک پوشهٔ موقت یکتا در همان فایل‌سیستم مقصد ساخته می‌شود. تنها پوشه‌ای که بررسی آن تمام شده نام نهایی می‌گیرد. اسکریپت را در `/usr/local/sbin/logsheet-recovery-backup` با مالک root و حالت `0750` نصب کنید.
+For a containerized app set `APP_MODE=docker` and use `/data/attachments`, `/data/imports` and `/data/template-guides` as the three source paths. Set `PGHOST`, port and TLS settings for a remote DB. Check the previous job's status before starting another. Each run creates a unique staging directory on the destination filesystem. Only a verified run receives its final name. Install this script at `/usr/local/sbin/logsheet-recovery-backup`, owned by root with mode `0750`.
 
 ```bash
 #!/usr/bin/env bash
@@ -136,7 +136,7 @@ mv -T -- "$run" "${run%.partial}"
 echo "Completed: ${run%.partial}"
 ```
 
-دو فایل زیر را در `/etc/systemd/system/` بسازید. `AssertPathIsMountPoint` جلوی نوشتن روی پارتیشن سیستم را در صورت جداشدن دیسک نمونه می‌گیرد. آن را با mount واقعی نصب هماهنگ کنید. `TimeoutStartSec` را با زمان واقعی بک‌آپ و حاشیهٔ امن تنظیم کنید.
+Install both files below in `/etc/systemd/system/`. Set `AssertPathIsMountPoint` to the site's actual mount so a disconnected disk cannot redirect backups onto the system partition. Size `TimeoutStartSec` for the measured backup duration plus a margin.
 
 ```ini
 # logsheet-recovery-backup.service
@@ -175,15 +175,15 @@ sudo systemctl enable --now logsheet-recovery-backup.timer
 systemctl list-timers logsheet-recovery-backup.timer
 ```
 
-ساعت timer به وقت میزبان است. `Persistent=true` اجرای ازدست‌رفته را پس از روشن‌شدن جبران می‌کند. این می‌تواند در شیفت روز وقفه ایجاد کند؛ اگر وقفه فقط در پنجرهٔ مشخص مجاز است، جبران را غیرفعال و اجرای ازدست‌رفته را به مسئول شیفت اعلام کنید.
+The timer uses host local time. `Persistent=true` catches up after downtime, which can interrupt a daytime shift. If only a fixed outage window is permitted, disable catch-up and alert the shift lead on a missed run.
 
 <a id="windows"></a>
 
-## ۴. ویندوز، WinSW و زمان‌بندی با Task Scheduler
+## 4. Windows, WinSW and Task Scheduler
 
-شناسهٔ سرویس در XML نمونه `BackendOfflineFirst` است. با `Get-Service -Name BackendOfflineFirst` بررسی کنید. WinSW برنامه را اداره می‌کند و Scheduled Task اسکریپت بک‌آپ را اجرا می‌کند. وجود `tar.exe` و ابزارهای PostgreSQL را در **همان حساب task** کنترل کنید. برای ماشین بدون دسترسی عمومی، این ابزارها را از بستهٔ آفلاین نصب کنید.
+Confirm the WinSW service ID with `Get-Service -Name BackendOfflineFirst`. WinSW manages the application. Task Scheduler runs the backup script. Verify `tar.exe` and PostgreSQL client tools under the scheduled task account. Supply the tools from offline installation media at a disconnected site.
 
-فایل `D:\MyApp\scripts\backup-logsheet.ps1` را بسازید. مسیرهای ابتدای آن، نام سرویس، مقصد و حساب DB را مطابق سایت تغییر دهید. برای اپ Docker مقدار mode را به `docker` و مسیرهای جدول را به مسیرهای داخل کانتینر تغییر دهید. مسیرهای نمونهٔ Docker برای bind بک‌آپ نباید کاما داشته باشند. رمز در `pgpass.conf` باشد. فایل مقصد dump مستقیماً با `--file` نوشته می‌شود؛ ریدایرکت خروجی باینری در Windows PowerShell 5.1 می‌تواند آن را خراب کند.
+Create `D:\MyApp\scripts\backup-logsheet.ps1`. Edit the service name, destination, DB account and paths for the installation. For Docker set mode to `docker` and use the three in-container paths. Use a backup bind path without commas. Store the password in `pgpass.conf`. Write the dump directly with `--file` because binary redirection in Windows PowerShell 5.1 can corrupt it.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -261,24 +261,24 @@ try {
 } finally { $lock.Dispose() }
 ```
 
-**نصب task.** در Task Scheduler گزینهٔ **Create Task** را انتخاب کنید. حساب مخصوص بک‌آپ، «Run whether user is logged on or not» و حق **Log on as a batch job** را تنظیم کنید. این حساب باید دسترسی کنترل WinSW یا daemon و خواندن فایل‌ها داشته باشد. برای مسیر اشتراکی از UNC و حسابی با مجوز share و NTFS استفاده کنید؛ mapped drive نشست کاربر معمولاً در task موجود نیست.
+In Task Scheduler choose **Create Task**, select the backup account, enable **Run whether user is logged on or not** and grant **Log on as a batch job**. Grant control over WinSW or the Docker daemon and read access to source files. For network storage use a UNC path and grant both share and NTFS permissions. A scheduled task normally cannot see a mapped drive from an interactive session.
 
-| تب | مقدار |
+| Tab | Setting |
 |---|---|
-| Triggers | Daily، مثلاً 01:00 به وقت سایت، در پنجرهٔ توقف تأییدشده |
-| Actions | Program برابر `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`، Arguments برابر `-NoProfile -NonInteractive -File "D:\MyApp\scripts\backup-logsheet.ps1"`، Start in برابر پوشهٔ scripts |
-| Settings | «If the task is already running: Do not start a new instance». گزینهٔ اجرای پس از زمان ازدست‌رفته فقط وقتی مجاز است که توقف خارج از ساعت هم پذیرفته باشد. مهلت اجرا از زمان واقعی بک‌آپ بیشتر باشد. |
-| بررسی | یک بار با **Run** و همان حساب task اجرا کنید. پس از پایان، LastTaskResult باید صفر باشد، پوشهٔ نهایی وجود داشته باشد و readiness برنامه دوباره پاسخ دهد. برای خطا History و TaskScheduler/Operational را ببینید؛ در میزبان واقعی خروجی و خطای اسکریپت را در لاگ محدود به مدیر ثبت کنید. |
+| Triggers | Daily, for example 01:00 site time, within the approved outage window. |
+| Actions | Program `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, arguments `-NoProfile -NonInteractive -File "D:\MyApp\scripts\backup-logsheet.ps1"`, Start in the scripts directory. |
+| Settings | Select **Do not start a new instance**. Enable catch-up after a missed run only when an outage outside the window is acceptable. Allow more time than the measured backup duration. |
+| Verification | Run the task under its configured account. Check for `LastTaskResult` zero, the finalized directory and restored app readiness. Inspect task History and TaskScheduler/Operational on failure. Capture script output and errors in an administrator-only log. |
 
 <a id="legacy"></a>
 
-## ۵. اگر قبلاً job داکری مخزن را نصب کرده‌اید
+## 5. Recovering from the existing Docker job
 
-[اسکریپت](../deploy/backup/logsheet-backup.sh)، [واحد سرویس](../deploy/backup/logsheet-backup.service) و [timer](../deploy/backup/logsheet-backup.timer) روی **میزبان لینوکسی daemon** اجرا می‌شوند. در حالت معمول `DO_DB=1` داخل سرویس Compose به نام `db` می‌نویسد و فایل `db.dump` را از bind مربوط به `/backups` برمی‌دارد. `DO_FILES=1` پوشهٔ `attachments/` را با rsync از volume برنامه کپی می‌کند. در نصب دوسروری convention قدیمی روی میزبان DB برابر `DO_FILES=0` و روی میزبان برنامه برابر `DO_DB=0` است. اجرای جداگانه با timerهای مستقل، زمان مشترک تضمین‌شده، پوشهٔ imports، راهنمای قالب یا manifest راهنمای جدید را تولید نمی‌کند.
+The existing [script](../deploy/backup/logsheet-backup.sh), [service](../deploy/backup/logsheet-backup.service) and [timer](../deploy/backup/logsheet-backup.timer) run on the Linux Docker host. `DO_DB=1` writes through Compose service `db` to the `/backups` bind and collects `db.dump`. `DO_FILES=1` copies the app volume to `attachments/` with rsync. Split deployments traditionally set `DO_FILES=0` on the DB host and `DO_DB=0` on the app host. Independent timers do not guarantee a shared recovery point. These jobs omit imports, template guides and the new manifest.
 
-برای بازیابی آن مجموعه، dump معتبر و **درخت کامل** attachments را از هر دو میزبان در staging جمع کنید. نسخهٔ ضمیمه‌ها را با کلید و هش ردیف‌های DB بررسی کنید. کمبود فایل، import جاری و راهنمای قالب را پیش از تغییر مسیر تولید ثبت کنید. هاردلینک‌های rsync فقط فضای فایل‌های تکراری را کم می‌کنند؛ هر پوشهٔ کامل‌شده باید جدا قابل خواندن باشد. پس از موفقیت یک مانور با روش جدید، timer قبلی را از زمان‌بندی خارج کنید تا دو job هم‌زمان برنامه را اداره نکنند.
+Collect the verified dump and the **complete attachments tree** from the corresponding hosts into staging. Compare attachment keys and hashes with DB records. Document missing files, active imports and missing guides before cutover. Each completed rsync tree should be independently readable even when unchanged files share hard links. After a successful drill with the new procedure, retire the old timer to avoid overlapping jobs.
 
-اگر نصب ابزار PostgreSQL روی میزبان برنامه مقدور نیست، در همان پنجرهٔ توقف برنامه، DBA می‌تواند روی میزبان DB داکری از روش زیر استفاده کند. نام فایل نمونه را برای هر نوبت یکتا کنید. `/backups` باید bind محدود و قابل نوشتن برای حساب اجرا باشد. دستورها در Bash و PowerShell قابل استفاده‌اند. هر دستور باید موفق شود؛ خطا پایان اجرای آن نوبت است.
+If PostgreSQL client tools cannot be installed on the app host, a DBA can run the following on the containerized DB host in the same app outage window. Choose a unique file name per run. Restrict the `/backups` bind and grant write access to the executing identity. Check the exit status after each command in Bash or PowerShell and abort the run on failure.
 
 ```text
 docker exec logsheet-db pg_dump -w -U postgres -d offline_first_db -Fc --file=/backups/RUN-ID.dump
@@ -286,15 +286,15 @@ docker exec logsheet-db pg_restore --list /backups/RUN-ID.dump
 docker cp logsheet-db:/backups/RUN-ID.dump ./db.dump
 ```
 
-با نقش بک‌آپ پیکربندی‌شدهٔ سایت اجرا کنید. اگر اتصال socket رمز می‌خواهد، passfile داخل کانتینر را فقط برای کاربر اجرا mount کنید. dump را از شبکهٔ مدیریت به پوشهٔ موقت **همان نوبت** روی میزبان برنامه منتقل و دو طرف SHA-256 را مقایسه کنید. دستورهای آرشیو سه مسیر بخش لینوکس یا ویندوز را در همان توقف اجرا کنید. مجموعه پس از کنترل چهار فایل منتشر شود. یک کپی آنلاینِ جداگانه از volume زندهٔ PostgreSQL جای dump یا physical backup سازگار را نمی‌گیرد.
+Use the site's configured backup role. If the socket requires a password, mount a private passfile for the executing user. Transfer the dump over the management network into staging for **the same run** on the app host and compare SHA-256 at both ends. Archive all three app paths during that outage using the Linux or Windows procedure above. Publish only after verifying all four files. Copying a live PostgreSQL volume does not produce a consistent physical backup.
 
 <a id="restore"></a>
 
-## ۶. بازیابی مرحله‌به‌مرحله
+## 6. Restore procedure
 
-**اول در مقصد جدا بازیابی کنید.** نام DB، پوشه‌ها، volumeها و آدرس پنل آزمایش را از تولید جدا کنید. برای مانور بهتر است PostgreSQL و برنامه در شبکهٔ آزمایش باشند و دسترسی به تبلت‌های واقعی، اعلان‌ها، LDAP عملیاتی و سرویس‌های خروجی بسته باشد. اپ را تا پایان بازیابی خاموش نگه دارید. یک JAR/image سازگار با زمان بک‌آپ و مشخصات اتصال مقصد آماده کنید.
+**Restore to an isolated destination first.** Use separate database names, directories, volumes and panel addresses. Isolate the drill from real tablets, production LDAP, notifications and outbound services. Keep the app stopped until the data is restored. Stage a compatible JAR or image and the destination connection settings.
 
-**۱. مجموعه را انتخاب و کنترل کنید.** آخرین نوبت سالم پیش از رخداد را از نسخهٔ خارج از میزبان بردارید؛ زمان UTC و نصب مبدأ را با incident تطبیق دهید. در لینوکس داخل پوشهٔ مجموعه `sha256sum --check SHA256SUMS` را اجرا کنید. هر پنج فایل باید OK باشند. در ویندوز داخل همان پوشه اجرا کنید:
+**1. Select and verify the recovery set.** Retrieve the last healthy off-host set before the incident. Match its UTC timestamp and source to the incident. From the set directory run `sha256sum --check SHA256SUMS` on Linux and require OK for all five files. On Windows use the following commands in the same directory.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -308,11 +308,11 @@ for ($i=0; $i -lt $expected.Count; $i++) {
 }
 ```
 
-برای فایل‌های منتقل‌شده، هش را با manifest مورد اعتماد در مقصد امن مقایسه کنید. manifest محلی همراه فایل‌های قابل‌ویرایش به‌تنهایی اصالت فرستنده را ثابت نمی‌کند.
+Compare transferred files against a trusted manifest at the protected destination. An attacker who can change both local files and their manifest can replace both.
 
-**۲. دیتابیس تازه بسازید.** با DBA، major سازگار PostgreSQL، locale/encoding، extensionها، نقش‌های مالک و اجرا و عضویت‌های اصلی را روی مقصد فراهم کنید. نام DB در مثال زیر عمداً `logsheet_drill` است. کاربر `postgres` نمونهٔ حساب مجاز بازیابی و `logsheet` نمونهٔ **مالک واقعی مبدأ** است؛ با نقشِ ثبت‌شدهٔ سایت جایگزین کنید. در الگوی split-role مالک معمولاً `offline_owner` است و کاربر برنامه فقط DML دارد. برای DB جدید حق CONNECT و سایر تنظیمات سطح دیتابیس را عین نصب اصلی اعمال کنید. هنگام مانور از رمزهای محیط آزمایش استفاده کنید. از پوشهٔ بک‌آپ با `PGHOST`، `PGPORT` و `PGPASSFILE` **مقصد** و با بررسی exit code هر خط:
+**2. Create a fresh database.** Arrange a compatible PostgreSQL major version, locale, encoding, extensions, original roles and memberships with the DBA. The drill uses `logsheet_drill`, an authorized restore account `postgres` and example source owner `logsheet`. Substitute the real owner. Split-role deployments typically use `offline_owner` and a DML-only app role. Restore database-level CONNECT and site settings. Use drill credentials. Run from the backup directory, checking each exit status.
 
-پیش از اجرای دستورها می‌توانید مقصد را در نشست مانور صریحاً تعیین کنید. نمونهٔ Bash برابر `export PGHOST=db-drill.site PGPORT=5432 PGPASSFILE=/etc/logsheet-drill.pgpass` است. در PowerShell از سه خط زیر استفاده کنید. اگر مسیر ابزارها در PATH نیست، مسیر bin واقعی نصب را هم به ابتدای PATH همان نشست اضافه کنید.
+Explicitly select the **destination** host, port and passfile. In Bash use `export PGHOST=db-drill.site PGPORT=5432 PGPASSFILE=/etc/logsheet-drill.pgpass`. In PowerShell use the following settings. Add the actual PostgreSQL bin directory to the session PATH if necessary.
 
 ```powershell
 $env:PGHOST = 'db-drill.site'
@@ -327,15 +327,15 @@ pg_restore -w -U postgres --dbname=logsheet_drill --exit-on-error --single-trans
 psql -X -w -U postgres -d logsheet_drill -c "SELECT current_database(), current_user, count(*) FROM log_sheets"
 ```
 
-دستورها در Linux و Windows یکسان‌اند؛ در ویندوز مسیر bin PostgreSQL را به PATH نشست اضافه کنید یا نام کامل exe را بدهید. در مقصد Docker بدون کلاینت میزبان، dump را با `docker cp db.dump logsheet-db:/tmp/logsheet-drill.dump` به **کانتینر مقصد آزمایش** منتقل کنید، دستورهای `createdb`، `pg_restore` و `psql` را با پیشوند `docker exec logsheet-db` و مسیر `/tmp/logsheet-drill.dump` اجرا و فایل موقت را پس از تأیید بازیابی پاک کنید. restore را در `initdb/` قرار ندهید. پس از شکست restore، علت را برطرف و در یک DB تازه تکرار کنید.
+The same client commands work on Linux and Windows. On Windows you may also use the full executable paths. For Docker without host tools, copy the dump to the **drill container** with `docker cp db.dump logsheet-db:/tmp/logsheet-drill.dump`. Prefix `createdb`, `pg_restore` and `psql` with `docker exec logsheet-db` and use `/tmp/logsheet-drill.dump`. Remove the temporary dump after verification. Keep restores outside `initdb/`. If restore fails, resolve the cause and retry in a fresh database.
 
-اگر تنها نسخهٔ قدیمی شما SQL متنی است، آن را در همان DB تازه با `psql -X -w -U postgres -d logsheet_drill -v ON_ERROR_STOP=1 --file=backup.sql` وارد کنید. برای `.sql.gz` ابتدا با ابزار محلی فایل را باز کنید و موفقیت بازشدن gzip را کنترل کنید. در هر دو حالت بعد از موفقیت SQL، بازیابی فایل‌ها و آزمون دسترسی لازم است.
+For a legacy plain SQL dump use `psql -X -w -U postgres -d logsheet_drill -v ON_ERROR_STOP=1 --file=backup.sql` against the fresh DB. For `.sql.gz`, decompress locally and verify gzip succeeded first. After the SQL completes, restore files and test runtime access.
 
-مالک جدول‌ها از dump می‌آید. در بازیابی هم‌نام، از اجرای `--no-owner` با حساب postgres پرهیز کنید، چون جدول‌های ساخته‌شده ممکن است در مالکیت حساب اجرایی بمانند. اگر نام مالک عوض شده، نقش‌ها را با DBA نگاشت کنید؛ برای مدل تک‌مالک می‌توان پس از آماده‌سازی owner و مجوز SET ROLE از `--no-owner --role=NEW_OWNER` استفاده کرد. ACLها هنوز ممکن است نام‌های قدیمی داشته باشند؛ اگر عمداً `--no-acl` داده‌اید، تمامی grantها و default privileges باید بازاعمال و با نقش واقعی برنامه آزموده شوند. در مدل split-role، دسترسی به schema، DML و sequenceها و اجازهٔ مهاجرت برای هویت Flyway را جدا بررسی کنید. [مدل نقش‌های PostgreSQL](../README.md)
+The archive records table owners. Preserve ownership when restoring under the original role names. Running as postgres with `--no-owner` can leave objects owned by the restore account. If names change, agree a role mapping with the DBA. For a single-owner database use `--no-owner --role=NEW_OWNER` only after provisioning the owner and SET ROLE rights. ACLs may still name old roles. If intentionally using `--no-acl`, reapply all grants and default privileges and test as the runtime account. Verify schema, DML and sequence permissions and the separate migration identity in split-role installations. [PostgreSQL role setup](../README.md)
 
-**۳. فایل‌ها را در مسیر خالی بازیابی کنید.** در نمونه‌های زیر working directory همان مجموعهٔ تأییدشده است. فقط آرشیو مورد اعتماد را باز کنید؛ فهرست هر آرشیو باید مسیر نسبی در همان درخت باشد. پوشه‌های مقصد باید تازه باشند تا فایل باقیمانده از نصب دیگری با این نوبت مخلوط نشود.
+**3. Restore files into empty destinations.** Run the examples from the verified recovery set. Inspect archive members for relative paths confined to the expected tree. Only extract trusted archives. Use fresh staging directories to avoid mixing previous files with restored ones.
 
-لینوکس، برای اپ systemd (به‌عنوان مدیر و با مالک واقعی سرویس):
+On Linux with systemd, run as an administrator and substitute the service's actual owner.
 
 ```bash
 set -eu
@@ -348,7 +348,7 @@ done
 chown -R logsheet:logsheet "$stage"
 ```
 
-ویندوز، برای WinSW (پوشهٔ والد staging را قبلاً با ACL محدود بسازید):
+On Windows with WinSW, create the staging parent first with a restricted ACL.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -361,18 +361,18 @@ foreach ($name in 'attachments','imports','template-guides') {
 }
 ```
 
-به حساب واقعی WinSW روی staging دسترسی Modify و به مدیر بازیابی Full Control بدهید. برای نمونه با `icacls D:\Recovery\drill-data` نتیجه را کنترل کنید. سه متغیر storage برنامهٔ بازیابی را به پوشه‌های متناظر اشاره دهید. برای bind mountهای Docker نیز می‌توان همین مسیرهای میزبان را بازیابی و در Compose مقصد به مسیرهای `/data/…` متصل کرد. مالک/ACL باید برای UID/GID برنامه (`10001:10001` در ایمیج پروژه) امکان خواندن و ساخت فایل جدید بدهد.
+Grant the WinSW service account Modify on staging and recovery administrators Full Control. Verify with `icacls D:\Recovery\drill-data`. Point all three storage settings to the recovered directories. For Docker bind mounts restore the host paths and map them to their respective `/data/…` destinations. Grant the image's UID/GID (`10001:10001`) access to read existing files and create new ones.
 
-**برای volume نام‌دار Docker در هر دو سیستم‌عامل**، برای هر سه آرشیو یک volume **تازه** بسازید. یک نمونه برای attachments در زیر است. ابتدا با `docker volume ls` از آزاد بودن نام مطمئن شوید؛ `volume create` برای نام موجود هم موفق می‌شود. `/ABS/RUN` را با مسیر مطلق پوشهٔ مجموعه روی میزبان daemon عوض کنید (مثلاً `E:\Backup\logsheet\RUN-ID` در PowerShell). نام یا شناسهٔ ایمیج بازیابی‌شده در مثال `logsheet-backend:1.0.3` است. از همان نسخهٔ موجود در سایت استفاده کنید.
+**Named Docker volumes on either OS.** Create a fresh volume per archive. Check `docker volume ls` before choosing a name because `volume create` also succeeds for an existing name. Substitute the absolute set path on the daemon host for `/ABS/RUN`, for example `E:\Backup\logsheet\RUN-ID` in PowerShell. Use the site's locally available recovery image. The example uses `logsheet-backend:1.0.3`.
 
 ```text
 docker volume create drill_attachments
 docker run --rm --pull=never --network none --user 0:0 --mount "type=volume,src=drill_attachments,dst=/restore" --mount "type=bind,src=/ABS/RUN,dst=/recovery,readonly" --entrypoint sh logsheet-backend:1.0.3 -ec "tar -xf /recovery/attachments.tar -C /restore && chown -R 10001:10001 /restore"
 ```
 
-همین کار را برای `imports.tar → drill_imports` و `template-guides.tar → drill_guides` تکرار کنید. در Compose آزمایش، در بخش `volumes:` برای کلیدهای `attachments`، `imports` و `guides` نام واقعی را با `external: true` و `name: drill_…` بدهید. volume لاگ و نام کانتینر/پورت را هم از تولید جدا کنید. قبل از اولین start، اتصال دیتابیس و نتیجهٔ `docker compose config --volumes` و سپس mountهای کانتینر ایجادشده را بررسی کنید. مبدأ و مقصد restore می‌توانند سیستم‌عامل یا runtime متفاوت داشته باشند؛ آرشیوها مسیر نسبی دارند و مجوز نوشتن با هویت سرویس مقصد بازسازی می‌شود.
+Repeat for `imports.tar → drill_imports` and `template-guides.tar → drill_guides`. In drill Compose, map `attachments`, `imports` and `guides` with `external: true` and `name: drill_…`. Isolate the logs volume, container name and port as well. Before starting, verify the DB target, `docker compose config --volumes` and the created container's mounts. Archives use relative paths, so you can restore across operating systems and runtimes after assigning permissions for the destination service.
 
-**۴. قبول یا رد بازیابی.** ابتدا با همان حساب برنامه وارد DB شوید. این نمونه‌ها را با شمارنده‌ها و تاریخ نسخهٔ مبدأ مقایسه کنید. بررسی کلید فایل‌ها را برای راهنمای قالب هم انجام دهید.
+**4. Accept or reject the restore.** Connect with the actual app account. Compare migration version and counts against source records for the chosen run, and include template guides in file verification.
 
 ```sql
 SELECT version, description FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1;
@@ -382,16 +382,16 @@ SELECT storage_key, size_bytes, sha256 FROM attachments ORDER BY id;
 SELECT storage_key, size_bytes, sha256 FROM log_sheet_template_guides ORDER BY id;
 ```
 
-برای هر ردیف در خروجی دو SELECT آخر، مسیر زیر ریشهٔ همان storage، طول و SHA-256 فایل را با رکورد مقایسه کنید. روی مجموعهٔ بزرگ با cursor یا بازه‌های id پیمایش کنید. نبودن یک فایل، حتی با DB سالم، نقص بازیابی است. سپس **یک** نسخهٔ برنامه را به DB و فایل‌های بازیابی‌شده وصل کنید. readiness در `/actuator/health/readiness`، ورود پنل، تعداد لاگ‌شیت‌ها و فرم‌ها، بازکردن عکس واقعی، نوشتن و خواندن پیوست تازه در محیط آزمایش و لاگ راه‌اندازی Flyway را بررسی کنید. آزمون فایل تازه، اشکال ACL را که با بازکردن فایل قدیمی پیدا نمی‌شود آشکار می‌کند.
+For each row of the last two queries, check the storage key beneath the correct root, file length and SHA-256. Page through large datasets by cursor or ID range. A missing file makes the restore incomplete. Start one application instance against the restored DB and files. Check `/actuator/health/readiness`, panel login, sheet and form counts, opening a real photo, uploading and reading a new attachment, and Flyway startup logs. A new write exposes ACL errors an old file can mask.
 
-**۵. بازگشت به سرویس.** زمان آخرین دادهٔ قابل بازگشت و اختلاف آن با لحظهٔ خرابی را به مسئول شیفت بدهید. قبل از تغییر مسیر، نویسنده‌ها و ورودی کاربران را ببندید و از وضعیت فعلی قابل حفظ نسخه بگیرید. تنظیمات DB و هر سه مسیر/volume را به‌عنوان یک مجموعه عوض کنید، یک برنامه را بالا بیاورید و readiness و آزمون خواندن را تکرار کنید. پس از تأیید، ترافیک را باز کنید. DB و فایل‌های قبلی را تا پایان پنجرهٔ بازگشت نگه دارید. اگر پیش از بازکردن ترافیک آزمون شکست خورد، برنامه را متوقف و **هر دو طرف** را به وضعیت قبلی برگردانید. اگر پس از سوییچ دادهٔ تازه دریافت شد، ابتدا آن را حفظ و با مسئول عملیات تطبیق دهید. صف‌های آفلاین تبلت‌ها را نگه دارید؛ پس از اتصال، رسیدها، تعارض‌ها و کارهای صادرشده بعد از زمان بک‌آپ را با سرور بازیابی‌شده تطبیق دهید.
+**5. Return to service.** Tell the shift lead the recoverable timestamp and gap to the incident. Block writers and incoming work, and preserve any recoverable current state. Switch the DB and all three storage locations together, start one app instance and repeat readiness and read checks before reopening traffic. Keep the old DB and files through the rollback window. If verification fails before traffic resumes, stop the app and revert both sides. If any writes have arrived, preserve and reconcile them with operations before rollback. Keep tablet queues intact and reconcile receipts, conflicts and work issued after the backup timestamp on reconnect.
 
 <a id="retention"></a>
 
-## ۷. پایش، نگهداری و تمرین بازیابی
+## 7. Monitoring, retention and drills
 
-- **موفقیت job** شامل پوشهٔ نهایی، همهٔ آرشیوها، هش معتبر و بازگشت برنامه به readiness است. `.partial` برای بررسی شکست باقی می‌ماند. در خطای فضا، مجوز، TLS یا اتصال، نخست وضعیت اپ و مقصد را بررسی کنید. پس از رفع علت یک نوبت تازه بگیرید. قطع برق یا kill اجباری ممکن است مانع اجرای cleanup شود؛ پایش مستقل readiness و سن آخرین مجموعه لازم است.
-- **نسخهٔ دوم** را بعد از تکمیل به ذخیره‌ساز دیگری در شبکهٔ سایت یا رسانهٔ آفلاین، با رمزگذاری و اعتبارنامهٔ مجزا منتقل کنید. روی مقصد دوباره manifest را بررسی کنید. برای ransomware یک نسخه immutable یا جداشده و کلید بازیابیِ جدا از میزبان نگه دارید. بازیابی را از همین نسخه تمرین کنید.
-- **نگهداری نمونه** می‌تواند ۷ روزانه، ۴ هفتگی و ۱۲ ماهانه باشد. مدت، فضای دیسک و زمان‌بندی را با نیاز شیفت و سیاست سازمان تنظیم کنید. فقط مجموعهٔ کامل تأییدشده را بشمارید؛ حذف نسخهٔ قدیمی پس از تأیید کپی خارج از میزبان و باقی‌ماندن یک نقطهٔ سالم انجام شود.
-- **مانور ماهانه و پیش از ارتقا** شامل restore به مقصد تازه، خواندن DB با حساب برنامه، تطبیق فایل‌ها، راه‌اندازی و ثبت زمان واقعی برگشت به کار است. فاصلهٔ دو نسخهٔ سالم سقف معمول دادهٔ در معرض از دست رفتن (RPO) و زمان تمرین‌شدهٔ انتقال و بازیابی برآورد RTO است. با بک‌آپ شبانه، خرابی نزدیک نوبت بعد می‌تواند تقریباً یک روز دادهٔ سرور را از بین ببرد؛ خرابی چند job متوالی این فاصله را بیشتر می‌کند.
-- اگر بازیابی تا **یک دقیقهٔ مشخص** لازم است، logical dump کافی نیست. DBA باید physical base backup و بایگانی پیوستهٔ WAL و بازیابی به target time را طراحی و آزمایش کند. برای همان زمان به snapshot یا نسخه‌بندی فایل‌های برنامه هم نیاز است. RPO مصوب، تأخیر انتقال WAL، نگهداری فایل‌ها و دسترس‌پذیری کلیدها را با هم بسنجید.
+- Require the final directory, complete archives, verified hashes and application readiness. Keep `.partial` for diagnosis. On disk, permission, TLS or connectivity failure, check the app and destination before retrying with a fresh run. Power loss or forced termination can prevent cleanup. Monitor readiness and age of the last completed set independently.
+- Transfer completed sets to encrypted off-host storage on the site network or offline media using separate credentials. Verify the destination manifest. Keep an immutable or disconnected copy and protect its recovery key separately. Rehearse recovery from that copy.
+- An example rotation keeps seven daily, four weekly and twelve monthly sets. Agree retention, capacity and schedule with operations. Count only verified complete sets. Expire older copies after verifying an off-host copy and a remaining healthy recovery point.
+- Run a drill monthly and before upgrades. Restore to a fresh target, read data as the app user, reconcile files, start the app and record time to recovery (RTO). The interval between healthy sets determines normal exposure (RPO). A nightly job can lose almost a day. Consecutive failures extend the gap.
+- For point-in-time recovery, the DBA must design and test a physical base backup, continuous WAL archiving and recovery to a target time. Pair this with versioned files or storage snapshots for the same time. Check WAL transfer lag, file retention and key availability against the agreed RPO.
