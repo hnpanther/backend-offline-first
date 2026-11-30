@@ -27,9 +27,17 @@ document.querySelectorAll('.data-type-select').forEach(sel => {
             ?.classList.toggle('d-none', !showSelect);
         // Scan-fill is for the two types a label can resolve to. A select has a vocabulary and
         // a checkbox has two states; neither is something you read off a nameplate.
-        const scannable = sel.value === 'text' || sel.value === 'number';
+        const scannable = sel.value === 'text' || sel.value === 'number'
+            || sel.value === 'lookup' || sel.value === 'lookupmulti' || sel.value === 'asset';
         form?.querySelector('.scan-fill-block')
             ?.classList.toggle('d-none', !scannable);
+        form?.querySelector('.lookup-capture-block')
+            ?.classList.toggle('d-none', sel.value !== 'lookup' && sel.value !== 'lookupmulti');
+        const assetBlock = form?.querySelector('.asset-capture-block');
+        if (assetBlock) {
+            assetBlock.classList.toggle('d-none', sel.value !== 'asset');
+            syncAssetOffline(assetBlock);
+        }
         // What a signature vouches for (roadmap §32). A hidden select still posts its value, and
         // that is harmless here: the server reads signatureScope for signature fields only.
         form?.querySelector('.signature-options-block')
@@ -119,6 +127,20 @@ document.querySelectorAll('.scan-enabled-toggle').forEach(toggleInput => {
     };
     toggleInput.addEventListener('change', sync);
     sync();
+});
+
+function syncAssetOffline(block) {
+    const offline = block.querySelector('input[name="assetCapture"][value="OFFLINE"]');
+    const options = block.querySelector('.asset-offline-options');
+    if (!options) return;
+    options.classList.toggle('d-none', !(offline && offline.checked));
+}
+
+document.querySelectorAll('.asset-capture-block').forEach(block => {
+    block.querySelectorAll('.asset-capture-choice').forEach(choice => {
+        choice.addEventListener('change', () => syncAssetOffline(block));
+    });
+    syncAssetOffline(block);
 });
 
 /*

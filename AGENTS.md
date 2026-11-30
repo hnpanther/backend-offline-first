@@ -1062,3 +1062,11 @@ across reopen so an offline retry cannot finalize the replacement draft.
 247. On a large web round, a hidden Thymeleaf modal still renders and transfers every field.
 Load the summary and editor for an individual entry when its card opens, and initialize field
 widgets inside that entry. The initial page still needs the saved-state marker for progress.
+
+248. **A click on a result label is a text node, and `event.target.closest` throws.** The asset
+picker builds each hit as a button whose children are a text node and a `<bdi>`. A real click
+lands on that text, which has no `closest`. The document listener dies, the list stays open
+and the hidden `id:` value is never posted, while typing still searches because `input` targets
+the box itself. Walk to `parentElement` when `nodeType !== 1` before calling `closest`, the
+same guard `lookup-field.js` already uses. Bind choice clicks on the button when the row is
+built if the handler needs the item object rather than attributes.

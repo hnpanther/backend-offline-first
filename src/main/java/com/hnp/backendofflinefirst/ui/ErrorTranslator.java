@@ -216,6 +216,9 @@ public final class ErrorTranslator {
         if (english.startsWith("Form submission is not visible.")) {
             return "این ارسال فرم در محدودهٔ دسترسی شما نیست.";
         }
+        if (english.startsWith("Asset is outside this field's coverage:")) {
+            return "این تجهیز در محدودهٔ این فیلد نیست:" + english.substring("Asset is outside this field's coverage:".length());
+        }
         if (english.startsWith("Only submitted form submissions can be approved.")) {
             return "فقط ارسال نهایی‌شده را می‌توان تأیید کرد.";
         }

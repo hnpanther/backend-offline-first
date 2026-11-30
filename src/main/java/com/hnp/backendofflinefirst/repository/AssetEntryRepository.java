@@ -408,6 +408,50 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     @Query("SELECT a FROM AssetEntry a WHERE a.id IN :assetIds AND a.active = true")
     List<AssetEntry> findActiveByIdIn(@Param("assetIds") Collection<Long> assetIds);
 
+    @Query("SELECT a FROM AssetEntry a WHERE a.active = true AND a.id > :afterId ORDER BY a.id")
+    List<AssetEntry> pageActiveAfter(@Param("afterId") long afterId, Pageable pageable);
+
+    @Query(value = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
+            SELECT a.* FROM asset_entries a
+            INNER JOIN scoped_sf s ON a.sub_function_id = s.id
+            WHERE a.active = true AND a.id > :afterId
+            ORDER BY a.id
+            """, nativeQuery = true)
+    List<AssetEntry> pageActiveVisibleAfter(@Param("unitIds") Collection<Long> unitIds,
+                                            @Param("afterId") long afterId,
+                                            Pageable pageable);
+
+    @Query("""
+            SELECT a FROM AssetEntry a
+            WHERE a.active = true AND a.id > :afterId
+              AND a.id IN (SELECT ta.assetId FROM LogSheetTemplateAsset ta WHERE ta.templateId IN :templateIds)
+            ORDER BY a.id
+            """)
+    List<AssetEntry> pageActiveOnTemplatesAfter(@Param("templateIds") Collection<Long> templateIds,
+                                                @Param("afterId") long afterId,
+                                                Pageable pageable);
+
+    @Query("""
+            SELECT a FROM AssetEntry a
+            WHERE a.id = :assetId AND a.active = true
+              AND a.id IN (SELECT ta.assetId FROM LogSheetTemplateAsset ta WHERE ta.templateId IN :templateIds)
+            """)
+    Optional<AssetEntry> findActiveOnTemplates(@Param("templateIds") Collection<Long> templateIds,
+                                               @Param("assetId") Long assetId);
+
+    @Query("""
+            SELECT a FROM AssetEntry a
+            WHERE a.active = true
+              AND a.id IN (SELECT ta.assetId FROM LogSheetTemplateAsset ta WHERE ta.templateId IN :templateIds)
+              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%'))
+                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%'))
+                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')))
+            ORDER BY a.assetCode
+            """)
+    List<AssetEntry> searchActiveOnTemplates(@Param("templateIds") Collection<Long> templateIds,
+                                             @Param("q") String q,
+                                             Pageable pageable);
+
     Optional<AssetEntry> findByNfcTagId(String nfcTagId);
     Optional<AssetEntry> findByNfcTagIdIgnoreCase(String nfcTagId);
     /** Physical chip serial — unique when present, backed by {@code ux_asset_entries_nfc_serial_lower}. */

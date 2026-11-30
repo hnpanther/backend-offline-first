@@ -346,6 +346,7 @@ public final class FormDataValidationSupport {
             case "checkbox" -> validateCheckbox(display, value, issues);
             case LookupValues.TYPE_SINGLE -> validateLookup(display, value, false, issues);
             case LookupValues.TYPE_MULTI -> validateLookup(display, value, true, issues);
+            case AssetValues.TYPE -> validateAsset(display, value, issues);
             default -> { /* text, textarea, date, etc. — required check only */ }
         }
     }
@@ -522,6 +523,12 @@ public final class FormDataValidationSupport {
      * client following the contract can send: a value that is not codes, a code that could never be
      * an item's, a free-text answer with no code, or more than one choice on a single lookup.
      */
+    private static void validateAsset(String key, Object value, List<ValidationIssue> issues) {
+        if (AssetValues.parse(value) == null) {
+            issues.add(new ValidationIssue(key, "asset value must identify one piece of equipment"));
+        }
+    }
+
     private static void validateLookup(String key, Object value, boolean multi, List<ValidationIssue> issues) {
         List<LookupValues.Choice> choices = LookupValues.parseIncoming(value);
         if (choices == null) {
@@ -597,6 +604,10 @@ public final class FormDataValidationSupport {
             // pass a required check as «nothing was sent».
             List<LookupValues.Choice> choices = LookupValues.parseIncoming(value);
             return choices != null && choices.isEmpty();
+        }
+        if (AssetValues.isAssetField(dataType)) {
+            AssetValues.Incoming incoming = AssetValues.parse(value);
+            return incoming != null && incoming.isBlank();
         }
         if ("location".equals(dataType)) {
             // A well-formed but empty {"type":"location"} is exactly as unanswered as a null —

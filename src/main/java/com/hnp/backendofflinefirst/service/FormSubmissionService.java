@@ -64,6 +64,7 @@ public class FormSubmissionService {
     private final FormSubmissionActionLogger actionLogger;
     private final FormSubmissionRevisionService revisionService;
     private final LookupAnswerService lookupAnswerService;
+    private final AssetAnswerService assetAnswerService;
     private final UserRepository userRepository;
 
     @Value("${app.sync.batch-max-items:500}")
@@ -355,7 +356,9 @@ public class FormSubmissionService {
         Map<String, Object> previous = submission.getFormData();
         Map<String, Object> storable = formFieldService.storable(submission, new HashMap<>(incoming));
         Map<String, Object> stamped = SignatureValues.stamp(
-                lookupAnswerService.stamp(storable, previous, defs),
+                assetAnswerService.stamp(
+                        lookupAnswerService.stamp(storable, previous, defs),
+                        previous, defs),
                 previous, defs, actorUserId, now);
         if (!Objects.equals(previous, stamped)
                 && FormDataValidationSupport.hasMeaningfulFormData(previous)) {

@@ -1,0 +1,140 @@
+package com.hnp.backendofflinefirst.domain;
+
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Whether a form field may be answered without the site server, and — for an asset field —
+ * which equipment is allowed to travel with that answer.
+ *
+ * <p>Stored inside the field's {@code validation} object, so a published form schema already
+ * freezes it. Absence is deliberate and differs by type:
+ *
+ * <ul>
+ *   <li>A lookup with no {@code capture} key keeps today's lease. Only an explicit
+ *       {@code ONLINE} stops the offline download. Panel search still sees the list.</li>
+ *   <li>An asset field with no key is online-only. A directory is downloaded only when the
+ *       author chose {@code OFFLINE}.</li>
+ * </ul>
+ *
+ * <p>Scan sources stay in {@code validation.scan}. They are selectable for text, number,
+ * lookup and asset. Choosing a reader does not check the chip serial; that setting belongs
+ * to round fill.
+ */
+public final class FieldCaptureSupport {
+
+    public static final String KEY_CAPTURE = "capture";
+    public static final String KEY_COVERAGE = "assetCoverage";
+    public static final String KEY_INCLUDE_DEFINITIONS = "assetIncludeDefinitions";
+
+    public static final String ONLINE = "ONLINE";
+    public static final String OFFLINE = "OFFLINE";
+
+    public static final String HIERARCHY = "HIERARCHY";
+    public static final String TEMPLATES = "TEMPLATES";
+    public static final String BOTH = "BOTH";
+
+    private static final Set<String> COVERAGE = Set.of(HIERARCHY, TEMPLATES, BOTH);
+
+    private FieldCaptureSupport() {
+    }
+
+    /**
+     * A lookup list is left out of the device lease only when this field says so.
+     * Anything else — a missing key, a round, an older snapshot — still downloads.
+     */
+    public static boolean excludeFromOfflineLease(String dataType, Map<String, Object> validation) {
+        return LookupValues.isLookupField(dataType) && isOnlineOnly(dataType, validation);
+    }
+
+    public static boolean isOnlineOnly(String dataType, Map<String, Object> validation) {
+        String capture = capture(validation);
+        if (AssetValues.isAssetField(dataType)) {
+            return !OFFLINE.equals(capture);
+        }
+        if (LookupValues.isLookupField(dataType)) {
+            return ONLINE.equals(capture);
+        }
+        return false;
+    }
+
+    public static boolean offlineAsset(String dataType, Map<String, Object> validation) {
+        return AssetValues.isAssetField(dataType) && OFFLINE.equals(capture(validation));
+    }
+
+    public static String coverage(Map<String, Object> validation) {
+        if (validation == null) {
+            return HIERARCHY;
+        }
+        Object raw = validation.get(KEY_COVERAGE);
+        if (raw == null) {
+            return HIERARCHY;
+        }
+        String value = String.valueOf(raw).trim().toUpperCase();
+        return COVERAGE.contains(value) ? value : HIERARCHY;
+    }
+
+    public static boolean includesHierarchy(Map<String, Object> validation) {
+        String coverage = coverage(validation);
+        return HIERARCHY.equals(coverage) || BOTH.equals(coverage);
+    }
+
+    public static boolean includesTemplates(Map<String, Object> validation) {
+        String coverage = coverage(validation);
+        return TEMPLATES.equals(coverage) || BOTH.equals(coverage);
+    }
+
+    public static boolean includeDefinitions(Map<String, Object> validation) {
+        return validation != null && Boolean.TRUE.equals(validation.get(KEY_INCLUDE_DEFINITIONS));
+    }
+
+    /**
+     * Writes the form editor's capture controls onto a validation map {@code build} already
+     * produced. Ignored for every type that does not own the control, so a hidden input left
+     * behind by a type change cannot change a text field.
+     */
+    public static Map<String, Object> apply(Map<String, Object> validation,
+                                             String dataType,
+                                             String lookupCapture,
+                                             String assetCapture,
+                                             String assetCoverage,
+                                             String includeDefinitionsMarker,
+                                             Boolean includeDefinitionsChecked) {
+        if (validation == null) {
+            return null;
+        }
+        if (LookupValues.isLookupField(dataType) && ONLINE.equals(normalise(lookupCapture))) {
+            validation.put(KEY_CAPTURE, ONLINE);
+        } else {
+            validation.remove(KEY_CAPTURE);
+        }
+        if (!AssetValues.isAssetField(dataType)) {
+            validation.remove(KEY_COVERAGE);
+            validation.remove(KEY_INCLUDE_DEFINITIONS);
+            return validation;
+        }
+        boolean offline = OFFLINE.equals(normalise(assetCapture));
+        validation.put(KEY_CAPTURE, offline ? OFFLINE : ONLINE);
+        // Coverage governs online search and the offline directory alike. Dropping it when
+        // the field is online-only would make the two pickers name different equipment.
+        String coverage = normalise(assetCoverage);
+        validation.put(KEY_COVERAGE, COVERAGE.contains(coverage) ? coverage : HIERARCHY);
+        if (offline && includeDefinitionsMarker != null && Boolean.TRUE.equals(includeDefinitionsChecked)) {
+            validation.put(KEY_INCLUDE_DEFINITIONS, true);
+        } else {
+            validation.remove(KEY_INCLUDE_DEFINITIONS);
+        }
+        return validation;
+    }
+
+    private static String capture(Map<String, Object> validation) {
+        if (validation == null || validation.get(KEY_CAPTURE) == null) {
+            return null;
+        }
+        return normalise(String.valueOf(validation.get(KEY_CAPTURE)));
+    }
+
+    private static String normalise(String value) {
+        return value == null ? "" : value.trim().toUpperCase();
+    }
+}

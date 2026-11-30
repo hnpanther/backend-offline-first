@@ -25,5 +25,61 @@
     </div>
     <div class="form-text">خالی یعنی بدون محدودیت. اگر هر دو نوع بازه تعیین شوند، هر دو اعمال می‌شوند. تأخیر ارسال آفلاین بازه را تغییر نمی‌دهد.</div>
   </div>
+  <div class="lookup-capture-block d-none border rounded p-3 mb-2 bg-light">
+    <label class="form-label fw-semibold">
+      <i class="bi bi-cloud-arrow-down me-1"></i>فهرست مرجع چطور پر شود؟
+    </label>
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="lookupCapture" value="OFFLINE"
+             th:id="${'lookupCaptureOffline-' + #ids.seq('lcap')}"
+             th:checked="${validation == null or !@fieldValidation.lookupOnlineOnly(validation)}">
+      <label class="form-check-label small" th:for="${'lookupCaptureOffline-' + #ids.prev('lcap')}">آنلاین و آفلاین — نسخهٔ فهرست روی تبلت می‌ماند</label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="lookupCapture" value="ONLINE"
+             th:id="${'lookupCaptureOnline-' + #ids.seq('lcap')}"
+             th:checked="${validation != null and @fieldValidation.lookupOnlineOnly(validation)}">
+      <label class="form-check-label small" th:for="${'lookupCaptureOnline-' + #ids.prev('lcap')}">فقط آنلاین — جستجو از سرور، بدون دانلود فهرست</label>
+    </div>
+    <div class="form-text">اسکن NFC، QR و بارکد را پایین همین فرم، برای همین فیلد، جدا انتخاب کنید. فهرست‌های فقط-آنلاین در همگام‌سازی آفلاین فهرست‌های دیگر نمی‌آیند.</div>
+  </div>
+  <div class="asset-capture-block d-none border rounded p-3 mb-2 bg-light">
+    <label class="form-label fw-semibold">
+      <i class="bi bi-hdd-stack me-1"></i>تجهیز چطور انتخاب شود؟
+    </label>
+    <div class="form-check">
+      <input class="form-check-input asset-capture-choice" type="radio" name="assetCapture" value="ONLINE"
+             th:id="${'assetCaptureOnline-' + #ids.seq('acap')}"
+             th:checked="${validation == null or !@fieldValidation.assetOffline(validation)}">
+      <label class="form-check-label small" th:for="${'assetCaptureOnline-' + #ids.prev('acap')}">فقط آنلاین — جستجو وقتی سرور سایت در دسترس است</label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input asset-capture-choice" type="radio" name="assetCapture" value="OFFLINE"
+             th:id="${'assetCaptureOffline-' + #ids.seq('acap')}"
+             th:checked="${validation != null and @fieldValidation.assetOffline(validation)}">
+      <label class="form-check-label small" th:for="${'assetCaptureOffline-' + #ids.prev('acap')}">آنلاین و آفلاین — تجهیزات مجاز روی تبلت می‌ماند</label>
+    </div>
+    <div class="mt-3">
+      <label class="form-label fw-semibold">کدام تجهیزات در جستجو، اسکن و نسخهٔ آفلاین باشند؟</label>
+      <div class="form-check" th:each="mode : ${ {'HIERARCHY','TEMPLATES','BOTH'} }">
+        <input class="form-check-input" type="radio" name="assetCoverage" th:value="${mode}"
+               th:id="${'assetCoverage-' + mode + '-' + #ids.seq('acov')}"
+               th:checked="${@fieldValidation.assetCoverage(validation) == mode}">
+        <label class="form-check-label small" th:for="${'assetCoverage-' + mode + '-' + #ids.prev('acov')}"
+               th:text="${mode == 'HIERARCHY' ? 'سلسله‌مراتب مکان‌های واحد کاربر' : (mode == 'TEMPLATES' ? 'دارایی قالب‌هایی که کاربر به آن‌ها دسترسی دارد' : 'هر دو')}"></label>
+      </div>
+    </div>
+    <div class="asset-offline-options mt-3"
+         th:classappend="${validation == null or !@fieldValidation.assetOffline(validation)} ? ' d-none' : ''">
+      <input type="hidden" name="_assetIncludeDefinitions" value="on">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="assetIncludeDefinitions" value="true"
+               th:id="${'assetIncludeDefinitions-' + #ids.seq('aidef')}"
+               th:checked="${@fieldValidation.assetIncludeDefinitions(validation)}">
+        <label class="form-check-label small fw-semibold" th:for="${'assetIncludeDefinitions-' + #ids.prev('aidef')}">کلاس، پارامترها و بازه‌های مؤثر هم روی تبلت بروند</label>
+      </div>
+      <div class="form-text">سریال تراشه بررسی نمی‌شود. اسکن NFC، QR و بارکد را جدا تیک بزنید. تجهیز غیرفعال در این فهرست نیست.</div>
+    </div>
+  </div>
 </div>
 </body></html>

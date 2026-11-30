@@ -7,7 +7,11 @@ import com.hnp.backendofflinefirst.dto.FormHistoryPage;
 import com.hnp.backendofflinefirst.dto.FormSubmissionDto;
 import com.hnp.backendofflinefirst.dto.FormSubmitRequest;
 import com.hnp.backendofflinefirst.dto.FormSubmitResult;
+import com.hnp.backendofflinefirst.entity.FormField;
 import com.hnp.backendofflinefirst.entity.FormSubmission;
+import com.hnp.backendofflinefirst.service.AssetAccessService;
+import com.hnp.backendofflinefirst.service.AssetFieldQueryService;
+import com.hnp.backendofflinefirst.service.FormFieldService;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.service.FormAccessService;
 import com.hnp.backendofflinefirst.service.FormCatalogService;
@@ -41,6 +45,9 @@ public class FormApiController {
     private final FormHistoryService history;
     private final FormAccessService formAccessService;
     private final FormSubmissionService formSubmissionService;
+    private final FormFieldService formFieldService;
+    private final AssetFieldQueryService assetFieldQueryService;
+    private final AssetAccessService assetAccessService;
 
     @GetMapping("/forms")
     @PreAuthorize("hasAuthority('GET:/api/forms')")
@@ -53,6 +60,32 @@ public class FormApiController {
     public FormDefinitionDto getFillable(@PathVariable Long id) {
         return catalog.fillable(SecurityUtils.currentUserId(), id).stream().findFirst()
                 .orElseThrow(() -> new AccessDeniedException("Form is not available for filling."));
+    }
+
+    /**
+     * Equipment picker for an asset field. A query searches; without one, an offline-capable
+     * field returns the next directory page. Reuses the form-read authority. Lookup sync is
+     * a different route and is not called from here.
+     */
+    @GetMapping("/forms/{id}/fields/{key}/assets")
+    @PreAuthorize("hasAuthority('GET:/api/forms/{id}')")
+    public Object assetField(@PathVariable Long id,
+                             @PathVariable String key,
+                             @RequestParam(required = false) String q,
+                             @RequestParam(defaultValue = "0") long afterId,
+                             @RequestParam(required = false) Integer limit) {
+        getFillable(id);
+        FormField field = formFieldService.listForForm(id).stream()
+                .filter(candidate -> key.equals(candidate.getKey()) && !candidate.isDeleted())
+                .findFirst()
+                .orElseThrow(() -> new AccessDeniedException("Form is not available for filling."));
+        var units = assetAccessService.visibleUnitIds();
+        if (q != null && !q.isBlank()) {
+            return assetFieldQueryService.search(field.getDataType(), field.getValidation(), units, q,
+                    limit == null ? AssetFieldQueryService.SEARCH_LIMIT : limit);
+        }
+        return assetFieldQueryService.directory(field.getDataType(), field.getValidation(), units, afterId,
+                limit == null ? AssetFieldQueryService.DIRECTORY_LIMIT : limit);
     }
 
     @PostMapping("/forms/drafts")

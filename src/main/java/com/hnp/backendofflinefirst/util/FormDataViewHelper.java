@@ -311,6 +311,13 @@ public class FormDataViewHelper {
             }
             return new FormFieldRow(label, text, unit, null, null, List.of(), band);
         }
+        if (fd != null && com.hnp.backendofflinefirst.domain.AssetValues.isAssetField(fd.getDataType())) {
+            String text = value == null ? null : com.hnp.backendofflinefirst.domain.AssetValues.displayOf(value);
+            if (text == null && value != null) {
+                text = formatValue(value);
+            }
+            return new FormFieldRow(label, text, unit, null, null, List.of(), band);
+        }
         if (fd != null && AttachmentKind.forFieldDataType(fd.getDataType()) != null) {
             List<AttachmentView> media = value == null
                     ? List.of() : resolveAttachments(value, attachmentsById, removedIds);

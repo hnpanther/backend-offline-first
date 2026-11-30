@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.LookupColumn;
+import com.hnp.backendofflinefirst.domain.PersianSearchNormalizer;
 import com.hnp.backendofflinefirst.entity.LookupDownload;
 import com.hnp.backendofflinefirst.entity.LookupItem;
 import com.hnp.backendofflinefirst.entity.LookupList;
@@ -151,5 +152,30 @@ public class LookupDeviceService {
         long leaseUntil = now + list.getDeviceLeaseHours() * 3_600_000L;
         return new DevicePage(list.getCode(), list.getName(), revision, now, leaseUntil, columns, items,
                 hasMore, nextSince, nextAfter);
+    }
+
+    public record SearchHit(String code, String label, boolean active) {}
+
+    /**
+     * A few rows for a picker. Not a lease page: nothing is written to the download log, and
+     * the incremental {@code since}/{@code afterId} contract of {@link #page} is untouched.
+     * Online-only fields may search here even though they are absent from the lease.
+     */
+    @Transactional(readOnly = true)
+    public List<SearchHit> search(Long userId, String listCode, String q) {
+        if (listCode == null || !grantService.userMaySearchList(userId, listCode)) {
+            throw new AccessDeniedException("This reference list is not available.");
+        }
+        LookupList list = listRepository.findByCodeIgnoreCase(listCode.trim())
+                .orElseThrow(() -> new AccessDeniedException("This reference list is not available."));
+        String term = PersianSearchNormalizer.normalize(q);
+        List<LookupItem> rows = itemRepository.searchByList(list.getId(), term, PageRequest.of(0, 20)).getContent();
+        List<SearchHit> hits = new ArrayList<>();
+        for (LookupItem item : rows) {
+            if (item.isActive()) {
+                hits.add(new SearchHit(item.getCode(), item.getLabel(), true));
+            }
+        }
+        return hits;
     }
 }

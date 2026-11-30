@@ -64,6 +64,31 @@ public final class FieldDataTypes {
         LABELS.put(LookupValues.TYPE_MULTI, "فهرست مرجع (چند انتخاب)");
     }
 
+    /**
+     * Types a form question may have. {@code asset} is not in {@link #labels()}: a class
+     * parameter already belongs to one asset, and offering the type there would store a
+     * pointer the round renderer does not understand.
+     */
+    public static Map<String, String> formLabels() {
+        Map<String, String> labels = new LinkedHashMap<>(LABELS);
+        labels.put(AssetValues.TYPE, "تجهیز (asset)");
+        return Collections.unmodifiableMap(labels);
+    }
+
+    public static Map<String, String> formLabelsIncluding(String currentDataType) {
+        if (currentDataType == null || currentDataType.isBlank()
+                || AssetValues.TYPE.equals(currentDataType) || isValid(currentDataType)) {
+            return formLabels();
+        }
+        Map<String, String> withLegacy = new LinkedHashMap<>(formLabels());
+        withLegacy.put(currentDataType, currentDataType);
+        return Collections.unmodifiableMap(withLegacy);
+    }
+
+    public static boolean isValidFormType(String dataType) {
+        return isValid(dataType) || AssetValues.TYPE.equals(dataType);
+    }
+
     private FieldDataTypes() {
     }
 
@@ -84,6 +109,9 @@ public final class FieldDataTypes {
 
     /** The Persian label, falling back to the raw value for a type stored by an older build. */
     public static String label(String dataType) {
+        if (AssetValues.TYPE.equals(dataType)) {
+            return "تجهیز (asset)";
+        }
         return LABELS.getOrDefault(dataType, dataType);
     }
 

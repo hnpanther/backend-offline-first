@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.FieldCaptureSupport;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.domain.LookupValues;
@@ -141,7 +142,12 @@ public class LookupGrantService {
             return out;
         }
         for (FormDefinition form : formAccessService.fillableForms(userId)) {
-            out.addAll(listsReferencedByForm(form.getId()));
+            if (form == null || form.getId() == null) {
+                continue;
+            }
+            for (FormField field : formFieldRepository.findByFormDefinitionIdAndDeletedFalseOrderByOrderAscIdAsc(form.getId())) {
+                addOfflineLease(out, field);
+            }
         }
         return out;
     }
@@ -169,6 +175,27 @@ public class LookupGrantService {
         return listsForFillableForms(userId).contains(wanted);
     }
 
+    /**
+     * Live search, including a list whose fields are online-only. Holding the list offline
+     * and searching it are different grants: the lease skips online-only fields, search does not.
+     */
+    @Transactional(readOnly = true)
+    public boolean userMaySearchList(Long userId, String listCode) {
+        if (userMayHoldList(userId, listCode)) {
+            return true;
+        }
+        if (userId == null || listCode == null) {
+            return false;
+        }
+        String wanted = listCode.trim().toLowerCase(Locale.ROOT);
+        for (FormDefinition form : formAccessService.fillableForms(userId)) {
+            if (form != null && listsReferencedByForm(form.getId()).contains(wanted)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private List<LookupList> resolveLists(Set<String> codes) {
         if (codes == null || codes.isEmpty()) {
             return List.of();
@@ -188,5 +215,18 @@ public class LookupGrantService {
         if (list != null) {
             out.add(list.toLowerCase(Locale.ROOT));
         }
+    }
+
+    /**
+     * Lists a fillable form needs on the device. A field marked online-only is left out, so
+     * the lease does not download it. {@link #listsReferencedByForm} still names it: panel
+     * and live search use that set, and dropping it there would 404 a search the author
+     * just turned on.
+     */
+    private void addOfflineLease(Set<String> out, FormField field) {
+        if (field == null || FieldCaptureSupport.excludeFromOfflineLease(field.getDataType(), field.getValidation())) {
+            return;
+        }
+        add(out, field.getDataType(), field.getValidation());
     }
 }

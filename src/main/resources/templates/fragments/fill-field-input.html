@@ -181,6 +181,38 @@
         <div class="validation-feedback small mt-1 d-none lookup-feedback" aria-live="polite"></div>
     </div>
 
+    <!-- asset — one piece of equipment. Posts id:, code: or tag:; the server stamps the identity. -->
+    <div th:if="${field.dataType == 'asset'}"
+         class="fill-field-wrap asset-field"
+         th:with="onlineOnly=${!@fieldValidation.assetOffline(field.validation)},
+                  assetMap=${current instanceof T(java.util.Map) ? current : null},
+                  assetUrl=${formSubmission != null
+                      ? '/form-submissions/' + formSubmission.id + '/assets?fieldKey=' + field.key
+                      : (form != null
+                          ? '/forms/' + form.id + '/assets?fieldKey=' + field.key
+                          : '')},
+                  posted=${assetMap != null and assetMap['assetId'] != null
+                      ? 'id:' + assetMap['assetId']
+                      : (assetMap != null and assetMap['code'] != null ? 'code:' + assetMap['code']
+                      : (assetMap != null and assetMap['tag'] != null ? 'tag:' + assetMap['tag']
+                      : (current instanceof T(java.lang.String) ? current : '')))}"
+         th:data-asset-url="${assetUrl}"
+         th:data-online-only="${onlineOnly}"
+         th:data-fname="${fname}">
+        <input type="hidden" class="asset-posted" th:name="${fname}" th:value="${posted}">
+        <div class="asset-current small mb-1" th:if="${assetMap != null and assetMap['label'] != null}">
+            <span th:text="${assetMap['label']}">تجهیز</span>
+            <bdi dir="ltr" class="text-muted" th:if="${assetMap['code'] != null}" th:text="${assetMap['code']}"></bdi>
+            <button type="button" class="btn btn-link btn-sm p-0 asset-clear">حذف</button>
+        </div>
+        <input type="search" class="form-control asset-search" autocomplete="off"
+               placeholder="جستجو با نام، کد یا شناسه — اسکنر دستی همین‌جا می‌نویسد"
+               th:attr="aria-label=${field.label}">
+        <div class="list-group asset-results mt-1 d-none" role="listbox"></div>
+        <div class="form-text" th:if="${onlineOnly}">انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.</div>
+        <div class="validation-feedback small mt-1 d-none asset-feedback" aria-live="polite"></div>
+    </div>
+
     <!-- checkbox -->
     <div th:if="${field.dataType == 'checkbox'}" class="form-check form-switch fill-checkbox-wrap">
         <input type="hidden" th:name="${fname}" value="false">
@@ -477,6 +509,7 @@
                     and field.dataType != 'checkbox' and field.dataType != 'textarea'
                     and field.dataType != 'number'
                     and field.dataType != 'lookup' and field.dataType != 'lookupmulti'
+                    and field.dataType != 'asset'
                     and field.dataType != 'datetime'
                     and @attachmentView.kindOf(field.dataType) == null
                     and !@attachmentView.isLocationField(field.dataType)

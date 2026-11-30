@@ -405,4 +405,19 @@ class FormDataValidationSupportTest {
                 .containsEntry("type", "datetime")
                 .containsKey("epochMs");
     }
+
+    @Test
+    void assetAnswerMustNameEquipmentAndAnUnreadableShapeIsNotBlank() {
+        FieldDefinition pump = new FieldDefinition();
+        pump.setKey("pump");
+        pump.setDataType("asset");
+        pump.setRequired(true);
+
+        assertThat(FormDataValidationSupport.validate(Map.of("pump", Boolean.TRUE), List.of(pump)))
+                .extracting(FormDataValidationSupport.ValidationIssue::message)
+                .anyMatch(message -> message.contains("one piece of equipment"));
+
+        assertThat(FormDataValidationSupport.validate(
+                Map.of("pump", Map.of("code", "P-1")), List.of(pump))).isEmpty();
+    }
 }

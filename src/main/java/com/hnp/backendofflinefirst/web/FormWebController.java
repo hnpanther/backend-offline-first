@@ -1,11 +1,14 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.domain.FieldCaptureSupport;
 import com.hnp.backendofflinefirst.domain.FieldDataTypes;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.dto.SelectOptionDto;
 import com.hnp.backendofflinefirst.entity.FormDefinition;
 import com.hnp.backendofflinefirst.entity.FormField;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
+import com.hnp.backendofflinefirst.service.AssetAccessService;
+import com.hnp.backendofflinefirst.service.AssetFieldQueryService;
 import com.hnp.backendofflinefirst.service.FormAccessService;
 import com.hnp.backendofflinefirst.service.FormDefinitionService;
 import com.hnp.backendofflinefirst.service.FormFieldService;
@@ -49,6 +52,8 @@ public class FormWebController {
     private final LookupGrantService lookupGrantService;
     private final LookupListService lookupListService;
     private final MasterDataOptionsService optionsService;
+    private final AssetFieldQueryService assetFieldQueryService;
+    private final AssetAccessService assetAccessService;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/forms')")
@@ -153,6 +158,41 @@ public class FormWebController {
                 .body(lookupListService.searchForPicker(listCode, q == null ? "" : q, parentCodes));
     }
 
+    /**
+     * Asset picker for panel «ثبت جدید» before a draft exists. Same fill authority as the
+     * lookup search beside it. Once a draft exists the fill page asks the submission instead,
+     * so the frozen snapshot is what gets searched.
+     */
+    @GetMapping("/{id}/assets")
+    @PreAuthorize("hasAuthority('POST:/form-submissions/draft')")
+    @ResponseBody
+    public ResponseEntity<List<AssetFieldQueryService.AssetHit>> searchAssetsForNewFill(
+            @PathVariable Long id,
+            @RequestParam String fieldKey,
+            @RequestParam(required = false) String q) {
+        FormDefinition form = formDefinitionService.require(id);
+        if (!form.isActive()) {
+            throw new org.springframework.security.access.AccessDeniedException("Form is not available for filling.");
+        }
+        Long userId = SecurityUtils.currentUserId();
+        boolean fillable = formAccessService.fillableForms(userId).stream()
+                .anyMatch(candidate -> Objects.equals(candidate.getId(), id));
+        if (!fillable && SecurityUtils.isUnitScopedOnly()) {
+            throw new org.springframework.security.access.AccessDeniedException("Form is not available for filling.");
+        }
+        FormField field = formFieldService.listForForm(id).stream()
+                .filter(candidate -> fieldKey.equals(candidate.getKey()) && !candidate.isDeleted())
+                .findFirst()
+                .orElse(null);
+        if (field == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(assetFieldQueryService.search(field.getDataType(), field.getValidation(),
+                        assetAccessService.visibleUnitIds(), q, AssetFieldQueryService.SEARCH_LIMIT));
+    }
+
     // ── Fields (reuse log-sheet-questions.html) ───────────────────────────────
 
     @GetMapping("/{id}/fields")
@@ -163,7 +203,6 @@ public class FormWebController {
         FormDefinition form = formDefinitionService.require(id);
         model.addAttribute("activePage", "forms");
         model.addAttribute("fields", formFieldService.listForForm(id));
-        model.addAttribute("dataTypes", FieldDataTypes.labels());
         model.addAttribute("canManage", true);
         model.addAttribute("questionsOwnerName", form.getTitle());
         model.addAttribute("formFieldBehaviour", true);
@@ -181,6 +220,10 @@ public class FormWebController {
                             .findFirst()
                             .orElse(null));
         }
+        Object editField = model.getAttribute("editField");
+        String currentType = editField instanceof com.hnp.backendofflinefirst.entity.FormField field
+                ? field.getDataType() : null;
+        model.addAttribute("dataTypes", FieldDataTypes.formLabelsIncluding(currentType));
         model.addAttribute("lookupLists", lookupListService.findAllForPicker());
         return "log-sheet-questions";
     }
@@ -215,8 +258,13 @@ public class FormWebController {
                            @RequestParam(required = false) String dateTimeMax,
                            @RequestParam(required = false) Integer dateTimeMinutesBefore,
                            @RequestParam(required = false) Integer dateTimeMinutesAfter,
+                           @RequestParam(name = "lookupCapture", required = false) String lookupCapture,
+                           @RequestParam(name = "assetCapture", required = false) String assetCapture,
+                           @RequestParam(name = "assetCoverage", required = false) String assetCoverage,
+                           @RequestParam(name = "assetIncludeDefinitions", required = false) Boolean includeDefinitionsChecked,
+                           @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
                            RedirectAttributes ra) {
-        if (!FieldDataTypes.isValid(form.getDataType())) {
+        if (!FieldDataTypes.isValidFormType(form.getDataType())) {
             ra.addFlashAttribute("errorMessage", FaMessages.fieldDefinitionInvalidDataType(form.getDataType()));
             return "redirect:/forms/" + id + "/fields";
         }
@@ -231,6 +279,8 @@ public class FormWebController {
                         lookupAcceptsCodeMarker, lookupAcceptsCodeChecked,
                         lookupFilterMarker, lookupFilterChecked,
                         dateTimeMin, dateTimeMax, dateTimeMinutesBefore, dateTimeMinutesAfter));
+        FieldCaptureSupport.apply(validation, form.getDataType(), lookupCapture, assetCapture,
+                assetCoverage, includeDefinitionsMarker, includeDefinitionsChecked);
         formFieldService.create(id, form.getKey(), form.getLabel(), form.getDataType(),
                 form.getUnit(), form.isRequired(), validation, form.getOrder());
         ra.addFlashAttribute("successMessage", "فیلد فرم افزوده شد.");
@@ -268,8 +318,13 @@ public class FormWebController {
                               @RequestParam(required = false) String dateTimeMax,
                               @RequestParam(required = false) Integer dateTimeMinutesBefore,
                               @RequestParam(required = false) Integer dateTimeMinutesAfter,
+                              @RequestParam(name = "lookupCapture", required = false) String lookupCapture,
+                              @RequestParam(name = "assetCapture", required = false) String assetCapture,
+                              @RequestParam(name = "assetCoverage", required = false) String assetCoverage,
+                              @RequestParam(name = "assetIncludeDefinitions", required = false) Boolean includeDefinitionsChecked,
+                              @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
                               RedirectAttributes ra) {
-        if (!FieldDataTypes.isValid(form.getDataType())) {
+        if (!FieldDataTypes.isValidFormType(form.getDataType())) {
             ra.addFlashAttribute("errorMessage", FaMessages.fieldDefinitionInvalidDataType(form.getDataType()));
             return "redirect:/forms/" + id + "/fields";
         }
@@ -284,6 +339,8 @@ public class FormWebController {
                         lookupAcceptsCodeMarker, lookupAcceptsCodeChecked,
                         lookupFilterMarker, lookupFilterChecked,
                         dateTimeMin, dateTimeMax, dateTimeMinutesBefore, dateTimeMinutesAfter));
+        FieldCaptureSupport.apply(validation, form.getDataType(), lookupCapture, assetCapture,
+                assetCoverage, includeDefinitionsMarker, includeDefinitionsChecked);
         formFieldService.update(id, fieldId, form.getKey(), form.getLabel(), form.getDataType(),
                 form.getUnit(), form.isRequired(), validation, form.getOrder());
         ra.addFlashAttribute("successMessage", "فیلد فرم ذخیره شد.");

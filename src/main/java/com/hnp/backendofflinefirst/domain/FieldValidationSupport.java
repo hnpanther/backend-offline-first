@@ -490,6 +490,14 @@ public final class FieldValidationSupport {
     }
 
     /**
+     * A scan that identifies a lookup code or an asset, rather than text typed into the field.
+     * The chip serial is not part of this check.
+     */
+    public static boolean supportsIdentityScan(String dataType) {
+        return LookupValues.isLookupField(dataType) || AssetValues.isAssetField(dataType);
+    }
+
+    /**
      * Which readers this field accepts, or empty when it is typed.
      *
      * <p>Read defensively: this comes out of a JSONB blob that a newer panel, an older panel or
@@ -1066,7 +1074,7 @@ public final class FieldValidationSupport {
      */
     private static void putScan(Map<String, Object> validation, String dataType,
                                 Collection<String> scanSources, boolean scanManual) {
-        if (!supportsScanFill(dataType) || scanSources == null) {
+        if (scanSources == null || (!supportsScanFill(dataType) && !supportsIdentityScan(dataType))) {
             return;
         }
         List<String> sources = ScanFieldSource.retainKnown(scanSources);

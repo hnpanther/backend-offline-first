@@ -328,4 +328,21 @@ public class FieldValidationViewHelper {
     public String optionsText(Map<String, Object> validation) {
         return String.join(System.lineSeparator(), options(validation));
     }
+
+    public boolean lookupOnlineOnly(Map<String, Object> validation) {
+        return validation != null && "ONLINE".equals(String.valueOf(validation.get("capture")));
+    }
+
+    public boolean assetOffline(Map<String, Object> validation) {
+        return validation != null && "OFFLINE".equals(String.valueOf(validation.get("capture")));
+    }
+
+    public String assetCoverage(Map<String, Object> validation) {
+        Object value = validation == null ? null : validation.get("assetCoverage");
+        return value == null ? "HIERARCHY" : String.valueOf(value);
+    }
+
+    public boolean assetIncludeDefinitions(Map<String, Object> validation) {
+        return validation != null && Boolean.TRUE.equals(validation.get("assetIncludeDefinitions"));
+    }
 }

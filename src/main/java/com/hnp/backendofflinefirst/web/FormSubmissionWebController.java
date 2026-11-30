@@ -13,6 +13,8 @@ import com.hnp.backendofflinefirst.entity.FormDefinition;
 import com.hnp.backendofflinefirst.entity.FormSubmission;
 import com.hnp.backendofflinefirst.repository.AttachmentRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
+import com.hnp.backendofflinefirst.service.AssetAccessService;
+import com.hnp.backendofflinefirst.service.AssetFieldQueryService;
 import com.hnp.backendofflinefirst.service.AppSettingsService;
 import com.hnp.backendofflinefirst.service.AttachmentService;
 import com.hnp.backendofflinefirst.service.FormAccessService;
@@ -90,6 +92,8 @@ public class FormSubmissionWebController {
     private final AttachmentRepository attachmentRepository;
     private final AttachmentService attachmentService;
     private final AppSettingsService appSettingsService;
+    private final AssetFieldQueryService assetFieldQueryService;
+    private final AssetAccessService assetAccessService;
 
     private static final String FORM_PRESENT_MARKER = "fd_present";
     private static final String FORM_FIELD_PREFIX = "fd_";
@@ -354,6 +358,29 @@ public class FormSubmissionWebController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(lookupListService.searchForPicker(listCode, q == null ? "" : q, parentCodes));
+    }
+
+    /** Panel asset picker. Same draft authority as the lookup search beside it. */
+    @GetMapping("/{id}/assets")
+    @PreAuthorize("hasAuthority('POST:/form-submissions/draft')")
+    @ResponseBody
+    public ResponseEntity<List<AssetFieldQueryService.AssetHit>> searchAssets(
+            @PathVariable Long id,
+            @RequestParam String fieldKey,
+            @RequestParam(required = false) String q) {
+        FormSubmission submission = formAccessService.requireVisible(SecurityUtils.currentUserId(), id);
+        formAccessService.assertCanEditDraft(SecurityUtils.currentUserId(), submission);
+        FieldDefinition field = formFieldService.resolveForSubmission(submission).stream()
+                .filter(candidate -> fieldKey.equals(candidate.getKey()))
+                .findFirst()
+                .orElse(null);
+        if (field == null) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(assetFieldQueryService.search(field.getDataType(), field.getValidation(),
+                        assetAccessService.visibleUnitIds(), q, AssetFieldQueryService.SEARCH_LIMIT));
     }
 
     @PostMapping("/{id}/approve")

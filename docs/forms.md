@@ -33,6 +33,44 @@ separately. Definitions and published snapshots freeze the parent list code: aft
 a reference list's parent, save the field definition again for new submissions; existing
 submission snapshots keep their original definition.
 
+## Asset fields, online capture and scan
+
+A form question may use the data type `asset`. A class parameter cannot: it already belongs
+to the asset being read. The stored answer is an object (`assetId`, `code`, `label`, `tag`,
+`resolution`), stamped by the server on every form write. A client label is evidence.
+
+`validation.capture` is `ONLINE` or `OFFLINE`.
+
+- A lookup with the key absent keeps today's device lease. Only an explicit `ONLINE` leaves
+  that list out of `syncRequiredLookups`. Panel search and `GET /api/lookups/{code}/search`
+  still see it. The paged `GET /api/lookups/{code}/items` contract is unchanged.
+- An asset field with the key absent is online-only. A directory is downloaded only when
+  the author chose `OFFLINE`.
+
+`validation.assetCoverage` is `HIERARCHY`, `TEMPLATES` or `BOTH`. It governs online search,
+NFC/QR/barcode resolution and the offline directory together. Hierarchy is the caller's
+location tree. Templates are the active assets of templates in the caller's units, both the
+frozen explicit list and a scope walk. An empty unit set returns nothing. An unrestricted
+caller is not unit-scoped. Inactive equipment is excluded. The chip serial is not checked.
+
+`assetIncludeDefinitions` travels only with an offline directory. It adds each class's
+parameters and warning/danger bands once, not a private copy per asset.
+
+Scan sources stay in `validation.scan.sources` (`NFC`, `QR`, `BARCODE`). They may be chosen
+for text, number, lookup, lookupmulti and asset. Text and number still store the raw
+payload. Lookup and asset use the payload as a code or a tag and the server stamps the
+identity. A scan does not go through the round's asset matcher.
+
+An offline asset answer that cannot be resolved is stored as `AWAITING_IDENTIFICATION`
+with the raw code or tag. An online-only miss is refused: «این تجهیز در محدودهٔ این فیلد نیست».
+
+Mobile search and the directory page are `GET /api/forms/{id}/fields/{key}/assets`, reusing
+`GET:/api/forms/{id}`. The panel picker on a draft is `GET /form-submissions/{id}/assets`.
+Before a draft exists, «ثبت جدید» uses `GET /forms/{id}/assets?fieldKey=`, the same fill
+authority as the lookup search beside it (`POST:/form-submissions/draft`). A keyboard-wedge
+scanner types into the search box. The asset control is the only input for that key: the
+generic text box must not also post it.
+
 ## Date and time limits
 
 Ad-hoc datetime fields expose two optional constraints:

@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /**
  * A reference list for a tablet, one page at a time (roadmap §31 Phase 2).
  *
@@ -52,5 +54,16 @@ public class LookupDeviceController {
                 SecurityUtils.currentUserId(), jti, code, since, afterId, limit);
         // Personal data: never cached by anything between the server and the device.
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(page);
+    }
+
+    /** Live picker. Separate from {@link #items} so a search term cannot change a lease page. */
+    @GetMapping("/{code}/search")
+    @PreAuthorize("hasAuthority('GET:/api/lookups/{code}/items')")
+    public ResponseEntity<List<LookupDeviceService.SearchHit>> search(
+            @PathVariable String code,
+            @RequestParam(required = false) String q) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(deviceService.search(SecurityUtils.currentUserId(), code, q));
     }
 }
