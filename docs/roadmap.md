@@ -1880,7 +1880,13 @@ at the wrong four dependencies.
 
 ### The fixed versions, verified one by one — and why Boot 4.1.1 is not enough on its own
 
-`4.1.1` is the newest stable 4.1.x (after it, only `4.2.0-M1`/`M2`, which are milestones). It
+The tree now runs **Spring Boot 4.2.0** (parent in `pom.xml`). Boot 4.2.0 manages Jackson
+3.1.8, Jackson 2.21.8, Log4j 2.26.1, PostgreSQL 42.7.14 and Spring Framework 7.1.0, all past
+the clean versions in the table below, so those four overrides are gone. Tomcat is the
+remaining override: Boot 4.2.0 manages 11.0.27 and this project pins 11.0.29. The rest of
+this subsection is the 4.1.1 decision, kept so it is not re-argued as if 4.2 had not happened.
+
+`4.1.1` was, at the time of that decision, the newest stable 4.1.x. It
 raises every affected line, but **only Spring all the way to a clean version**:
 
 | Line | Here | Boot 4.1.1 manages | First clean version |

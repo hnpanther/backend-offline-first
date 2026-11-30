@@ -72,12 +72,15 @@ public final class FieldDataTypes {
     public static Map<String, String> formLabels() {
         Map<String, String> labels = new LinkedHashMap<>(LABELS);
         labels.put(AssetValues.TYPE, "تجهیز (asset)");
+        labels.put(LineGroups.TYPE, "زیرقلم (lines)");
         return Collections.unmodifiableMap(labels);
     }
 
     public static Map<String, String> formLabelsIncluding(String currentDataType) {
         if (currentDataType == null || currentDataType.isBlank()
-                || AssetValues.TYPE.equals(currentDataType) || isValid(currentDataType)) {
+                || AssetValues.TYPE.equals(currentDataType)
+                || LineGroups.TYPE.equals(currentDataType)
+                || isValid(currentDataType)) {
             return formLabels();
         }
         Map<String, String> withLegacy = new LinkedHashMap<>(formLabels());
@@ -86,7 +89,7 @@ public final class FieldDataTypes {
     }
 
     public static boolean isValidFormType(String dataType) {
-        return isValid(dataType) || AssetValues.TYPE.equals(dataType);
+        return isValid(dataType) || AssetValues.TYPE.equals(dataType) || LineGroups.TYPE.equals(dataType);
     }
 
     private FieldDataTypes() {
@@ -111,6 +114,9 @@ public final class FieldDataTypes {
     public static String label(String dataType) {
         if (AssetValues.TYPE.equals(dataType)) {
             return "تجهیز (asset)";
+        }
+        if (LineGroups.TYPE.equals(dataType)) {
+            return "زیرقلم (lines)";
         }
         return LABELS.getOrDefault(dataType, dataType);
     }

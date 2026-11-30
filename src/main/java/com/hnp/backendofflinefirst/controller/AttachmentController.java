@@ -58,6 +58,8 @@ public class AttachmentController {
                                                 @RequestParam(value = "width", required = false) Integer width,
                                                 @RequestParam(value = "height", required = false) Integer height,
                                                 @RequestParam(value = "durationMs", required = false) Long durationMs,
+                                                @RequestParam(value = "lineRowId", required = false) String lineRowId,
+                                                @RequestParam(value = "lineColumnKey", required = false) String lineColumnKey,
                                                 @RequestParam("file") MultipartFile file) throws IOException {
         // getInputStream(), not getBytes(): the size ceiling is applied while reading, so an
         // oversized upload is refused instead of being held in heap and then rejected.
@@ -67,7 +69,8 @@ public class AttachmentController {
                         "Provide either logSheetId or formSubmissionId, not both.");
             }
             return ResponseEntity.ok(AttachmentDto.from(attachmentService.uploadForFormSubmission(
-                    id, formSubmissionId, fieldKey, file.getInputStream(), width, height, durationMs)));
+                    id, formSubmissionId, fieldKey, file.getInputStream(), width, height, durationMs,
+                    lineRowId, lineColumnKey)));
         }
         if (logSheetId == null) {
             throw new IllegalArgumentException("logSheetId or formSubmissionId is required.");

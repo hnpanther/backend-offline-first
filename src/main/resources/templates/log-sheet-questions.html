@@ -228,6 +228,7 @@
 
     <!--/* The same behaviour as the class-field editor, from the same file. */-->
     <script th:src="@{/js/field-editor.js}" defer></script>
+    <script th:if="${formFieldBehaviour == true}" th:src="@{/js/line-group-editor.js}" defer></script>
 </div>
 </body>
 </html>

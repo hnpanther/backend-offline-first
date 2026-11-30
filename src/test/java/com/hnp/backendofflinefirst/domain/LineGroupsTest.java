@@ -1,0 +1,99 @@
+package com.hnp.backendofflinefirst.domain;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class LineGroupsTest {
+
+    @Test
+    void freeGroupKeepsOrdinaryColumnsIncludingAnOnlineLookup() {
+        Map<String, Object> definition = LineGroups.definition("FREE", null, 0, 5, List.of(
+                column("title", "عنوان", "text", false, false, Map.of()),
+                column("person", "شخص", "lookup", false, false, Map.of(
+                        "lookupList", "STAFF", "capture", "ONLINE"))));
+
+        LineGroups.Column lookup = LineGroups.column(definition, "person");
+        assertThat(lookup).isNotNull();
+        assertThat(lookup.validation()).containsEntry("lookupList", "STAFF");
+        assertThat(lookup.validation()).containsEntry("capture", "ONLINE");
+        assertThat(LineGroups.kind(definition)).isEqualTo(LineGroups.KIND_FREE);
+    }
+
+    @Test
+    void assetParameterGroupRequiresTheHeaderFieldAndOneFollowingColumn() {
+        assertThatThrownBy(() -> LineGroups.definition("ASSET_PARAMETERS", " ", 0, 5, List.of(
+                column("note", "شرح", "text", false, false, Map.of()))))
+                .hasMessageContaining("header asset field");
+
+        assertThatThrownBy(() -> LineGroups.definition("FREE", null, 0, 5, List.of(
+                column("value", "مقدار", "number", false, true, Map.of()))))
+                .hasMessageContaining("asset-parameter");
+
+        Map<String, Object> definition = LineGroups.definition("ASSET_PARAMETERS", "pump", 1, 3, List.of(
+                column("value", "مقدار", "number", false, true, Map.of()),
+                column("photo", "تصویر", "image", false, false, Map.of())));
+        assertThat(LineGroups.isAssetParameters(definition)).isTrue();
+        assertThat(LineGroups.assetFieldKey(definition)).isEqualTo("pump");
+        assertThat(LineGroups.column(definition, "value").followsParameter()).isTrue();
+    }
+
+    @Test
+    void rejectsANestedGroupADuplicateKeyAndALookupWithoutAList() {
+        assertThatThrownBy(() -> LineGroups.definition("FREE", null, 0, 2, List.of(
+                column("again", "دوباره", "lines", false, false, Map.of()))))
+                .hasMessageContaining("cannot use this type");
+        assertThatThrownBy(() -> LineGroups.definition("FREE", null, 0, 2, List.of(
+                column("title", "یک", "text", false, false, Map.of()),
+                column("title", "دو", "text", false, false, Map.of()))))
+                .hasMessageContaining("Duplicate");
+        assertThatThrownBy(() -> LineGroups.definition("FREE", null, 0, 2, List.of(
+                column("person", "شخص", "lookup", false, false, Map.of()))))
+                .hasMessageContaining("reference list");
+    }
+
+    @Test
+    void aRequiredEmptyGroupFailsOnlyWhenTheMinimumIsEnforced() {
+        Map<String, Object> definition = LineGroups.definition("FREE", null, 0, 5, List.of(
+                column("title", "عنوان", "text", false, false, Map.of())));
+
+        assertThat(LineGroups.shapeProblems(definition, List.of(), false)).isEmpty();
+        assertThat(LineGroups.shapeProblems(definition, List.of(), true))
+                .anyMatch(problem -> problem.contains("at least 1"));
+    }
+
+    @Test
+    void aRepeatedParameterAndAnUnreadableValueAreRefused() {
+        Map<String, Object> definition = LineGroups.definition("ASSET_PARAMETERS", "pump", 0, 5, List.of(
+                column("note", "شرح", "text", false, false, Map.of())));
+        List<Map<String, Object>> rows = List.of(
+                Map.of("rowId", "a", "parameterKey", "pressure", "note", "hot"),
+                Map.of("rowId", "b", "parameterKey", "pressure", "note", "again"));
+
+        assertThat(LineGroups.shapeProblems(definition, rows, false))
+                .anyMatch(problem -> problem.contains("repeated"));
+        assertThat(LineGroups.shapeProblems(definition, "not-json", true))
+                .anyMatch(problem -> problem.contains("list of rows"));
+    }
+
+    @Test
+    void blankRowsDoNotCountAndAJsonStringIsAccepted() {
+        Map<String, Object> definition = LineGroups.definition("FREE", null, 0, 5, List.of(
+                column("title", "عنوان", "text", false, false, Map.of())));
+        assertThat(LineGroups.isBlank(List.of(Map.of("rowId", "a")))).isTrue();
+        assertThat(LineGroups.parseRows("[{\"rowId\":\"a\",\"title\":\"leak\"}]")).hasSize(1);
+        assertThat(LineGroups.shapeProblems(definition,
+                "[{\"rowId\":\"a\",\"title\":\"leak\"}]", true)).isEmpty();
+    }
+
+    private static Map<String, Object> column(String key, String label, String dataType,
+                                              boolean required, boolean follows,
+                                              Map<String, Object> validation) {
+        return Map.of("key", key, "label", label, "dataType", dataType,
+                "required", required, "followsParameter", follows, "validation", validation);
+    }
+}

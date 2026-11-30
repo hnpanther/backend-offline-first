@@ -311,6 +311,9 @@ public class FormDataViewHelper {
             }
             return new FormFieldRow(label, text, unit, null, null, List.of(), band);
         }
+        if (fd != null && com.hnp.backendofflinefirst.domain.LineGroups.isLines(fd.getDataType())) {
+            return new FormFieldRow(label, formatLines(value), unit, null, null, List.of(), band);
+        }
         if (fd != null && com.hnp.backendofflinefirst.domain.AssetValues.isAssetField(fd.getDataType())) {
             String text = value == null ? null : com.hnp.backendofflinefirst.domain.AssetValues.displayOf(value);
             if (text == null && value != null) {
@@ -591,6 +594,25 @@ public class FormDataViewHelper {
     private static String mediaSummary(List<AttachmentView> media) {
         if (media.isEmpty()) return "—";
         return media.size() + " پیوست";
+    }
+
+    private static String formatLines(Object value) {
+        List<Map<String, Object>> rows = com.hnp.backendofflinefirst.domain.LineGroups.parseRows(value);
+        if (rows == null || rows.isEmpty()) {
+            return "—";
+        }
+        List<String> labels = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            if (com.hnp.backendofflinefirst.domain.LineGroups.isBlank(List.of(row))) {
+                continue;
+            }
+            Object label = row.get(com.hnp.backendofflinefirst.domain.LineGroups.PARAMETER_LABEL);
+            labels.add(label == null || String.valueOf(label).isBlank() ? "ردیف" : String.valueOf(label));
+        }
+        if (labels.isEmpty()) {
+            return "—";
+        }
+        return labels.size() + " ردیف: " + String.join("، ", labels);
     }
 
     private static String formatValue(Object v) {

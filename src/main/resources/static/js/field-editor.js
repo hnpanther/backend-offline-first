@@ -46,6 +46,8 @@ document.querySelectorAll('.data-type-select').forEach(sel => {
         // still posts; the server reads it for the two lookup types only.
         form?.querySelector('.lookup-list-block')
             ?.classList.toggle('d-none', sel.value !== 'lookup' && sel.value !== 'lookupmulti');
+        form?.querySelector('.line-group-block')
+            ?.classList.toggle('d-none', sel.value !== 'lines');
         // A state condition belongs to the types that have a threshold to gate. Hiding is not
         // enough: a hidden <select> still posts its value, and the server REFUSES a condition on
         // a text field — so retyping a gated number to text would fail the save with a message

@@ -58,6 +58,18 @@ public class Attachment {
     @Column(name = "field_key", nullable = false)
     private String fieldKey;
 
+    /**
+     * The repeating row this file answers, or null when the file answers a header field
+     * or a log-sheet question. Together with {@link #lineColumnKey} it keeps two rows of
+     * the same group from sharing one photo slot (V39).
+     */
+    @Column(name = "line_row_id", length = 64)
+    private String lineRowId;
+
+    /** The image column inside {@link #lineRowId}. Null whenever {@link #lineRowId} is null. */
+    @Column(name = "line_column_key", length = 100)
+    private String lineColumnKey;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "kind", nullable = false, length = 10)
     private AttachmentKind kind;

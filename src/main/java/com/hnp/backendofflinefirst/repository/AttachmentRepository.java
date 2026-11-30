@@ -33,6 +33,9 @@ public interface AttachmentRepository extends JpaRepository<Attachment, String> 
 
     List<Attachment> findByFormSubmissionIdAndFieldKey(Long formSubmissionId, String fieldKey);
 
+    List<Attachment> findByFormSubmissionIdAndFieldKeyAndLineRowIdAndLineColumnKey(
+            Long formSubmissionId, String fieldKey, String lineRowId, String lineColumnKey);
+
     List<Attachment> findByFormSubmissionIdOrderByUploadedAtAsc(Long formSubmissionId);
 
     /**

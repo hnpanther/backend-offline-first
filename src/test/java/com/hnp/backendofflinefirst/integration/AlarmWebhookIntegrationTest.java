@@ -102,7 +102,20 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
             throw new IllegalStateException(e);
         }
         // Every path: the tests give each endpoint its own, so a request says which one it was for.
+        // Only POST is a delivery. A browser on the same machine probes each new loopback port
+        // with GET / and GET /json/version; counting those ended the "wait until something
+        // arrived" loop before the webhook POST, and the assertion then saw the probe.
         SERVER.createContext("/", exchange -> {
+            if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                try {
+                    exchange.sendResponseHeaders(404, 0);
+                } catch (IOException ignored) {
+                    // The probe already went away.
+                } finally {
+                    exchange.close();
+                }
+                return;
+            }
             byte[] body = exchange.getRequestBody().readAllBytes();
             RECEIVED.add(new Received(exchange.getRequestMethod(),
                     exchange.getRequestURI().getPath(),

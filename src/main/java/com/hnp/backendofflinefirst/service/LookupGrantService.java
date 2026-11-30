@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.service;
 import com.hnp.backendofflinefirst.domain.FieldCaptureSupport;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
+import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.domain.LookupValues;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.FormDefinition;
@@ -127,6 +128,7 @@ public class LookupGrantService {
         }
         for (FormField field : formFieldRepository.findByFormDefinitionIdAndDeletedFalseOrderByOrderAscIdAsc(formDefinitionId)) {
             add(out, field.getDataType(), field.getValidation());
+            addLineColumns(out, field.getDataType(), field.getValidation(), false);
         }
         return out;
     }
@@ -224,9 +226,29 @@ public class LookupGrantService {
      * just turned on.
      */
     private void addOfflineLease(Set<String> out, FormField field) {
-        if (field == null || FieldCaptureSupport.excludeFromOfflineLease(field.getDataType(), field.getValidation())) {
+        if (field == null) {
             return;
         }
-        add(out, field.getDataType(), field.getValidation());
+        if (!FieldCaptureSupport.excludeFromOfflineLease(field.getDataType(), field.getValidation())) {
+            add(out, field.getDataType(), field.getValidation());
+        }
+        addLineColumns(out, field.getDataType(), field.getValidation(), true);
+    }
+
+    /** Lookup columns inside a repeating group. Online-only columns stay out of the lease. */
+    private static void addLineColumns(Set<String> out, String dataType, Map<String, Object> validation,
+                                       boolean lease) {
+        if (!LineGroups.isLines(dataType)) {
+            return;
+        }
+        for (LineGroups.Column column : LineGroups.columns(validation)) {
+            if (!LookupValues.isLookupField(column.dataType())) {
+                continue;
+            }
+            if (lease && FieldCaptureSupport.excludeFromOfflineLease(column.dataType(), column.validation())) {
+                continue;
+            }
+            add(out, column.dataType(), column.validation());
+        }
     }
 }

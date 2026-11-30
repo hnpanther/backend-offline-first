@@ -1,0 +1,133 @@
+package com.hnp.backendofflinefirst.service;
+
+import com.hnp.backendofflinefirst.domain.LineGroups;
+import com.hnp.backendofflinefirst.entity.AssetEntry;
+import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.service.AssetFieldQueryService.ClassParameter;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class LineAnswerServiceTest {
+
+    @Mock
+    private LookupAnswerService lookupAnswerService;
+    @Mock
+    private AssetAnswerService assetAnswerService;
+    @Mock
+    private AssetFieldQueryService assetFieldQueryService;
+    @Mock
+    private AssetAccessService assetAccessService;
+
+    private LineAnswerService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new LineAnswerService(lookupAnswerService, assetAnswerService,
+                assetFieldQueryService, assetAccessService);
+        lenient().when(lookupAnswerService.stamp(any(), any(), any())).thenAnswer(invocation -> {
+            Map<String, Object> incoming = invocation.getArgument(0);
+            if (!incoming.containsKey("person")) {
+                return incoming;
+            }
+            return Map.of("person", Map.of("code", "A1", "label", "Ali", "state", "ACTIVE"));
+        });
+        lenient().when(assetAnswerService.stamp(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @Test
+    void anOnlineLookupColumnIsStampedInsideTheRow() {
+        FieldDefinition group = group(LineGroups.definition("FREE", null, 0, 5, List.of(
+                Map.of("key", "person", "label", "شخص", "dataType", "lookup",
+                        "validation", Map.of("lookupList", "STAFF", "capture", "ONLINE")))));
+
+        Map<String, Object> stamped = service.stamp(Map.of("obs", List.of(
+                Map.of("rowId", "r1", "person", "A1"))), null, List.of(group));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) stamped.get("obs");
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).get("person")).isEqualTo(Map.of("code", "A1", "label", "Ali", "state", "ACTIVE"));
+    }
+
+    @Test
+    void anUnknownOrRepeatedParameterIsRefusedAndARetiredOneKeepsItsLabel() {
+        FieldDefinition pump = asset("pump");
+        FieldDefinition group = group(LineGroups.definition("ASSET_PARAMETERS", "pump", 0, 5, List.of(
+                Map.of("key", "reading", "label", "مقدار", "dataType", "number", "followsParameter", true))));
+        AssetEntry equipment = new AssetEntry();
+        equipment.setId(7L);
+        equipment.setClassId(3L);
+        when(assetAccessService.visibleUnitIds()).thenReturn(null);
+        when(assetFieldQueryService.resolve(eq("asset"), any(), eq(null), any())).thenReturn(equipment);
+        when(assetFieldQueryService.classParameters(3L)).thenReturn(List.of(
+                new ClassParameter("pressure", "فشار", "number", "bar", Map.of())));
+
+        assertThatThrownBy(() -> service.stamp(Map.of(
+                "pump", Map.of("assetId", 7),
+                "faults", List.of(Map.of("rowId", "r1", "parameterKey", "missing"))),
+                null, List.of(pump, group)))
+                .hasMessageContaining("not on this equipment");
+
+        assertThatThrownBy(() -> service.stamp(Map.of(
+                "pump", Map.of("assetId", 7),
+                "faults", List.of(
+                        Map.of("rowId", "r1", "parameterKey", "pressure"),
+                        Map.of("rowId", "r2", "parameterKey", "pressure"))),
+                null, List.of(pump, group)))
+                .hasMessageContaining("repeated");
+
+        Map<String, Object> previous = Map.of("faults", List.of(Map.of(
+                "rowId", "r1", "parameterKey", "gone", "parameterLabel", "نام قدیمی",
+                "parameterDataType", "number")));
+        Map<String, Object> kept = service.stamp(Map.of(
+                "pump", Map.of("assetId", 7),
+                "faults", List.of(Map.of("rowId", "r1", "parameterKey", "gone"))),
+                previous, List.of(pump, group));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) kept.get("faults");
+        assertThat(rows.get(0)).containsEntry("parameterLabel", "نام قدیمی");
+    }
+
+    @Test
+    void aParameterRowWithoutAResolvedAssetIsRefused() {
+        FieldDefinition pump = asset("pump");
+        FieldDefinition group = group(LineGroups.definition("ASSET_PARAMETERS", "pump", 0, 5, List.of(
+                Map.of("key", "note", "label", "شرح", "dataType", "text"))));
+
+        assertThatThrownBy(() -> service.stamp(Map.of(
+                "faults", List.of(Map.of("rowId", "r1", "parameterKey", "pressure", "note", "hot"))),
+                null, List.of(pump, group)))
+                .hasMessageContaining("resolved asset");
+    }
+
+    private static FieldDefinition group(Map<String, Object> validation) {
+        FieldDefinition field = new FieldDefinition();
+        field.setKey("obs".equals(validation.get("lineKind")) ? "obs" : "faults");
+        field.setKey(LineGroups.isAssetParameters(validation) ? "faults" : "obs");
+        field.setDataType(LineGroups.TYPE);
+        field.setValidation(validation);
+        return field;
+    }
+
+    private static FieldDefinition asset(String key) {
+        FieldDefinition field = new FieldDefinition();
+        field.setKey(key);
+        field.setDataType("asset");
+        field.setValidation(Map.of("capture", "ONLINE", "assetCoverage", "HIERARCHY"));
+        return field;
+    }
+}

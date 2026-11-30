@@ -41,7 +41,7 @@ This file is conventions and traps. The references below are kept current with t
 
 ## What this project is
 
-Spring Boot **4.1** / Java **25** backend for an industrial **offline-first round / log-sheet** system:
+Spring Boot **4.2** / Java **25** backend for an industrial **offline-first round / log-sheet** system:
 
 - **Web admin** (Thymeleaf + session form-login) — master data, templates, RBAC, reports, batch Excel import.
 - **Mobile API** (`/api/**`, JWT) — inbox, claim/release, batch complete, NFC lookup, per-sheet **bundle**.
@@ -964,7 +964,7 @@ the server would have accepted.
 
 212. **Never put a native constraint (`min`, `max`, `step`, `required`) on a fill input that can be invisible when its form submits — the browser blocks the submit and cannot show why.** The entry limit (roadmap §40) was the obvious candidate for `<input type="number" min max step>`. But the per-asset inputs live in closed Bootstrap dialogs, and round-level questions sit in the same `#fillForm` whose «تأیید نهایی» runs native validation: an invalid control the browser cannot focus fails with «An invalid form control is not focusable» in the console and **nothing on screen** — the button simply does nothing. So the limit rides as `data-entry-min` / `data-entry-max` / `data-integer-only`, `log-sheet-fill.js` says the refusal as it is typed, and the server refuses on save with the limit in the sentence. `inputmode` is the one attribute used, because it changes only the keypad.
 
-213. **A `th:data-*` (or any attribute Thymeleaf has no processor of its own for) is evaluated in restricted mode and refuses a bean call — compute it in `th:with` and only read it there.** The entry limit's first fill input wrote `th:data-entry-min="${@fieldValidation.entryMin(field.validation)}"`. `th:value`, `th:text` and `th:if` call beans freely, so it looked like every other line in the file; but `th:data-*`, `th:inputmode`, `th:step` and the rest go through `StandardDefaultAttributesTagProcessor`, which evaluates in restricted mode — and every fill page holding a number field answered 500 with «Instantiation of new objects and access to static classes or parameters is forbidden in this context». The unit tests and the new integration test were green: none of them **rendered** the page. Four older render tests caught it in the full suite. The values now live in the wrapper's `th:with`, the attributes read plain variables (as `data-warning-min` always did), and `EntryLimitIntegrationTest.theFillPageCarriesEachAssetsLimit` renders it.
+213. **A `th:data-*` or `th:attr` (or any attribute Thymeleaf has no processor of its own for) is evaluated in restricted mode and refuses a bean call — compute it in `th:with` and only read it there.** The entry limit's first fill input wrote `th:data-entry-min="${@fieldValidation.entryMin(field.validation)}"`. `th:value`, `th:text` and `th:if` call beans freely, so it looked like every other line in the file; but `th:data-*`, `th:attr`, `th:inputmode`, `th:step` and the rest go through a restricted processor — and every fill page holding a number field answered 500 with «Instantiation of new objects and access to static classes or parameters is forbidden in this context». `th:attr="data-saved=${@fieldValidation.lineAssetFieldKey(validation)}"` is the same refusal: the line-group editor 500s before the field list paints. So is `<script th:utext="${@fieldValidation...}">`, including `type="application/json"`: a script body is a restricted expression, so the JSON is computed in `th:with` and the script only prints the variable. The unit tests and the new integration test were green: none of them **rendered** the page. Four older render tests caught it in the full suite. The values now live in the wrapper's `th:with`, the attributes read plain variables (as `data-warning-min` always did), and `EntryLimitIntegrationTest.theFillPageCarriesEachAssetsLimit` renders it.
 
 214. **A cross-repository check that skips when the other repository is missing will skip forever if it looks in the wrong place.** `FieldDataTypesTest.theMobileClientDecodesTheSameSet` — the guard that exists because two type lists once drifted (#156) — looked for the PWA at `../../FrontEnd/offline-first-pwa`. This checkout keeps it at `../offline-first-pwa`, as `CLAUDE.md` says, so the test returned early and passed on every run: adding `lookup` / `lookupmulti` here without touching the PWA would have stayed green. It now tries both layouts. A check that is allowed to skip must be one you have seen fail.
 
@@ -1070,3 +1070,13 @@ and the hidden `id:` value is never posted, while typing still searches because 
 the box itself. Walk to `parentElement` when `nodeType !== 1` before calling `closest`, the
 same guard `lookup-field.js` already uses. Bind choice clicks on the button when the row is
 built if the handler needs the item object rather than attributes.
+249. **A repeating form group is one `lines` field, and a photo on a row is not a header file.**
+Several groups are several fields. `ASSET_PARAMETERS` is a kind inside `validation`, bound to
+a header asset field, not a second data type — so the editor, the freeze and the tablet share
+one renderer. `lines` stays out of `FieldDataTypes.labels()`; a class parameter and a
+log-sheet question are not groups. A required group with `minRows` 0 still needs one answered
+row on a full submit, and a draft does not. An online-only lookup column must be walked by
+both `listsReferencedByForm` and `addOfflineLease`, or the panel search 404s or the tablet
+downloads a list the author marked online-only. The image owner is `field_key` plus
+`line_row_id` and `line_column_key` (V39). Leaving those null on a `lines` upload hits
+"Field does not accept media", because the group itself is not an image field.

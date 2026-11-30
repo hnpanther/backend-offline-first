@@ -72,20 +72,52 @@ public class FormApiController {
     public Object assetField(@PathVariable Long id,
                              @PathVariable String key,
                              @RequestParam(required = false) String q,
+                             @RequestParam(required = false) String column,
                              @RequestParam(defaultValue = "0") long afterId,
                              @RequestParam(required = false) Integer limit) {
         getFillable(id);
-        FormField field = formFieldService.listForForm(id).stream()
+        FormField field = liveField(id, key);
+        var target = com.hnp.backendofflinefirst.domain.LineGroups.searchTarget(
+                field.getDataType(), field.getValidation(), column);
+        if (target == null) {
+            throw new AccessDeniedException("Form is not available for filling.");
+        }
+        var units = assetAccessService.visibleUnitIds();
+        if (q != null && !q.isBlank()) {
+            return assetFieldQueryService.search(target.dataType(), target.validation(), units, q,
+                    limit == null ? AssetFieldQueryService.SEARCH_LIMIT : limit);
+        }
+        return assetFieldQueryService.directory(target.dataType(), target.validation(), units, afterId,
+                limit == null ? AssetFieldQueryService.DIRECTORY_LIMIT : limit);
+    }
+
+    /** Parameters of the asset named by an asset-parameter line group. */
+    @GetMapping("/forms/{id}/fields/{key}/parameters")
+    @PreAuthorize("hasAuthority('GET:/api/forms/{id}')")
+    public List<AssetFieldQueryService.ClassParameter> parameters(@PathVariable Long id,
+                                                                 @PathVariable String key,
+                                                                 @RequestParam Long assetId) {
+        getFillable(id);
+        FormField group = liveField(id, key);
+        String assetKey = com.hnp.backendofflinefirst.domain.LineGroups.assetFieldKey(group.getValidation());
+        FormField asset = assetKey == null ? null : liveField(id, assetKey);
+        if (asset == null || !com.hnp.backendofflinefirst.domain.LineGroups.isAssetParameters(group.getValidation())) {
+            return List.of();
+        }
+        var resolved = assetFieldQueryService.resolve(asset.getDataType(), asset.getValidation(),
+                assetAccessService.visibleUnitIds(),
+                com.hnp.backendofflinefirst.domain.AssetValues.parse("id:" + assetId));
+        if (resolved == null) {
+            return List.of();
+        }
+        return assetFieldQueryService.classParameters(resolved.getClassId());
+    }
+
+    private FormField liveField(Long formId, String key) {
+        return formFieldService.listForForm(formId).stream()
                 .filter(candidate -> key.equals(candidate.getKey()) && !candidate.isDeleted())
                 .findFirst()
                 .orElseThrow(() -> new AccessDeniedException("Form is not available for filling."));
-        var units = assetAccessService.visibleUnitIds();
-        if (q != null && !q.isBlank()) {
-            return assetFieldQueryService.search(field.getDataType(), field.getValidation(), units, q,
-                    limit == null ? AssetFieldQueryService.SEARCH_LIMIT : limit);
-        }
-        return assetFieldQueryService.directory(field.getDataType(), field.getValidation(), units, afterId,
-                limit == null ? AssetFieldQueryService.DIRECTORY_LIMIT : limit);
     }
 
     @PostMapping("/forms/drafts")

@@ -504,12 +504,44 @@
         <div class="form-text">تاریخ و ساعت شمسی. برای پاک کردن، مقدار را خالی بگذارید.</div>
     </div>
 
+    <!-- Repeating group. One hidden JSON value; the script draws the rows. -->
+    <div th:if="${field.dataType == 'lines'}" class="line-group border rounded p-2"
+         th:with="lineKind=${@fieldValidation.lineKind(field.validation)},
+                  lineAssetField=${@fieldValidation.lineAssetFieldKey(field.validation)},
+                  lineMin=${@fieldValidation.lineMinRows(field.validation)},
+                  lineMax=${@fieldValidation.lineMaxRows(field.validation)},
+                  lineColumnsJson=${@fieldValidation.lineColumnsJson(field.validation)},
+                  lineRowsJson=${@fieldValidation.lineRowsJson(current)}"
+         th:attr="data-kind=${lineKind},
+                  data-asset-field=${lineAssetField},
+                  data-min=${lineMin},
+                  data-max=${lineMax},
+                  data-field-key=${field.key},
+                  data-upload=${formSubmission != null ? '/form-submissions/' + formSubmission.id + '/attachments' : ''},
+                  data-parameters=${formSubmission != null
+                      ? '/form-submissions/' + formSubmission.id + '/line-parameters?fieldKey=' + field.key
+                      : (form != null ? '/forms/' + form.id + '/line-parameters?fieldKey=' + field.key : '')},
+                  data-assets=${formSubmission != null
+                      ? '/form-submissions/' + formSubmission.id + '/assets?fieldKey=' + field.key
+                      : (form != null ? '/forms/' + form.id + '/assets?fieldKey=' + field.key : '')},
+                  data-lookups=${formSubmission != null
+                      ? '/form-submissions/' + formSubmission.id + '/lookups/'
+                      : (form != null ? '/forms/' + form.id + '/lookups/' : '')}">
+        <script type="application/json" class="line-columns" th:utext="${lineColumnsJson}"></script>
+        <script type="application/json" class="line-rows" th:utext="${lineRowsJson}"></script>
+        <input type="hidden" class="line-posted" th:name="${fname}">
+        <div class="line-row-host"></div>
+        <button type="button" class="btn btn-sm btn-outline-primary mt-2 line-add">افزودن ردیف</button>
+        <div class="form-text line-note"></div>
+    </div>
+
     <!-- default text -->
     <input th:if="${field.dataType != 'select' and field.dataType != 'multiselect'
                     and field.dataType != 'checkbox' and field.dataType != 'textarea'
                     and field.dataType != 'number'
                     and field.dataType != 'lookup' and field.dataType != 'lookupmulti'
                     and field.dataType != 'asset'
+                    and field.dataType != 'lines'
                     and field.dataType != 'datetime'
                     and @attachmentView.kindOf(field.dataType) == null
                     and !@attachmentView.isLocationField(field.dataType)

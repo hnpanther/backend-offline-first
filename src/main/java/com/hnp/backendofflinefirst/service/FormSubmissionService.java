@@ -65,6 +65,7 @@ public class FormSubmissionService {
     private final FormSubmissionRevisionService revisionService;
     private final LookupAnswerService lookupAnswerService;
     private final AssetAnswerService assetAnswerService;
+    private final LineAnswerService lineAnswerService;
     private final UserRepository userRepository;
 
     @Value("${app.sync.batch-max-items:500}")
@@ -360,6 +361,8 @@ public class FormSubmissionService {
                         lookupAnswerService.stamp(storable, previous, defs),
                         previous, defs),
                 previous, defs, actorUserId, now);
+        stamped = FormDataValidationSupport.answeredOnly(
+                lineAnswerService.stamp(stamped, previous, defs));
         if (!Objects.equals(previous, stamped)
                 && FormDataValidationSupport.hasMeaningfulFormData(previous)) {
             revisionService.recordSupersededAnswers(submission, actorUserId, source, now);

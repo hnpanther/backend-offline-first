@@ -1,9 +1,14 @@
 package com.hnp.backendofflinefirst.util;
 
+import com.hnp.backendofflinefirst.domain.AssetValues;
 import com.hnp.backendofflinefirst.domain.FieldGateOperators;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
+import com.hnp.backendofflinefirst.domain.LineGroups;
+import com.hnp.backendofflinefirst.entity.FormField;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -344,5 +349,67 @@ public class FieldValidationViewHelper {
 
     public boolean assetIncludeDefinitions(Map<String, Object> validation) {
         return validation != null && Boolean.TRUE.equals(validation.get("assetIncludeDefinitions"));
+    }
+
+    public String lineKind(Map<String, Object> validation) {
+        return LineGroups.kind(validation);
+    }
+
+    public String lineAssetFieldKey(Map<String, Object> validation) {
+        String key = LineGroups.assetFieldKey(validation);
+        return key == null ? "" : key;
+    }
+
+    public int lineMinRows(Map<String, Object> validation) {
+        return LineGroups.minRows(validation);
+    }
+
+    public int lineMaxRows(Map<String, Object> validation) {
+        return LineGroups.maxRows(validation);
+    }
+
+    /** Columns the line-group editor restores. An empty array when the field is not a group. */
+    public String lineColumnsJson(Map<String, Object> validation) {
+        List<Map<String, Object>> columns = new ArrayList<>();
+        for (LineGroups.Column column : LineGroups.columns(validation)) {
+            Map<String, Object> one = new LinkedHashMap<>();
+            one.put("key", column.key());
+            one.put("label", column.label());
+            one.put("dataType", column.dataType());
+            one.put("required", column.required());
+            one.put("followsParameter", column.followsParameter());
+            one.put("validation", column.validation() == null ? Map.of() : column.validation());
+            columns.add(one);
+        }
+        return writeJson(columns);
+    }
+
+    /** Rows already stored, so the fill page can draw them before the operator edits. */
+    public String lineRowsJson(Object current) {
+        List<Map<String, Object>> rows = LineGroups.parseRows(current);
+        return writeJson(rows == null ? List.of() : rows);
+    }
+
+    /** Asset fields on this form, so an asset-parameter group can name its header. */
+    public String assetFieldOptionsJson(Object fields) {
+        List<Map<String, String>> options = new ArrayList<>();
+        if (fields instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof FormField field && !field.isDeleted()
+                        && AssetValues.isAssetField(field.getDataType()) && field.getKey() != null) {
+                    options.add(Map.of("key", field.getKey(),
+                            "label", field.getLabel() == null ? field.getKey() : field.getLabel()));
+                }
+            }
+        }
+        return writeJson(options);
+    }
+
+    private static String writeJson(Object value) {
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(value);
+        } catch (java.io.IOException ex) {
+            return "[]";
+        }
     }
 }

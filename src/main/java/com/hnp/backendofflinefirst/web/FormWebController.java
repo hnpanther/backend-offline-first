@@ -169,6 +169,7 @@ public class FormWebController {
     public ResponseEntity<List<AssetFieldQueryService.AssetHit>> searchAssetsForNewFill(
             @PathVariable Long id,
             @RequestParam String fieldKey,
+            @RequestParam(required = false) String column,
             @RequestParam(required = false) String q) {
         FormDefinition form = formDefinitionService.require(id);
         if (!form.isActive()) {
@@ -187,10 +188,47 @@ public class FormWebController {
         if (field == null) {
             return ResponseEntity.notFound().build();
         }
+        var target = com.hnp.backendofflinefirst.domain.LineGroups.searchTarget(
+                field.getDataType(), field.getValidation(), column);
+        if (target == null) {
+            return ResponseEntity.notFound().build();
+        }
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(assetFieldQueryService.search(field.getDataType(), field.getValidation(),
+                .body(assetFieldQueryService.search(target.dataType(), target.validation(),
                         assetAccessService.visibleUnitIds(), q, AssetFieldQueryService.SEARCH_LIMIT));
+    }
+
+    /** Parameters of the asset a new filing's asset-parameter group is bound to. */
+    @GetMapping("/{id}/line-parameters")
+    @PreAuthorize("hasAuthority('POST:/form-submissions/draft')")
+    @ResponseBody
+    public ResponseEntity<List<AssetFieldQueryService.ClassParameter>> lineParametersForNewFill(
+            @PathVariable Long id,
+            @RequestParam String fieldKey,
+            @RequestParam Long assetId) {
+        FormDefinition form = formDefinitionService.require(id);
+        if (!form.isActive()) {
+            throw new org.springframework.security.access.AccessDeniedException("Form is not available for filling.");
+        }
+        FormField group = formFieldService.listForForm(id).stream()
+                .filter(candidate -> fieldKey.equals(candidate.getKey()) && !candidate.isDeleted())
+                .findFirst()
+                .orElse(null);
+        if (group == null) {
+            return ResponseEntity.notFound().build();
+        }
+        String assetKey = com.hnp.backendofflinefirst.domain.LineGroups.assetFieldKey(group.getValidation());
+        FormField header = formFieldService.listForForm(id).stream()
+                .filter(candidate -> assetKey != null && assetKey.equals(candidate.getKey()) && !candidate.isDeleted())
+                .findFirst()
+                .orElse(null);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(assetFieldQueryService.parametersForLine(
+                        group.getDataType(), group.getValidation(),
+                        header == null ? null : new AssetFieldQueryService.HeaderField(
+                                header.getDataType(), header.getValidation()),
+                        assetId, assetAccessService.visibleUnitIds()));
     }
 
     // ── Fields (reuse log-sheet-questions.html) ───────────────────────────────
@@ -263,26 +301,31 @@ public class FormWebController {
                            @RequestParam(name = "assetCoverage", required = false) String assetCoverage,
                            @RequestParam(name = "assetIncludeDefinitions", required = false) Boolean includeDefinitionsChecked,
                            @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
+                           @RequestParam(name = "lineKind", required = false) String lineKind,
+                           @RequestParam(name = "lineAssetFieldKey", required = false) String lineAssetFieldKey,
+                           @RequestParam(name = "lineMinRows", required = false) Integer lineMinRows,
+                           @RequestParam(name = "lineMaxRows", required = false) Integer lineMaxRows,
+                           @RequestParam(name = "lineColumnsJson", required = false) String lineColumnsJson,
                            RedirectAttributes ra) {
         if (!FieldDataTypes.isValidFormType(form.getDataType())) {
             ra.addFlashAttribute("errorMessage", FaMessages.fieldDefinitionInvalidDataType(form.getDataType()));
             return "redirect:/forms/" + id + "/fields";
         }
-        Map<String, Object> validation = FieldValidationSupport.build(
-                form.getDataType(), selectOptions, warningMin, warningMax, dangerMin, dangerMax,
-                warningOptions, dangerOptions, scanSources,
-                FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
-                null,
-                FieldEditorBehaviour.of(lookupListService, form.getDataType(),
-                        allowCustomMarker, allowCustomChecked, signatureScope,
-                        entryMin, entryMax, integerOnlyMarker, integerOnlyChecked, lookupList,
-                        lookupAcceptsCodeMarker, lookupAcceptsCodeChecked,
-                        lookupFilterMarker, lookupFilterChecked,
-                        dateTimeMin, dateTimeMax, dateTimeMinutesBefore, dateTimeMinutesAfter));
-        FieldCaptureSupport.apply(validation, form.getDataType(), lookupCapture, assetCapture,
-                assetCoverage, includeDefinitionsMarker, includeDefinitionsChecked);
-        formFieldService.create(id, form.getKey(), form.getLabel(), form.getDataType(),
-                form.getUnit(), form.isRequired(), validation, form.getOrder());
+        try {
+            Map<String, Object> validation = fieldValidation(id, form, selectOptions, warningMin, warningMax,
+                    dangerMin, dangerMax, warningOptions, dangerOptions, scanSources, scanManualChecked,
+                    scanManualMarker, allowCustomChecked, allowCustomMarker, signatureScope, entryMin, entryMax,
+                    integerOnlyChecked, integerOnlyMarker, lookupList, lookupAcceptsCodeChecked,
+                    lookupAcceptsCodeMarker, lookupFilterChecked, lookupFilterMarker, dateTimeMin, dateTimeMax,
+                    dateTimeMinutesBefore, dateTimeMinutesAfter, lookupCapture, assetCapture, assetCoverage,
+                    includeDefinitionsChecked, includeDefinitionsMarker, lineKind, lineAssetFieldKey,
+                    lineMinRows, lineMaxRows, lineColumnsJson);
+            formFieldService.create(id, form.getKey(), form.getLabel(), form.getDataType(),
+                    form.getUnit(), form.isRequired(), validation, form.getOrder());
+        } catch (IllegalArgumentException ex) {
+            ra.addFlashAttribute("errorMessage", com.hnp.backendofflinefirst.ui.ErrorTranslator.toFa(ex.getMessage()));
+            return "redirect:/forms/" + id + "/fields";
+        }
         ra.addFlashAttribute("successMessage", "فیلد فرم افزوده شد.");
         return "redirect:/forms/" + id + "/fields";
     }
@@ -323,26 +366,31 @@ public class FormWebController {
                               @RequestParam(name = "assetCoverage", required = false) String assetCoverage,
                               @RequestParam(name = "assetIncludeDefinitions", required = false) Boolean includeDefinitionsChecked,
                               @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
+                              @RequestParam(name = "lineKind", required = false) String lineKind,
+                              @RequestParam(name = "lineAssetFieldKey", required = false) String lineAssetFieldKey,
+                              @RequestParam(name = "lineMinRows", required = false) Integer lineMinRows,
+                              @RequestParam(name = "lineMaxRows", required = false) Integer lineMaxRows,
+                              @RequestParam(name = "lineColumnsJson", required = false) String lineColumnsJson,
                               RedirectAttributes ra) {
         if (!FieldDataTypes.isValidFormType(form.getDataType())) {
             ra.addFlashAttribute("errorMessage", FaMessages.fieldDefinitionInvalidDataType(form.getDataType()));
             return "redirect:/forms/" + id + "/fields";
         }
-        Map<String, Object> validation = FieldValidationSupport.build(
-                form.getDataType(), selectOptions, warningMin, warningMax, dangerMin, dangerMax,
-                warningOptions, dangerOptions, scanSources,
-                FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
-                null,
-                FieldEditorBehaviour.of(lookupListService, form.getDataType(),
-                        allowCustomMarker, allowCustomChecked, signatureScope,
-                        entryMin, entryMax, integerOnlyMarker, integerOnlyChecked, lookupList,
-                        lookupAcceptsCodeMarker, lookupAcceptsCodeChecked,
-                        lookupFilterMarker, lookupFilterChecked,
-                        dateTimeMin, dateTimeMax, dateTimeMinutesBefore, dateTimeMinutesAfter));
-        FieldCaptureSupport.apply(validation, form.getDataType(), lookupCapture, assetCapture,
-                assetCoverage, includeDefinitionsMarker, includeDefinitionsChecked);
-        formFieldService.update(id, fieldId, form.getKey(), form.getLabel(), form.getDataType(),
-                form.getUnit(), form.isRequired(), validation, form.getOrder());
+        try {
+            Map<String, Object> validation = fieldValidation(id, form, selectOptions, warningMin, warningMax,
+                    dangerMin, dangerMax, warningOptions, dangerOptions, scanSources, scanManualChecked,
+                    scanManualMarker, allowCustomChecked, allowCustomMarker, signatureScope, entryMin, entryMax,
+                    integerOnlyChecked, integerOnlyMarker, lookupList, lookupAcceptsCodeChecked,
+                    lookupAcceptsCodeMarker, lookupFilterChecked, lookupFilterMarker, dateTimeMin, dateTimeMax,
+                    dateTimeMinutesBefore, dateTimeMinutesAfter, lookupCapture, assetCapture, assetCoverage,
+                    includeDefinitionsChecked, includeDefinitionsMarker, lineKind, lineAssetFieldKey,
+                    lineMinRows, lineMaxRows, lineColumnsJson);
+            formFieldService.update(id, fieldId, form.getKey(), form.getLabel(), form.getDataType(),
+                    form.getUnit(), form.isRequired(), validation, form.getOrder());
+        } catch (IllegalArgumentException ex) {
+            ra.addFlashAttribute("errorMessage", com.hnp.backendofflinefirst.ui.ErrorTranslator.toFa(ex.getMessage()));
+            return "redirect:/forms/" + id + "/fields";
+        }
         ra.addFlashAttribute("successMessage", "فیلد فرم ذخیره شد.");
         return "redirect:/forms/" + id + "/fields";
     }
@@ -366,5 +414,75 @@ public class FormWebController {
         formFieldService.hardDelete(id, fieldId);
         ra.addFlashAttribute("successMessage", "فیلد حذف شد.");
         return "redirect:/forms/" + id + "/fields";
+    }
+
+    private Map<String, Object> fieldValidation(Long formId, FormField form, String selectOptions,
+                                                Double warningMin, Double warningMax, Double dangerMin,
+                                                Double dangerMax, String warningOptions, String dangerOptions,
+                                                List<String> scanSources, Boolean scanManualChecked,
+                                                String scanManualMarker, Boolean allowCustomChecked,
+                                                String allowCustomMarker, String signatureScope,
+                                                Double entryMin, Double entryMax, Boolean integerOnlyChecked,
+                                                String integerOnlyMarker, String lookupList,
+                                                Boolean lookupAcceptsCodeChecked, String lookupAcceptsCodeMarker,
+                                                Boolean lookupFilterChecked, String lookupFilterMarker,
+                                                String dateTimeMin, String dateTimeMax,
+                                                Integer dateTimeMinutesBefore, Integer dateTimeMinutesAfter,
+                                                String lookupCapture, String assetCapture, String assetCoverage,
+                                                Boolean includeDefinitionsChecked, String includeDefinitionsMarker,
+                                                String lineKind, String lineAssetFieldKey, Integer lineMinRows,
+                                                Integer lineMaxRows, String lineColumnsJson) {
+        if (com.hnp.backendofflinefirst.domain.LineGroups.isLines(form.getDataType())) {
+            return lineGroupValidation(formId, lineKind, lineAssetFieldKey, lineMinRows, lineMaxRows, lineColumnsJson);
+        }
+        Map<String, Object> validation = FieldValidationSupport.build(
+                form.getDataType(), selectOptions, warningMin, warningMax, dangerMin, dangerMax,
+                warningOptions, dangerOptions, scanSources,
+                FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
+                null,
+                FieldEditorBehaviour.of(lookupListService, form.getDataType(),
+                        allowCustomMarker, allowCustomChecked, signatureScope,
+                        entryMin, entryMax, integerOnlyMarker, integerOnlyChecked, lookupList,
+                        lookupAcceptsCodeMarker, lookupAcceptsCodeChecked,
+                        lookupFilterMarker, lookupFilterChecked,
+                        dateTimeMin, dateTimeMax, dateTimeMinutesBefore, dateTimeMinutesAfter));
+        FieldCaptureSupport.apply(validation, form.getDataType(), lookupCapture, assetCapture,
+                assetCoverage, includeDefinitionsMarker, includeDefinitionsChecked);
+        return validation;
+    }
+
+    private Map<String, Object> lineGroupValidation(Long formId, String lineKind, String lineAssetFieldKey,
+                                                    Integer lineMinRows, Integer lineMaxRows,
+                                                    String lineColumnsJson) {
+        List<Map<String, Object>> raw = List.of();
+        if (lineColumnsJson != null && !lineColumnsJson.isBlank()) {
+            try {
+                raw = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+                        lineColumnsJson, new com.fasterxml.jackson.core.type.TypeReference<>() {});
+            } catch (java.io.IOException ex) {
+                throw new IllegalArgumentException("A line group needs at least one column.");
+            }
+        }
+        Map<String, Object> validation = com.hnp.backendofflinefirst.domain.LineGroups.definition(
+                lineKind, lineAssetFieldKey, lineMinRows == null ? 0 : lineMinRows,
+                lineMaxRows == null ? 20 : lineMaxRows, raw);
+        for (com.hnp.backendofflinefirst.domain.LineGroups.Column column
+                : com.hnp.backendofflinefirst.domain.LineGroups.columns(validation)) {
+            if (com.hnp.backendofflinefirst.domain.LookupValues.isLookupField(column.dataType())) {
+                lookupListService.listCodeForField(column.dataType(),
+                        FieldValidationSupport.lookupList(column.validation()));
+            }
+        }
+        if (com.hnp.backendofflinefirst.domain.LineGroups.isAssetParameters(validation)) {
+            String assetKey = com.hnp.backendofflinefirst.domain.LineGroups.assetFieldKey(validation);
+            FormField header = formFieldService.listForForm(formId).stream()
+                    .filter(candidate -> assetKey.equals(candidate.getKey()) && !candidate.isDeleted())
+                    .findFirst()
+                    .orElse(null);
+            if (header == null || !com.hnp.backendofflinefirst.domain.AssetValues.isAssetField(header.getDataType())) {
+                throw new IllegalArgumentException("Asset-parameter lines need the header asset field: " + assetKey);
+            }
+        }
+        return validation;
     }
 }

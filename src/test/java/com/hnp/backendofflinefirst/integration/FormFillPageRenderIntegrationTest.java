@@ -138,7 +138,24 @@ class FormFillPageRenderIntegrationTest extends AbstractPostgresIntegrationTest 
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("name=\"lookupFilterByParent\"")))
                 .andExpect(content().string(containsString("name=\"dateTimeMin\"")))
-                .andExpect(content().string(containsString("name=\"dateTimeMinutesBefore\"")));
+                .andExpect(content().string(containsString("name=\"dateTimeMinutesBefore\"")))
+                // The line-group editor is on this page even with no group saved. A bean call
+                // inside th:attr 500s it (AGENTS.md #213).
+                .andExpect(content().string(containsString("line-group-block")))
+                .andExpect(content().string(containsString("name=\"lineColumnsJson\"")));
+    }
+
+    @Test
+    void newFillPageRendersALineGroup() throws Exception {
+        formFieldService.create(form.getId(), "obs", "مشاهدات", "lines", null, false,
+                Map.of("lineKind", "FREE", "minRows", 0, "maxRows", 5,
+                        "columns", List.of(Map.of("key", "title", "label", "عنوان", "dataType", "text"))),
+                50);
+        mockMvc.perform(get("/form-submissions/new").param("formId", form.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("line-group")))
+                .andExpect(content().string(containsString("data-kind=\"FREE\"")))
+                .andExpect(content().string(containsString("data-max=\"5\"")));
     }
 
     @Test

@@ -81,5 +81,43 @@
       <div class="form-text">سریال تراشه بررسی نمی‌شود. اسکن NFC، QR و بارکد را جدا تیک بزنید. تجهیز غیرفعال در این فهرست نیست.</div>
     </div>
   </div>
+  <div class="line-group-block d-none border rounded p-3 mb-2 bg-light"
+       th:with="lineColumnsInitial=${@fieldValidation.lineColumnsJson(validation)},
+                lineAssetOptions=${@fieldValidation.assetFieldOptionsJson(fields)}">
+    <label class="form-label fw-semibold">زیرقلم</label>
+    <div class="row g-2 mb-2">
+      <div class="col-md-4">
+        <label class="form-label">نوع زیرقلم</label>
+        <select class="form-select form-select-sm line-kind" name="lineKind">
+          <option value="FREE" th:selected="${validation == null or @fieldValidation.lineKind(validation) != 'ASSET_PARAMETERS'}">ردیف‌های آزاد</option>
+          <option value="ASSET_PARAMETERS" th:selected="${validation != null and @fieldValidation.lineKind(validation) == 'ASSET_PARAMETERS'}">پارامترهای تجهیز</option>
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">فیلد تجهیز در سربرگ</label>
+        <select class="form-select form-select-sm line-asset-field" name="lineAssetFieldKey"
+                th:with="savedAssetField=${@fieldValidation.lineAssetFieldKey(validation)}"
+                th:data-saved="${savedAssetField}">
+          <option value="">—</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label">حداقل ردیف</label>
+        <input class="form-control form-control-sm" type="number" min="0" max="40" name="lineMinRows"
+               th:value="${@fieldValidation.lineMinRows(validation)}">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label">حداکثر ردیف</label>
+        <input class="form-control form-control-sm" type="number" min="1" max="40" name="lineMaxRows"
+               th:value="${@fieldValidation.lineMaxRows(validation)}">
+      </div>
+    </div>
+    <div class="form-text mb-2">یک فرم چند زیرقلم دارد. پارامترهای تجهیز از کلاس همان دارایی سربرگ می‌آیند و هر پارامتر یک بار. فهرست مرجع داخل ردیف هم می‌تواند فقط آنلاین باشد.</div>
+    <div class="line-column-table"></div>
+    <button type="button" class="btn btn-sm btn-outline-primary line-column-add">افزودن ستون</button>
+    <input type="hidden" name="lineColumnsJson" class="line-columns-json" value="[]">
+    <script type="application/json" class="line-columns-initial" th:utext="${lineColumnsInitial}"></script>
+    <script type="application/json" class="line-asset-field-options" th:utext="${lineAssetOptions}"></script>
+  </div>
 </div>
 </body></html>

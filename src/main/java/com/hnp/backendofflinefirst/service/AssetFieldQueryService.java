@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.service;
 import com.hnp.backendofflinefirst.domain.AssetSelectionMode;
 import com.hnp.backendofflinefirst.domain.AssetValues;
 import com.hnp.backendofflinefirst.domain.FieldCaptureSupport;
+import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
@@ -49,6 +50,13 @@ public class AssetFieldQueryService {
     public record ParameterBrief(String key, String label, String dataType, String unit,
                                  Double warningMin, Double warningMax,
                                  Double dangerMin, Double dangerMax) {}
+
+    /** One class parameter an asset-parameter line may name. Validation is the class definition's. */
+    public record ClassParameter(String key, String label, String dataType, String unit,
+                                 Map<String, Object> validation) {}
+
+    /** The header field a line group names, reduced to what coverage and type need. */
+    public record HeaderField(String dataType, Map<String, Object> validation) {}
 
     public record DirectoryPage(List<AssetHit> assets, Map<Long, List<ParameterBrief>> definitions,
                                 long nextAfterId, boolean hasMore) {}
@@ -316,6 +324,49 @@ public class AssetFieldQueryService {
                     row.getClassId(), row.getSubFunctionId()));
         }
         return hits;
+    }
+
+    /** Active parameters of one class, in the author's order. Deleted definitions are omitted. */
+    @Transactional(readOnly = true)
+    public List<ClassParameter> classParameters(Long classId) {
+        if (classId == null) {
+            return List.of();
+        }
+        List<FieldDefinition> defs = new ArrayList<>(fieldDefinitionRepository.findByClassId(classId));
+        defs.sort(java.util.Comparator
+                .comparing((FieldDefinition def) -> def.getOrder() == null ? Integer.MAX_VALUE : def.getOrder())
+                .thenComparing(def -> def.getId() == null ? Long.MAX_VALUE : def.getId()));
+        List<ClassParameter> out = new ArrayList<>();
+        for (FieldDefinition def : defs) {
+            if (def.isDeleted() || def.getKey() == null || def.getKey().isBlank()) {
+                continue;
+            }
+            out.add(new ClassParameter(def.getKey(), def.getLabel(), def.getDataType(), def.getUnit(),
+                    def.getValidation() == null ? Map.of() : def.getValidation()));
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Parameters the operator may pick on an asset-parameter group. An asset the caller
+     * cannot see, or a group that is not bound to an asset field, is an empty catalogue.
+     */
+    @Transactional(readOnly = true)
+    public List<ClassParameter> parametersForLine(String groupDataType,
+                                                  Map<String, Object> groupValidation,
+                                                  HeaderField header,
+                                                  Long assetId,
+                                                  Set<Long> unitIds) {
+        if (!LineGroups.isLines(groupDataType) || !LineGroups.isAssetParameters(groupValidation)
+                || header == null || !AssetValues.isAssetField(header.dataType()) || assetId == null) {
+            return List.of();
+        }
+        AssetEntry asset = resolve(header.dataType(), header.validation(), unitIds,
+                AssetValues.parse("id:" + assetId));
+        if (asset == null) {
+            return List.of();
+        }
+        return classParameters(asset.getClassId());
     }
 
     private static int clamp(int limit, int fallback) {

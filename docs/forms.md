@@ -71,6 +71,48 @@ authority as the lookup search beside it (`POST:/form-submissions/draft`). A key
 scanner types into the search box. The asset control is the only input for that key: the
 generic text box must not also post it.
 
+## Line groups
+
+A form keeps its header fields and may add several repeating groups. Each group is one
+field of data type `lines`. The type is offered only on an ad-hoc form. A class parameter
+and a log-sheet question stay one value per key: a round's asset row is already the line,
+and a patrol observation list is a form.
+
+`validation.lineKind` is `FREE` or `ASSET_PARAMETERS`.
+
+- `FREE` columns are ordinary field types: text, textarea, number, select, checkbox,
+  lookup, lookupmulti, image and asset. A lookup or asset column uses the same
+  `capture = ONLINE` rule as a header field. An online-only lookup column stays in the
+  form's searchable lists and is left out of the device lease. An offline lookup column
+  is leased. Parent filtering and unlisted codes on a column are not part of this shape.
+- `ASSET_PARAMETERS` names a header asset field (`assetFieldKey`). Each row picks one
+  parameter of that asset's class. Deleted class fields are omitted. A parameter key may
+  appear once. At most one column has `followsParameter`, and that cell is judged against
+  the parameter's own type and validation. The other columns are the author's.
+
+Several groups sit on one form, for example equipment parameters and observations.
+`minRows` and `maxRows` are the author's limits. The hard maximum is 40. `required`, or
+`minRows` above zero, is enforced on a full submit. A draft may be empty.
+
+The stored value is an ordered list of objects. `rowId` is minted by the client and kept,
+so a photo and a later edit name the same row. Empty rows are not stored. The group
+definition freezes with the field snapshot on the first save. An unchanged parameter key
+keeps the label already stamped, so a class rename does not rewrite history. A new key
+must exist on the current class. A parameter row with no resolved header asset is refused.
+
+A photo on a row is an attachment whose `field_key` is the group and whose
+`line_row_id` and `line_column_key` name the cell (V39). Header files and every log-sheet
+file leave both null. The per-cell count uses that pair. A late upload is accepted only
+when that row's cell already names the id.
+
+Panel search of an asset column is the field's asset URL with `column`. Parameters of the
+bound asset are `GET /forms/{id}/line-parameters` before a draft and
+`GET /form-submissions/{id}/line-parameters` after it, both under
+`POST:/form-submissions/draft`. The tablet uses
+`GET /api/forms/{id}/fields/{key}/parameters?assetId=`, reusing `GET:/api/forms/{id}`,
+and the same assets URL with `column`. Signature, location, video, audio and a nested
+group are not column types.
+
 ## Date and time limits
 
 Ad-hoc datetime fields expose two optional constraints:

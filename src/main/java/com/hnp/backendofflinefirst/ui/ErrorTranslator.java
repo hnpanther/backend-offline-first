@@ -52,6 +52,33 @@ public final class ErrorTranslator {
                 .replaceAll("': must be at most " + number, "» باید حداکثر $1 باشد");
     }
 
+    private static String translateLineGroup(String english) {
+        return english
+                .replace("Line group value must be a list of rows", "زیرقلم باید فهرستی از ردیف‌ها باشد")
+                .replaceAll("Line group allows at most (\\d+) rows", "زیرقلم حداکثر $1 ردیف می‌پذیرد")
+                .replaceAll("Line group needs at least (\\d+) rows", "زیرقلم حداقل $1 ردیف لازم دارد")
+                .replace("Line group minimum is above its maximum.", "حداقل ردیف از حداکثر بیشتر است.")
+                .replace("A line group needs at least one column.", "زیرقلم حداقل یک ستون لازم دارد.")
+                .replace("A line column cannot use this type:", "این نوع برای ستون زیرقلم مجاز نیست:")
+                .replace("Line column key is reserved:", "کلید ستون رزرو شده است:")
+                .replace("Line column needs a key and a type.", "ستون زیرقلم کلید و نوع لازم دارد.")
+                .replace("Duplicate line column key:", "کلید ستون تکراری است:")
+                .replace("Lookup column needs a reference list:", "ستون فهرست مرجع بدون فهرست است:")
+                .replace("Select column needs options:", "ستون انتخابی گزینه لازم دارد:")
+                .replace("Only one column can follow the asset parameter.", "فقط یک ستون می‌تواند مقدار پارامتر باشد.")
+                .replace("Only an asset-parameter group can follow a parameter.",
+                        "فقط زیرقلم پارامترهای تجهیز می‌تواند مقدار پارامتر داشته باشد.")
+                .replace("Asset-parameter lines need the header asset field:",
+                        "زیرقلم پارامترها به فیلد تجهیز در سربرگ نیاز دارد:")
+                .replace("Asset parameters need a resolved asset:", "پارامترها به تجهیز شناسایی‌شده نیاز دارند:")
+                .replace("Asset parameter is repeated:", "پارامتر تجهیز تکراری است:")
+                .replace("Asset parameter is not on this equipment:", "این پارامتر روی این تجهیز نیست:")
+                .replace("Row needs a parameter:", "ردیف پارامتر لازم دارد:")
+                .replace("Unknown line group kind:", "نوع زیرقلم ناشناخته است:")
+                .replace("Line media needs a row and a column.", "تصویر زیرقلم به ردیف و ستون نیاز دارد.")
+                .replace("Line group has no such column:", "زیرقلم این ستون را ندارد:");
+    }
+
     private static String translateFormDataValidationDetail(String english) {
         return translateEntryLimits(english)
                 // Roadmap §31 Phase 2: a lookup answer whose SHAPE is wrong. A code the list does
@@ -110,6 +137,9 @@ public final class ErrorTranslator {
         }
         if ("Form schema contains unknown answer fields. Refresh the form definition.".equals(english)) {
             return "پاسخ‌هایی خارج از تعریف فرم وجود دارد؛ اطلاعات را نگه دارید و تعریف فرم را بررسی کنید.";
+        }
+        if (english != null) {
+            english = translateLineGroup(english);
         }
 
         if (english == null || english.isBlank()) {

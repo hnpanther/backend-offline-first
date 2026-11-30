@@ -53,6 +53,23 @@ class FormDataValidationSupportTest {
     }
 
     @Test
+    void aRequiredLineGroupNeedsARowOnlyOnAFullSubmit() {
+        FieldDefinition group = new FieldDefinition();
+        group.setKey("obs");
+        group.setLabel("مشاهدات");
+        group.setDataType(LineGroups.TYPE);
+        group.setRequired(true);
+        group.setValidation(LineGroups.definition("FREE", null, 0, 5, List.of(
+                Map.of("key", "title", "label", "عنوان", "dataType", "text"))));
+
+        assertThat(FormDataValidationSupport.validate(Map.of(), List.of(group)))
+                .extracting(FormDataValidationSupport.ValidationIssue::message)
+                .anyMatch(message -> message.contains("at least 1"));
+        assertThat(FormDataValidationSupport.validatePartialEntry(Map.of("obs", List.of()), List.of(group)))
+                .isEmpty();
+    }
+
+    @Test
     void allowsOptionalBlankField() {
         FieldDefinition temp = numberField("temp", false, null);
 

@@ -131,9 +131,19 @@ class FieldDataTypesTest {
         }
         String ts = Files.readString(PWA_SYNC_TYPES, StandardCharsets.UTF_8);
 
+        // The device stores a form snapshot in the same FieldDefinition the class bundle uses, so
+        // the union is the form set: the class types plus asset and lines. A class parameter is
+        // still only values() — those two stay out of the class dropdown on purpose.
         assertThat(unionMembers(ts, "FieldDataType"))
-                .as("the PWA's FieldDataType union must match this list exactly")
-                .containsExactlyInAnyOrderElementsOf(FieldDataTypes.values());
+                .as("the PWA's FieldDataType union must match the form types the device decodes")
+                .containsExactlyInAnyOrderElementsOf(FieldDataTypes.formLabels().keySet());
+
+        Path formTypes = PWA_SYNC_TYPES.resolveSibling("index.ts");
+        if (Files.exists(formTypes)) {
+            assertThat(unionMembers(Files.readString(formTypes, StandardCharsets.UTF_8), "FormFieldType"))
+                    .as("FormFieldType is the same set the form renderer switches on")
+                    .containsExactlyInAnyOrderElementsOf(FieldDataTypes.formLabels().keySet());
+        }
     }
 
     /** The quoted members of {@code export type <name> = 'a' | 'b' | …}. */

@@ -11,7 +11,7 @@ The plant must operate without public internet. Serve scripts, fonts, icons, sty
 Update the relevant architecture, behavior, schema/storage, security, performance, deployment and operator references with the change. Maintain the README document map when a document is added or moved and check both repositories when the wire contract changes.
 
 
-Spring Boot 4.1 / Java 25 / PostgreSQL backend for an offline-first industrial log-sheet
+Spring Boot 4.2 / Java 25 / PostgreSQL backend for an offline-first industrial log-sheet
 system. Persian (RTL) throughout. Its companion PWA lives at
 `H:\Project\offline-first-project\offline-first-pwa`.
 

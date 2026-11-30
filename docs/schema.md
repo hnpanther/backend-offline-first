@@ -62,8 +62,9 @@ each index exists.
 | V36 | `V36__form_submission_receipts.sql` | Nullable `form_submission_action_log.client_action_id varchar(255)`, unique when present. Only SUBMIT can hold a key. The current filing's action key identifies its active delivery cycle. |
 | V37 | `V37__form_history_cursor.sql` | `form_history_counters(reporter_id bigint primary key references users on delete cascade, position bigint not null)` and `form_submissions.history_position bigint not null default 0`. The insert/update trigger advances the reporter's counter inside the writing transaction. Unique index `ux_form_history_position(reported_by_user_id, history_position)` supports keyset reads. Historical filings start at their existing id. |
 | V38 | `V38__template_parameter_selection.sql` | Stable source bindings, versioned equipment selection on templates and a frozen per-equipment dictionary on issued rounds. |
+| V39 | `V39__form_line_attachments.sql` | A photo on one row of a repeating form group. `attachments.line_row_id` and `attachments.line_column_key` are null for every header field and every log-sheet file. |
 
-**The next new change is `V39__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V40__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -2104,6 +2105,8 @@ CREATE TABLE attachments (
     form_submission_id BIGINT REFERENCES form_submissions(id) ON DELETE CASCADE,    -- V29
     asset_id           BIGINT REFERENCES asset_entries(id) ON DELETE RESTRICT,
     field_key          VARCHAR(255) NOT NULL,
+    line_row_id        VARCHAR(64),             -- V39: one row of a form line group; null otherwise
+    line_column_key    VARCHAR(100),            -- V39: the image column inside that row
     kind               VARCHAR(10)  NOT NULL,
     mime_type          VARCHAR(100) NOT NULL,
     size_bytes         BIGINT NOT NULL,

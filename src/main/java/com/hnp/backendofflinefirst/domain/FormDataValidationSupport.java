@@ -102,7 +102,7 @@ public final class FormDataValidationSupport {
             if (isBlank(value, dataType)) {
                 continue;
             }
-            validateAnsweredValue(field, value, dataType, issues, now);
+            validateAnsweredValue(field, value, dataType, issues, now, false);
         }
         return issues;
     }
@@ -315,14 +315,19 @@ public final class FormDataValidationSupport {
         String display = fieldDisplayName(field);
         String dataType = field.getDataType() != null ? field.getDataType() : "text";
 
-        if (field.isRequired() && isBlank(value, dataType)) {
+        boolean lines = LineGroups.isLines(dataType);
+        if (!lines && field.isRequired() && isBlank(value, dataType)) {
             issues.add(new ValidationIssue(display, "required field is missing"));
             return;
         }
-        if (isBlank(value, dataType)) {
+        if (!lines && isBlank(value, dataType)) {
             return;
         }
-        validateAnsweredValue(field, value, dataType, issues, now);
+        if (lines && isBlank(value, dataType)
+                && !field.isRequired() && LineGroups.minRows(field.getValidation()) == 0) {
+            return;
+        }
+        validateAnsweredValue(field, value, dataType, issues, now, true);
     }
 
     /**
@@ -333,7 +338,7 @@ public final class FormDataValidationSupport {
      * value the other refuses — and the two paths write to the same column.
      */
     private static void validateAnsweredValue(FieldDefinition field, Object value, String dataType,
-                                              List<ValidationIssue> issues, long now) {
+                                              List<ValidationIssue> issues, long now, boolean complete) {
         String display = fieldDisplayName(field);
         switch (dataType) {
             case "image", "audio", "video" -> validateAttachment(display, value, issues);
@@ -347,6 +352,13 @@ public final class FormDataValidationSupport {
             case LookupValues.TYPE_SINGLE -> validateLookup(display, value, false, issues);
             case LookupValues.TYPE_MULTI -> validateLookup(display, value, true, issues);
             case AssetValues.TYPE -> validateAsset(display, value, issues);
+            case LineGroups.TYPE -> {
+                boolean enforceMinimum = complete
+                        && (field.isRequired() || LineGroups.minRows(field.getValidation()) > 0);
+                for (String problem : LineGroups.shapeProblems(field.getValidation(), value, enforceMinimum)) {
+                    issues.add(new ValidationIssue(display, problem));
+                }
+            }
             default -> { /* text, textarea, date, etc. — required check only */ }
         }
     }
@@ -592,6 +604,9 @@ public final class FormDataValidationSupport {
     private static boolean isBlank(Object value, String dataType) {
         if (value == null) {
             return true;
+        }
+        if (LineGroups.isLines(dataType)) {
+            return LineGroups.isBlank(value);
         }
         if (value instanceof String s) {
             return s.isBlank();

@@ -367,6 +367,7 @@ public class FormSubmissionWebController {
     public ResponseEntity<List<AssetFieldQueryService.AssetHit>> searchAssets(
             @PathVariable Long id,
             @RequestParam String fieldKey,
+            @RequestParam(required = false) String column,
             @RequestParam(required = false) String q) {
         FormSubmission submission = formAccessService.requireVisible(SecurityUtils.currentUserId(), id);
         formAccessService.assertCanEditDraft(SecurityUtils.currentUserId(), submission);
@@ -377,10 +378,46 @@ public class FormSubmissionWebController {
         if (field == null) {
             return ResponseEntity.notFound().build();
         }
+        var target = com.hnp.backendofflinefirst.domain.LineGroups.searchTarget(
+                field.getDataType(), field.getValidation(), column);
+        if (target == null) {
+            return ResponseEntity.notFound().build();
+        }
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(assetFieldQueryService.search(field.getDataType(), field.getValidation(),
+                .body(assetFieldQueryService.search(target.dataType(), target.validation(),
                         assetAccessService.visibleUnitIds(), q, AssetFieldQueryService.SEARCH_LIMIT));
+    }
+
+    /** Parameters of the asset an open filing's asset-parameter group is bound to. */
+    @GetMapping("/{id}/line-parameters")
+    @PreAuthorize("hasAuthority('POST:/form-submissions/draft')")
+    @ResponseBody
+    public ResponseEntity<List<AssetFieldQueryService.ClassParameter>> lineParameters(
+            @PathVariable Long id,
+            @RequestParam String fieldKey,
+            @RequestParam Long assetId) {
+        FormSubmission submission = formAccessService.requireVisible(SecurityUtils.currentUserId(), id);
+        formAccessService.assertCanEditDraft(SecurityUtils.currentUserId(), submission);
+        List<FieldDefinition> defs = formFieldService.resolveForSubmission(submission);
+        FieldDefinition group = defs.stream()
+                .filter(candidate -> fieldKey.equals(candidate.getKey()))
+                .findFirst()
+                .orElse(null);
+        if (group == null) {
+            return ResponseEntity.notFound().build();
+        }
+        String assetKey = com.hnp.backendofflinefirst.domain.LineGroups.assetFieldKey(group.getValidation());
+        FieldDefinition header = defs.stream()
+                .filter(candidate -> assetKey != null && assetKey.equals(candidate.getKey()))
+                .findFirst()
+                .orElse(null);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(assetFieldQueryService.parametersForLine(
+                        group.getDataType(), group.getValidation(),
+                        header == null ? null : new AssetFieldQueryService.HeaderField(
+                                header.getDataType(), header.getValidation()),
+                        assetId, assetAccessService.visibleUnitIds()));
     }
 
     @PostMapping("/{id}/approve")
@@ -456,10 +493,12 @@ public class FormSubmissionWebController {
                                           @RequestParam(value = "durationMs", required = false) Long durationMs,
                                           @RequestParam(value = "width", required = false) Integer width,
                                           @RequestParam(value = "height", required = false) Integer height,
+                                          @RequestParam(value = "lineRowId", required = false) String lineRowId,
+                                          @RequestParam(value = "lineColumnKey", required = false) String lineColumnKey,
                                           @RequestParam("file") MultipartFile file) throws IOException {
         return AttachmentDto.from(attachmentService.uploadForFormSubmission(
                 UUID.randomUUID().toString(), id, fieldKey, file.getInputStream(),
-                width, height, durationMs));
+                width, height, durationMs, lineRowId, lineColumnKey));
     }
 
     /**

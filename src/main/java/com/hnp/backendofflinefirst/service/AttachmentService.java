@@ -6,6 +6,7 @@ import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import com.hnp.backendofflinefirst.domain.SignatureValues;
 import com.hnp.backendofflinefirst.entity.Attachment;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.entity.FormSubmission;
 import com.hnp.backendofflinefirst.entity.LogSheet;
@@ -766,9 +767,26 @@ public class AttachmentService {
         if (content == null) {
             throw new IllegalArgumentException("Attachment file is empty.");
         }
+        return uploadForFormSubmission(attachmentId, formSubmissionId, fieldKey, content,
+                width, height, durationMs, null, null);
+    }
+
+    @Transactional
+    public Attachment uploadForFormSubmission(String attachmentId,
+                                              Long formSubmissionId,
+                                              String fieldKey,
+                                              InputStream content,
+                                              Integer width,
+                                              Integer height,
+                                              Long durationMs,
+                                              String lineRowId,
+                                              String lineColumnKey) throws IOException {
+        if (content == null) {
+            throw new IllegalArgumentException("Attachment file is empty.");
+        }
         return uploadForFormSubmission(attachmentId, formSubmissionId, fieldKey,
                 AttachmentStorageService.readAtMost(content, maxFileSizeBytes),
-                width, height, durationMs);
+                width, height, durationMs, lineRowId, lineColumnKey);
     }
 
     @Transactional
@@ -779,6 +797,20 @@ public class AttachmentService {
                                               Integer width,
                                               Integer height,
                                               Long durationMs) throws IOException {
+        return uploadForFormSubmission(attachmentId, formSubmissionId, fieldKey, content,
+                width, height, durationMs, null, null);
+    }
+
+    @Transactional
+    public Attachment uploadForFormSubmission(String attachmentId,
+                                              Long formSubmissionId,
+                                              String fieldKey,
+                                              byte[] content,
+                                              Integer width,
+                                              Integer height,
+                                              Long durationMs,
+                                              String lineRowId,
+                                              String lineColumnKey) throws IOException {
         if (attachmentId == null || attachmentId.isBlank()) {
             throw new IllegalArgumentException("Attachment id is required.");
         }
@@ -811,7 +843,9 @@ public class AttachmentService {
             throw new AttachmentIdTakenException();
         }
 
-        authoriseFormAttachment(userId, submission, fieldKey, canonicalId);
+        String rowId = blankToNull(lineRowId);
+        String columnKey = blankToNull(lineColumnKey);
+        authoriseFormAttachment(userId, submission, fieldKey, canonicalId, rowId, columnKey);
 
         List<FieldDefinition> fields = formFieldService.resolveForSubmission(submission);
         FieldDefinition field = fields.stream()
@@ -819,10 +853,7 @@ public class AttachmentService {
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Unknown field key for this form submission: " + fieldKey));
-        AttachmentKind kind = AttachmentKind.forFieldDataType(field.getDataType());
-        if (kind == null) {
-            throw new IllegalArgumentException("Field does not accept media: " + fieldKey);
-        }
+        AttachmentKind kind = lineKind(field, rowId, columnKey);
 
         AppSettingsService.AttachmentLimits limits = appSettingsService.getAttachmentLimits();
         enforceSizeForKind(kind, content.length);
@@ -837,8 +868,10 @@ public class AttachmentService {
                     "Attachment type does not match the field: expected " + kind + ".");
         }
 
-        List<Attachment> existingForField =
-                attachmentRepository.findByFormSubmissionIdAndFieldKey(formSubmissionId, fieldKey);
+        List<Attachment> existingForField = rowId == null
+                ? attachmentRepository.findByFormSubmissionIdAndFieldKey(formSubmissionId, fieldKey)
+                : attachmentRepository.findByFormSubmissionIdAndFieldKeyAndLineRowIdAndLineColumnKey(
+                        formSubmissionId, fieldKey, rowId, columnKey);
         long sameKind = existingForField.stream().filter(a -> a.getKind() == kind).count();
         if (sameKind >= limits.maxCountFor(kind)) {
             throw new IllegalStateException("Attachment count limit reached for this field.");
@@ -851,6 +884,8 @@ public class AttachmentService {
         attachment.setLogSheetId(null);
         attachment.setAssetId(null);
         attachment.setFieldKey(fieldKey);
+        attachment.setLineRowId(rowId);
+        attachment.setLineColumnKey(columnKey);
         attachment.setKind(kind);
         attachment.setMimeType(detected);
         attachment.setSizeBytes((long) content.length);
@@ -877,20 +912,69 @@ public class AttachmentService {
      * {@link #uploadForFormSubmission}.
      */
     private void authoriseFormAttachment(Long userId, FormSubmission submission,
-                                         String fieldKey, String canonicalId) {
+                                         String fieldKey, String canonicalId,
+                                         String lineRowId, String lineColumnKey) {
         if (submission.getStatus() == FormSubmissionStatus.DRAFT) {
             formAccessService.assertCanEditDraft(userId, submission);
             return;
         }
+        boolean named = lineRowId == null
+                ? referencesId(submission.getFormData(), fieldKey, canonicalId)
+                : lineNamesFile(submission.getFormData(), fieldKey, lineRowId, lineColumnKey, canonicalId);
         boolean delivered = submission.getStatus() == FormSubmissionStatus.SUBMITTED
                 || submission.getStatus() == FormSubmissionStatus.APPROVED;
         if (delivered
                 && userId != null
                 && userId.equals(submission.getReportedByUserId())
-                && referencesId(submission.getFormData(), fieldKey, canonicalId)) {
+                && named) {
             return;
         }
         throw new IllegalStateException("Submitted form cannot be edited.");
+    }
+
+    private static AttachmentKind lineKind(FieldDefinition field, String lineRowId, String lineColumnKey) {
+        if (lineRowId == null && lineColumnKey == null) {
+            AttachmentKind kind = AttachmentKind.forFieldDataType(field.getDataType());
+            if (kind == null) {
+                throw new IllegalArgumentException("Field does not accept media: " + field.getKey());
+            }
+            return kind;
+        }
+        if (!LineGroups.isLines(field.getDataType()) || lineRowId == null || lineColumnKey == null) {
+            throw new IllegalArgumentException("Line media needs a row and a column.");
+        }
+        LineGroups.Column column = LineGroups.column(field.getValidation(), lineColumnKey);
+        if (column == null) {
+            throw new IllegalArgumentException("Line group has no such column: " + lineColumnKey);
+        }
+        AttachmentKind kind = AttachmentKind.forFieldDataType(column.dataType());
+        if (kind == null) {
+            throw new IllegalArgumentException("Field does not accept media: " + lineColumnKey);
+        }
+        return kind;
+    }
+
+    private static boolean lineNamesFile(Map<String, Object> formData, String fieldKey, String lineRowId,
+                                        String lineColumnKey, String canonicalId) {
+        List<Map<String, Object>> rows = LineGroups.parseRows(formData == null ? null : formData.get(fieldKey));
+        if (rows == null) {
+            return false;
+        }
+        for (Map<String, Object> row : rows) {
+            if (lineRowId.equals(String.valueOf(row.get(LineGroups.ROW_ID)))
+                    && AttachmentReferences.idsOf(row.get(lineColumnKey)).contains(canonicalId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     /**
