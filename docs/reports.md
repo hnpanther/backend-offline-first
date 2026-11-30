@@ -455,8 +455,9 @@ for (Map.Entry<String, Object> entry : reading.formData().entrySet()) {
 }
 ```
 
-But the *decoration* — the Persian label, the unit, the severity colouring and the chart — comes
-from a definition, and whether one is found is the whole question.
+The Persian label, the unit and the severity colouring come from a definition, and whether one
+is found is the whole question. The chart's threshold lines do not: each point carries the band
+frozen on its own sheet.
 
 **Retire a parameter by disabling it, and everything is found.** `fieldDefinitionsForAsset`
 resolves through `LogSheetFieldDefinitionsService.resolveForReporting`, which carries a disabled
@@ -466,7 +467,7 @@ definition through *marked* instead of dropping it:
 |---|---|---|
 | **Value history table** | ✅ full label, unit and severity, with a «غیرفعال» badge on the row | ⚠️ appears, but as a raw key with no unit and `OK` for whatever it was |
 | **Parameter dropdown** | ✅ offered, suffixed «(غیرفعال)» | ❌ absent — cannot even be selected |
-| **Trend chart** | ✅ draws, with its threshold lines | ❌ `buildChartSeries` returns empty |
+| **Trend chart** | ✅ draws. Each point's warning and danger lines are the band frozen on that sheet; a sheet with no freeze draws the value with no line | ❌ `buildChartSeries` returns empty |
 | **New rounds** | not offered — it is not captured into the next sheet's snapshot | not offered |
 
 This is the one caller that wants disabled definitions. Everything that produces a *form* —

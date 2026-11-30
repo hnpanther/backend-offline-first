@@ -87,8 +87,12 @@ and a patrol observation list is a form.
   is leased. Parent filtering and unlisted codes on a column are not part of this shape.
 - `ASSET_PARAMETERS` names a header asset field (`assetFieldKey`). Each row picks one
   parameter of that asset's class. Deleted class fields are omitted. A parameter key may
-  appear once. At most one column has `followsParameter`, and that cell is judged against
-  the parameter's own type and validation. The other columns are the author's.
+  appear once. The reading is the parameter itself, stored as `parameterValue`: the fill
+  page shows that parameter's warning and danger band and colours a value outside it, and
+  a full submit requires the value. No author column is required. Extra columns (a note, a
+  photo) are optional. A group that already has one `followsParameter` column keeps that
+  column as the reading. An entry limit is refused; a warning or danger band is stored and
+  marked `parameterSeverity`.
 
 Several groups sit on one form, for example equipment parameters and observations.
 `minRows` and `maxRows` are the author's limits. The hard maximum is 40. `required`, or

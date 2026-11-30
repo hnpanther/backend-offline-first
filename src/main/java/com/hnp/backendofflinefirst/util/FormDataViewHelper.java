@@ -607,7 +607,33 @@ public class FormDataViewHelper {
                 continue;
             }
             Object label = row.get(com.hnp.backendofflinefirst.domain.LineGroups.PARAMETER_LABEL);
-            labels.add(label == null || String.valueOf(label).isBlank() ? "ردیف" : String.valueOf(label));
+            String name = label == null || String.valueOf(label).isBlank() ? "ردیف" : String.valueOf(label);
+            Object reading = row.get(com.hnp.backendofflinefirst.domain.LineGroups.VALUE);
+            if (reading == null) {
+                for (Map.Entry<String, Object> cell : row.entrySet()) {
+                    if (com.hnp.backendofflinefirst.domain.LineGroups.isReservedKey(cell.getKey())) {
+                        continue;
+                    }
+                    if (cell.getValue() != null && !String.valueOf(cell.getValue()).isBlank()) {
+                        reading = cell.getValue();
+                        break;
+                    }
+                }
+            }
+            if (reading != null) {
+                name = name + ": " + reading;
+                Object unit = row.get(com.hnp.backendofflinefirst.domain.LineGroups.PARAMETER_UNIT);
+                if (unit != null && !String.valueOf(unit).isBlank()) {
+                    name = name + " " + unit;
+                }
+            }
+            Object severity = row.get(com.hnp.backendofflinefirst.domain.LineGroups.PARAMETER_SEVERITY);
+            if ("DANGER".equals(severity)) {
+                name = name + " — خارج از بازه خطر";
+            } else if ("WARNING".equals(severity)) {
+                name = name + " — خارج از بازه هشدار";
+            }
+            labels.add(name);
         }
         if (labels.isEmpty()) {
             return "—";

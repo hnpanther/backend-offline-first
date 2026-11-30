@@ -9,8 +9,10 @@ import com.hnp.backendofflinefirst.dto.AssetParameterReadingRow;
 import com.hnp.backendofflinefirst.dto.AssetParameterValueRow;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
+import com.hnp.backendofflinefirst.repository.LogSheetRepository;
 import com.hnp.backendofflinefirst.util.DateUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -30,6 +32,7 @@ import java.util.Optional;
 public class AssetParameterReportService {
 
     private final LogSheetEntryRepository logSheetEntryRepository;
+    private final LogSheetRepository logSheetRepository;
     private final AssetEntryRepository assetEntryRepository;
     private final AssetAccessService assetAccessService;
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
@@ -52,10 +55,9 @@ public class AssetParameterReportService {
      * here would put a line on the graph that no reading was ever judged against, which is a
      * worse answer than drawing no line at all.
      *
-     * <p>Unlike the fill and severity paths this reads the <strong>live</strong> configuration,
-     * not a sheet's frozen snapshot: the chart spans many sheets and asks "what is this machine's
-     * range", which is a question about today. Individual historical readings keep the severity
-     * stamped on them at the time, which is where the frozen bands live on.
+     * <p>The list itself is today's configuration, including a parameter switched off since,
+     * because that is what the dropdown offers. The threshold lines are not: each chart point
+     * carries the band frozen on its own sheet. See {@link #buildChartSeries}.
      *
      * <p><strong>A parameter that has been switched off is still here</strong>, marked
      * {@code deleted} so the page can say so. This is the one caller that wants that: a reading
@@ -112,32 +114,83 @@ public class AssetParameterReportService {
             return Optional.empty();
         }
 
-        List<AssetParameterChartPoint> points = new ArrayList<>();
+        List<AssetParameterReadingRow> rows = new ArrayList<>();
         for (AssetParameterReadingRow row : loadReadingRowsAsc(assetId, from, to)) {
             if (row.formData() == null || !row.formData().containsKey(fieldKey)) {
                 continue;
             }
-            Double numeric = toDouble(row.formData().get(fieldKey));
-            if (numeric == null || row.recordedAt() == null) {
+            if (toDouble(row.formData().get(fieldKey)) == null || row.recordedAt() == null) {
                 continue;
             }
-            points.add(new AssetParameterChartPoint(row.recordedAt(), numeric, row.logSheetId()));
+            rows.add(row);
         }
-        if (points.isEmpty()) {
+        if (rows.isEmpty()) {
             return Optional.empty();
         }
 
-        Map<String, Object> validation = field.getValidation();
+        Map<Long, LogSheet> sheets = sheetsOf(rows);
+        List<AssetParameterChartPoint> points = new ArrayList<>();
+        for (AssetParameterReadingRow row : rows) {
+            Double numeric = toDouble(row.formData().get(fieldKey));
+            Band band = bandFor(sheets.get(row.logSheetId()), assetId, row, fieldKey);
+            points.add(new AssetParameterChartPoint(
+                    row.recordedAt(), numeric, row.logSheetId(),
+                    band.warningMin, band.warningMax, band.dangerMin, band.dangerMax));
+        }
         return Optional.of(new AssetParameterChartSeries(
                 fieldKey,
                 field.getLabel() != null ? field.getLabel() : fieldKey,
                 field.getUnit(),
-                FieldValidationSupport.rangeMin(validation, FieldValidationSupport.KEY_WARNING),
-                FieldValidationSupport.rangeMax(validation, FieldValidationSupport.KEY_WARNING),
-                FieldValidationSupport.rangeMin(validation, FieldValidationSupport.KEY_DANGER),
-                FieldValidationSupport.rangeMax(validation, FieldValidationSupport.KEY_DANGER),
                 points
         ));
+    }
+
+    /**
+     * The warning and danger bounds that judged this reading, from the sheet's freeze.
+     * No freeze, or a gate that suppressed the parameter, leaves every bound null.
+     */
+    private Band bandFor(LogSheet sheet, Long assetId, AssetParameterReadingRow row, String fieldKey) {
+        if (sheet == null) {
+            return Band.NONE;
+        }
+        FieldDefinition frozen = fieldDefinitionsService.frozenForAsset(sheet, row.classId(), assetId).stream()
+                .filter(def -> fieldKey.equals(def.getKey()))
+                .findFirst()
+                .orElse(null);
+        if (frozen == null) {
+            return Band.NONE;
+        }
+        Map<String, Object> thresholds = FieldValidationSupport.thresholdsFor(frozen.getValidation(), row.formData());
+        if (thresholds == null) {
+            return Band.NONE;
+        }
+        return new Band(
+                FieldValidationSupport.rangeMin(thresholds, FieldValidationSupport.KEY_WARNING),
+                FieldValidationSupport.rangeMax(thresholds, FieldValidationSupport.KEY_WARNING),
+                FieldValidationSupport.rangeMin(thresholds, FieldValidationSupport.KEY_DANGER),
+                FieldValidationSupport.rangeMax(thresholds, FieldValidationSupport.KEY_DANGER));
+    }
+
+    private Map<Long, LogSheet> sheetsOf(List<AssetParameterReadingRow> rows) {
+        List<Long> ids = rows.stream().map(AssetParameterReadingRow::logSheetId).filter(id -> id != null).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        List<LogSheet> found = logSheetRepository.findAllById(ids);
+        if (found == null) {
+            return Map.of();
+        }
+        Map<Long, LogSheet> byId = new LinkedHashMap<>();
+        for (LogSheet sheet : found) {
+            if (sheet.getId() != null) {
+                byId.put(sheet.getId(), sheet);
+            }
+        }
+        return byId;
+    }
+
+    private record Band(Double warningMin, Double warningMax, Double dangerMin, Double dangerMax) {
+        static final Band NONE = new Band(null, null, null, null);
     }
 
     public long countSubmittedReadings(Long assetId, Long from, Long to) {
@@ -165,7 +218,8 @@ public class AssetParameterReportService {
                 (Long) row[2],
                 (String) row[3],
                 (String) row[4],
-                formData
+                formData,
+                row.length > 6 ? (Long) row[6] : null
         );
     }
 

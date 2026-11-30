@@ -1,6 +1,8 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.AssetValues;
+import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
+import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.domain.FormDataValidationSupport;
 import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.domain.LineGroups.Column;
@@ -148,15 +150,21 @@ public class LineAnswerService {
                 kept = true;
             }
         }
+        String valueKey = LineGroups.valueKey(group.getValidation());
+        boolean implicit = valueKey != null && LineGroups.columns(group.getValidation()).stream()
+                .noneMatch(Column::followsParameter);
+        if (implicit && parameter != null) {
+            if (storeReading(out, valueKey, row.get(valueKey), parameter)) {
+                kept = true;
+            }
+        }
         for (Column column : LineGroups.columns(group.getValidation())) {
             Object cell = row.get(column.key());
             if (column.followsParameter() && parameter != null) {
-                var issues = FormDataValidationSupport.validate(
-                        cell == null ? Map.of() : Map.of(column.key(), cell),
-                        List.of(parameterField(column, parameter)), System.currentTimeMillis());
-                if (!issues.isEmpty() && FormDataValidationSupport.isAnswered(cell)) {
-                    throw new IllegalArgumentException(issues.get(0).message());
+                if (storeReading(out, column.key(), cell, parameter)) {
+                    kept = true;
                 }
+                continue;
             }
             if (LookupValues.isLookupField(column.dataType()) || AssetValues.isAssetField(column.dataType())) {
                 Map<String, Object> one = new LinkedHashMap<>();
@@ -193,12 +201,31 @@ public class LineAnswerService {
         return false;
     }
 
-    private static FieldDefinition parameterField(Column column, ClassParameter parameter) {
-        var field = LineGroups.asField(column);
+    /**
+     * Stores one parameter reading. An entry limit is refused. A warning or danger band is not:
+     * it is recorded on the row, the same way a log sheet keeps an out-of-range reading.
+     */
+    private static boolean storeReading(Map<String, Object> out, String key, Object cell, ClassParameter parameter) {
+        if (!FormDataValidationSupport.isAnswered(cell)) {
+            return false;
+        }
+        var field = new FieldDefinition();
+        field.setKey(key);
+        field.setLabel(parameter.label() == null ? parameter.key() : parameter.label());
         field.setDataType(parameter.dataType() == null ? "text" : parameter.dataType());
         field.setValidation(parameter.validation() == null ? Map.of() : parameter.validation());
-        field.setRequired(column.required());
-        return field;
+        var issues = FormDataValidationSupport.validate(
+                Map.of(key, cell), List.of(field), System.currentTimeMillis());
+        if (!issues.isEmpty()) {
+            throw new IllegalArgumentException(issues.get(0).message());
+        }
+        out.put(key, cell);
+        FieldValidationSeverity severity = FieldValidationSupport.evaluateValue(
+                field.getDataType(), cell, field.getValidation(), Map.of());
+        if (severity != FieldValidationSeverity.OK) {
+            out.put(LineGroups.PARAMETER_SEVERITY, severity.name());
+        }
+        return true;
     }
 
     private static ClassParameter find(List<ClassParameter> catalogue, String key) {

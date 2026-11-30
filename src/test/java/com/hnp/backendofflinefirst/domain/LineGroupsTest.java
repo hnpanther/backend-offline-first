@@ -40,6 +40,22 @@ class LineGroupsTest {
         assertThat(LineGroups.isAssetParameters(definition)).isTrue();
         assertThat(LineGroups.assetFieldKey(definition)).isEqualTo("pump");
         assertThat(LineGroups.column(definition, "value").followsParameter()).isTrue();
+        assertThat(LineGroups.valueKey(definition)).isEqualTo("value");
+    }
+
+    @Test
+    void anAssetParameterGroupNeedsNoColumnBecauseTheParameterIsTheReading() {
+        Map<String, Object> definition = LineGroups.definition(
+                "ASSET_PARAMETERS", "pump", 0, 5, List.<Map<String, Object>>of());
+        assertThat(LineGroups.valueKey(definition)).isEqualTo(LineGroups.VALUE);
+        assertThat(LineGroups.columns(definition)).isEmpty();
+
+        List<Map<String, Object>> rows = List.of(Map.of("rowId", "a", "parameterKey", "pressure"));
+        assertThat(LineGroups.shapeProblems(definition, rows, false)).isEmpty();
+        assertThat(LineGroups.shapeProblems(definition, rows, true))
+                .anyMatch(problem -> problem.contains("parameter value"));
+        assertThat(LineGroups.shapeProblems(definition, List.of(Map.of(
+                "rowId", "a", "parameterKey", "pressure", LineGroups.VALUE, 90)), true)).isEmpty();
     }
 
     @Test

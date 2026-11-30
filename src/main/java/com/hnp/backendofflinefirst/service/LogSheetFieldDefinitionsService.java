@@ -231,6 +231,34 @@ public class LogSheetFieldDefinitionsService {
      * asset that adds a photo field has no such field on its class, so an upload against it is
      * refused with "not part of this asset's class" while the fill form offers the control.
      */
+    /**
+     * Definitions a chart may take a threshold from. Empty when the sheet froze nothing, so a
+     * reading from before snapshots is not decorated with the bands configured today.
+     *
+     * <p>An issued schema wins, as it does on the write path. Otherwise the class snapshot plus
+     * that asset's frozen delta — the same pair severity used when the reading was stored.
+     */
+    public List<FieldDefinition> frozenForAsset(LogSheet sheet, Long classId, Long assetId) {
+        if (sheet == null) {
+            return List.of();
+        }
+        if (sheet.getEntrySchema() != null) {
+            try {
+                return FieldDefinitionSnapshot.toFieldDefinitions(sheet.getEntrySchema().fields(assetId));
+            } catch (IllegalStateException ex) {
+                return List.of();
+            }
+        }
+        if (sheet.getFieldDefinitionsSnapshot() == null) {
+            return List.of();
+        }
+        List<FieldDefinition> definitions = sheet.getFieldDefinitionsSnapshot().stream()
+                .map(FieldDefinitionSnapshot::toFieldDefinition)
+                .toList();
+        return AssetFieldResolver.resolveFrozenClass(
+                definitions, classId, frozenDeltaFor(sheet, assetId));
+    }
+
     public List<FieldDefinition> resolveForAsset(LogSheet sheet, Long classId, Long assetId) {
         if (sheet.getEntrySchema() != null) {
             return FieldDefinitionSnapshot.toFieldDefinitions(sheet.getEntrySchema().fields(assetId));

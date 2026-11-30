@@ -5,7 +5,9 @@ import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.LogSheetRepository;
 import com.hnp.backendofflinefirst.repository.FieldDefinitionRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
 import com.hnp.backendofflinefirst.util.DateUtils;
@@ -30,6 +32,7 @@ import static org.mockito.Mockito.when;
 class AssetParameterReportServiceTest {
 
     @Mock LogSheetEntryRepository logSheetEntryRepository;
+    @Mock LogSheetRepository logSheetRepository;
     @Mock AssetEntryRepository assetEntryRepository;
     @Mock AssetAccessService assetAccessService;
     @Mock FieldDefinitionRepository fieldDefinitionRepository;
@@ -174,5 +177,111 @@ class AssetParameterReportServiceTest {
                 .thenReturn(List.<Object[]>of(row));
 
         assertThat(service.buildChartSeries(5L, "temp", null, null)).isPresent();
+    }
+
+    /**
+     * Two rounds, two freezes. The line must step at the later reading, and today's live band
+     * (999) must not appear on either point.
+     */
+    @Test
+    void theChartStepsWhenALaterRoundFrozeADifferentBand() {
+        stubNumericAsset();
+        LogSheet earlier = sheet(10L);
+        LogSheet later = sheet(11L);
+        when(logSheetRepository.findAllById(any())).thenReturn(List.of(earlier, later));
+        when(fieldDefinitionsService.frozenForAsset(eq(earlier), eq(2L), eq(5L)))
+                .thenReturn(List.of(frozenTemp(40)));
+        when(fieldDefinitionsService.frozenForAsset(eq(later), eq(2L), eq(5L)))
+                .thenReturn(List.of(frozenTemp(55)));
+        when(logSheetEntryRepository.findSubmittedReadingRowsByAssetIdAsc(
+                eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull()))
+                .thenReturn(List.<Object[]>of(
+                        reading(1L, 10L, 1_000L, 70, 2L),
+                        reading(2L, 11L, 2_000L, 75, 2L)));
+
+        var points = service.buildChartSeries(5L, "temp", null, null).orElseThrow().points();
+        assertThat(points).hasSize(2);
+        assertThat(points.get(0).dangerMax()).isEqualTo(40.0);
+        assertThat(points.get(1).dangerMax()).isEqualTo(55.0);
+    }
+
+    @Test
+    void aRoundThatFrozeNothingDrawsNoThreshold() {
+        stubNumericAsset();
+        LogSheet bare = sheet(10L);
+        when(logSheetRepository.findAllById(any())).thenReturn(List.of(bare));
+        when(fieldDefinitionsService.frozenForAsset(eq(bare), eq(2L), eq(5L))).thenReturn(List.of());
+        when(logSheetEntryRepository.findSubmittedReadingRowsByAssetIdAsc(
+                eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull()))
+                .thenReturn(List.<Object[]>of(reading(1L, 10L, 1_000L, 70, 2L)));
+
+        var point = service.buildChartSeries(5L, "temp", null, null).orElseThrow().points().get(0);
+        assertThat(point.warningMin()).isNull();
+        assertThat(point.warningMax()).isNull();
+        assertThat(point.dangerMin()).isNull();
+        assertThat(point.dangerMax()).isNull();
+    }
+
+    @Test
+    void aStateGateSuppressesTheBandAndAMatchingGateUsesItsOwn() {
+        stubNumericAsset();
+        LogSheet gated = sheet(10L);
+        when(logSheetRepository.findAllById(any())).thenReturn(List.of(gated));
+        when(fieldDefinitionsService.frozenForAsset(eq(gated), eq(2L), eq(5L)))
+                .thenReturn(List.of(gatedTemp()));
+        when(logSheetEntryRepository.findSubmittedReadingRowsByAssetIdAsc(
+                eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull()))
+                .thenReturn(List.<Object[]>of(
+                        reading(1L, 10L, 1_000L, Map.of("temp", 12, "run", "off"), 2L),
+                        reading(2L, 10L, 2_000L, Map.of("temp", 12, "run", "on"), 2L)));
+
+        var points = service.buildChartSeries(5L, "temp", null, null).orElseThrow().points();
+        assertThat(points.get(0).dangerMax()).isNull();
+        assertThat(points.get(1).dangerMax()).isEqualTo(30.0);
+    }
+
+    private void stubNumericAsset() {
+        AssetEntry asset = new AssetEntry();
+        asset.setId(5L);
+        asset.setClassId(2L);
+        when(assetAccessService.findReportable(5L)).thenReturn(Optional.of(asset));
+        FieldDefinition live = new FieldDefinition();
+        live.setKey("temp");
+        live.setLabel("دما");
+        live.setDataType("number");
+        live.setValidation(Map.of("danger", Map.of("max", 999)));
+        when(fieldDefinitionsService.resolveForReporting(asset)).thenReturn(List.of(live));
+    }
+
+    private static LogSheet sheet(long id) {
+        LogSheet sheet = new LogSheet();
+        sheet.setId(id);
+        return sheet;
+    }
+
+    private static FieldDefinition frozenTemp(int dangerMax) {
+        FieldDefinition field = new FieldDefinition();
+        field.setKey("temp");
+        field.setDataType("number");
+        field.setValidation(Map.of("danger", Map.of("max", dangerMax)));
+        return field;
+    }
+
+    private static FieldDefinition gatedTemp() {
+        FieldDefinition field = frozenTemp(100);
+        field.setValidation(Map.of(
+                "danger", Map.of("max", 100),
+                "conditions", List.of(Map.of(
+                        "when", Map.of("field", "run", "op", "in", "values", List.of("on")),
+                        "danger", Map.of("max", 30)))));
+        return field;
+    }
+
+    private static Object[] reading(long entryId, long sheetId, long at, double value, long classId) {
+        return reading(entryId, sheetId, at, Map.of("temp", value), classId);
+    }
+
+    private static Object[] reading(long entryId, long sheetId, long at, Map<String, Object> form, long classId) {
+        return new Object[] {entryId, sheetId, at, "Round", "Ali", form, classId};
     }
 }

@@ -59,6 +59,7 @@ public final class ErrorTranslator {
                 .replaceAll("Line group needs at least (\\d+) rows", "زیرقلم حداقل $1 ردیف لازم دارد")
                 .replace("Line group minimum is above its maximum.", "حداقل ردیف از حداکثر بیشتر است.")
                 .replace("A line group needs at least one column.", "زیرقلم حداقل یک ستون لازم دارد.")
+                .replaceAll("Row (\\d+) needs the parameter value", "ردیف $1 مقدار پارامتر لازم دارد")
                 .replace("A line column cannot use this type:", "این نوع برای ستون زیرقلم مجاز نیست:")
                 .replace("Line column key is reserved:", "کلید ستون رزرو شده است:")
                 .replace("Line column needs a key and a type.", "ستون زیرقلم کلید و نوع لازم دارد.")

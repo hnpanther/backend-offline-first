@@ -1,0 +1,57 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+
+/*
+ * The trend chart's threshold lines. A band is not one number for the whole history: each
+ * reading carries the bounds frozen on its sheet, and a later edit must step the line rather
+ * than repaint the past. A null bound is a gap. The extra trailing category is what gives the
+ * last reading's band a segment to draw; the value itself stays null there.
+ *
+ *   node --test src/test/js/asset-parameter-chart.test.cjs
+ */
+const source = fs.readFileSync('src/main/resources/static/js/asset-parameter-chart.js', 'utf8');
+const context = {
+    document: { getElementById: () => null },
+    Chart: undefined,
+    Date
+};
+vm.createContext(context);
+vm.runInContext(source, context);
+const modelOf = context.assetParameterChartModel;
+const bandOf = context.assetParameterBandDataset;
+
+test('a retuned band steps at the reading that first used it, and the last band stays visible', () => {
+    const model = modelOf({
+        points: [
+            { timestamp: 1_700_000_000_000, value: 10, dangerMax: 40 },
+            { timestamp: 1_700_000_360_000, value: 12, dangerMax: 40 },
+            { timestamp: 1_700_000_720_000, value: 18, dangerMax: 55 }
+        ]
+    });
+    assert.equal(model.plotted.length, 4);
+    assert.equal(model.plotted[3].value, null);
+    assert.equal(model.labels[3], '');
+    const danger = bandOf(model.plotted, 'dangerMax', '#ef4444', 'خطر · حداکثر');
+    assert.deepEqual(danger.data, [40, 40, 55, 55]);
+    assert.equal(danger.stepped, 'after');
+    assert.equal(danger.spanGaps, false);
+});
+
+test('a reading with no frozen band breaks the line instead of borrowing a neighbour', () => {
+    const model = modelOf({
+        points: [
+            { timestamp: 1, value: 10, warningMax: 20 },
+            { timestamp: 2, value: 11, warningMax: null },
+            { timestamp: 3, value: 9, warningMax: 30 }
+        ]
+    });
+    const warning = bandOf(model.plotted, 'warningMax', '#f59e0b', 'هشدار · حداکثر');
+    assert.deepEqual(warning.data, [20, null, 30, 30]);
+});
+
+test('a bound nobody recorded is not a dataset', () => {
+    const model = modelOf({ points: [{ timestamp: 1, value: 4, dangerMax: 9 }] });
+    assert.equal(bandOf(model.plotted, 'warningMin', '#f59e0b', 'هشدار · حداقل'), null);
+});

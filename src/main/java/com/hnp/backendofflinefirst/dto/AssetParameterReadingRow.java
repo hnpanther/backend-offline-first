@@ -9,5 +9,6 @@ public record AssetParameterReadingRow(
         Long recordedAt,
         String templateName,
         String operatorName,
-        Map<String, Object> formData
+        Map<String, Object> formData,
+        Long classId
 ) {}

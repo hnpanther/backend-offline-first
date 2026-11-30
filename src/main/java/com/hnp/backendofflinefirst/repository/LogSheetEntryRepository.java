@@ -354,7 +354,7 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
                                                        Pageable pageable);
 
     @Query("""
-            SELECT e.id, s.id, COALESCE(s.completedAt, s.submittedAt), s.templateName, s.operatorName, e.formData
+            SELECT e.id, s.id, COALESCE(s.completedAt, s.submittedAt), s.templateName, s.operatorName, e.formData, e.classId
             FROM LogSheetEntry e, LogSheet s
             WHERE e.logSheetId = s.id
               AND e.assetId = :assetId

@@ -371,19 +371,20 @@ disagreed about the same reading.
 ## What is left — option 1, and it is now small
 
 **Label from the sheet's own snapshot.** Each reading row knows which log sheet it came from,
-and that sheet froze the definition as it was. Resolving the label, unit and thresholds from
+and that sheet froze the definition as it was. Resolving the label and unit from
 `field_definitions_snapshot` — falling back to the live definition, then to the raw key — is
-still the only thing that reports a *historical* label rather than today's.
+still the only thing that reports a *historical* label rather than today's. The chart's
+threshold lines already do this for the bands.
 
 What it would buy, now that the two cheap options are in:
 
 - A parameter whose **label** (not key) was re-typed — «دما» to «دمای ورودی» — shows the new
   label against an old reading. Today's report is not wrong about the value, only about what it
   was called at the time.
-- A parameter whose **band** was re-tuned: the chart draws today's threshold lines across
-  history, which is deliberate (§ reports.md §7: the chart asks "what is this machine's range")
-  but is not the same question as "was this reading a breach when it was taken". The stored
-  `max_severity` answers that one and the table already uses it.
+- A parameter whose **band** was re-tuned: the chart steps its warning and danger lines at the
+  first reading of the new freeze (§ reports.md §7). A reading whose sheet froze nothing — the
+  sheets raised before the snapshot existed — draws with no threshold line. The stored
+  `max_severity` still answers whether that reading was a breach when it was taken.
 
 The cost is a join from each reading to its sheet's snapshot, per page. Not free, and not
 obviously worth it until somebody is actually re-labelling parameters.

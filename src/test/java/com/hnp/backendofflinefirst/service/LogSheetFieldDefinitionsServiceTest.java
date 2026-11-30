@@ -1,6 +1,8 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.AssetFieldResolver;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
+import com.hnp.backendofflinefirst.domain.FieldSource;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
@@ -153,6 +155,28 @@ class LogSheetFieldDefinitionsServiceTest {
 
         assertThat(resolved).hasSize(2);
         assertThat(resolved).extracting(FieldDefinition::getId).containsExactlyInAnyOrder(101L, 102L);
+    }
+
+    @Test
+    void aSheetWithNoFreezeOffersNoBand() {
+        LogSheet sheet = new LogSheet();
+        assertThat(service.frozenForAsset(sheet, 7L, 5L)).isEmpty();
+    }
+
+    @Test
+    void anAssetRangeOverrideWinsOverTheClassBandFrozenOnTheSheet() {
+        FieldDefinition temp = field("temp", false);
+        temp.setValidation(Map.of("danger", Map.of("max", 80)));
+        var delta = AssetFieldResolver.snapshotEntry(
+                List.of(temp), FieldSource.RANGES_ONLY, Map.of("temp", Map.of("danger", Map.of("max", 40))), 7L);
+
+        LogSheet sheet = new LogSheet();
+        sheet.setFieldDefinitionsSnapshot(List.of(FieldDefinitionSnapshot.from(temp)));
+        sheet.setFieldOverridesSnapshot(Map.of("5", delta));
+
+        List<FieldDefinition> frozen = service.frozenForAsset(sheet, 7L, 5L);
+        assertThat(frozen).hasSize(1);
+        assertThat(frozen.get(0).getValidation()).containsEntry("danger", Map.of("max", 40));
     }
 
     private static FieldDefinition field(String key, boolean deleted) {

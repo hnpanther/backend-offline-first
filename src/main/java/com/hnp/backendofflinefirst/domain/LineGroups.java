@@ -42,12 +42,16 @@ public final class LineGroups {
     public static final String PARAMETER_LABEL = "parameterLabel";
     public static final String PARAMETER_UNIT = "parameterUnit";
     public static final String PARAMETER_TYPE = "parameterDataType";
+    public static final String PARAMETER_SEVERITY = "parameterSeverity";
+    /** The reading, when the group does not name its own column for it. */
+    public static final String VALUE = "parameterValue";
 
     public static final int HARD_MAX_ROWS = 40;
 
     private static final Pattern KEY = Pattern.compile("^[A-Za-z0-9_-]+$");
     private static final Set<String> RESERVED = Set.of(
-            ROW_ID, PARAMETER_KEY, PARAMETER_LABEL, PARAMETER_UNIT, PARAMETER_TYPE);
+            ROW_ID, PARAMETER_KEY, PARAMETER_LABEL, PARAMETER_UNIT, PARAMETER_TYPE,
+            PARAMETER_SEVERITY, VALUE);
     private static final Set<String> COLUMN_TYPES = Set.of(
             "text", "textarea", "number", "select", "checkbox",
             "lookup", "lookupmulti", "image", "asset");
@@ -77,6 +81,10 @@ public final class LineGroups {
         }
         Column column = column(validation, columnKey.trim());
         return column == null ? null : new SearchTarget(column.dataType(), column.validation());
+    }
+
+    public static boolean isReservedKey(String key) {
+        return key != null && RESERVED.contains(key);
     }
 
     public static boolean isLines(String dataType) {
@@ -127,6 +135,19 @@ public final class LineGroups {
         return List.copyOf(columns);
     }
 
+    /**
+     * Where the parameter's own reading is stored. A group that still names a column with
+     * {@code followsParameter} keeps that key. Every other asset-parameter group uses {@link #VALUE}.
+     */
+    public static String valueKey(Map<String, Object> validation) {
+        for (Column column : columns(validation)) {
+            if (column.followsParameter()) {
+                return column.key();
+            }
+        }
+        return isAssetParameters(validation) ? VALUE : null;
+    }
+
     public static Column column(Map<String, Object> validation, String key) {
         if (key == null) {
             return null;
@@ -163,7 +184,12 @@ public final class LineGroups {
         if (min > max) {
             throw new IllegalArgumentException("Line group minimum is above its maximum.");
         }
-        if (rawColumns == null || rawColumns.isEmpty()) {
+        if (rawColumns == null) {
+            rawColumns = List.of();
+        }
+        // An asset-parameter group already has its reading: the parameter the operator picks.
+        // A free group has nothing else to store, so it still needs a column.
+        if (rawColumns.isEmpty() && !KIND_ASSET_PARAMETERS.equals(resolvedKind)) {
             throw new IllegalArgumentException("A line group needs at least one column.");
         }
         List<Map<String, Object>> stored = new ArrayList<>();
@@ -304,6 +330,8 @@ public final class LineGroups {
                     problems.add("Row " + index + " needs a parameter");
                 } else if (!parameters.add(parameter.toLowerCase(Locale.ROOT))) {
                     problems.add("Asset parameter is repeated: " + parameter);
+                } else if (enforceMinimum && !FormDataValidationSupport.isAnswered(row.get(valueKey(validation)))) {
+                    problems.add("Row " + index + " needs the parameter value");
                 }
             }
             for (Column column : columns) {
@@ -349,7 +377,8 @@ public final class LineGroups {
         }
         for (Map.Entry<String, Object> entry : row.entrySet()) {
             if (ROW_ID.equals(entry.getKey()) || PARAMETER_LABEL.equals(entry.getKey())
-                    || PARAMETER_UNIT.equals(entry.getKey()) || PARAMETER_TYPE.equals(entry.getKey())) {
+                    || PARAMETER_UNIT.equals(entry.getKey()) || PARAMETER_TYPE.equals(entry.getKey())
+                    || PARAMETER_SEVERITY.equals(entry.getKey())) {
                 continue;
             }
             if (FormDataValidationSupport.isAnswered(entry.getValue())) {

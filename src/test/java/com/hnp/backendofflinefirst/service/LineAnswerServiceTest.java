@@ -103,6 +103,53 @@ class LineAnswerServiceTest {
     }
 
     @Test
+    void theParameterItselfIsTheReadingAndAnOutOfRangeValueIsKeptWithItsSeverity() {
+        FieldDefinition pump = asset("pump");
+        FieldDefinition group = group(LineGroups.definition(
+                "ASSET_PARAMETERS", "pump", 0, 5, List.<Map<String, Object>>of()));
+        AssetEntry equipment = new AssetEntry();
+        equipment.setId(7L);
+        equipment.setClassId(3L);
+        when(assetAccessService.visibleUnitIds()).thenReturn(null);
+        when(assetFieldQueryService.resolve(eq("asset"), any(), eq(null), any())).thenReturn(equipment);
+        when(assetFieldQueryService.classParameters(3L)).thenReturn(List.of(new ClassParameter(
+                "pressure", "فشار", "number", "bar",
+                Map.of("warning", Map.of("max", 20), "danger", Map.of("max", 40)))));
+
+        Map<String, Object> stamped = service.stamp(Map.of(
+                "pump", Map.of("assetId", 7),
+                "faults", List.of(Map.of("rowId", "r1", "parameterKey", "pressure", "parameterValue", 55))),
+                null, List.of(pump, group));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) stamped.get("faults");
+        assertThat(rows.get(0)).containsEntry("parameterValue", 55);
+        assertThat(rows.get(0)).containsEntry("parameterSeverity", "DANGER");
+        assertThat(rows.get(0)).containsEntry("parameterUnit", "bar");
+    }
+
+    @Test
+    void aParameterValueOutsideItsEntryLimitIsRefused() {
+        FieldDefinition pump = asset("pump");
+        FieldDefinition group = group(LineGroups.definition(
+                "ASSET_PARAMETERS", "pump", 0, 5, List.<Map<String, Object>>of()));
+        AssetEntry equipment = new AssetEntry();
+        equipment.setId(7L);
+        equipment.setClassId(3L);
+        when(assetAccessService.visibleUnitIds()).thenReturn(null);
+        when(assetFieldQueryService.resolve(eq("asset"), any(), eq(null), any())).thenReturn(equipment);
+        when(assetFieldQueryService.classParameters(3L)).thenReturn(List.of(new ClassParameter(
+                "pressure", "فشار", "number", "bar",
+                Map.of("entryRange", Map.of("max", 100)))));
+
+        assertThatThrownBy(() -> service.stamp(Map.of(
+                "pump", Map.of("assetId", 7),
+                "faults", List.of(Map.of("rowId", "r1", "parameterKey", "pressure", "parameterValue", 150))),
+                null, List.of(pump, group)))
+                .hasMessageContaining("at most 100");
+    }
+
+    @Test
     void aParameterRowWithoutAResolvedAssetIsRefused() {
         FieldDefinition pump = asset("pump");
         FieldDefinition group = group(LineGroups.definition("ASSET_PARAMETERS", "pump", 0, 5, List.of(
