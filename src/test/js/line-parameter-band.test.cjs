@@ -29,6 +29,17 @@ test('the standard band is shown and a value outside it is danger or warning', (
     assert.equal(context.lineParameterSeverity(band, '41'), 'danger');
 });
 
+test('a parameter already chosen on another row is taken', () => {
+    const first = { value: 'pressure', classList: { contains: () => false } };
+    const second = { value: '', classList: { contains: () => false } };
+    const group = {
+        querySelectorAll: () => [first, second]
+    };
+    assert.equal(context.lineParameterTaken(group, second, 'pressure'), true);
+    assert.equal(context.lineParameterTaken(group, first, 'pressure'), false);
+    assert.equal(context.lineParameterTaken(group, second, 'flow'), false);
+});
+
 test('a select parameter keeps its options and a danger option is danger', () => {
     const parameter = {
         dataType: 'select',

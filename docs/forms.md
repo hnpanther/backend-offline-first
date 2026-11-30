@@ -54,12 +54,19 @@ frozen explicit list and a scope walk. An empty unit set returns nothing. An unr
 caller is not unit-scoped. Inactive equipment is excluded. The chip serial is not checked.
 
 `assetIncludeDefinitions` travels only with an offline directory. It adds each class's
-parameters and warning/danger bands once, not a private copy per asset.
+parameters and warning/danger bands once, not a private copy per asset. The tablet keeps
+those briefs with the directory. Offline, the asset-parameter list is that brief. If the
+author did not include the definitions, the tablet says the parameter list is not on the
+device.
 
 Scan sources stay in `validation.scan.sources` (`NFC`, `QR`, `BARCODE`). They may be chosen
 for text, number, lookup, lookupmulti and asset. Text and number still store the raw
 payload. Lookup and asset use the payload as a code or a tag and the server stamps the
-identity. A scan does not go through the round's asset matcher.
+identity. A scan does not go through the round's asset matcher. On the tablet an asset
+scan commits the one equipment whose tag or code matches, from the server when the site
+is reachable and from the downloaded directory when it is not. Several exact matches are
+left for the operator to choose. When the device is already offline, that directory is
+searched at once; the field does not wait for a network timeout.
 
 An offline asset answer that cannot be resolved is stored as `AWAITING_IDENTIFICATION`
 with the raw code or tag. An online-only miss is refused: «این تجهیز در محدودهٔ این فیلد نیست».
@@ -87,14 +94,17 @@ and a patrol observation list is a form.
   is leased. Parent filtering and unlisted codes on a column are not part of this shape.
 - `ASSET_PARAMETERS` names a header asset field (`assetFieldKey`). Each row picks one
   parameter of that asset's class. Deleted class fields are omitted. A parameter key may
-  appear once. The reading is the parameter itself, stored as `parameterValue`: the fill
+  appear once. The fill page does not offer a key already chosen on another row of the
+  same group, and the server still refuses the save if one is repeated. The reading is
+  the parameter itself, stored as `parameterValue`: the fill
   page shows that parameter's warning and danger band — the asset's own band when the
   equipment re-bands the class — and colours a value outside it, and
   a full submit requires the value. No author column is required. Extra columns (a note, a
   photo) are optional. A group that already has one `followsParameter` column keeps that
   column as the reading. An entry limit is refused; a warning or danger band is stored and
   marked `parameterSeverity`. The saved form shows those rows as a table: parameter,
-  value, unit, the band and a warning or danger mark. A number is entered as a number and
+  value, unit, the band and a warning or danger mark. A lookup, an asset or a file is
+  shown as its label or a count. A stored object is never printed as text. A number is entered as a number and
   shows that band. A select or multiselect is entered from its options and shows which of
   those options are a warning or a danger. An image, audio or video parameter is captured
   with the same attachment control as a header file of that type. The reading is stored as
@@ -113,10 +123,14 @@ Several groups sit on one form, for example equipment parameters and observation
 Choosing the filing unit on the tablet does not create a draft. The form is shown so the
 operator can fill it, and the draft row is written when they press ذخیره پیش‌نویس (or send
 the form). A file field asks for that save first, because an attachment needs an owner.
-The author can لغو a draft. With no server id the tablet deletes it at once. With a server
-id, `POST /api/forms/drafts/discard` (the same authority as saving a draft) deletes that
-author's `DRAFT` row, its files and its review history. Offline, the cancel waits for the
-next draft sync and is not upserted again in the meantime. The questions list shows
+The author can لغو a draft. The tablet marks the row for discard before anything else, so a
+save already in flight cannot leave a server draft and a later pass cannot send it as a
+final filing. Offline, a draft that was never sent is deleted at once. Online, the draft
+lane deletes a never-sent row after that in-flight save settles, and if the save created a
+server id it calls `POST /api/forms/drafts/discard` (the same authority as saving a draft)
+and removes the author's `DRAFT`, its files and its review history. A local final that
+has not yet reached the server is turned back into that discard. A filing the server
+already accepted stays submitted. The cancel is not upserted again while it is pending. The questions list shows
 «فقط آنلاین» or «آنلاین و آفلاین» for a lookup or asset field. Other types are not a
 capture choice. Number fields use the class warning and danger ranges, and «تاریخ و ساعت»
 is a field type with its own window, the same editor the class fields use.

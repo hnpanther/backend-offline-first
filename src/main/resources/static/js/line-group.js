@@ -139,6 +139,18 @@
     globalThis.lineChoiceOptions = lineChoiceOptions;
     globalThis.lineOptionSeverity = lineOptionSeverity;
 
+    function lineParameterTaken(group, except, key) {
+        var wanted = String(key || '').toLowerCase();
+        if (!wanted || !group) return false;
+        var taken = false;
+        group.querySelectorAll('.line-parameter').forEach(function (select) {
+            if (select === except || !select.value) return;
+            if (String(select.value).toLowerCase() === wanted) taken = true;
+        });
+        return taken;
+    }
+    globalThis.lineParameterTaken = lineParameterTaken;
+
     function rowId() {
         if (window.crypto && crypto.randomUUID) {
             return crypto.randomUUID();
@@ -699,9 +711,12 @@
                     var option = document.createElement('option');
                     option.value = parameter.key;
                     option.dataset.label = parameter.label || parameter.key;
+                    var taken = lineParameterTaken(group, select, parameter.key);
+                    option.disabled = taken;
                     option.textContent = (parameter.label || parameter.key)
-                        + (parameter.unit ? ' ' + parameter.unit : '');
-                    option.selected = parameter.key === current;
+                        + (parameter.unit ? ' ' + parameter.unit : '')
+                        + (taken ? ' — ثبت شده' : '');
+                    option.selected = parameter.key === current && !taken;
                     select.appendChild(option);
                 });
                 if (current && !select.value) {
@@ -743,6 +758,10 @@
         group.addEventListener('change', function (event) {
             var select = event.target;
             if (select && select.classList && select.classList.contains('line-parameter')) {
+                var chosen = select.selectedOptions && select.selectedOptions[0];
+                if (chosen && chosen.disabled) {
+                    select.value = '';
+                }
                 var parameterRow = select.closest('.line-row');
                 var reading = parameterRow && parameterRow.querySelector('.line-parameter-value');
                 var readingChoice = parameterRow && parameterRow.querySelector('.line-parameter-choice');
