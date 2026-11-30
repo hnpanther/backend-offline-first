@@ -77,8 +77,67 @@
         return 'ok';
     }
 
+    function stringList(raw) {
+        if (!Array.isArray(raw)) return [];
+        return raw.map(function (item) {
+            return item == null ? '' : String(item).trim();
+        }).filter(Boolean);
+    }
+
+    /** Options of a select parameter, whether the class stored strings or {value, label}. */
+    function lineChoiceOptions(parameter) {
+        var validation = parameter && parameter.validation ? parameter.validation : {};
+        var raw = validation.options;
+        if (!Array.isArray(raw)) return [];
+        return raw.map(function (item) {
+            if (item && typeof item === 'object') {
+                var value = item.value == null ? '' : String(item.value).trim();
+                var label = item.label == null || String(item.label).trim() === '' ? value : String(item.label);
+                return value === '' ? null : { value: value, label: label };
+            }
+            var text = item == null ? '' : String(item).trim();
+            return text === '' ? null : { value: text, label: text };
+        }).filter(Boolean);
+    }
+
+    /**
+     * Severity of a chosen option. Blank is null, not ok: an untouched select is not "in range".
+     * Comparison is trimmed and case-sensitive, matching FieldValidationSupport.
+     */
+    function lineOptionSeverity(parameter, raw) {
+        if (!parameter || (parameter.dataType !== 'select' && parameter.dataType !== 'multiselect')) return null;
+        var validation = parameter.validation || {};
+        var dangers = stringList(validation.dangerOptions);
+        var warnings = stringList(validation.warningOptions);
+        var chosen = Array.isArray(raw) ? raw : [raw];
+        var warned = false;
+        var any = false;
+        for (var i = 0; i < chosen.length; i++) {
+            if (chosen[i] == null || String(chosen[i]).trim() === '') continue;
+            any = true;
+            var token = String(chosen[i]).trim();
+            if (dangers.indexOf(token) >= 0) return 'danger';
+            if (warnings.indexOf(token) >= 0) warned = true;
+        }
+        if (!any) return null;
+        if (!dangers.length && !warnings.length) return 'ok';
+        return warned ? 'warning' : 'ok';
+    }
+
+    function lineOptionSummary(parameter) {
+        if (!parameter || !parameter.validation) return '';
+        var warnings = stringList(parameter.validation.warningOptions);
+        var dangers = stringList(parameter.validation.dangerOptions);
+        var parts = [];
+        if (warnings.length) parts.push('هشدار: ' + warnings.join('، '));
+        if (dangers.length) parts.push('خطر: ' + dangers.join('، '));
+        return parts.join(' · ');
+    }
+
     globalThis.lineParameterBand = lineParameterBand;
     globalThis.lineParameterSeverity = lineParameterSeverity;
+    globalThis.lineChoiceOptions = lineChoiceOptions;
+    globalThis.lineOptionSeverity = lineOptionSeverity;
 
     function rowId() {
         if (window.crypto && crypto.randomUUID) {
@@ -113,7 +172,22 @@
                 }
             }
             row.querySelectorAll('[data-column]').forEach(function (input) {
+                if (input.classList.contains('d-none')) {
+                    return;
+                }
                 var key = input.getAttribute('data-column');
+                if (input.tagName === 'SELECT' && input.multiple) {
+                    var chosen = [];
+                    Array.prototype.forEach.call(input.selectedOptions, function (option) {
+                        if (option.value) chosen.push(option.value);
+                    });
+                    if (chosen.length) data[key] = chosen;
+                    return;
+                }
+                if (input.classList.contains('line-parameter-choice') && input.dataset.bool === 'true') {
+                    if (input.value === 'true' || input.value === 'false') data[key] = input.value === 'true';
+                    return;
+                }
                 if (input.type === 'checkbox') {
                     if (input.checked) {
                         data[key] = true;
@@ -138,9 +212,43 @@
         }
         var max = Number(group.dataset.max || '20');
         var add = group.querySelector('.line-add');
+        var ready = applyAssetGate(group);
         if (add) {
-            add.disabled = rows.length >= max;
+            add.disabled = rows.length >= max || !ready;
         }
+    }
+
+    function headerAssetId(group) {
+        if (group.dataset.kind !== 'ASSET_PARAMETERS') return '';
+        var header = document.querySelector('[name="fd_' + group.dataset.assetField + '"]');
+        if (!header) return '';
+        var assetId = assetToken(header.value);
+        if (!assetId && header.value && header.value.charAt(0) === '{') {
+            try {
+                assetId = assetToken(JSON.parse(header.value));
+            } catch (e) {
+                assetId = '';
+            }
+        }
+        return assetId;
+    }
+
+    /** An asset-parameter group stays closed until its header asset is chosen. */
+    function applyAssetGate(group) {
+        var ready = group.dataset.kind !== 'ASSET_PARAMETERS' || headerAssetId(group) !== '';
+        group.querySelectorAll('.line-row input, .line-row select, .line-row textarea').forEach(function (node) {
+            node.disabled = !ready;
+        });
+        var note = group.querySelector('.line-asset-gate');
+        if (!note && group.dataset.kind === 'ASSET_PARAMETERS') {
+            note = document.createElement('div');
+            note.className = 'line-asset-gate small text-secondary mb-2';
+            note.textContent = 'تا انتخاب تجهیز سربرگ، پارامترها قابل ثبت نیستند.';
+            var host = group.querySelector('.line-row-host');
+            if (host) host.parentNode.insertBefore(note, host);
+        }
+        if (note) note.classList.toggle('d-none', ready);
+        return ready;
     }
 
     function label(text) {
@@ -399,6 +507,7 @@
     function valueCell(key, stored) {
         var box = document.createElement('div');
         box.className = 'col-md-4 line-value fill-field-wrap';
+        box.dataset.readingKey = key;
         box.appendChild(label('مقدار'));
         var input = document.createElement('input');
         input.className = 'form-control form-control-sm line-parameter-value';
@@ -407,11 +516,14 @@
         input.setAttribute('data-column', key);
         var current = stored ? stored[key] : null;
         input.value = current == null ? '' : String(current);
+        var choice = document.createElement('select');
+        choice.className = 'form-select form-select-sm line-parameter-choice d-none';
         var hints = document.createElement('div');
         hints.className = 'fill-range-hints';
         var feedback = document.createElement('div');
         feedback.className = 'validation-feedback small mt-1 d-none';
         box.appendChild(input);
+        box.appendChild(choice);
         box.appendChild(hints);
         box.appendChild(feedback);
         return box;
@@ -434,10 +546,36 @@
 
     function paintValue(row, parameter) {
         var input = row.querySelector('.line-parameter-value');
+        var choice = row.querySelector('.line-parameter-choice');
         var hints = row.querySelector('.fill-range-hints');
         var feedback = row.querySelector('.validation-feedback');
         if (!input || !hints || !feedback) return;
-        var numeric = !parameter || !parameter.dataType || parameter.dataType === 'number';
+        var box = input.closest('.line-value');
+        var key = (box && box.dataset.readingKey) || input.getAttribute('data-column') || '';
+        var dataType = parameter && parameter.dataType;
+        var choiceType = dataType === 'select' || dataType === 'multiselect' || dataType === 'checkbox';
+        if (choiceType && choice) {
+            input.classList.add('d-none');
+            input.removeAttribute('data-column');
+            choice.classList.remove('d-none');
+            choice.setAttribute('data-column', key);
+            choice.dataset.bool = dataType === 'checkbox' ? 'true' : 'false';
+            fillChoice(choice, parameter, choice.value || input.value);
+            hints.replaceChildren();
+            var summary = lineOptionSummary(parameter);
+            if (summary) hints.appendChild(chip('وضعیت', summary, ''));
+            refreshChoice(choice, parameter);
+            return;
+        }
+        if (choice) {
+            if (choice.value && !input.value) input.value = choice.value;
+            choice.classList.add('d-none');
+            choice.removeAttribute('data-column');
+            choice.replaceChildren();
+        }
+        input.classList.remove('d-none');
+        input.setAttribute('data-column', key);
+        var numeric = !dataType || dataType === 'number';
         input.type = numeric ? 'number' : 'text';
         var band = lineParameterBand(parameter);
         input.dataset.warningMin = band.warningMin == null ? '' : String(band.warningMin);
@@ -449,6 +587,51 @@
         if (band.warningText) hints.appendChild(chip('هشدار', band.warningText, 'is-warning'));
         if (band.dangerText) hints.appendChild(chip('خطر', band.dangerText, 'is-danger'));
         refreshSeverity(input);
+    }
+
+    function fillChoice(choice, parameter, current) {
+        var multiple = parameter && parameter.dataType === 'multiselect';
+        var selected = Array.isArray(current) ? current.map(String) : String(current == null ? '' : current).split(',');
+        choice.multiple = !!multiple;
+        choice.replaceChildren();
+        if (!multiple) {
+            var empty = document.createElement('option');
+            empty.value = '';
+            empty.textContent = '—';
+            choice.appendChild(empty);
+        }
+        var options = parameter && parameter.dataType === 'checkbox'
+            ? [{ value: 'true', label: 'بله' }, { value: 'false', label: 'خیر' }]
+            : lineChoiceOptions(parameter);
+        options.forEach(function (item) {
+            var option = document.createElement('option');
+            option.value = item.value;
+            option.textContent = item.label;
+            option.selected = selected.indexOf(item.value) >= 0;
+            choice.appendChild(option);
+        });
+        if (!multiple) choice.value = selected[0] || '';
+    }
+
+    function refreshChoice(choice, parameter) {
+        var feedback = choice.parentElement.querySelector('.validation-feedback');
+        if (!feedback) return;
+        var raw = choice.multiple
+            ? Array.prototype.map.call(choice.selectedOptions, function (option) { return option.value; })
+            : choice.value;
+        var severity = lineOptionSeverity(parameter, raw);
+        choice.classList.toggle('border-danger', severity === 'danger');
+        choice.classList.toggle('border-warning', severity === 'warning');
+        if (severity === 'danger') {
+            feedback.textContent = 'این گزینه خطر محسوب می‌شود.';
+            feedback.className = 'validation-feedback small mt-1 fw-semibold text-danger';
+        } else if (severity === 'warning') {
+            feedback.textContent = 'این گزینه هشدار محسوب می‌شود.';
+            feedback.className = 'validation-feedback small mt-1 fw-semibold text-warning';
+        } else {
+            feedback.textContent = '';
+            feedback.className = 'validation-feedback small mt-1 d-none';
+        }
     }
 
     function refreshSeverity(input) {
@@ -494,19 +677,9 @@
         if (group.dataset.kind !== 'ASSET_PARAMETERS' || !group.dataset.parameters) {
             return;
         }
-        var header = document.querySelector('[name="fd_' + group.dataset.assetField + '"]');
-        if (!header) {
-            return;
-        }
-        var assetId = assetToken(header.value);
-        if (!assetId && header.value && header.value.charAt(0) === '{') {
-            try {
-                assetId = assetToken(JSON.parse(header.value));
-            } catch (e) {
-                assetId = '';
-            }
-        }
+        var assetId = headerAssetId(group);
         if (!assetId) {
+            applyAssetGate(group);
             return;
         }
         fetch(group.dataset.parameters + '&assetId=' + encodeURIComponent(assetId), {
@@ -570,7 +743,17 @@
         group.addEventListener('change', function (event) {
             var select = event.target;
             if (select && select.classList && select.classList.contains('line-parameter')) {
-                paintValue(select.closest('.line-row'), parameterOf(group, select.value));
+                var parameterRow = select.closest('.line-row');
+                var reading = parameterRow && parameterRow.querySelector('.line-parameter-value');
+                var readingChoice = parameterRow && parameterRow.querySelector('.line-parameter-choice');
+                if (reading) reading.value = '';
+                if (readingChoice) readingChoice.value = '';
+                paintValue(parameterRow, parameterOf(group, select.value));
+            }
+            if (select && select.classList && select.classList.contains('line-parameter-choice')) {
+                var row = select.closest('.line-row');
+                var parameterSelect = row && row.querySelector('.line-parameter');
+                refreshChoice(select, parameterOf(group, parameterSelect ? parameterSelect.value : ''));
             }
             sync(group);
         });
@@ -597,7 +780,14 @@
                 group.querySelectorAll('.line-parameter').forEach(function (select) {
                     select.value = '';
                 });
+                group.querySelectorAll('.line-parameter-value').forEach(function (input) {
+                    input.value = '';
+                });
+                group.querySelectorAll('.line-parameter-choice').forEach(function (choice) {
+                    choice.value = '';
+                });
                 loadParameters(group);
+                sync(group);
             }
         });
     });

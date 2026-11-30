@@ -63,7 +63,74 @@
         });
     }
 
-    function columnRow(column, listOptions) {
+    /**
+     * Which extra controls a column type owns. A hidden one still posts if it stays checked,
+     * so the caller clears «مقدار پارامتر» and «فقط آنلاین» when the type no longer uses them.
+     * «مقدار پارامتر» is the reading of an asset-parameter group, never a free column.
+     */
+    function lineColumnControls(type, kind) {
+        var lookup = type === 'lookup' || type === 'lookupmulti';
+        var asset = type === 'asset';
+        var reading = kind === 'ASSET_PARAMETERS' && (
+            type === 'text' || type === 'textarea' || type === 'number'
+            || type === 'select' || type === 'checkbox');
+        return {
+            list: lookup,
+            options: type === 'select',
+            coverage: asset,
+            online: lookup || asset,
+            follows: reading
+        };
+    }
+
+    function applyColumnControls(row, kind) {
+        var controls = lineColumnControls(valueOf(row, '.line-col-type') || 'text', kind);
+        setExtra(row, '.line-extra-list', controls.list);
+        setExtra(row, '.line-extra-options', controls.options);
+        setExtra(row, '.line-extra-coverage', controls.coverage);
+        setExtra(row, '.line-extra-online', controls.online);
+        setExtra(row, '.line-extra-follows', controls.follows);
+        if (!controls.follows) {
+            uncheck(row, '.line-col-follows');
+        }
+        if (!controls.online) {
+            uncheck(row, '.line-col-online');
+        }
+    }
+
+    function setExtra(row, selector, show) {
+        var node = row.querySelector(selector);
+        if (!node) {
+            return;
+        }
+        node.classList.toggle('d-none', !show);
+        Array.prototype.forEach.call(node.querySelectorAll('input, select, textarea'), function (control) {
+            control.disabled = !show;
+        });
+    }
+
+    function uncheck(row, selector) {
+        var box = row.querySelector(selector);
+        if (box) {
+            box.checked = false;
+        }
+    }
+
+    function columnCell(node, extra) {
+        var col = document.createElement('div');
+        col.className = 'col-md-4' + (extra ? ' ' + extra : '');
+        col.appendChild(node);
+        return col;
+    }
+
+    function kindOf(block) {
+        var kind = block.querySelector('.line-kind');
+        return kind && kind.value ? kind.value : 'FREE';
+    }
+
+    globalThis.lineColumnControls = lineColumnControls;
+
+    function columnRow(column, listOptions, kind) {
         var row = document.createElement('div');
         row.className = 'row g-2 align-items-end border-top pt-2 mt-2 line-column';
         var validation = column.validation || {};
@@ -72,6 +139,7 @@
         TYPES.forEach(function (pair) {
             type.appendChild(option(pair[0], pair[1], pair[0] === (column.dataType || 'text')));
         });
+        type.value = column.dataType || 'text';
         var key = input('text', 'line-col-key', column.key || '', 'کلید');
         var label = input('text', 'line-col-label', column.label || '', 'عنوان');
         var required = check('line-col-required', 'اجباری', !!column.required);
@@ -102,14 +170,14 @@
         remove.addEventListener('click', function () {
             row.remove();
         });
-        [key, label, wrap(type, 'نوع'), required, follows, wrap(lookup, 'فهرست'), online,
-            wrap(options, 'گزینه‌ها'), wrap(coverage, 'پوشش تجهیز'), wrap(remove, '')]
+        [columnCell(key), columnCell(label), columnCell(wrap(type, 'نوع')), columnCell(required),
+            columnCell(follows, 'line-extra-follows'), columnCell(wrap(lookup, 'فهرست'), 'line-extra-list'),
+            columnCell(online, 'line-extra-online'), columnCell(wrap(options, 'گزینه‌ها'), 'line-extra-options'),
+            columnCell(wrap(coverage, 'پوشش تجهیز'), 'line-extra-coverage'), columnCell(wrap(remove, ''))]
             .forEach(function (cell) {
-                var col = document.createElement('div');
-                col.className = 'col-md-4';
-                col.appendChild(cell);
-                row.appendChild(col);
+                row.appendChild(cell);
             });
+        applyColumnControls(row, kind || 'FREE');
         return row;
     }
 
@@ -202,14 +270,26 @@
         var table = block.querySelector('.line-column-table');
         var listOptions = lists(form);
         initial.forEach(function (column) {
-            table.appendChild(columnRow(column, listOptions));
+            table.appendChild(columnRow(column, listOptions, kindOf(block)));
         });
         var add = block.querySelector('.line-column-add');
         if (add) {
             add.addEventListener('click', function () {
-                table.appendChild(columnRow({}, listOptions));
+                table.appendChild(columnRow({}, listOptions, kindOf(block)));
             });
         }
+        block.addEventListener('change', function (event) {
+            var target = event.target;
+            if (!target || !target.classList) {
+                return;
+            }
+            if (target.classList.contains('line-col-type') || target.classList.contains('line-kind')) {
+                var kind = kindOf(block);
+                block.querySelectorAll('.line-column').forEach(function (row) {
+                    applyColumnControls(row, kind);
+                });
+            }
+        });
         if (form) {
             form.addEventListener('submit', function () {
                 collect(block);

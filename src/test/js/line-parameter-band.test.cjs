@@ -29,6 +29,17 @@ test('the standard band is shown and a value outside it is danger or warning', (
     assert.equal(context.lineParameterSeverity(band, '41'), 'danger');
 });
 
+test('a select parameter keeps its options and a danger option is danger', () => {
+    const parameter = {
+        dataType: 'select',
+        validation: { options: ['روشن', { value: 'خاموش', label: 'خاموش' }], dangerOptions: ['خاموش'] }
+    };
+    assert.deepEqual(context.lineChoiceOptions(parameter).map(item => item.value), ['روشن', 'خاموش']);
+    assert.equal(context.lineOptionSeverity(parameter, ''), null);
+    assert.equal(context.lineOptionSeverity(parameter, 'روشن'), 'ok');
+    assert.equal(context.lineOptionSeverity(parameter, 'خاموش'), 'danger');
+});
+
 test('a state gate still shows the range and does not colour the value', () => {
     const band = context.lineParameterBand({
         dataType: 'number',

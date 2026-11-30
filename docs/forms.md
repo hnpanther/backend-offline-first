@@ -94,7 +94,14 @@ and a patrol observation list is a form.
   photo) are optional. A group that already has one `followsParameter` column keeps that
   column as the reading. An entry limit is refused; a warning or danger band is stored and
   marked `parameterSeverity`. The saved form shows those rows as a table: parameter,
-  value, unit, the band and a warning or danger mark.
+  value, unit, the band and a warning or danger mark. A number is entered as a number and
+  shows that band. A select or multiselect is entered from its options and shows which of
+  those options are a warning or a danger. Until the header asset is chosen, the parameter,
+  its value and the other cells of the group stay disabled, on the panel and on the tablet.
+  Changing the header asset clears the parameter choice. The column editor shows فهرست مرجع,
+  گزینه‌ها, پوشش تجهیز, فقط آنلاین and مقدار پارامتر only for the column type that uses them.
+  مقدار پارامتر is offered only on an asset-parameter group, and only on a text, number,
+  select or checkbox column.
 
 Several groups sit on one form, for example equipment parameters and observations.
 `minRows` and `maxRows` are the author's limits. The hard maximum is 40. `required`, or
