@@ -74,6 +74,7 @@
                    data-enterprise-table-key="form-submissions">
                 <thead>
                     <tr>
+                        <th>شناسه</th>
                         <th>فرم</th>
                         <th>وضعیت</th>
                         <th>گزارش‌دهنده</th>
@@ -85,6 +86,7 @@
                 </thead>
                 <tbody>
                     <tr th:each="s : ${submissions}">
+                        <td class="enterprise-technical-cell" dir="auto"><code th:text="${s.id}"></code></td>
                         <td th:text="${formTitles[s.formDefinitionId] ?: '—'}">فرم</td>
                         <td>
                             <span th:class="'badge ' + ${@formSubmissionView.statusBadgeClass(s.status)}"
@@ -103,7 +105,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(submissions)}">
-                        <td colspan="7" class="text-center text-muted py-5">ارسالی یافت نشد</td>
+                        <td colspan="8" class="text-center text-muted py-5">ارسالی یافت نشد</td>
                     </tr>
                 </tbody>
             </table>

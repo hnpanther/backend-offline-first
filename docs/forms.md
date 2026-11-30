@@ -123,7 +123,8 @@ Several groups sit on one form, for example equipment parameters and observation
 Choosing the filing unit on the tablet does not create a draft. The form is shown so the
 operator can fill it, and the draft row is written when they press ذخیره پیش‌نویس (or send
 the form). A file field asks for that save first, because an attachment needs an owner.
-The author can لغو a draft. The tablet marks the row for discard before anything else, so a
+The author can لغو a draft on the tablet. That cancel deletes the author's draft on the server
+as well: the filing is removed, not submitted. The tablet marks the row for discard before anything else, so a
 save already in flight cannot leave a server draft and a later pass cannot send it as a
 final filing. Offline, a draft that was never sent is deleted at once. Online, the draft
 lane deletes a never-sent row after that in-flight save settles, and if the save created a
