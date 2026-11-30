@@ -73,7 +73,7 @@ class LineAnswerServiceTest {
         equipment.setClassId(3L);
         when(assetAccessService.visibleUnitIds()).thenReturn(null);
         when(assetFieldQueryService.resolve(eq("asset"), any(), eq(null), any())).thenReturn(equipment);
-        when(assetFieldQueryService.classParameters(3L)).thenReturn(List.of(
+        when(assetFieldQueryService.parametersOf(equipment)).thenReturn(List.of(
                 new ClassParameter("pressure", "فشار", "number", "bar", Map.of())));
 
         assertThatThrownBy(() -> service.stamp(Map.of(
@@ -112,7 +112,7 @@ class LineAnswerServiceTest {
         equipment.setClassId(3L);
         when(assetAccessService.visibleUnitIds()).thenReturn(null);
         when(assetFieldQueryService.resolve(eq("asset"), any(), eq(null), any())).thenReturn(equipment);
-        when(assetFieldQueryService.classParameters(3L)).thenReturn(List.of(new ClassParameter(
+        when(assetFieldQueryService.parametersOf(equipment)).thenReturn(List.of(new ClassParameter(
                 "pressure", "فشار", "number", "bar",
                 Map.of("warning", Map.of("max", 20), "danger", Map.of("max", 40)))));
 
@@ -126,6 +126,7 @@ class LineAnswerServiceTest {
         assertThat(rows.get(0)).containsEntry("parameterValue", 55);
         assertThat(rows.get(0)).containsEntry("parameterSeverity", "DANGER");
         assertThat(rows.get(0)).containsEntry("parameterUnit", "bar");
+        assertThat(String.valueOf(rows.get(0).get("parameterBand"))).contains("خطر");
     }
 
     @Test
@@ -138,7 +139,7 @@ class LineAnswerServiceTest {
         equipment.setClassId(3L);
         when(assetAccessService.visibleUnitIds()).thenReturn(null);
         when(assetFieldQueryService.resolve(eq("asset"), any(), eq(null), any())).thenReturn(equipment);
-        when(assetFieldQueryService.classParameters(3L)).thenReturn(List.of(new ClassParameter(
+        when(assetFieldQueryService.parametersOf(equipment)).thenReturn(List.of(new ClassParameter(
                 "pressure", "فشار", "number", "bar",
                 Map.of("entryRange", Map.of("max", 100)))));
 

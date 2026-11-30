@@ -2182,6 +2182,75 @@ body.att-lightbox-open { overflow: hidden; }
 
 .form-data-table .form-data-filled { font-weight: 600; }
 
+/* A saved repeating group. One row per parameter, not one sentence for the whole group. */
+.form-data-table .line-reading-caption {
+    font-size: .75rem;
+    font-weight: 600;
+    color: var(--bs-secondary-color, #6c757d);
+    margin-bottom: .35rem;
+}
+.form-data-table .line-reading {
+    margin: 0;
+}
+.form-data-table .line-reading-head,
+.form-data-table .line-reading-row {
+    display: grid;
+    grid-template-columns: minmax(7rem, 1.5fr) minmax(3.5rem, .7fr) minmax(2.5rem, .5fr) minmax(5rem, 1.1fr) auto;
+    gap: .25rem .75rem;
+    align-items: center;
+    padding: .3rem .1rem;
+}
+.form-data-table .line-reading.has-note .line-reading-head,
+.form-data-table .line-reading.has-note .line-reading-row {
+    grid-template-columns: minmax(7rem, 1.5fr) minmax(3.5rem, .7fr) minmax(2.5rem, .5fr) minmax(5rem, 1.1fr) auto minmax(5rem, 1fr);
+}
+.form-data-table .line-reading-head {
+    font-size: .72rem;
+    font-weight: 600;
+    color: var(--bs-secondary-color, #6c757d);
+    border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+}
+.form-data-table .line-reading-row + .line-reading-row {
+    border-top: 1px solid var(--bs-border-color, #eef2f6);
+}
+.form-data-table .line-reading-row {
+    font-variant-numeric: tabular-nums;
+}
+.form-data-table .line-reading-row.is-warning {
+    background: rgba(245, 158, 11, .12);
+}
+.form-data-table .line-reading-row.is-danger {
+    background: rgba(239, 68, 68, .1);
+}
+.form-data-table .line-reading-name { font-weight: 600; }
+.form-data-table .line-reading-unit {
+    color: var(--bs-secondary-color, #6c757d);
+    font-size: .8rem;
+}
+.form-data-table .line-reading-band {
+    font-size: .8rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+.form-data-table .line-reading-status {
+    display: inline-block;
+    border-radius: 999px;
+    padding: .05rem .55rem;
+    font-size: .72rem;
+    font-weight: 700;
+}
+.form-data-table .line-reading-status.is-warning {
+    background: #f59e0b;
+    color: #1f2937;
+}
+.form-data-table .line-reading-status.is-danger {
+    background: #ef4444;
+    color: #fff;
+}
+.form-data-table .line-reading-status.is-ok {
+    background: rgba(22, 163, 74, .15);
+    color: #166534;
+}
+
 /* Band info mark (roadmap §50): beside the parameter label when BandSummary has lines.
    A link-styled button so hover and keyboard focus both open the Bootstrap popover. */
 .form-data-table .form-data-band-info {

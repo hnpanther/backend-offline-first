@@ -2,7 +2,9 @@ package com.hnp.backendofflinefirst.util;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hnp.backendofflinefirst.domain.AssetValues;
 import com.hnp.backendofflinefirst.domain.BandSummary;
+import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.domain.FormDataValidationSupport;
@@ -10,6 +12,7 @@ import com.hnp.backendofflinefirst.domain.DateTimeValues;
 import com.hnp.backendofflinefirst.domain.LocationValues;
 import com.hnp.backendofflinefirst.entity.Attachment;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.service.AssetFieldQueryService;
 import com.hnp.backendofflinefirst.service.AttachmentReferences;
 import com.hnp.backendofflinefirst.domain.SignatureScope;
 import com.hnp.backendofflinefirst.domain.SignatureValues;
@@ -39,11 +42,26 @@ public class FormDataViewHelper {
     private final DateUtils dateUtils;
     // A signature's verdict, judged the one way the bundle and the integration feed judge it.
     private final SignatureVerificationService signatureVerificationService;
+    /** Null in the unit tests that build this helper by hand. Display then uses only a stamped band. */
+    private final AssetFieldQueryService assetFieldQueryService;
+
+    /**
+     * One saved line of a repeating group, already worded for the review table.
+     * {@code tone} is {@code warning}, {@code danger}, {@code ok} or {@code none}.
+     */
+    public record LineReading(String parameter, String value, String unit, String band,
+                              String note, String tone) {
+    }
 
     public record FormFieldRow(String label, String value, String unit,
                                String validationAlertClass, String validationMessage,
                                List<AttachmentView> attachments,
-                               String bandSummary) {
+                               String bandSummary,
+                               List<LineReading> lines) {
+
+        public FormFieldRow {
+            lines = lines == null ? List.of() : List.copyOf(lines);
+        }
 
         /**
          * True when the operator recorded nothing for this parameter.
@@ -54,22 +72,31 @@ public class FormDataViewHelper {
          * actually missing" impossible to answer at a glance.
          */
         public boolean isEmpty() {
-            return !hasAttachments() && (value == null || value.isBlank() || "—".equals(value));
+            return !hasAttachments() && !hasLines()
+                    && (value == null || value.isBlank() || "—".equals(value));
         }
 
         public FormFieldRow(String label, String value, String unit) {
-            this(label, value, unit, null, null, List.of(), null);
+            this(label, value, unit, null, null, List.of(), null, List.of());
         }
 
         public FormFieldRow(String label, String value, String unit,
                             String validationAlertClass, String validationMessage) {
-            this(label, value, unit, validationAlertClass, validationMessage, List.of(), null);
+            this(label, value, unit, validationAlertClass, validationMessage, List.of(), null, List.of());
         }
 
         public FormFieldRow(String label, String value, String unit,
                             String validationAlertClass, String validationMessage,
                             List<AttachmentView> attachments) {
-            this(label, value, unit, validationAlertClass, validationMessage, attachments, null);
+            this(label, value, unit, validationAlertClass, validationMessage, attachments, null, List.of());
+        }
+
+        public boolean hasLines() {
+            return lines != null && !lines.isEmpty();
+        }
+
+        public boolean hasLineNote() {
+            return hasLines() && lines.stream().anyMatch(line -> line.note() != null && !line.note().isBlank());
         }
 
         /** True when this row should render media instead of a text value. */
@@ -293,12 +320,12 @@ public class FormDataViewHelper {
 
         if (fd != null && LocationValues.isLocationField(fd.getDataType())) {
             return new FormFieldRow(label, value == null ? null : formatLocation(value), unit,
-                    null, null, List.of(), band);
+                    null, null, List.of(), band, List.of());
         }
         if (fd != null && DateTimeValues.isDateTimeField(fd.getDataType())) {
             Long epoch = value == null ? null : DateTimeValues.parseEpoch(value);
             return new FormFieldRow(label, epoch == null ? null : dateUtils.format(epoch), unit,
-                    null, null, List.of(), band);
+                    null, null, List.of(), band, List.of());
         }
         // A reference-list answer reads as the label it was recorded with and its code, never by
         // looking the code up again: the item may since have been renamed, retired, anonymised or
@@ -309,22 +336,24 @@ public class FormDataViewHelper {
             if (text == null && value != null) {
                 text = formatValue(value);
             }
-            return new FormFieldRow(label, text, unit, null, null, List.of(), band);
+            return new FormFieldRow(label, text, unit, null, null, List.of(), band, List.of());
         }
         if (fd != null && com.hnp.backendofflinefirst.domain.LineGroups.isLines(fd.getDataType())) {
-            return new FormFieldRow(label, formatLines(value), unit, null, null, List.of(), band);
+            List<LineReading> readings = lineReadings(value, fd, siblings);
+            String summary = readings.isEmpty() ? "—" : readings.size() + " ردیف";
+            return new FormFieldRow(label, summary, unit, null, null, List.of(), band, readings);
         }
         if (fd != null && com.hnp.backendofflinefirst.domain.AssetValues.isAssetField(fd.getDataType())) {
             String text = value == null ? null : com.hnp.backendofflinefirst.domain.AssetValues.displayOf(value);
             if (text == null && value != null) {
                 text = formatValue(value);
             }
-            return new FormFieldRow(label, text, unit, null, null, List.of(), band);
+            return new FormFieldRow(label, text, unit, null, null, List.of(), band, List.of());
         }
         if (fd != null && AttachmentKind.forFieldDataType(fd.getDataType()) != null) {
             List<AttachmentView> media = value == null
                     ? List.of() : resolveAttachments(value, attachmentsById, removedIds);
-            return new FormFieldRow(label, mediaSummary(media), unit, null, null, media, band);
+            return new FormFieldRow(label, mediaSummary(media), unit, null, null, media, band, List.of());
         }
 
         String alertClass = null;
@@ -346,7 +375,7 @@ public class FormDataViewHelper {
                 : fd != null && FieldValidationSupport.isSelectType(fd.getDataType())
                         ? formatChoice(value, fd.getValidation())
                         : formatValue(value);
-        return new FormFieldRow(label, text, unit, alertClass, validationMessage, List.of(), band);
+        return new FormFieldRow(label, text, unit, alertClass, validationMessage, List.of(), band, List.of());
     }
 
     /** Popover text for the band info mark, or null when the field has no thresholds to show. */
@@ -596,49 +625,138 @@ public class FormDataViewHelper {
         return media.size() + " پیوست";
     }
 
-    private static String formatLines(Object value) {
-        List<Map<String, Object>> rows = com.hnp.backendofflinefirst.domain.LineGroups.parseRows(value);
+    private List<LineReading> lineReadings(Object value, FieldDefinition group, Map<String, Object> formData) {
+        List<Map<String, Object>> rows = LineGroups.parseRows(value);
         if (rows == null || rows.isEmpty()) {
-            return "—";
+            return List.of();
         }
-        List<String> labels = new ArrayList<>();
+        Map<String, AssetFieldQueryService.ClassParameter> catalogue = parameterCatalogue(group, formData);
+        String valueKey = group == null ? null : LineGroups.valueKey(group.getValidation());
+        List<LineReading> readings = new ArrayList<>();
+        int index = 0;
         for (Map<String, Object> row : rows) {
-            if (com.hnp.backendofflinefirst.domain.LineGroups.isBlank(List.of(row))) {
+            index++;
+            if (LineGroups.isBlank(List.of(row))) {
                 continue;
             }
-            Object label = row.get(com.hnp.backendofflinefirst.domain.LineGroups.PARAMETER_LABEL);
-            String name = label == null || String.valueOf(label).isBlank() ? "ردیف" : String.valueOf(label);
-            Object reading = row.get(com.hnp.backendofflinefirst.domain.LineGroups.VALUE);
+            Object label = row.get(LineGroups.PARAMETER_LABEL);
+            String parameter = label == null || String.valueOf(label).isBlank()
+                    ? "ردیف " + index : String.valueOf(label);
+            Object reading = valueKey == null ? null : row.get(valueKey);
+            if (reading == null) {
+                reading = row.get(LineGroups.VALUE);
+            }
+            List<String> notes = new ArrayList<>();
             if (reading == null) {
                 for (Map.Entry<String, Object> cell : row.entrySet()) {
-                    if (com.hnp.backendofflinefirst.domain.LineGroups.isReservedKey(cell.getKey())) {
+                    if (LineGroups.isReservedKey(cell.getKey()) || !answeredCell(cell.getValue())) {
                         continue;
                     }
-                    if (cell.getValue() != null && !String.valueOf(cell.getValue()).isBlank()) {
+                    if (reading == null) {
                         reading = cell.getValue();
-                        break;
+                    } else {
+                        notes.add(cellText(cell.getValue()));
                     }
                 }
-            }
-            if (reading != null) {
-                name = name + ": " + reading;
-                Object unit = row.get(com.hnp.backendofflinefirst.domain.LineGroups.PARAMETER_UNIT);
-                if (unit != null && !String.valueOf(unit).isBlank()) {
-                    name = name + " " + unit;
+            } else {
+                for (Map.Entry<String, Object> cell : row.entrySet()) {
+                    if (LineGroups.isReservedKey(cell.getKey()) || cell.getKey().equals(valueKey)
+                            || !answeredCell(cell.getValue())) {
+                        continue;
+                    }
+                    notes.add(cellText(cell.getValue()));
                 }
             }
-            Object severity = row.get(com.hnp.backendofflinefirst.domain.LineGroups.PARAMETER_SEVERITY);
-            if ("DANGER".equals(severity)) {
-                name = name + " — خارج از بازه خطر";
-            } else if ("WARNING".equals(severity)) {
-                name = name + " — خارج از بازه هشدار";
+            String unit = textOrNull(row.get(LineGroups.PARAMETER_UNIT));
+            AssetFieldQueryService.ClassParameter known = catalogue.get(
+                    String.valueOf(row.get(LineGroups.PARAMETER_KEY)).toLowerCase(Locale.ROOT));
+            String band = textOrNull(row.get(LineGroups.PARAMETER_BAND));
+            if (band == null && known != null) {
+                String live = FieldValidationSupport.thresholdSummaryFa(known.validation());
+                band = live == null || "—".equals(live) ? null : live;
             }
-            labels.add(name);
+            String tone = "none";
+            Object severity = row.get(LineGroups.PARAMETER_SEVERITY);
+            if (severity == null && known != null && reading != null) {
+                FieldValidationSeverity judged = FieldValidationSupport.evaluateValue(
+                        known.dataType(), reading, known.validation(), Map.of());
+                severity = judged.name();
+            }
+            if ("DANGER".equals(severity)) {
+                tone = "danger";
+            } else if ("WARNING".equals(severity)) {
+                tone = "warning";
+            } else if ("OK".equals(severity) && band != null) {
+                tone = "ok";
+            }
+            readings.add(new LineReading(
+                    parameter,
+                    reading == null ? "—" : cellText(reading),
+                    unit == null ? "" : unit,
+                    band == null ? "" : band,
+                    String.join(" · ", notes),
+                    tone));
         }
-        if (labels.isEmpty()) {
-            return "—";
+        return List.copyOf(readings);
+    }
+
+    /**
+     * The asset's current parameters, so a row saved before the band was stamped — or one whose
+     * stamp is missing — still shows the range the machine actually has. A stamped
+     * {@code parameterBand} wins over this and is not rewritten here.
+     */
+    private Map<String, AssetFieldQueryService.ClassParameter> parameterCatalogue(
+            FieldDefinition group, Map<String, Object> formData) {
+        if (assetFieldQueryService == null || group == null
+                || !LineGroups.isAssetParameters(group.getValidation())) {
+            return Map.of();
         }
-        return labels.size() + " ردیف: " + String.join("، ", labels);
+        Object header = formData == null ? null : formData.get(LineGroups.assetFieldKey(group.getValidation()));
+        AssetValues.Incoming asset = AssetValues.parse(header);
+        if (asset == null || asset.assetId() == null) {
+            return Map.of();
+        }
+        Map<String, AssetFieldQueryService.ClassParameter> byKey = new LinkedHashMap<>();
+        for (AssetFieldQueryService.ClassParameter parameter : assetFieldQueryService.parametersOfAsset(asset.assetId())) {
+            if (parameter.key() != null) {
+                byKey.put(parameter.key().toLowerCase(Locale.ROOT), parameter);
+            }
+        }
+        return byKey;
+    }
+
+    private static boolean answeredCell(Object value) {
+        if (value == null) {
+            return false;
+        }
+        if (value instanceof String text) {
+            return !text.isBlank();
+        }
+        if (value instanceof Map<?, ?> map) {
+            return !map.isEmpty();
+        }
+        if (value instanceof List<?> list) {
+            return !list.isEmpty();
+        }
+        return true;
+    }
+
+    private static String textOrNull(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = String.valueOf(value).trim();
+        return text.isEmpty() ? null : text;
+    }
+
+    private static String cellText(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Object label = map.get("label");
+            if (label != null && !String.valueOf(label).isBlank()) {
+                return String.valueOf(label);
+            }
+        }
+        return formatValue(value);
     }
 
     private static String formatValue(Object v) {

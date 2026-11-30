@@ -29,6 +29,16 @@ class DateUtilsTest {
     }
 
     @Test
+    void startOfTodayInput_isMidnightInTehranAndParsesBack() {
+        String hidden = dateUtils.startOfTodayInput();
+
+        long parsed = dateUtils.parseInput(hidden);
+        LocalDateTime wall = LocalDateTime.ofInstant(Instant.ofEpochMilli(parsed), TEHRAN);
+        LocalDateTime today = LocalDateTime.now(TEHRAN).toLocalDate().atStartOfDay();
+        assertEquals(today, wall);
+    }
+
+    @Test
     void parseInput_legacyEpochMillis_stillWorks() {
         long epoch = LocalDateTime.of(2025, 3, 21, 14, 30)
                 .atZone(TEHRAN).toInstant().toEpochMilli();

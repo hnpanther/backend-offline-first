@@ -53,9 +53,17 @@
                     <h2 class="h6 mb-3">اطلاعات آلارم</h2>
                     <dl class="row mb-0 small alarm-summary">
                         <dt class="col-sm-4">دارایی</dt>
-                        <dd class="col-sm-8">
-                            <code th:if="${assetById[alarm.assetId] != null}" th:text="${assetById[alarm.assetId].assetCode}"></code>
+                        <dd class="col-sm-8"
+                            th:with="assetCode=${assetById[alarm.assetId] != null ? assetById[alarm.assetId].assetCode : ''},
+                                     chartFrom=${@dateUtils.startOfTodayInput()}">
+                            <code th:if="${assetCode != ''}" th:text="${assetCode}"></code>
                             <span th:text="${alarm.assetName} ?: ('#' + ${alarm.assetId})"></span>
+                            <a sec:authorize="hasAuthority('GET:/reports')"
+                               th:href="@{/reports/asset-parameters(assetId=${alarm.assetId}, fieldKey=${alarm.fieldKey}, q=${assetCode}, from=${chartFrom})}"
+                               class="btn btn-sm btn-outline-primary ms-1"
+                               title="گزارش این پارامتر">
+                                <i class="bi bi-graph-up-arrow" aria-hidden="true"></i>
+                            </a>
                         </dd>
                         <dt class="col-sm-4">پارامتر</dt>
                         <dd class="col-sm-8">

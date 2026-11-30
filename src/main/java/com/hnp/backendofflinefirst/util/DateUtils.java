@@ -93,6 +93,11 @@ public class DateUtils {
         return INPUT_FMT.format(Instant.ofEpochMilli(epochMs));
     }
 
+    /** Midnight today in the plant zone, in the picker's hidden-field shape. */
+    public String startOfTodayInput() {
+        return INPUT_FMT.format(ZonedDateTime.now(TEHRAN).toLocalDate().atStartOfDay(TEHRAN));
+    }
+
     /**
      * Parses a submitted datetime from the Persian picker hidden field
      * ({@code yyyy-MM-dd'T'HH:mm} interpreted in Asia/Tehran) or legacy epoch millis.

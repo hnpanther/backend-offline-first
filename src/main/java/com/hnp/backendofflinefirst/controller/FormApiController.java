@@ -110,7 +110,7 @@ public class FormApiController {
         if (resolved == null) {
             return List.of();
         }
-        return assetFieldQueryService.classParameters(resolved.getClassId());
+        return assetFieldQueryService.parametersOf(resolved);
     }
 
     private FormField liveField(Long formId, String key) {

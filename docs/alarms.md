@@ -317,7 +317,10 @@ renamed the table's column-picker key to `alarms-with-id`, so a column hidden th
 again rather than a different one hidden — the picker stores hidden columns by position. The brief
 guide directs every decision to the detail page. `/alarms/{id}` separates alarm facts, expected action, acknowledgement and final closure;
 the acknowledgement note remains optional and the closure reason remains required.
-The detail page highlights the last value, breach-reading count and priority in summary cards;
+The detail page highlights the last value, breach-reading count and priority in summary cards.
+Beside the asset, whoever may open reports gets the same chart mark a completed log sheet
+shows: it opens `/reports/asset-parameters` with that asset and this alarm's parameter already
+chosen, and «از تاریخ» set to the start of the current plant day.
 the remaining facts, action forms and history stay visible, with wrapping history comments.
 Both detail-page actions use the shared confirmation dialog before submitting; native form
 validation still requires a closure reason before confirmation, and cancelling retains the note.

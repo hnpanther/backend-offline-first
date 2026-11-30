@@ -17,7 +17,9 @@ import com.hnp.backendofflinefirst.util.DateUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -96,6 +98,20 @@ public class AssetParameterReportService {
             rows.addAll(flattenReading(toReadingRow(raw), defsByKey, fieldKey));
         }
         return new PageImpl<>(rows, pageable, rawPage.getTotalElements());
+    }
+
+    /**
+     * The history table as a file, for the same asset, parameter and window the page is showing.
+     * Reporting scope is checked here, not only on the page: a link with another asset id must
+     * not become a spreadsheet.
+     */
+    public List<AssetParameterValueRow> valueHistoryForExport(Long assetId, String fieldKey,
+                                                               Long from, Long to, int max) {
+        if (assetId == null || findAsset(assetId).isEmpty()) {
+            throw new AccessDeniedException("Asset is outside reporting scope.");
+        }
+        int cap = Math.max(1, max);
+        return buildValueHistoryPage(assetId, fieldKey, from, to, PageRequest.of(0, cap + 1)).getContent();
     }
 
     public Optional<AssetParameterChartSeries> buildChartSeries(Long assetId,

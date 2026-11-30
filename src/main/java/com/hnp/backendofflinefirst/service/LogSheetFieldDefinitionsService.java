@@ -113,6 +113,25 @@ public class LogSheetFieldDefinitionsService {
      * <p>Costs the same two queries as the live path; the extra work is one more in-memory
      * resolution. See {@link AssetFieldResolver#resolveIncludingDisabled}.
      */
+    /**
+     * The parameters an operator can fill for this asset today: the class chain, then this
+     * asset's own bands. A disabled parameter is omitted. This is the list a log sheet would
+     * offer, and the list an asset-parameter line must offer — the class row alone has no band
+     * when the asset is the thing that was re-banded.
+     */
+    public List<FieldDefinition> liveForAsset(AssetEntry asset) {
+        if (asset == null || asset.getClassId() == null) {
+            return List.of();
+        }
+        List<FieldDefinition> classFields = flattenedByClass(Set.of(asset.getClassId()))
+                .getOrDefault(asset.getClassId(), List.of());
+        return AssetFieldResolver.applyAssetOverrides(
+                classFields,
+                com.hnp.backendofflinefirst.domain.FieldSource.from(asset.getFieldSource()),
+                asset.getFieldOverrides(),
+                asset.getClassId());
+    }
+
     public List<FieldDefinition> resolveForReporting(AssetEntry asset) {
         if (asset == null || asset.getClassId() == null) {
             return List.of();

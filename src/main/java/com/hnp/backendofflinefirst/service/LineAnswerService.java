@@ -105,7 +105,7 @@ public class LineAnswerService {
         if (asset == null || asset.getClassId() == null) {
             throw new IllegalArgumentException("Asset parameters need a resolved asset: " + assetKey);
         }
-        return new Catalogue(assetFieldQueryService.classParameters(asset.getClassId()), true);
+        return new Catalogue(assetFieldQueryService.parametersOf(asset), true);
     }
 
     private Map<String, Object> stampRow(FieldDefinition group, Map<String, Object> row,
@@ -224,6 +224,10 @@ public class LineAnswerService {
                 field.getDataType(), cell, field.getValidation(), Map.of());
         if (severity != FieldValidationSeverity.OK) {
             out.put(LineGroups.PARAMETER_SEVERITY, severity.name());
+        }
+        String band = FieldValidationSupport.thresholdSummaryFa(field.getValidation());
+        if (band != null && !band.isBlank() && !"—".equals(band)) {
+            out.put(LineGroups.PARAMETER_BAND, band);
         }
         return true;
     }

@@ -25,7 +25,9 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -94,6 +96,15 @@ class AssetParameterReportServiceTest {
         assertThat(page.getContent().get(0).fieldLabel()).isEqualTo("دما");
         assertThat(page.getContent().get(0).displayValue()).isEqualTo("40");
         assertThat(page.getContent().get(0).severity()).isEqualTo(FieldValidationSeverity.OK);
+    }
+
+    @Test
+    void valueHistoryForExportRefusesAnAssetOutsideReportingScope() {
+        when(assetAccessService.findReportable(9L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.valueHistoryForExport(9L, "temp", null, null, 100))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verifyNoInteractions(logSheetEntryRepository);
     }
 
     @Test

@@ -46,6 +46,7 @@ public class ExcelExportService {
     private final LogSheetTemplateService logSheetTemplateService;
     private final LogSheetAccessService logSheetAccessService;
     private final AssetReportService assetReportService;
+    private final AssetParameterReportService assetParameterReportService;
 
     public void exportUsers(HttpServletResponse response) throws IOException {
         Map<Long, String> roleCodesByUser = roleCodesByUserId();
@@ -271,6 +272,44 @@ public class ExcelExportService {
                 .toList();
         write(response, "asset-entries-export.xlsx", "asset-entries",
                 new String[]{"id", "assetCode", "nfcTagId", "nfcSerial", "assetName", "assetNameFa", "subFunctionCode", "className", "active", "fieldSource", "createdAt"}, rows);
+    }
+
+    /**
+     * The parameter history the report is showing. Scope is checked inside
+     * {@link AssetParameterReportService#valueHistoryForExport} before any row is read.
+     */
+    public void exportAssetParameterHistory(Long assetId, String fieldKey, Long from, Long to,
+                                             HttpServletResponse response) throws IOException {
+        int max = appSettingsService.getExcelExportMaxRows();
+        List<String[]> rows = assetParameterReportService.valueHistoryForExport(assetId, fieldKey, from, to, max)
+                .stream()
+                .map(row -> new String[]{
+                        row.recordedAtLabel(),
+                        row.fieldLabel(),
+                        row.fieldKey(),
+                        row.displayValue(),
+                        row.unit() == null ? "" : row.unit(),
+                        severityFa(row.severity()),
+                        row.disabled() ? "غیرفعال" : "",
+                        row.templateName() == null ? "" : row.templateName(),
+                        row.operatorName() == null ? "" : row.operatorName(),
+                        str(row.logSheetId())
+                })
+                .toList();
+        write(response, "parameter-history.xlsx", "history",
+                new String[]{"زمان", "پارامتر", "کلید", "مقدار", "واحد", "وضعیت", "پارامتر غیرفعال",
+                        "قالب", "اپراتور", "شناسه لاگ‌شیت"}, rows);
+    }
+
+    private static String severityFa(com.hnp.backendofflinefirst.domain.FieldValidationSeverity severity) {
+        if (severity == null) {
+            return "";
+        }
+        return switch (severity) {
+            case DANGER -> "خطر";
+            case WARNING -> "هشدار";
+            case OK -> "عادی";
+        };
     }
 
     public void exportAssetInventoryReport(HttpServletResponse response) throws IOException {

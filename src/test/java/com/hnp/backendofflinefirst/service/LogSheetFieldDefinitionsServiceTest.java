@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.service;
 import com.hnp.backendofflinefirst.domain.AssetFieldResolver;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.FieldSource;
+import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
@@ -155,6 +156,27 @@ class LogSheetFieldDefinitionsServiceTest {
 
         assertThat(resolved).hasSize(2);
         assertThat(resolved).extracting(FieldDefinition::getId).containsExactlyInAnyOrder(101L, 102L);
+    }
+
+    @Test
+    void anAssetRangeOverrideIsTheBandALineOffers() {
+        FieldDefinition pressure = field("Discharge-Pressure", false);
+        pressure.setValidation(null);
+        pressure.setUnit("Barge");
+        when(fieldDefinitionRepository.findByClassIdIn(Set.of(7L))).thenReturn(List.of(pressure));
+
+        AssetEntry asset = new AssetEntry();
+        asset.setClassId(7L);
+        asset.setFieldSource("RANGES_ONLY");
+        Map<String, Object> override = new java.util.LinkedHashMap<>();
+        override.put("warning", Map.of("max", 27.7));
+        override.put("danger", null);
+        asset.setFieldOverrides(Map.of("Discharge-Pressure", override));
+
+        List<FieldDefinition> live = service.liveForAsset(asset);
+        assertThat(live).hasSize(1);
+        assertThat(live.get(0).getValidation()).containsEntry("warning", Map.of("max", 27.7));
+        assertThat(live.get(0).getValidation()).doesNotContainKey("danger");
     }
 
     @Test

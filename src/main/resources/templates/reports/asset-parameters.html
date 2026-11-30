@@ -132,8 +132,14 @@
     <div th:if="${selectedAsset != null}" class="card shadow-sm border-0 enterprise-data-card">
         <div class="card-header bg-transparent border-0 d-flex justify-content-between align-items-center pt-3">
             <span class="fw-semibold"><i class="bi bi-table text-primary me-1"></i>تاریخچه مقادیر</span>
-            <span class="badge bg-light text-dark border" th:if="${listPage != null}"
-                  th:text="${listPage.totalElements} + ' round'"></span>
+            <span class="d-flex align-items-center gap-2">
+                <span class="badge bg-light text-dark border" th:if="${listPage != null}"
+                      th:text="${listPage.totalElements} + ' round'"></span>
+                <a class="btn btn-outline-secondary btn-sm"
+                   th:href="@{/reports/asset-parameters/export(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch})}">
+                    <i class="bi bi-download me-1" aria-hidden="true"></i>خروجی اکسل
+                </a>
+            </span>
         </div>
         <div class="card-body p-0">
             <div class="enterprise-table-tools" data-enterprise-tools-slot></div>

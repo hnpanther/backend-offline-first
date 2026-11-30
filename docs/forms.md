@@ -88,11 +88,13 @@ and a patrol observation list is a form.
 - `ASSET_PARAMETERS` names a header asset field (`assetFieldKey`). Each row picks one
   parameter of that asset's class. Deleted class fields are omitted. A parameter key may
   appear once. The reading is the parameter itself, stored as `parameterValue`: the fill
-  page shows that parameter's warning and danger band and colours a value outside it, and
+  page shows that parameter's warning and danger band — the asset's own band when the
+  equipment re-bands the class — and colours a value outside it, and
   a full submit requires the value. No author column is required. Extra columns (a note, a
   photo) are optional. A group that already has one `followsParameter` column keeps that
   column as the reading. An entry limit is refused; a warning or danger band is stored and
-  marked `parameterSeverity`.
+  marked `parameterSeverity`. The saved form shows those rows as a table: parameter,
+  value, unit, the band and a warning or danger mark.
 
 Several groups sit on one form, for example equipment parameters and observations.
 `minRows` and `maxRows` are the author's limits. The hard maximum is 40. `required`, or

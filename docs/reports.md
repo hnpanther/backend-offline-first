@@ -439,6 +439,11 @@ Per-asset reading history and trend chart. Its asset picker uses the **reporting
 (ownership *or* responsibility through a log sheet), not the registry scope — see
 [hierarchy.md](hierarchy.md#5-access-scope--the-part-that-must-be-right).
 
+«خروجی اکسل» on the history table downloads that table for the asset, parameter and dates
+currently on the page (`GET /reports/asset-parameters/export`, the same `GET:/reports`
+authority). The asset is checked against reporting scope again while the file is built; an
+id outside that scope is refused and no rows are read. The file stops at the export row cap.
+
 ### When a parameter is retired, what happens to the readings taken under it
 
 A class's parameter list changes over time. The readings already recorded do not move — they sit

@@ -42,6 +42,7 @@ public class AssetFieldQueryService {
     private final AssetEntryRepository assetEntryRepository;
     private final LogSheetTemplateRepository templateRepository;
     private final FieldDefinitionRepository fieldDefinitionRepository;
+    private final LogSheetFieldDefinitionsService fieldDefinitionsService;
     private final AssetHierarchyService hierarchyService;
 
     public record AssetHit(long assetId, String code, String label, String tag,
@@ -51,7 +52,10 @@ public class AssetFieldQueryService {
                                  Double warningMin, Double warningMax,
                                  Double dangerMin, Double dangerMax) {}
 
-    /** One class parameter an asset-parameter line may name. Validation is the class definition's. */
+    /**
+     * One parameter an asset-parameter line may name. {@code validation} is this asset's
+     * effective band: the class definition with the asset's own override laid on top.
+     */
     public record ClassParameter(String key, String label, String dataType, String unit,
                                  Map<String, Object> validation) {}
 
@@ -336,9 +340,16 @@ public class AssetFieldQueryService {
         defs.sort(java.util.Comparator
                 .comparing((FieldDefinition def) -> def.getOrder() == null ? Integer.MAX_VALUE : def.getOrder())
                 .thenComparing(def -> def.getId() == null ? Long.MAX_VALUE : def.getId()));
+        return toParameters(defs);
+    }
+
+    private static List<ClassParameter> toParameters(List<FieldDefinition> defs) {
+        if (defs == null || defs.isEmpty()) {
+            return List.of();
+        }
         List<ClassParameter> out = new ArrayList<>();
         for (FieldDefinition def : defs) {
-            if (def.isDeleted() || def.getKey() == null || def.getKey().isBlank()) {
+            if (def == null || def.isDeleted() || def.getKey() == null || def.getKey().isBlank()) {
                 continue;
             }
             out.add(new ClassParameter(def.getKey(), def.getLabel(), def.getDataType(), def.getUnit(),
@@ -366,7 +377,21 @@ public class AssetFieldQueryService {
         if (asset == null) {
             return List.of();
         }
-        return classParameters(asset.getClassId());
+        return parametersOf(asset);
+    }
+
+    /** This asset's fillable parameters, including its own warning and danger bands. */
+    public List<ClassParameter> parametersOf(AssetEntry asset) {
+        return toParameters(fieldDefinitionsService.liveForAsset(asset));
+    }
+
+    /** As {@link #parametersOf}, for a stored answer whose header only still has the asset id. */
+    @Transactional(readOnly = true)
+    public List<ClassParameter> parametersOfAsset(Long assetId) {
+        if (assetId == null) {
+            return List.of();
+        }
+        return assetEntryRepository.findById(assetId).map(this::parametersOf).orElse(List.of());
     }
 
     private static int clamp(int limit, int fallback) {

@@ -3,8 +3,11 @@ package com.hnp.backendofflinefirst.util;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.domain.AttachmentKind;
+import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.entity.Attachment;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.service.AssetFieldQueryService;
+import com.hnp.backendofflinefirst.service.AssetFieldQueryService.ClassParameter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class FormDataViewHelperTest {
 
@@ -22,7 +27,41 @@ class FormDataViewHelperTest {
     @BeforeEach
     void setUp() {
         // The label service, the date formatter and the verifier are read only by a signature row (roadmap §32).
-        helper = new FormDataViewHelper(new ObjectMapper(), null, null, null);
+        helper = new FormDataViewHelper(new ObjectMapper(), null, null, null, null);
+    }
+
+    @Test
+    void aSavedParameterRowShowsTheAssetBandEvenWhenTheSaveDidNotStampIt() {
+        AssetFieldQueryService query = mock(AssetFieldQueryService.class);
+        when(query.parametersOfAsset(2541L)).thenReturn(List.of(new ClassParameter(
+                "Discharge-Pressure", "Discharge-Pressure", "number", "Barge",
+                Map.of("warning", Map.of("max", 27.7)))));
+        FormDataViewHelper view = new FormDataViewHelper(new ObjectMapper(), null, null, null, query);
+
+        FieldDefinition group = new FieldDefinition();
+        group.setKey("asset-params");
+        group.setLabel("پارامترها");
+        group.setDataType("lines");
+        group.setValidation(LineGroups.definition(
+                "ASSET_PARAMETERS", "Asset", 0, 20, List.<Map<String, Object>>of()));
+
+        Map<String, Object> formData = new LinkedHashMap<>();
+        formData.put("Asset", Map.of("assetId", 2541));
+        formData.put("asset-params", List.of(Map.of(
+                "rowId", "a",
+                "parameterKey", "Discharge-Pressure",
+                "parameterLabel", "Discharge-Pressure",
+                "parameterUnit", "Barge",
+                "parameterValue", 101)));
+
+        FormDataViewHelper.FormFieldRow row = view.rows(formData, List.of(group)).get(1);
+        assertThat(row.lines()).singleElement().satisfies(line -> {
+            assertThat(line.parameter()).isEqualTo("Discharge-Pressure");
+            assertThat(line.value()).isEqualTo("101");
+            assertThat(line.unit()).isEqualTo("Barge");
+            assertThat(line.band()).contains("27.7");
+            assertThat(line.tone()).isEqualTo("warning");
+        });
     }
 
     @Test

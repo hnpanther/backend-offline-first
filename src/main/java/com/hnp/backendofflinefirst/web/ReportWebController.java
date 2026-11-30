@@ -11,6 +11,7 @@ import com.hnp.backendofflinefirst.service.LogSheetAccessService;
 import com.hnp.backendofflinefirst.ui.WebListSupport;
 import com.hnp.backendofflinefirst.util.DateUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
 import org.springframework.stereotype.Controller;
@@ -125,6 +126,28 @@ public class ReportWebController {
         }
 
         return "reports/asset-parameters";
+    }
+
+    /**
+     * The value-history table as a spreadsheet, for the filters the page is showing.
+     * The endpoint reuses {@code GET:/reports}. Which asset may be exported is decided again
+     * here, by the same reporting scope as the page.
+     */
+    @GetMapping("/asset-parameters/export")
+    @PreAuthorize("hasAuthority('GET:/reports')")
+    public void exportAssetParameters(@RequestParam(required = false) Long assetId,
+                                       @RequestParam(required = false) String fieldKey,
+                                       @RequestParam(required = false) String from,
+                                       @RequestParam(required = false) String to,
+                                       @RequestParam(required = false) String q,
+                                       HttpServletResponse response) throws IOException {
+        Long resolved = reportableAssetId(assetId, WebListSupport.normalizeQuery(q));
+        if (resolved == null) {
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST);
+            return;
+        }
+        excelExportService.exportAssetParameterHistory(
+                resolved, fieldKey, parseDateTimeParam(from), parseDateTimeParam(to), response);
     }
 
     /**
@@ -305,6 +328,35 @@ public class ReportWebController {
     /** Keeps a hand-edited query string from turning a report into a full-table scan. */
     private static int clampDays(int days) {
         return Math.max(1, Math.min(days, 365));
+    }
+
+    /**
+     * The asset an export may read. An explicit id outside reporting scope is refused.
+     * No id and no single match returns null — there is nothing to put in the file.
+     */
+    private Long reportableAssetId(Long assetId, String assetQuery) {
+        Set<Long> unitIds = assetAccessService.visibleUnitIds();
+        if (unitIds != null && unitIds.isEmpty()) {
+            throw new AccessDeniedException("No reporting scope.");
+        }
+        if (assetId != null) {
+            if (assetAccessService.findReportable(assetId).isEmpty()) {
+                throw new AccessDeniedException("Asset is outside reporting scope.");
+            }
+            return assetId;
+        }
+        if (assetQuery == null || assetQuery.isEmpty()) {
+            return null;
+        }
+        var exact = assetAccessService.findVisibleByAssetCode(assetQuery);
+        if (exact.isPresent()) {
+            return exact.get().getId();
+        }
+        var searchPage = assetAccessService.findReportableAssets(assetQuery, PageRequest.of(0, 2));
+        if (searchPage.getTotalElements() == 1) {
+            return searchPage.getContent().getFirst().getId();
+        }
+        return null;
     }
 
     private Long resolveAssetId(Long assetId, String assetQuery, Model model) {

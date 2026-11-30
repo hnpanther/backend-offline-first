@@ -59,7 +59,7 @@
             <tr th:each="row : ${rows}"
                 th:classappend="${row.isEmpty()} ? 'form-data-row-empty' : ''"
                 th:attr="data-param-state=${row.isEmpty()} ? 'empty' : 'filled'">
-                <th class="bg-light text-muted small form-data-param-label" style="width: 35%;">
+                <th th:unless="${row.hasLines()}" class="bg-light text-muted small form-data-param-label" style="width: 35%;">
                     <span th:text="${row.label}"></span>
                     <button th:if="${row.hasBandSummary()}"
                             type="button"
@@ -73,7 +73,11 @@
                         <i class="bi bi-info-circle" aria-hidden="true"></i>
                     </button>
                 </th>
-                <td class="form-data-value">
+                <td class="form-data-value" th:attr="colspan=${row.hasLines()} ? 2 : 1">
+                    <th:block th:if="${row.hasLines()}">
+                        <div class="line-reading-caption" th:text="${row.label}"></div>
+                        <div th:replace="~{:: lineReadings(${row})}"></div>
+                    </th:block>
                     <div th:if="${row.hasAttachments() and formSubmissionId != null}" class="att-items">
                         <div th:each="att : ${row.attachments}" class="att-item">
                             <span th:if="${att.missing}" class="att-missing">فایل پیوست در دسترس نیست</span>
@@ -97,12 +101,12 @@
                                   th:text="${att.captionLabel()}"></span>
                         </div>
                     </div>
-                    <span th:if="${row.isEmpty()}" class="form-data-empty">
+                    <span th:if="${!row.hasLines() and row.isEmpty()}" class="form-data-empty">
                         <i class="bi bi-dash-circle" aria-hidden="true"></i> ثبت نشده
                     </span>
-                    <span th:if="${!row.isEmpty() and (!row.hasAttachments() or formSubmissionId == null)}"
+                    <span th:if="${!row.hasLines() and !row.isEmpty() and (!row.hasAttachments() or formSubmissionId == null)}"
                           class="form-data-filled"><bdi th:dir="${row.valueDir()}" th:text="${row.value}"></bdi></span>
-                    <span th:if="${!row.isEmpty() and row.unit != null and !row.unit.isEmpty()}"
+                    <span th:if="${!row.hasLines() and !row.isEmpty() and row.unit != null and !row.unit.isEmpty()}"
                           class="form-data-unit"><bdi th:text="${row.unit}"></bdi></span>
                     <div th:if="${row.validationMessage != null}"
                          th:class="'small mt-1 fw-semibold ' + ${row.validationAlertClass}"
@@ -157,7 +161,7 @@
                      when BandSummary produced lines — never an empty tooltip. Content is escaped
                      text in data-bs-content; Bootstrap opens the popover on hover and on
                      focus/tap, so a touch screen and a keyboard both reach it. */-->
-                <th class="bg-light text-muted small form-data-param-label" style="width: 35%;">
+                <th th:unless="${row.hasLines()}" class="bg-light text-muted small form-data-param-label" style="width: 35%;">
                     <span th:text="${row.label}"></span>
                     <button th:if="${row.hasBandSummary()}"
                             type="button"
@@ -171,7 +175,11 @@
                         <i class="bi bi-info-circle" aria-hidden="true"></i>
                     </button>
                 </th>
-                <td class="form-data-value">
+                <td class="form-data-value" th:attr="colspan=${row.hasLines()} ? 2 : 1">
+                    <th:block th:if="${row.hasLines()}">
+                        <div class="line-reading-caption" th:text="${row.label}"></div>
+                        <div th:replace="~{:: lineReadings(${row})}"></div>
+                    </th:block>
                     <div th:if="${row.hasAttachments() and logSheetId != null}" class="att-items">
                         <div th:each="att : ${row.attachments}" class="att-item">
 
@@ -206,7 +214,7 @@
                         </div>
                     </div>
 
-                    <span th:if="${row.isEmpty()}" class="form-data-empty">
+                    <span th:if="${!row.hasLines() and row.isEmpty()}" class="form-data-empty">
                         <i class="bi bi-dash-circle" aria-hidden="true"></i> ثبت نشده
                     </span>
                     <!--/* Both wrapped in <bdi>. The page is RTL and a unit is almost always Latin
@@ -225,9 +233,9 @@
                          read backwards and the English word sat at the wrong end. The row decides
                          (FormFieldRow.valueDir, see TextDirection); a null leaves the attribute off,
                          so a Latin-only value such as «OK» keeps the browser's default. */-->
-                    <span th:if="${!row.isEmpty() and (!row.hasAttachments() or logSheetId == null)}"
+                    <span th:if="${!row.hasLines() and !row.isEmpty() and (!row.hasAttachments() or logSheetId == null)}"
                           class="form-data-filled"><bdi th:dir="${row.valueDir()}" th:text="${row.value}"></bdi></span>
-                    <span th:if="${!row.isEmpty() and row.unit != null and !row.unit.isEmpty()}"
+                    <span th:if="${!row.hasLines() and !row.isEmpty() and row.unit != null and !row.unit.isEmpty()}"
                           class="form-data-unit"><bdi th:text="${row.unit}"></bdi></span>
                     <div th:if="${row.validationMessage != null}"
                          th:class="'small mt-1 fw-semibold ' + ${row.validationAlertClass}"
@@ -238,4 +246,30 @@
     </table>
     <span th:if="${#lists.isEmpty(rows)}" class="text-muted small">—</span>
 </th:block>
+
+<!-- A grid, not a nested table. A <table> inside the field list's own <table> is adopted by
+     the outer one: its column titles then sit on every header field. -->
+<div th:fragment="lineReadings(row)" class="line-reading" th:classappend="${row.hasLineNote()} ? ' has-note'">
+    <div class="line-reading-head">
+        <span>پارامتر</span>
+        <span>مقدار</span>
+        <span>واحد</span>
+        <span>بازه</span>
+        <span>وضعیت</span>
+        <span th:if="${row.hasLineNote()}">توضیح</span>
+    </div>
+    <div class="line-reading-row" th:each="line : ${row.lines}" th:class="${'is-' + line.tone}">
+        <span class="line-reading-name" th:text="${line.parameter}"></span>
+        <span class="line-reading-value"><bdi th:text="${line.value}"></bdi></span>
+        <span class="line-reading-unit"><bdi th:text="${line.unit}"></bdi></span>
+        <span class="line-reading-band"><bdi th:text="${line.band}"></bdi></span>
+        <span>
+            <span th:if="${line.tone == 'danger'}" class="line-reading-status is-danger">خطر</span>
+            <span th:if="${line.tone == 'warning'}" class="line-reading-status is-warning">هشدار</span>
+            <span th:if="${line.tone == 'ok'}" class="line-reading-status is-ok">در بازه</span>
+            <span th:if="${line.tone == 'none'}" class="text-muted">—</span>
+        </span>
+        <span th:if="${row.hasLineNote()}" th:text="${line.note}"></span>
+    </div>
+</div>
 </html>
