@@ -54,10 +54,11 @@ frozen explicit list and a scope walk. An empty unit set returns nothing. An unr
 caller is not unit-scoped. Inactive equipment is excluded. The chip serial is not checked.
 
 `assetIncludeDefinitions` travels only with an offline directory. It adds each class's
-parameters and warning/danger bands once, not a private copy per asset. The tablet keeps
-those briefs with the directory. Offline, the asset-parameter list is that brief. If the
-author did not include the definitions, the tablet says the parameter list is not on the
-device.
+parameters and warning/danger bands once, keyed by that class id, including fields inherited
+from a parent class. The tablet joins the chosen asset to its class. It does not wait for
+the site server: another network still looks online, and a search or a parameter list that
+waited on it would hide the copy already on the device. If the author did not include the
+definitions, the tablet says the parameter list is not on the device.
 
 Scan sources stay in `validation.scan.sources` (`NFC`, `QR`, `BARCODE`). They may be chosen
 for text, number, lookup, lookupmulti and asset. Text and number still store the raw

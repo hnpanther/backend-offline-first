@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -260,10 +261,15 @@ public class AssetFieldQueryService {
         return ids;
     }
 
+    /**
+     * One brief per class on this page, including fields inherited from a parent class.
+     * Keyed by the equipment's class id. A parent field left under the parent's id would be
+     * invisible to an asset of the sub-class.
+     */
     private Map<Long, List<ParameterBrief>> definitionsFor(List<AssetHit> assets) {
-        List<Long> classIds = new ArrayList<>();
+        Set<Long> classIds = new LinkedHashSet<>();
         for (AssetHit hit : assets) {
-            if (hit.classId() != null && !classIds.contains(hit.classId())) {
+            if (hit.classId() != null) {
                 classIds.add(hit.classId());
             }
         }
@@ -271,16 +277,22 @@ public class AssetFieldQueryService {
             return Map.of();
         }
         Map<Long, List<ParameterBrief>> out = new LinkedHashMap<>();
-        for (FieldDefinition field : fieldDefinitionRepository.findByClassIdIn(classIds)) {
-            if (field.isDeleted() || field.getClassId() == null || field.getKey() == null) {
-                continue;
+        for (Map.Entry<Long, List<FieldDefinition>> entry : fieldDefinitionsService.flattenedByClass(classIds).entrySet()) {
+            List<ParameterBrief> briefs = new ArrayList<>();
+            for (FieldDefinition field : entry.getValue()) {
+                if (field == null || field.isDeleted() || field.getKey() == null || field.getKey().isBlank()) {
+                    continue;
+                }
+                FieldValidationSupport.NumericRange warning = FieldValidationSupport.warningRange(field.getValidation());
+                FieldValidationSupport.NumericRange danger = FieldValidationSupport.dangerRange(field.getValidation());
+                briefs.add(new ParameterBrief(
+                        field.getKey(), field.getLabel(), field.getDataType(), field.getUnit(),
+                        warning == null ? null : warning.min(), warning == null ? null : warning.max(),
+                        danger == null ? null : danger.min(), danger == null ? null : danger.max()));
             }
-            FieldValidationSupport.NumericRange warning = FieldValidationSupport.warningRange(field.getValidation());
-            FieldValidationSupport.NumericRange danger = FieldValidationSupport.dangerRange(field.getValidation());
-            out.computeIfAbsent(field.getClassId(), id -> new ArrayList<>()).add(new ParameterBrief(
-                    field.getKey(), field.getLabel(), field.getDataType(), field.getUnit(),
-                    warning == null ? null : warning.min(), warning == null ? null : warning.max(),
-                    danger == null ? null : danger.min(), danger == null ? null : danger.max()));
+            if (!briefs.isEmpty()) {
+                out.put(entry.getKey(), briefs);
+            }
         }
         return out;
     }
