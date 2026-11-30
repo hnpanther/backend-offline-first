@@ -96,7 +96,10 @@ and a patrol observation list is a form.
   marked `parameterSeverity`. The saved form shows those rows as a table: parameter,
   value, unit, the band and a warning or danger mark. A number is entered as a number and
   shows that band. A select or multiselect is entered from its options and shows which of
-  those options are a warning or a danger. Until the header asset is chosen, the parameter,
+  those options are a warning or a danger. An image, audio or video parameter is captured
+  with the same attachment control as a header file of that type. The reading is stored as
+  attachment ids on the reading key, and the upload is accepted for that key once the row
+  names the parameter's type. Until the header asset is chosen, the parameter,
   its value and the other cells of the group stay disabled, on the panel and on the tablet.
   Changing the header asset clears the parameter choice. The column editor shows فهرست مرجع,
   گزینه‌ها, پوشش تجهیز, فقط آنلاین and مقدار پارامتر only for the column type that uses them.
@@ -106,6 +109,17 @@ and a patrol observation list is a form.
 Several groups sit on one form, for example equipment parameters and observations.
 `minRows` and `maxRows` are the author's limits. The hard maximum is 40. `required`, or
 `minRows` above zero, is enforced on a full submit. A draft may be empty.
+
+Choosing the filing unit on the tablet does not create a draft. The form is shown so the
+operator can fill it, and the draft row is written when they press ذخیره پیش‌نویس (or send
+the form). A file field asks for that save first, because an attachment needs an owner.
+The author can لغو a draft. With no server id the tablet deletes it at once. With a server
+id, `POST /api/forms/drafts/discard` (the same authority as saving a draft) deletes that
+author's `DRAFT` row, its files and its review history. Offline, the cancel waits for the
+next draft sync and is not upserted again in the meantime. The questions list shows
+«فقط آنلاین» or «آنلاین و آفلاین» for a lookup or asset field. Other types are not a
+capture choice. Number fields use the class warning and danger ranges, and «تاریخ و ساعت»
+is a field type with its own window, the same editor the class fields use.
 
 The stored value is an ordered list of objects. `rowId` is minted by the client and kept,
 so a photo and a later edit name the same row. Empty rows are not stored. The group

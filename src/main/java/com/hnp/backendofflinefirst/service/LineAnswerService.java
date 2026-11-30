@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.AttachmentKind;
 import com.hnp.backendofflinefirst.domain.AssetValues;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
@@ -206,6 +207,13 @@ public class LineAnswerService {
      * it is recorded on the row, the same way a log sheet keeps an out-of-range reading.
      */
     private static boolean storeReading(Map<String, Object> out, String key, Object cell, ClassParameter parameter) {
+        if (AttachmentKind.forFieldDataType(parameter.dataType()) != null) {
+            var ids = AttachmentReferences.idsOf(cell);
+            if (ids.isEmpty()) {
+                return false;
+            }
+            cell = AttachmentReferences.toValue(ids);
+        }
         if (!FormDataValidationSupport.isAnswered(cell)) {
             return false;
         }

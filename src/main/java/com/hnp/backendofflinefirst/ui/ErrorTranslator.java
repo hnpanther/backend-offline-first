@@ -230,6 +230,12 @@ public final class ErrorTranslator {
         if (english.startsWith("Only the author may edit a draft form submission.")) {
             return "فقط نویسنده می‌تواند پیش‌نویس را ویرایش کند.";
         }
+        if (english.startsWith("Only the author may discard a draft form submission.")) {
+            return "فقط نویسنده می‌تواند پیش‌نویس را لغو کند.";
+        }
+        if (english.startsWith("Only a draft can be discarded.")) {
+            return "فقط پیش‌نویس را می‌توان لغو کرد.";
+        }
         if (english.startsWith("Form is not available for filling.")) {
             return "این فرم برای تکمیل در دسترس نیست.";
         }

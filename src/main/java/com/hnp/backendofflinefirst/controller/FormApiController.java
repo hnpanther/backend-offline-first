@@ -128,6 +128,18 @@ public class FormApiController {
         return localise(result);
     }
 
+    /** Same authority as saving a draft: only the author of that draft can drop it. */
+    @PostMapping("/forms/drafts/discard")
+    @PreAuthorize("hasAuthority('POST:/api/forms/drafts')")
+    public FormSubmitResult discardDraft(@RequestBody FormDraftDiscardRequest request) {
+        FormSubmitResult result = formSubmissionService.discardDraft(
+                SecurityUtils.currentUserId(), request == null ? null : request.submissionId());
+        return localise(result);
+    }
+
+    public record FormDraftDiscardRequest(Long submissionId) {
+    }
+
     @PostMapping("/forms/submit")
     @PreAuthorize("hasAuthority('POST:/api/forms/submit')")
     public FormSubmitResult submit(@RequestBody FormSubmitRequest request) {

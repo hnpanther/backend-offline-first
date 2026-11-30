@@ -89,6 +89,37 @@ public class FormSubmissionService {
                 pageable);
     }
 
+    /**
+     * The author drops their own draft. The row, its files and its review history go with it.
+     * A submitted filing is not a draft and is left alone.
+     */
+    @Transactional
+    public FormSubmitResult discardDraft(Long userId, Long submissionId) {
+        if (submissionId == null) {
+            return FormSubmitResult.fail(null, null, OUTCOME_VALIDATION_ERROR, "submissionId is required.");
+        }
+        FormSubmission submission = submissionRepository.findById(submissionId).orElse(null);
+        if (submission == null) {
+            return FormSubmitResult.fail(submissionId, null, OUTCOME_NOT_FOUND, "Form submission not found: " + submissionId);
+        }
+        try {
+            formAccessService.requireVisibleForUpdate(userId, submissionId);
+            if (submission.getStatus() != FormSubmissionStatus.DRAFT) {
+                throw new IllegalStateException("Only a draft can be discarded.");
+            }
+            if (!Objects.equals(submission.getReportedByUserId(), userId)) {
+                throw new AccessDeniedException("Only the author may discard a draft form submission.");
+            }
+            String localId = submission.getLocalId();
+            submissionRepository.delete(submission);
+            return FormSubmitResult.ok(submissionId, localId, OUTCOME_OK, "DISCARDED");
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            return FormSubmitResult.fail(submissionId, submission.getLocalId(), OUTCOME_VALIDATION_ERROR, ex.getMessage());
+        } catch (AccessDeniedException ex) {
+            return FormSubmitResult.fail(submissionId, submission.getLocalId(), OUTCOME_DENIED, ex.getMessage());
+        }
+    }
+
     @Transactional
     public FormSubmitResult upsertDraft(Long userId, FormDraftRequest request, ActionSource source) {
         if (request == null) {

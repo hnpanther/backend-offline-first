@@ -141,6 +141,29 @@ public final class LineGroups {
      * Where the parameter's own reading is stored. A group that still names a column with
      * {@code followsParameter} keeps that key. Every other asset-parameter group uses {@link #VALUE}.
      */
+    /**
+     * The attachment kind of an asset-parameter reading, when this column key is that reading
+     * and the stored row names an image, audio or video parameter.
+     *
+     * <p>The reading is not a column, so the upload path cannot ask the column list. The type
+     * was stamped onto the row when the draft was saved.
+     */
+    public static AttachmentKind readingMediaKind(Map<String, Object> validation, Object rowsValue,
+                                                  String rowId, String columnKey) {
+        String readingKey = valueKey(validation);
+        if (readingKey == null || columnKey == null || !readingKey.equals(columnKey) || rowId == null) {
+            return null;
+        }
+        for (Map<String, Object> row : parseRows(rowsValue)) {
+            if (!rowId.equals(String.valueOf(row.get(ROW_ID)))) {
+                continue;
+            }
+            Object type = row.get(PARAMETER_TYPE);
+            return type == null ? null : AttachmentKind.forFieldDataType(String.valueOf(type));
+        }
+        return null;
+    }
+
     public static String valueKey(Map<String, Object> validation) {
         for (Column column : columns(validation)) {
             if (column.followsParameter()) {

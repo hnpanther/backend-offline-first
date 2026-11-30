@@ -334,6 +334,26 @@ public class FieldValidationViewHelper {
         return String.join(System.lineSeparator(), options(validation));
     }
 
+    /**
+     * How a form question reaches the tablet. Only a lookup or an asset field chooses this.
+     * Other types are not a capture decision, and the list shows a dash for them.
+     */
+    public String captureModeLabel(String dataType, Map<String, Object> validation) {
+        if (dataType == null) {
+            return null;
+        }
+        String type = dataType.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean lookup = "lookup".equals(type) || "lookupmulti".equals(type);
+        boolean asset = "asset".equals(type);
+        if (!lookup && !asset) {
+            return null;
+        }
+        if (lookup) {
+            return lookupOnlineOnly(validation) ? "فقط آنلاین" : "آنلاین و آفلاین";
+        }
+        return assetOffline(validation) ? "آنلاین و آفلاین" : "فقط آنلاین";
+    }
+
     public boolean lookupOnlineOnly(Map<String, Object> validation) {
         return validation != null && "ONLINE".equals(String.valueOf(validation.get("capture")));
     }

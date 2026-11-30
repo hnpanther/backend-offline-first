@@ -97,6 +97,21 @@ class LineGroupsTest {
     }
 
     @Test
+    void anImageParameterReadingIsMediaOnTheValueKey() {
+        Map<String, Object> definition = LineGroups.definition("ASSET_PARAMETERS", "pump", 0, 5, List.of(
+                column("note", "شرح", "text", false, false, Map.of())));
+        var rows = List.of(Map.of(
+                "rowId", "row-1",
+                "parameterKey", "photo",
+                "parameterDataType", "image"));
+
+        assertThat(LineGroups.readingMediaKind(definition, rows, "row-1", "parameterValue"))
+                .isEqualTo(AttachmentKind.IMAGE);
+        assertThat(LineGroups.readingMediaKind(definition, rows, "row-1", "note")).isNull();
+        assertThat(LineGroups.readingMediaKind(definition, rows, "missing", "parameterValue")).isNull();
+    }
+
+    @Test
     void blankRowsDoNotCountAndAJsonStringIsAccepted() {
         Map<String, Object> definition = LineGroups.definition("FREE", null, 0, 5, List.of(
                 column("title", "عنوان", "text", false, false, Map.of())));

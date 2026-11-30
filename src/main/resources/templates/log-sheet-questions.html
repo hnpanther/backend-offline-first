@@ -31,12 +31,16 @@
     <div class="alert alert-info d-flex gap-2 align-items-start" role="note">
         <i class="bi bi-info-circle mt-1" aria-hidden="true"></i>
         <div>
-            <div>این پرسش‌ها <strong>یک‌بار برای کل لاگ شیت</strong> پرسیده می‌شوند، نه برای هر دارایی —
+            <div th:unless="${formFieldBehaviour}">این پرسش‌ها <strong>یک‌بار برای کل لاگ شیت</strong> پرسیده می‌شوند، نه برای هر دارایی —
                 مثل «آیا همه لوله‌ها بازدید شد؟». پرسش‌های هر دارایی در «فیلدهای کلاس دارایی» تعریف می‌شوند.</div>
+            <div th:if="${formFieldBehaviour}">فیلدهای این فرم. نوع عددی همان بازهٔ هشدار و خطر پارامتر کلاس را دارد، و «تاریخ و ساعت» هم یکی از نوع‌هاست و بازهٔ زمانی خودش را دارد. فهرست مرجع و تجهیز مشخص می‌کنند فقط آنلاین‌اند یا آنلاین و آفلاین.</div>
             <div class="small text-muted mt-1" th:text="${questionsScopeNote}"></div>
-            <div class="small text-muted mt-1">
+            <div class="small text-muted mt-1" th:unless="${formFieldBehaviour}">
                 پرسش «اجباری» فقط هنگام زدن دکمه‌ی «ذخیره‌ی پرسش‌ها» بررسی می‌شود —
                 نه در «تأیید نهایی» و نه در ارسال از اپ موبایل، تا هیچ‌وقت جلوی تحویل کار را نگیرد.
+            </div>
+            <div class="small text-muted mt-1" th:if="${formFieldBehaviour}">
+                فیلد «اجباری» هنگام ارسال نهایی بررسی می‌شود. پیش‌نویس می‌تواند خالی بماند.
             </div>
         </div>
     </div>
@@ -48,7 +52,9 @@
             <table class="table table-hover mb-0 enterprise-data-table" data-enterprise-table-key="0">
                 <thead class="table-light">
                     <tr><th>شناسه</th><th>ترتیب</th><th>کلید</th><th>برچسب</th><th>نوع</th>
-                        <th class="enterprise-primary-column">واحد</th><th>اعتبارسنجی</th><th>اجباری</th><th>وضعیت</th>
+                        <th class="enterprise-primary-column">واحد</th><th>اعتبارسنجی</th>
+                        <th th:if="${formFieldBehaviour}">دسترسی</th>
+                        <th>اجباری</th><th>وضعیت</th>
                         <th class="text-center enterprise-operation-column">عملیات</th></tr>
                 </thead>
                 <tbody>
@@ -62,6 +68,7 @@
                         <td th:text="${T(com.hnp.backendofflinefirst.domain.FieldDataTypes).label(f.dataType)}"></td>
                         <td class="enterprise-primary-cell" th:text="${f.unit} ?: '—'"></td>
                         <td class="small text-muted"><span th:text="${@fieldValidation.summary(f.validation)} ?: '—'"></span><div th:if="${@fieldValidation.lookupList(f.validation) != null}" class="text-body-secondary">فهرست مرجع: <bdi dir="ltr" th:text="${@fieldValidation.lookupList(f.validation)}"></bdi></div><div th:if="${@fieldValidation.entryLimitText(f.validation) != null}" class="text-body-secondary" title="مقدار بیرون از این حد ثبت نمی‌شود">مجاز: <bdi th:text="${@fieldValidation.entryLimitText(f.validation)}"></bdi></div></td>
+                        <td th:if="${formFieldBehaviour}" class="small" th:text="${@fieldValidation.captureModeLabel(f.dataType, f.validation) ?: '—'}">—</td>
                         <td>
                             <span th:if="${f.required}" class="badge bg-warning-subtle text-warning-emphasis">اجباری</span>
                             <span th:unless="${f.required}" class="text-muted">—</span>

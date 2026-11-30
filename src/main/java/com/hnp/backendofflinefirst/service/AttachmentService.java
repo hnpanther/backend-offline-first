@@ -853,7 +853,7 @@ public class AttachmentService {
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Unknown field key for this form submission: " + fieldKey));
-        AttachmentKind kind = lineKind(field, rowId, columnKey);
+        AttachmentKind kind = lineKind(submission, field, rowId, columnKey);
 
         AppSettingsService.AttachmentLimits limits = appSettingsService.getAttachmentLimits();
         enforceSizeForKind(kind, content.length);
@@ -932,7 +932,8 @@ public class AttachmentService {
         throw new IllegalStateException("Submitted form cannot be edited.");
     }
 
-    private static AttachmentKind lineKind(FieldDefinition field, String lineRowId, String lineColumnKey) {
+    private static AttachmentKind lineKind(FormSubmission submission, FieldDefinition field,
+                                           String lineRowId, String lineColumnKey) {
         if (lineRowId == null && lineColumnKey == null) {
             AttachmentKind kind = AttachmentKind.forFieldDataType(field.getDataType());
             if (kind == null) {
@@ -944,8 +945,16 @@ public class AttachmentService {
             throw new IllegalArgumentException("Line media needs a row and a column.");
         }
         LineGroups.Column column = LineGroups.column(field.getValidation(), lineColumnKey);
-        if (column == null) {
-            throw new IllegalArgumentException("Line group has no such column: " + lineColumnKey);
+        if (column == null || column.followsParameter()) {
+            Object rows = submission.getFormData() == null ? null : submission.getFormData().get(field.getKey());
+            AttachmentKind reading = LineGroups.readingMediaKind(
+                    field.getValidation(), rows, lineRowId, lineColumnKey);
+            if (reading != null) {
+                return reading;
+            }
+            if (column == null) {
+                throw new IllegalArgumentException("Line group has no such column: " + lineColumnKey);
+            }
         }
         AttachmentKind kind = AttachmentKind.forFieldDataType(column.dataType());
         if (kind == null) {
