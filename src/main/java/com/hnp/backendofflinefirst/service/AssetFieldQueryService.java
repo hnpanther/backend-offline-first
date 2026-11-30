@@ -49,9 +49,16 @@ public class AssetFieldQueryService {
     public record AssetHit(long assetId, String code, String label, String tag,
                            Long classId, Long positionId) {}
 
+    /**
+     * What the tablet needs to fill one parameter without the site server.
+     * {@code validation} keeps only the parts a reading uses: options and which of them
+     * are a warning or a danger, and the warning and danger bands. The flat bounds stay
+     * so a directory downloaded before {@code validation} was added still shows a range.
+     */
     public record ParameterBrief(String key, String label, String dataType, String unit,
                                  Double warningMin, Double warningMax,
-                                 Double dangerMin, Double dangerMax) {}
+                                 Double dangerMin, Double dangerMax,
+                                 Map<String, Object> validation) {}
 
     /**
      * One parameter an asset-parameter line may name. {@code validation} is this asset's
@@ -288,13 +295,30 @@ public class AssetFieldQueryService {
                 briefs.add(new ParameterBrief(
                         field.getKey(), field.getLabel(), field.getDataType(), field.getUnit(),
                         warning == null ? null : warning.min(), warning == null ? null : warning.max(),
-                        danger == null ? null : danger.min(), danger == null ? null : danger.max()));
+                        danger == null ? null : danger.min(), danger == null ? null : danger.max(),
+                        fillValidation(field.getValidation())));
             }
             if (!briefs.isEmpty()) {
                 out.put(entry.getKey(), briefs);
             }
         }
         return out;
+    }
+
+    /** Options for a choice, bands for a number. Anything else in the class validation stays on the server. */
+    private static Map<String, Object> fillValidation(Map<String, Object> validation) {
+        if (validation == null || validation.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String key : List.of("options", "warningOptions", "dangerOptions", "allowCustom",
+                "warning", "danger", "conditions", "entryRange", "integerOnly")) {
+            Object value = validation.get(key);
+            if (value != null) {
+                out.put(key, value);
+            }
+        }
+        return out.isEmpty() ? Map.of() : out;
     }
 
     private static boolean matches(AssetEntry asset, String needle) {

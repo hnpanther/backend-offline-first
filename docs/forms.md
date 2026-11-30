@@ -54,8 +54,9 @@ frozen explicit list and a scope walk. An empty unit set returns nothing. An unr
 caller is not unit-scoped. Inactive equipment is excluded. The chip serial is not checked.
 
 `assetIncludeDefinitions` travels only with an offline directory. It adds each class's
-parameters and warning/danger bands once, keyed by that class id, including fields inherited
-from a parent class. The tablet joins the chosen asset to its class. It does not wait for
+parameters once, keyed by that class id, including fields inherited from a parent class.
+A choice keeps its options and which of them are a warning or a danger. A number keeps its
+warning and danger band. The tablet joins the chosen asset to its class. It does not wait for
 the site server: another network still looks online, and a search or a parameter list that
 waited on it would hide the copy already on the device. If the author did not include the
 definitions, the tablet says the parameter list is not on the device.
