@@ -17,7 +17,7 @@ Sections come in two kinds, and the difference matters when you read one:
 
 - **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 step 1 is built** — the panel info mark; steps 2–3 remain.)
 - **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
-- **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18). The
+- **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
   what is unbuilt is the *change*. They are here so that somebody meeting the behaviour in the
   field can tell "known and decided against for now" from "nobody has noticed this yet".
@@ -7848,3 +7848,53 @@ In `FormSubmissionService`, authenticate and check ownership, then check the ope
 2. **Server writes and lookups.** Test web and mobile HTTP with a neighboring unit, VIEW without FILL, changed parent, retry after commit, delete during upload and concurrent review decisions. Inspect catalog, page downloads and history to verify online-only references yield zero offline pages.
 3. **Clients and pilot.** Test Dexie restarts between row creation and photo upload, duplicate queue operations and archives. Exercise browser and APK with public internet blocked, then disconnect and reconnect the site server. Run M-12 and an old client. Compare request counts, HTML/bundle size, local storage, search latency and form open time on pilot data.
 4. **Reporting and rollout.** Reconcile counts and Excel against source documents before and after approval, void and reopen. Enable one unit first. Check queue health, conflicts and rebuild latency before general rollout.
+
+---
+
+# 54. Report cost at 20 log sheets a day and 400 form filings a day — **not a problem for the reports that exist; recorded 2026-11-30**
+
+Asked as a planning rate: 20 log sheets registered a day, and about 20 field forms averaging 20 filings a day each. **Nothing here is built.** The rates are an assumption, not a count taken from the operational database. Assets per sheet were not stated. The published measurement assumes 50.
+
+## The arithmetic
+
+| Source | A day | A year | Ten years |
+|---|---|---|---|
+| Log sheets | 20 | about 7,300 | about 73,000 |
+| Form filings | 20 forms × 20 | about 146,000 | about 1.5 million |
+
+At the published target (10 sheets × 50 assets) a year is 3,650 sheets and 164,250 entries. Twenty sheets a day is twice that sheet rate. The entry rate is twice the published one only when a sheet still carries about 50 assets.
+
+## What the current reports already do
+
+The numbers below are the ones in [reports.md](reports.md#report-performance-at-scale) and [performance.md](performance.md). They were measured; this section does not add a new measurement.
+
+| Report family | At the published year | How it grows at this rate |
+|---|---|---|
+| Anything that reads `log_sheets` (compliance, operator throughput, the dashboard census) | 0.4–0.8 ms, sequential scan, no index on `created_at` | About 7,300 rows a year. The census index stays unnecessary until the scan crosses ~100 ms, which [performance.md](performance.md) puts at about 350,000 rounds. At 20 sheets a day that is about fifty years. |
+| Breach counts and the exception report | 7–12 ms on the partial index `idx_log_sheet_entries_breaches` | The index holds only WARNING and DANGER rows, so it stays small as the entry table grows. |
+| Manual-versus-scanned, and last reading per asset | 64–77 ms, full scans of `log_sheet_entries` | Linear in the entries inside the window: about 0.35 s at five years and 0.7 s at ten years of the *published* load. Revisit when a page crosses about 1 s. If sheets stay near 50 assets, 20 sheets a day reaches that bar in roughly half of that decade. |
+| One asset's parameter history | Indexed by `idx_log_sheet_entries_asset_id`, then the field key is read from that entry's `form_data` in Java | One asset, one date window. The table is paged. The chart (`findSubmittedReadingRowsByAssetIdAsc`) loads `form_data` for every matching row in the window. |
+
+`ManagementReportService` and `AssetParameterReportService` do not read `form_submissions`. Form filings do not slow the eight management reports or today's asset-parameter page.
+
+A form list is already on a btree: `idx_form_submissions_form_status (form_definition_id, status)`, plus reporter, filing unit and subject unit (the unit indexes include `updated_at DESC`), and `ux_form_history_position` for one reporter's history. Opening one form, one unit's queue, or one person's history stays an index range at 146,000 filings a year. There is no index on `submitted_at`, and nothing indexes an asset id or a parameter key inside `form_data` or `field_definitions_snapshot`.
+
+## The query that would become expensive
+
+A report that looks through every filing's `form_data` for «this asset, this parameter» has no index path. One year of all twenty forms is about 146,000 jsonb documents, each stored beside its frozen snapshot. That is the first report shape that gets slow, on the order of a few years of this rate, if it is run without a form filter and a date window. A GIN index over the whole document answers «does this key exist», which is the wrong predicate for a chart that must extract a number and order it by time.
+
+The same bound already applies to the asset chart: an unbounded window loads every matching `form_data`. A required date window keeps that to one asset's own rows.
+
+Photos are a separate cost. The file bytes live on disk ([§12](#12-s3-compatible-object-storage-for-attachments)); they are not what these SQL timings measure.
+
+## Decision
+
+Do not add an index, a rollup or a projection because of this rate. The bars that would change that are the ones already written down:
+
+1. Keep every report on an indexed predicate and a date window. A report query does not load `field_definitions_snapshot`.
+2. Leave `log_sheets.created_at` unindexed until the census crosses about 100 ms (about 350,000 rounds). The index to consider then is `(created_at)` or `(operational_unit_id, created_at)`, depending on whether scoped viewers dominate.
+3. Leave the two full scans of `log_sheet_entries` alone until a page crosses about 1 s. The fix recorded in [reports.md](reports.md#report-performance-at-scale) is a nightly rollup, because those queries read every row in the window.
+4. When a report must take a parameter of one asset from form filings, write a narrow row at the moment the filing becomes eligible: asset, parameter key, numeric value, time, form id, filing id, and the band stamped on that row. Read it with a btree on `(asset, parameter, time)`. `form_data` stays the evidence. That table is the projection already designed in [§53C](#cbm-measurements); this rate alone does not justify building it. Select the forms and require the date window even after the projection exists, and use one series for the table, the chart and the Excel file.
+5. Partitioning, and a second application instance ([§19](#19-running-more-than-one-instance--kubernetes-or-any-n-node-deployment)), are a different problem. This volume does not raise them.
+
+**What would make it urgent:** a report page over its normal date window above about a second, or a requirement to chart one asset's parameter across filings with no form selection and no date bound.

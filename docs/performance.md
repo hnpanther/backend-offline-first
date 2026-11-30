@@ -872,6 +872,7 @@ lists approaching the 10,000-row cap. Then either:
 | Subject | Where |
 |---|---|
 | Per-tick cost of `/api/log-sheets/inbox`, and the three options for reducing it | [roadmap.md §3](roadmap.md) |
+| Whether 20 log sheets a day and 400 form filings a day make the reports slow, and what would justify an index or a projection | [roadmap.md §54](roadmap.md) |
 | Why the status-request queue's scope is resolved in SQL rather than materialised | §4d above, and [security.md F7](security.md) |
 | Why API authorities are resolved per request and not cached | [README — Mobile API sessions](../README.md#mobile-api-sessions-stateful-jwt) |
 | Audit write volume and the retention purge | [jobs.md](jobs.md) |
