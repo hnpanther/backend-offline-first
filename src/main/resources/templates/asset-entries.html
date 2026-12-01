@@ -68,7 +68,12 @@
                         </th:block>
                         <td class="enterprise-technical-cell" dir="auto"><code th:text="${ae.id}"></code></td>
                         <td class="enterprise-technical-cell" dir="auto"><code th:text="${ae.assetCode}"></code></td>
-                        <td th:text="${ae.assetName}"></td>
+                        <td>
+                            <span th:text="${ae.assetName}"></span>
+                            <span th:if="${ae.criticality != null}"
+                                  class="badge bg-secondary-subtle text-secondary-emphasis status-badge ms-1"
+                                  th:text="${T(com.hnp.backendofflinefirst.domain.AssetCriticality).labelOf(ae.criticality)}"></span>
+                        </td>
                         <td th:text="${ae.assetNameFa} ?: '—'" class="text-muted enterprise-primary-cell"></td>
                         <td class="enterprise-technical-cell" dir="auto"><code th:text="${ae.nfcTagId} ?: '—'"></code></td>
                         <td class="enterprise-technical-cell" dir="auto"><code th:text="${ae.nfcSerial} ?: '—'" class="text-muted"></code></td>
@@ -183,6 +188,15 @@
                                 </select>
                                 <div class="form-text">دارایی غیرفعال در پیش‌نمایش تمپلیت و تولید لاگ‌شیت نمی‌آید.</div>
                             </div>
+                            <div class="col-md-6"><label class="form-label">اهمیت تجهیز</label>
+                                <select name="criticality" class="form-select">
+                                    <option value="">تعیین نشده</option>
+                                    <option value="CRITICAL">حیاتی</option>
+                                    <option value="IMPORTANT">مهم</option>
+                                    <option value="NORMAL">عادی</option>
+                                </select>
+                                <div class="form-text">برای اولویت دیدن آلارم‌ها. روی باند و خود آلارم اثری ندارد.</div>
+                            </div>
                             <div class="col-md-6"><label class="form-label">وضعیت عملیاتی اولیه</label>
                                 <input type="text" name="status" class="form-control" maxlength="30"
                                        placeholder="مثال: در سرویس">
@@ -257,6 +271,15 @@
                                     <option value="false" th:selected="${!editEntity.active}">غیرفعال</option>
                                 </select>
                                 <div class="form-text">دارایی غیرفعال در پیش‌نمایش تمپلیت و تولید لاگ‌شیت نمی‌آید.</div>
+                            </div>
+                            <div class="col-md-6"><label class="form-label">اهمیت تجهیز</label>
+                                <select name="criticality" class="form-select">
+                                    <option value="" th:selected="${editEntity.criticality == null}">تعیین نشده</option>
+                                    <option value="CRITICAL" th:selected="${editEntity.criticality == 'CRITICAL'}">حیاتی</option>
+                                    <option value="IMPORTANT" th:selected="${editEntity.criticality == 'IMPORTANT'}">مهم</option>
+                                    <option value="NORMAL" th:selected="${editEntity.criticality == 'NORMAL'}">عادی</option>
+                                </select>
+                                <div class="form-text">برای اولویت دیدن آلارم‌ها. روی باند و خود آلارم اثری ندارد.</div>
                             </div>
                             <div class="col-md-6"><label class="form-label">وضعیت عملیاتی</label>
                                 <!-- Read-only on purpose: this column only ever moves through an

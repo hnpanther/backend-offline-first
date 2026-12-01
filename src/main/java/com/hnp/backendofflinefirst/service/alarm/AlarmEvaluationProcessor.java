@@ -108,7 +108,11 @@ public class AlarmEvaluationProcessor {
                 if (request == null) {
                     return; // its round was deleted, and the row with it
                 }
-                evaluationService.evaluateSheet(request.getLogSheetId(), request.getReason());
+                if (request.getFormSubmissionId() != null) {
+                    evaluationService.evaluateForm(request.getFormSubmissionId(), request.getReason());
+                } else if (request.getLogSheetId() != null) {
+                    evaluationService.evaluateSheet(request.getLogSheetId(), request.getReason());
+                }
                 requestRepository.delete(request);
             });
             return true;
@@ -116,6 +120,12 @@ public class AlarmEvaluationProcessor {
             recordFailure(requestId, e);
             return false;
         }
+    }
+
+    private static String subject(AlarmEvaluationRequest request) {
+        return request.getFormSubmissionId() != null
+                ? "form " + request.getFormSubmissionId()
+                : "log sheet " + request.getLogSheetId();
     }
 
     private void recordFailure(Long requestId, RuntimeException failure) {
@@ -130,11 +140,11 @@ public class AlarmEvaluationProcessor {
                         request.setLastError(message.length() <= 1000 ? message : message.substring(0, 1000));
                         requestRepository.save(request);
                         if (attempts >= 5) {
-                            log.error("Alarm evaluation of log sheet {} has failed {} times: {}",
-                                    request.getLogSheetId(), attempts, message);
+                            log.error("Alarm evaluation of {} has failed {} times: {}",
+                                    subject(request), attempts, message);
                         } else {
-                            log.warn("Alarm evaluation of log sheet {} failed (attempt {}), will retry: {}",
-                                    request.getLogSheetId(), attempts, message);
+                            log.warn("Alarm evaluation of {} failed (attempt {}), will retry: {}",
+                                    subject(request), attempts, message);
                         }
                     }));
         } catch (RuntimeException e) {

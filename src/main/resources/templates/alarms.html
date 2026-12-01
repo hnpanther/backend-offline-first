@@ -103,6 +103,9 @@
                         <td class="enterprise-primary-cell">
                             <code th:if="${assetById[a.assetId] != null}" th:text="${assetById[a.assetId].assetCode}"></code>
                             <span th:text="${a.assetName} ?: ('#' + ${a.assetId})"></span>
+                            <span th:if="${assetById[a.assetId] != null and assetById[a.assetId].criticality != null}"
+                                  class="badge bg-secondary-subtle text-secondary-emphasis status-badge"
+                                  th:text="${T(com.hnp.backendofflinefirst.domain.AssetCriticality).labelOf(assetById[a.assetId].criticality)}"></span>
                         </td>
                         <td>
                             <span th:text="${a.fieldLabel} ?: ${a.fieldKey}"></span>

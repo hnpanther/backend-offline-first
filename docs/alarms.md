@@ -83,13 +83,14 @@ and is ISA-18.2's off-delay.
 | A round is completed on the tablet | `LogSheetService.submitBatch` | the reading is claimed to be true |
 | A round is completed on the web | `LogSheetService.completeFromWeb` | same |
 | A round is voided | `LogSheetAssignmentService.voidSubmitted` | its readings were invalidated |
-| A voided round is restored | `LogSheetAssignmentService.restoreVoided` | they are valid again |
+| A round is restored | `LogSheetAssignmentService.restoreVoided` | they are valid again |
+| A form is submitted, or a voided filing is restored | `FormParameterReadingService` | an asset-parameter line is an accepted sample |
+| A form is voided or reopened to draft | `FormParameterReadingService` | that sample leaves the history |
 
-**Not** on progress saves (a draft — it would alarm on typing errors), **not** on approval (no
-reading changes; and it is days late), **not** on reopen (the round's readings drop out of the
+**Not** on a form draft, **not** on progress saves (a draft — it would alarm on typing errors), **not** on approval of a round and **not** on approval or unapproval of a filing that stays submitted (the sample does not change). A round is **not** evaluated on reopen (the round's readings drop out of the
 history while it is being corrected, and evaluating then would withdraw an alarm and re-raise it
 a minute later, sending its webhook twice). A corrected round is re-judged when it is completed
-again.
+again. A reopened form is re-judged at once, because leaving the old sample in the run would keep an alarm the plant has taken back; submitting it again raises from the new sample.
 
 ### Never inside the round's transaction
 
@@ -105,12 +106,25 @@ anything the immediate pass missed: a lost nudge, a stopped process, a failed ev
 
 ## 4. How a condition is judged
 
-The history is one asset's readings of one parameter on **finished** rounds — `SUBMITTED` and
-`APPROVED`. Voided rounds were invalidated, expired and cancelled ones recorded nothing, and a
-round still being walked has not claimed its readings are true.
+The history is one asset's readings of one parameter, newest first. A reading is a **finished**
+round — `SUBMITTED` and `APPROVED` — or an **active** row in `form_parameter_readings`. That row
+is written when an asset-parameter line is submitted or restored, and marked inactive when the
+filing is voided or reopened. A draft is not a sample. A free line group, a header asset with no
+parameter value, and a number that is not a class parameter write no row. Voided rounds were
+invalidated, expired and cancelled ones recorded nothing, and a round still being walked has not
+claimed its readings are true.
 
-It is ordered by the round's `completed_at` — **device time** — never by arrival. A round walked
-offline on Thursday and delivered after Friday's sits in Thursday's place.
+It is ordered by device time — the round's `completed_at`, or the filing's `device_time_at` —
+never by arrival. A round walked offline on Thursday and delivered after Friday's sits in
+Thursday's place. The same queue and the same one-live-alarm identity cover both. When the newest
+reading is a filing, the alarm stores `form_submission_id` and the detail page links to that form.
+A later round of the same asset and parameter updates that same alarm; it does not open a second one.
+
+A number field may also carry `validation.rateOfChange.maxDelta`, the largest absolute change from
+the previous accepted sample of that asset and parameter. A blank limit does nothing. No previous
+sample does nothing. A jump beyond the limit is stored as `DANGER` on that parameter, so the rule
+already in force sees it. The limit is not a new alarm type. The startup backfill does not apply
+it: that would judge an old row against today's previous sample.
 
 Each reading is one of three things:
 
@@ -482,6 +496,9 @@ frameworks verify it in a few lines.
 | `operationalUnits[].relation` | `RESPONSIBLE` — the unit whose round raised it (its supervisors see it in the panel). `PARENT_OF_RESPONSIBLE` — each ancestor (they see it too). `ALSO_COVERS_ASSET` — any other unit whose rounds have covered this asset (they do not see it, but read the same machine). An asset belongs to no unit in this system; responsibility runs through the log sheet ([hierarchy.md](hierarchy.md) §5) |
 | `supervisors` | the unit's **own**, **active** supervisors. `phoneNumber` only when the receiver's «شماره تلفن سرپرستان» is on — two receivers can get two bodies for one event. There is no email column on a user; a receiver that emails maps `personnelCode` itself |
 | `panelPath` | relative — this server does not know the address it is reached by |
+| `formSubmission` | present only when the newest reading is a filing: `id` and `panelPath` (`/form-submissions/{id}`). A round-only payload omits the key, so an older receiver that ignores unknown keys is unchanged |
+| `readings[].formSubmissionId` | present only on a reading that came from a form line. `logSheetId` is null on that reading |
+| `asset.criticality` | present only when the asset has been classified: `CRITICAL`, `IMPORTANT` or `NORMAL`. It is a label, not a severity |
 | internal user ids | never present; `personnelCode` is the join key |
 
 **The body is built when the event happens and stored verbatim.** A retry an hour later sends the

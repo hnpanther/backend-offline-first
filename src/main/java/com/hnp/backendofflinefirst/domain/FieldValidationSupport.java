@@ -23,6 +23,12 @@ public final class FieldValidationSupport {
 
     public static final String KEY_WARNING = "warning";
     public static final String KEY_DANGER = "danger";
+    /**
+     * Optional rate limit on a {@code number} field: {@code {"maxDelta": n}}, the largest absolute
+     * change from the previous accepted sample of the same asset and parameter. Absent means the
+     * bands alone decide. It is not a threshold key, so a per-asset band override keeps it.
+     */
+    public static final String KEY_RATE_OF_CHANGE = "rateOfChange";
     public static final String KEY_OPTIONS = "options";
     /**
      * Which of a select field's options are a warning when chosen.
@@ -697,7 +703,7 @@ public final class FieldValidationSupport {
     public record FieldBehaviour(boolean allowCustom, SignatureScope signatureScope, EntryLimit entryLimit,
                                  String lookupList, boolean lookupAcceptsUnlistedCode,
                                  boolean lookupFilterByParent, String lookupParentList,
-                                 DateTimeBounds dateTimeBounds) {
+                                 DateTimeBounds dateTimeBounds, Double rateMaxDelta) {
 
         /** What every field had before these settings existed. */
         public static final FieldBehaviour DEFAULT =
@@ -710,6 +716,9 @@ public final class FieldValidationSupport {
             lookupParentList = lookupFilterByParent && lookupParentList != null && !lookupParentList.isBlank()
                     ? lookupParentList.trim() : null;
             dateTimeBounds = dateTimeBounds == null ? DateTimeBounds.NONE : dateTimeBounds;
+            if (rateMaxDelta != null && (!Double.isFinite(rateMaxDelta) || rateMaxDelta <= 0)) {
+                throw new IllegalArgumentException("Rate of change limit must be greater than zero.");
+            }
         }
 
         /** Every setting but the lookup list — for a caller with no lookup field to describe. */
@@ -720,14 +729,14 @@ public final class FieldValidationSupport {
         /** A lookup field that offers only its list's items — the default for one. */
         public FieldBehaviour(boolean allowCustom, SignatureScope signatureScope, EntryLimit entryLimit,
                               String lookupList) {
-            this(allowCustom, signatureScope, entryLimit, lookupList, false, false, null, DateTimeBounds.NONE);
+            this(allowCustom, signatureScope, entryLimit, lookupList, false, false, null, DateTimeBounds.NONE, null);
         }
 
         /** The five settings a field had before parent-filtering and datetime windows. */
         public FieldBehaviour(boolean allowCustom, SignatureScope signatureScope, EntryLimit entryLimit,
                               String lookupList, boolean lookupAcceptsUnlistedCode) {
             this(allowCustom, signatureScope, entryLimit, lookupList, lookupAcceptsUnlistedCode,
-                    false, null, DateTimeBounds.NONE);
+                    false, null, DateTimeBounds.NONE, null);
         }
 
         /**
@@ -753,9 +762,23 @@ public final class FieldValidationSupport {
                                               String signatureScope, EntryLimit entryLimit,
                                               String lookupList,
                                               String acceptsCodeMarker, Boolean acceptsCodeChecked) {
+            return fromForm(allowCustomMarker, allowCustomChecked, signatureScope, entryLimit,
+                    lookupList, acceptsCodeMarker, acceptsCodeChecked, null);
+        }
+
+        /**
+         * As {@link #fromForm(String, Boolean, String, EntryLimit, String, String, Boolean)}, and
+         * the rate limit the number box posted. Editors that show the box must use this overload:
+         * the shorter one writes no limit and would erase a stored one on the next save.
+         */
+        public static FieldBehaviour fromForm(String allowCustomMarker, Boolean allowCustomChecked,
+                                              String signatureScope, EntryLimit entryLimit,
+                                              String lookupList,
+                                              String acceptsCodeMarker, Boolean acceptsCodeChecked,
+                                              Double rateMaxDelta) {
             return fromEditor(null, allowCustomMarker, allowCustomChecked, signatureScope, entryLimit,
                     lookupList, acceptsCodeMarker, acceptsCodeChecked, null, null, null,
-                    null, null, null, null);
+                    null, null, null, null, rateMaxDelta);
         }
 
         /**
@@ -774,7 +797,8 @@ public final class FieldValidationSupport {
                                                 String filterMarker, Boolean filterChecked,
                                                 String parentListCode,
                                                 String dateTimeMin, String dateTimeMax,
-                                                Integer minutesBefore, Integer minutesAfter) {
+                                                Integer minutesBefore, Integer minutesAfter,
+                                                Double rateMaxDelta) {
             boolean filter = lookupFilterByParentFromForm(filterMarker, filterChecked);
             DateTimeBounds bounds = "datetime".equals(dataType)
                     ? DateTimeBounds.fromForm(dateTimeMin, dateTimeMax, minutesBefore, minutesAfter)
@@ -782,7 +806,8 @@ public final class FieldValidationSupport {
             return new FieldBehaviour(allowCustomFromForm(allowCustomMarker, allowCustomChecked),
                     SignatureScope.parse(signatureScope), entryLimit, lookupList,
                     lookupAcceptsUnlistedCodeFromForm(acceptsCodeMarker, acceptsCodeChecked),
-                    filter, filter ? parentListCode : null, bounds);
+                    filter, filter ? parentListCode : null, bounds,
+                    "number".equals(dataType) || dataType == null ? rateMaxDelta : null);
         }
     }
 
@@ -947,10 +972,65 @@ public final class FieldValidationSupport {
             putRange(validation, KEY_WARNING, warningMin, warningMax);
             putRange(validation, KEY_DANGER, dangerMin, dangerMax);
             putEntryLimit(validation, b.entryLimit());
+            putRate(validation, b.rateMaxDelta());
         }
         putScan(validation, dataType, scanSources, scanManual);
         putGate(validation, dataType, gate);
         return validation.isEmpty() ? null : validation;
+    }
+
+    private static void putRate(Map<String, Object> validation, Double maxDelta) {
+        if (maxDelta == null) {
+            return;
+        }
+        validation.put(KEY_RATE_OF_CHANGE, Map.of("maxDelta", maxDelta));
+    }
+
+    /** The stored rate limit, or null when the field has none or the stored value is unusable. */
+    public static Double rateMaxDelta(Map<String, Object> validation) {
+        if (validation == null) {
+            return null;
+        }
+        Object raw = validation.get(KEY_RATE_OF_CHANGE);
+        if (!(raw instanceof Map<?, ?> map)) {
+            return null;
+        }
+        Object delta = map.get("maxDelta");
+        if (!(delta instanceof Number number)) {
+            return null;
+        }
+        double value = number.doubleValue();
+        return Double.isFinite(value) && value > 0 ? value : null;
+    }
+
+    /**
+     * Whether {@code current} differs from {@code previous} by more than the field's rate limit.
+     * No limit, no previous sample, or a value that is not a finite number: false.
+     */
+    public static boolean exceedsRate(Map<String, Object> validation, Object current, Object previous) {
+        Double limit = rateMaxDelta(validation);
+        Double now = finiteNumber(current);
+        Double prior = finiteNumber(previous);
+        if (limit == null || now == null || prior == null) {
+            return false;
+        }
+        return Math.abs(now - prior) > limit;
+    }
+
+    private static Double finiteNumber(Object value) {
+        if (value instanceof Number number) {
+            double parsed = number.doubleValue();
+            return Double.isFinite(parsed) ? parsed : null;
+        }
+        if (value instanceof String text && !text.isBlank()) {
+            try {
+                double parsed = Double.parseDouble(text.trim());
+                return Double.isFinite(parsed) ? parsed : null;
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        return null;
     }
 
     /**

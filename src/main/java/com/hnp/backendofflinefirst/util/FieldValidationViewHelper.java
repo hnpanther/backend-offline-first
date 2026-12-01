@@ -39,6 +39,10 @@ public class FieldValidationViewHelper {
         return FieldValidationSupport.rangeMax(validation, FieldValidationSupport.KEY_WARNING);
     }
 
+    public Double rateMaxDelta(Map<String, Object> validation) {
+        return FieldValidationSupport.rateMaxDelta(validation);
+    }
+
     public Double dangerMin(Map<String, Object> validation) {
         return FieldValidationSupport.rangeMin(validation, FieldValidationSupport.KEY_DANGER);
     }

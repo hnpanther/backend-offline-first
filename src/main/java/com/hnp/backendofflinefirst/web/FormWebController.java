@@ -275,6 +275,7 @@ public class FormWebController {
                            @RequestParam(required = false) Double warningMax,
                            @RequestParam(required = false) Double dangerMin,
                            @RequestParam(required = false) Double dangerMax,
+                           @RequestParam(required = false) Double rateMaxDelta,
                            @RequestParam(required = false) String warningOptions,
                            @RequestParam(required = false) String dangerOptions,
                            @RequestParam(name = "scanSources", required = false) List<String> scanSources,
@@ -317,7 +318,7 @@ public class FormWebController {
                     scanManualMarker, allowCustomChecked, allowCustomMarker, signatureScope, entryMin, entryMax,
                     integerOnlyChecked, integerOnlyMarker, lookupList, lookupAcceptsCodeChecked,
                     lookupAcceptsCodeMarker, lookupFilterChecked, lookupFilterMarker, dateTimeMin, dateTimeMax,
-                    dateTimeMinutesBefore, dateTimeMinutesAfter, lookupCapture, assetCapture, assetCoverage,
+                    dateTimeMinutesBefore, dateTimeMinutesAfter, rateMaxDelta, lookupCapture, assetCapture, assetCoverage,
                     includeDefinitionsChecked, includeDefinitionsMarker, lineKind, lineAssetFieldKey,
                     lineMinRows, lineMaxRows, lineColumnsJson);
             formFieldService.create(id, form.getKey(), form.getLabel(), form.getDataType(),
@@ -340,6 +341,7 @@ public class FormWebController {
                               @RequestParam(required = false) Double warningMax,
                               @RequestParam(required = false) Double dangerMin,
                               @RequestParam(required = false) Double dangerMax,
+                           @RequestParam(required = false) Double rateMaxDelta,
                               @RequestParam(required = false) String warningOptions,
                               @RequestParam(required = false) String dangerOptions,
                               @RequestParam(name = "scanSources", required = false) List<String> scanSources,
@@ -382,7 +384,7 @@ public class FormWebController {
                     scanManualMarker, allowCustomChecked, allowCustomMarker, signatureScope, entryMin, entryMax,
                     integerOnlyChecked, integerOnlyMarker, lookupList, lookupAcceptsCodeChecked,
                     lookupAcceptsCodeMarker, lookupFilterChecked, lookupFilterMarker, dateTimeMin, dateTimeMax,
-                    dateTimeMinutesBefore, dateTimeMinutesAfter, lookupCapture, assetCapture, assetCoverage,
+                    dateTimeMinutesBefore, dateTimeMinutesAfter, rateMaxDelta, lookupCapture, assetCapture, assetCoverage,
                     includeDefinitionsChecked, includeDefinitionsMarker, lineKind, lineAssetFieldKey,
                     lineMinRows, lineMaxRows, lineColumnsJson);
             formFieldService.update(id, fieldId, form.getKey(), form.getLabel(), form.getDataType(),
@@ -428,6 +430,7 @@ public class FormWebController {
                                                 Boolean lookupFilterChecked, String lookupFilterMarker,
                                                 String dateTimeMin, String dateTimeMax,
                                                 Integer dateTimeMinutesBefore, Integer dateTimeMinutesAfter,
+                                                Double rateMaxDelta,
                                                 String lookupCapture, String assetCapture, String assetCoverage,
                                                 Boolean includeDefinitionsChecked, String includeDefinitionsMarker,
                                                 String lineKind, String lineAssetFieldKey, Integer lineMinRows,
@@ -445,7 +448,7 @@ public class FormWebController {
                         entryMin, entryMax, integerOnlyMarker, integerOnlyChecked, lookupList,
                         lookupAcceptsCodeMarker, lookupAcceptsCodeChecked,
                         lookupFilterMarker, lookupFilterChecked,
-                        dateTimeMin, dateTimeMax, dateTimeMinutesBefore, dateTimeMinutesAfter));
+                        dateTimeMin, dateTimeMax, dateTimeMinutesBefore, dateTimeMinutesAfter, rateMaxDelta));
         FieldCaptureSupport.apply(validation, form.getDataType(), lookupCapture, assetCapture,
                 assetCoverage, includeDefinitionsMarker, includeDefinitionsChecked);
         return validation;

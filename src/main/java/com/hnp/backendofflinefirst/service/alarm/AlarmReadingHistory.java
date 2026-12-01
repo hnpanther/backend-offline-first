@@ -4,8 +4,10 @@ import com.hnp.backendofflinefirst.domain.AlarmCondition.Reading;
 import com.hnp.backendofflinefirst.domain.EntrySeverityEvaluator;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
+import com.hnp.backendofflinefirst.entity.FormParameterReading;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
+import com.hnp.backendofflinefirst.repository.FormParameterReadingRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
 import com.hnp.backendofflinefirst.service.LogSheetFieldDefinitionsService;
@@ -51,6 +53,7 @@ public class AlarmReadingHistory {
     private static final int MAX_VALUE_TEXT = 1000;
 
     private final LogSheetEntryRepository entryRepository;
+    private final FormParameterReadingRepository formReadings;
     private final LogSheetRepository logSheetRepository;
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
 
@@ -72,7 +75,34 @@ public class AlarmReadingHistory {
             out.add(new Reading(entry.getLogSheetId(), entry.getId(), completedAt, unitId,
                     severity, isAnswered(raw) ? valueText(raw) : null));
         }
-        return out;
+        List<Reading> merged = new ArrayList<>(out);
+        for (FormParameterReading sample : formReadings.findActiveReadings(
+                assetId, key, afterExclusive, PageRequest.of(0, limit))) {
+            FieldValidationSeverity severity = severityOf(sample.getSeverity());
+            merged.add(new Reading(null, sample.getId(), sample.getReadAt(), sample.getOperationalUnitId(),
+                    severity, sample.getValueText(), sample.getFormSubmissionId()));
+        }
+        merged.sort((left, right) -> {
+            int byTime = Long.compare(right.readAt(), left.readAt());
+            if (byTime != 0) {
+                return byTime;
+            }
+            long leftId = left.formSubmissionId() != null ? left.formSubmissionId() : left.logSheetId() == null ? 0 : left.logSheetId();
+            long rightId = right.formSubmissionId() != null ? right.formSubmissionId() : right.logSheetId() == null ? 0 : right.logSheetId();
+            return Long.compare(rightId, leftId);
+        });
+        return merged.size() <= limit ? merged : new ArrayList<>(merged.subList(0, limit));
+    }
+
+    private static FieldValidationSeverity severityOf(String stored) {
+        if (stored == null || stored.isBlank()) {
+            return FieldValidationSeverity.OK;
+        }
+        try {
+            return FieldValidationSeverity.valueOf(stored);
+        } catch (IllegalArgumentException ex) {
+            return FieldValidationSeverity.OK;
+        }
     }
 
     FieldValidationSeverity severityOf(LogSheetEntry entry, String key, Map<Long, LogSheet> sheets) {

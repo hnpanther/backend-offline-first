@@ -56,6 +56,14 @@ public class AssetEntry {
      */
     @Column(name = "status")
     private String status;
+
+    /**
+     * CRITICAL, IMPORTANT or NORMAL. A label for the alarm list. Blank means unclassified.
+     * It does not change a band and it does not raise an alarm.
+     */
+    @Column(name = "criticality", length = 20)
+    private String criticality;
+
     @Column(name = "created_at")
     private Long createdAt;
     @Column(name = "updated_at")

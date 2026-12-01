@@ -85,7 +85,29 @@ public class AlarmQueue {
         request.setNextAttemptAt(now);
         request.setCreatedAt(now);
         requestRepository.save(request);
+        nudgeAfterCommit();
+    }
 
+    /**
+     * Records that this filing's parameter samples need re-judging. Same queue, same worker,
+     * and the same one-live-alarm identity as a round.
+     */
+    public void requestForm(Long formSubmissionId, String reason) {
+        if (formSubmissionId == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        AlarmEvaluationRequest request = new AlarmEvaluationRequest();
+        request.setFormSubmissionId(formSubmissionId);
+        request.setReason(reason);
+        request.setAttempts(0);
+        request.setNextAttemptAt(now);
+        request.setCreatedAt(now);
+        requestRepository.save(request);
+        nudgeAfterCommit();
+    }
+
+    private void nudgeAfterCommit() {
         if (settings.isEvaluateAfterCommit()
                 && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

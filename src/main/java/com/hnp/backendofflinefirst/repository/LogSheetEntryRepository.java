@@ -367,4 +367,29 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
                                                          @Param("statuses") java.util.Collection<LogSheetStatus> statuses,
                                                          @Param("from") Long from,
                                                          @Param("to") Long to);
+
+    /**
+     * The newest finished numeric answer of this asset and parameter strictly before {@code before}.
+     * {@code excludeEntryId} of {@code -1} excludes nothing. One indexed lookup, not a scan of the plant.
+     */
+    @Query(value = """
+            SELECT e.form_data ->> CAST(:key AS text) AS value_text,
+                   s.completed_at AS read_at
+              FROM log_sheet_entries e
+              JOIN log_sheets s ON s.id = e.log_sheet_id
+             WHERE e.asset_id = :assetId
+               AND s.status IN ('SUBMITTED', 'APPROVED')
+               AND s.completed_at IS NOT NULL
+               AND s.completed_at < :before
+               AND e.id <> :excludeEntryId
+               AND e.form_data IS NOT NULL
+               AND jsonb_exists(e.form_data, CAST(:key AS text))
+               AND btrim(e.form_data ->> CAST(:key AS text)) <> ''
+             ORDER BY s.completed_at DESC, s.id DESC
+             LIMIT 1
+            """, nativeQuery = true)
+    List<Object[]> findPreviousAcceptedNumber(@Param("assetId") Long assetId,
+                                              @Param("key") String key,
+                                              @Param("before") long before,
+                                              @Param("excludeEntryId") long excludeEntryId);
 }

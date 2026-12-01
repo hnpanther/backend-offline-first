@@ -36,7 +36,13 @@ public final class AlarmCondition {
      * @param value    the stored value, as text, for display and the webhook
      */
     public record Reading(Long logSheetId, Long entryId, long readAt, Long unitId,
-                          FieldValidationSeverity severity, String value) {
+                          FieldValidationSeverity severity, String value, Long formSubmissionId) {
+
+        /** A round reading. A form-line sample uses the seven-argument constructor. */
+        public Reading(Long logSheetId, Long entryId, long readAt, Long unitId,
+                       FieldValidationSeverity severity, String value) {
+            this(logSheetId, entryId, readAt, unitId, severity, value, null);
+        }
 
         public boolean isRead() {
             return severity != null;

@@ -177,6 +177,12 @@ public class AlarmWebhookOutbox {
         body.put("field", fieldPart(alarm));
         body.put("asset", assetPart(alarm));
         body.put("logSheet", logSheetPart(alarm.getLogSheetId()));
+        if (alarm.getFormSubmissionId() != null) {
+            Map<String, Object> form = new LinkedHashMap<>();
+            form.put("id", alarm.getFormSubmissionId());
+            form.put("panelPath", "/form-submissions/" + alarm.getFormSubmissionId());
+            body.put("formSubmission", form);
+        }
         body.put("readings", evidencePart(evidence));
         body.put("operationalUnits", unitsPart(alarm, withContact));
         return body;
@@ -231,6 +237,9 @@ public class AlarmWebhookOutbox {
                 : asset == null ? null : asset.getAssetName());
         part.put("className", assetClass == null ? null : assetClass.getName());
         part.put("nfcTagId", asset == null ? null : asset.getNfcTagId());
+        if (asset != null && asset.getCriticality() != null) {
+            part.put("criticality", asset.getCriticality());
+        }
         return part;
     }
 
@@ -262,6 +271,9 @@ public class AlarmWebhookOutbox {
         for (Reading reading : evidence.subList(0, Math.min(evidence.size(), MAX_EVIDENCE))) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("logSheetId", reading.logSheetId());
+            if (reading.formSubmissionId() != null) {
+                row.put("formSubmissionId", reading.formSubmissionId());
+            }
             row.put("readAt", iso(reading.readAt()));
             row.put("value", reading.value());
             row.put("severity", reading.severity() == null ? null : reading.severity().name());

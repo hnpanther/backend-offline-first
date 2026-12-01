@@ -13,9 +13,9 @@ Sections come in two kinds, and the difference matters when you read one:
 
 **CBM status.** [Template parameter selection (53A)](#cbm-selection) shipped in V38. Planned work includes
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
-[time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), and [technical delivery details](#cbm-technical).
+[time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §56) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 step 1 is built** — the panel info mark; steps 2–3 remain.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 step 1 is built** — the panel info mark; steps 2–3 remain. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm.)
 - **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -7931,11 +7931,11 @@ An operator is adding the same two numbers by hand on every filing, and the mist
 
 <a id="form-alarms"></a>
 
-# 56. Alarms on ad-hoc forms — **not built**
+# 56. Alarms on ad-hoc forms — **built (V40)**
 
-Asked as: can the alarm queue cover a form as well as a log sheet, and how do standard alarm systems treat that.
+A submitted or approved asset-parameter line is a sample of the existing alarm. The behaviour is in [alarms.md](alarms.md) §3–§4 and [forms.md](forms.md). A draft, a void and a reopen are not samples. Approve and unapprove leave the sample, because the filing stays accepted. A free group and a header with no parameter value write no row. The colour on the form stays the band.
 
-**Nothing here is built.** Evaluation today reads log-sheet entries. A form filing, including an asset-parameter line, does not raise, keep or clear an alarm. The warning and danger colour on the form is the reading's own band. It is not an alarm.
+The notes below are the design that was built. One correction against the first draft of this section: unapprove does **not** remove the sample. Void and reopen do.
 
 ## What the standard already says, and what this system already does
 
@@ -7954,3 +7954,103 @@ The row that a chart or an alarm would read is the projection already designed i
 ## What would make it urgent
 
 A supervisor has to open each defect filing to learn that a parameter already covered by an alarm rule went out of band. Until a form line is a sample of that same rule, the colour on the filing is the only signal, and it asks nobody to respond.
+
+---
+
+<a id="cbm-requirements"></a>
+
+# 57. The CBM requirements document, mapped onto this system — **criticality, rate of change and form-line alarms built (V40); the rest recorded 2026-12-01**
+
+Reviewed from the requirements document *Condition-Based Maintenance (CBM) System — Functional Requirements for Data Collection and Equipment Condition Reporting*. Criticality, the rate-of-change limit and form-line alarms are built (V40) and described in [alarms.md](alarms.md), [forms.md](forms.md) and [schema.md](schema.md). The rest of this section is not implemented. It records which clauses are already this product, which are this product's job and still unbuilt, and which belong to a CMMS or to an analytics product.
+
+The document's own scope is equipment condition: the register, what is monitored and how often, a failure-mode reference, collection, instruments, validation, limits, assessment, alerts, diagnosis support, reports, and a handoff of that information to a maintenance system. It excludes work-order lifecycle, maintenance scheduling, spare parts, workforce, procurement and cost. Those stay excluded here too.
+
+This product is the offline round and the ad-hoc form, with bands, an ISA-18.2 alarm on log-sheet readings, the management reports, a read API for finished sheets, and an alarm webhook. That is the collection and alerting half of the document. It is not an equipment-health product and it is not a CMMS.
+
+Three words for size, used the same way in every row below:
+
+| Size | What it means here |
+|---|---|
+| Small | One column, or one screen, on data a page already loads. No new table and no new job. |
+| Medium | One migration, one service path, tests, and the matching reference. It stays inside a module that already exists. |
+| Large | A new module: its own tables, permission, panel, and a write or read path. |
+
+Performance is judged against the measurements already written in [performance.md](performance.md) and [§54](#54-report-cost-at-20-log-sheets-a-day-and-400-form-filings-a-day--not-a-problem-for-the-reports-that-exist-recorded-2026-11-30), at the planning rate of 20 log sheets a day and about 400 form filings a day. A row below does not add a new measurement.
+
+## What already runs, and should not be rebuilt
+
+| Document | What this system already does |
+|---|---|
+| §2 Register, the hierarchy half | Location, plant system, main function, sub-function, asset. Class, tag, name, operational status, one active asset per position. [hierarchy.md](hierarchy.md), [§37](#37-position-and-equipment--what-is-installed-where-and-what-a-swap-must-carry). |
+| §3 Strategy, the route half | A template is the monitoring plan: parameters, units, bands, schedule, assignment, and either a scope walk or a frozen asset list. [log-sheets.md](log-sheets.md), [§53A](#cbm-selection). |
+| §5.1 Manual collection | Numbers, choices, notes, photographs and other media, on a round and on a form, including offline. |
+| §5.3 Context, the part a round already keeps | Asset, parameter, value, unit, device time distinct from server receipt, source (scan, manual, web), operator. An operating state can gate a band ([§36](#36-a-threshold-that-applies-only-in-one-state-of-the-equipment--built-no-migration)). |
+| §7 Validation, the part a write already enforces | Required, type, unit, entry range, state gate. The sheet freezes the definition it was walked with. A correction keeps the original and a revision. |
+| §8 Limits, the part a parameter already has | Warning and danger, per asset, per operating state, frozen onto the round so a later edit does not re-judge history. |
+| §9.1 Assessment, per reading | `OK` / `WARNING` / `DANGER`, stamped at write. A reading out of band is not called a confirmed failure. |
+| §10 Alerts, for a round and for an asset-parameter form line | One live alarm per asset and parameter, acknowledgement, escalation, clear and close, recomputed from readings, delivered by webhook. [alarms.md](alarms.md). A submitted form line that names an asset and a class parameter is a sample of that same alarm ([§56](#form-alarms), built in V40). |
+| §12.3, §12.4, §12.8, in part | Exception, compliance and data-quality reports over rounds. They count sheets and stamped breaches. They do not score equipment health. |
+| §14 Security and audit | Roles and capabilities, unit scope, device enrolment, the audit log, backup. A plan is versioned by being frozen onto the sheet, not by a separate plan-revision product. |
+| §15 Configuration, the part the panel already edits | Classes, parameters, units, templates, schedules, forms, bands, alarm rules. |
+
+## In this system's job — small and medium
+
+These extend a path that already exists. Each names the performance consequence of building it the way the current write path works, and the consequence of building it as a scan.
+
+**Equipment criticality — built (V40).** Document §2. `asset_entries.criticality` is `CRITICAL` (حیاتی), `IMPORTANT` (مهم) or `NORMAL` (عادی), or null when unclassified. The asset form and the asset list show it, and the alarm list shows the same badge. It does not change a band and it does not raise an alarm. It is not in the round bundle and not in Excel. Reading it on a page that already loads the asset adds nothing measurable.
+
+**Maker, model and serial.** Document §2, nameplate. Already designed in [§37](#37-position-and-equipment--what-is-installed-where-and-what-a-swap-must-carry): attributes of the equipment, recorded once, not a class per maker and not a field answered on every round. Medium, because a swap is retire-plus-new and the columns have to follow that, including Excel. The asset row grows by a few strings. At the counted plant (10,900 assets) that is master data, not the entry table. No report should join nameplate text into a breach count.
+
+**The band beside a filled reading.** Document §8 and §12.2, the display half. [§50](#50-showing-a-parameters-band-on-a-filled-sheet--an-info-mark-beside-each-reading--step-1-built-2026-11-22-steps-23-open) step 1 is the panel mark. The remaining steps read the sheet's own frozen snapshot, which the page already loads. Small. No extra query and no change to how severity is stored.
+
+**A data-quality flag, distinct from severity.** Document §7. Today a value outside its band is `WARNING` or `DANGER`, and a value with no band is `OK`. Neither of those means the sample was late, duplicated, or unfit to assess. The flag is a sibling of `max_severity`: stamped on the same write, never re-derived by opening `form_data` on a report. Medium. A list of suspect rows is a partial index of the same shape as `idx_log_sheet_entries_breaches`, and it stays small for the same reason — most rows are valid. Invalid and suspect samples stay out of condition assessment. That is a filter on the stamped flag, not a second evaluator.
+
+**A rate-of-change limit — built (V40), one number, no time window.** Document §8. `validation.rateOfChange.maxDelta` on a number field, the same unit as the parameter, labelled «حد تغییر نسبت به قرائت قبلی». Blank means only the warning and danger bands apply. The live write looks up the previous accepted sample of that asset and parameter — one indexed row from a finished log sheet or an active form sample, strictly earlier when the reading's time is known. No previous sample does not fire. A jump is stored as `DANGER` so the existing rule sees it. There is no per-asset override of the limit in this pass, and the startup backfill does not apply it. The lookup is not a plant scan.
+
+**Alarms on a form line — built (V40).** Document §10. The same queue as [§56](#form-alarms). An `ASSET_PARAMETERS` line that names a header asset and a class parameter of type number, select or multiselect is written to `form_parameter_readings` when the filing is submitted or restored, and marked inactive on void or reopen. A free group and a header-only asset write no row. Evaluation stays outside the submit transaction. One filing can raise when the rule's consecutive count is 1. The alarm detail links to the form when that filing is the newest reading.
+
+**A condition event handed to a CMMS.** Document §13, the outbound half only. Already the shape of [§48](#48-publishing-events-for-any-system-to-take--instead-of-a-handoff-built-for-the-erp--not-built-decided-2026-11-19): one outbox, the alarm webhook as the first transport, the CMMS still the owner of the work order. Medium. Delivery stays off the operator's request, one event per receiver, the same rule as an alarm webhook. The volume is raised alarms, not readings. The request that saved the reading does not wait for the other system.
+
+## In this system's job — a new module
+
+These are still condition monitoring, not CMMS. Each is a module of its own. None of them should be computed by scanning `form_data` at page open.
+
+**Failure modes and condition indicators.** Document §4 and §11. A reference catalogue linked to a class, a parameter and a method: possible mode, mechanism, what would be observed, what does not confirm a failure. Large. It is reference data, read like a lookup list, not a column on every reading and not a library shipped in every round bundle. The catalogue page is a paged list. The cost to refuse is joining that catalogue into the compliance report or the bundle. A specialist opening one asset may read the modes that asset's class names. Automated diagnosis, spectra and machine learning stay in the document's optional chapter and are not this module.
+
+**Instrument register and calibration.** Document §6, and the instrument checks in §5.3 and §7. An instrument is master data: identity, capability, calibration due date, certificate. Large. On the write path, a reading that names an instrument pays one indexed read of that instrument. At 20 sheets a day and about 50 assets, that is one lookup per such reading, on the save that already stamps severity. Readings that name no instrument pay nothing. Certificates are files on disk ([§12](#12-s3-compatible-object-storage-for-attachments)), not columns in the report query. The compliance report does not join the instrument table.
+
+**An equipment condition state.** Document §9.3. A closed list — normal, watch, alert, alarm, critical, unknown — stamped once per asset and recomputed when a reading or an alarm for that asset changes. Large, because it is a new fact with its own history. It is not a rename of `OK` / `WARNING` / `DANGER`: those describe one sample, and this describes the equipment. The dashboard then counts one row per asset. At the counted plant that is about 11,000 rows, the same order as a unit census, and [§54](#54-report-cost-at-20-log-sheets-a-day-and-400-form-filings-a-day--not-a-problem-for-the-reports-that-exist-recorded-2026-11-30) already treats a count of that shape as cheap. Computing the state by scanning entries when the page opens is the query this section exists to prevent. The state list stays closed. An expression language for transitions is the rule language [§13](#13-a-form-builder-beside-the-log-sheet) already refused.
+
+**Engineering review of that state.** Document §9.4. An authorised reviewer confirms, downgrades or overrides the stamped state and records the reason. Large only because it sits on the state above; the review itself is one decision row and an audit entry, the same shape as approving a status request. Performance is one asset opened by a person. An override does not rewrite the readings that produced the state.
+
+**Trend as a product.** Document §9.2 and §12.2. One asset's parameter chart already exists and is indexed by asset, then reads that asset's `form_data` inside a date window. Baseline, rate of change across a window, and comparison with similar equipment are the part that is not built. Large, and this is the report that becomes slow if it is built on the documents instead of on a projection. [§54](#54-report-cost-at-20-log-sheets-a-day-and-400-form-filings-a-day--not-a-problem-for-the-reports-that-exist-recorded-2026-11-30) states the bound: a chart of one asset inside a window stays acceptable; a report that opens every filing's `form_data`, or an unbounded chart, does not. The precondition is the measurement row in [§53C](#cbm-measurements). After that row exists, a btree on asset, parameter and time serves the chart, the rate and a fleet filter from the same narrow table. The screens wait for the row.
+
+**Health dashboard, and the summary that lists equipment needing attention.** Document §12.1 and §12.6. Medium once the condition state is stamped and active alarms are counted, which the landing page already does with a fixed `count(*)`. Large if the page instead calls the last-reading-per-asset scan. That scan is the one [§54](#54-report-cost-at-20-log-sheets-a-day-and-400-form-filings-a-day--not-a-problem-for-the-reports-that-exist-recorded-2026-11-30) measured at 64 ms on a published year and about 0.7 s at ten years, and it is the whole entry table. A plant health page does not run it. Freshness and completeness are counts on sheets and on the stamped state, inside the same date window the other reports use.
+
+**Condition before and after maintenance.** Document §12.7. Medium, and blocked on a completion record that arrives from outside ([§48](#48-publishing-events-for-any-system-to-take--instead-of-a-handoff-built-for-the-erp--not-built-decided-2026-11-19)). The comparison is the existing one-asset chart, twice, over two windows. That is two bounded reads, performed when a person opens one asset, not a poll of the CMMS on a timer and not a plant scan.
+
+**Continuous intake from sensors, PLC, SCADA or a historian.** Document §5.2, which the document marks optional. Large, and outside the rate [§54](#54-report-cost-at-20-log-sheets-a-day-and-400-form-filings-a-day--not-a-problem-for-the-reports-that-exist-recorded-2026-11-30) was written for. Twenty sheets a day is not a sensor stream. A new writer, batched, with its own lag and its own failure. It does not run inside a round's transaction and it does not run on the shared scheduler thread. It does not store the stream in `form_data`. Until a measured rate exists, this stays unbuilt. Missing data after a communications gap is that writer's problem, recorded as a quality flag, not as a synthetic reading.
+
+## Not this system
+
+The document's own exclusions, restated so they are not designed again:
+
+- Work orders, job planning, dispatch, spare parts, procurement, execution tracking, contractors, cost. The handoff stops at the condition event.
+- Remaining useful life, prognostics, FFT and waveforms, oil analytics, thermographic image analysis, machine-learning anomaly detection, automated diagnosis, fleet models, digital twins. Document §16. They need validated models this product does not have, and they are not a report on the readings it stores.
+- A free formula on a form. [§55](#55-a-calculated-field-on-a-form--not-built) already limits a calculated field to a closed list, written by the server. That is not a CBM calculation over history.
+
+## The document's minimum list, in this product's order
+
+The document's sixteen-point first release is not one project. The order that keeps the measured reports where they are:
+
+1. Leave the register, the route, manual collection, the frozen band and the log-sheet alarm as they are.
+2. Add criticality, nameplate and the remaining band display. None of these touch the entry scan.
+3. Stamp quality and, where a parameter asks for it, rate of change, at the write that already stamps severity.
+4. Let a form line that names an asset and a parameter become a sample of the existing alarm, by writing the narrow row rather than by scanning filings.
+5. Publish that alarm as an event a CMMS can subscribe to. Do not create the work order.
+6. Only then add the catalogues (failure modes, instruments) and the stamped equipment state. Reports of health, trend and deterioration read those stamped rows.
+7. Sensor intake and anything in the optional chapter wait for a measured rate and a validated model.
+
+## What would make the next row urgent
+
+A supervisor can already see a breached reading and an alarm on a round. The next row becomes urgent when a decision is blocked on something that signal does not carry: equipment criticality on the same screen as the alarm, a CMMS that will take an event and will not take a spreadsheet, or a health page that is being answered by opening `form_data`. Until one of those is true, building the large modules does not change the round an operator walks.

@@ -63,8 +63,9 @@ each index exists.
 | V37 | `V37__form_history_cursor.sql` | `form_history_counters(reporter_id bigint primary key references users on delete cascade, position bigint not null)` and `form_submissions.history_position bigint not null default 0`. The insert/update trigger advances the reporter's counter inside the writing transaction. Unique index `ux_form_history_position(reported_by_user_id, history_position)` supports keyset reads. Historical filings start at their existing id. |
 | V38 | `V38__template_parameter_selection.sql` | Stable source bindings, versioned equipment selection on templates and a frozen per-equipment dictionary on issued rounds. |
 | V39 | `V39__form_line_attachments.sql` | A photo on one row of a repeating form group. `attachments.line_row_id` and `attachments.line_column_key` are null for every header field and every log-sheet file. |
+| V40 | `V40__criticality_rate_of_change_and_form_alarm_samples.sql` | `asset_entries.criticality` (`CRITICAL` / `IMPORTANT` / `NORMAL`, or null). `alarms.form_submission_id`. `alarm_evaluation_requests.form_submission_id`, with `log_sheet_id` nullable and exactly one of the two set. `form_parameter_readings`: one accepted asset-parameter line, inactive after void or reopen. |
 
-**The next new change is `V40__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V41__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -948,6 +949,7 @@ CREATE TABLE asset_entries (
     description     VARCHAR(500),
     active          BOOLEAN NOT NULL DEFAULT TRUE,
     status          VARCHAR(30),
+    criticality     VARCHAR(20),                                         -- V40: CRITICAL / IMPORTANT / NORMAL, or null
     created_at      BIGINT,
     updated_at      BIGINT
 );
@@ -967,6 +969,7 @@ CREATE INDEX idx_asset_entries_updated_at           ON asset_entries (updated_at
 | `asset_code` | The plant's equipment number. Unique, case-insensitive. |
 | `nfc_tag_id` | The logical tag written into the chip's NDEF Record 1. Usually inherited from the sub-function. |
 | `nfc_serial` | The chip's **hardware** UID, which cannot be rewritten. Verifying it defeats a cloned tag. |
+| `criticality` | How important the equipment is: `CRITICAL` (حیاتی), `IMPORTANT` (مهم) or `NORMAL` (عادی). Null means it has not been classified. A label on the asset and on its alarms. It does not change a band and it does not raise an alarm. |
 | `class_id` | Which form this asset produces. Nullable — an asset can exist before anyone defines its readings. |
 | `active` | Whether it is the equipment currently installed at this position. |
 | `status` | Operational state (`IN_SERVICE`, `OFF`, …). **Only changed through an approved request** — see [log-sheets.md](log-sheets.md#5-asset-status-requests). |
@@ -2857,14 +2860,14 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 
 | Table | Columns |
 |---|---|
-| `alarm_evaluation_requests` | `id`, `log_sheet_id`, `reason`, `attempts`, `next_attempt_at`, `last_error`, `created_at` |
+| `alarm_evaluation_requests` | `id`, `log_sheet_id`, `form_submission_id`, `reason`, `attempts`, `next_attempt_at`, `last_error`, `created_at` |
 | `alarm_events` | `id`, `alarm_id`, `event_type`, `occurred_at`, `actor_user_id`, `log_sheet_id`, `severity`, `value_text`, `comment` |
 | `alarm_rule_fields` | `alarm_rule_id`, `field_definition_id` |
 | `alarm_rules` | `id`, `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `window_days`, `priority`, `expected_action`, `active`, `created_by_user_id`, `updated_by_user_id`, `created_at`, `updated_at`, `scope`, `name` |
 | `alarm_webhook_deliveries` | `id`, `event_id`, `event_type`, `alarm_id`, `payload`, `state`, `attempts`, `next_attempt_at`, `last_attempt_at`, `last_status_code`, `last_error`, `delivered_at`, `created_at`, `endpoint_id`, `endpoint_name` |
 | `alarm_webhook_endpoint_rules` | `endpoint_id`, `alarm_rule_id` |
 | `alarm_webhook_endpoints` | `id`, `name`, `url`, `api_key`, `signing_secret`, `active`, `include_contact_details`, `event_types`, `rule_scope`, `created_at`, `created_by_user_id`, `updated_at` |
-| `alarms` | `id`, `alarm_rule_id`, `asset_id`, `field_definition_id`, `field_key`, `field_label`, `field_unit`, `asset_name`, `operational_unit_id`, `log_sheet_id`, `state`, `severity`, `priority`, `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `expected_action`, `occurrence_count`, `condition_met_at`, `first_reading_at`, `last_reading_at`, `last_value`, `returned_to_normal_at`, `acknowledged_by_user_id`, `acknowledged_at`, `ack_comment`, `closed_by_user_id`, `closed_at`, `close_reason`, `close_comment`, `created_at`, `updated_at`, `version` |
+| `alarms` | `id`, `alarm_rule_id`, `asset_id`, `field_definition_id`, `field_key`, `field_label`, `field_unit`, `asset_name`, `operational_unit_id`, `log_sheet_id`, `form_submission_id`, `state`, `severity`, `priority`, `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `expected_action`, `occurrence_count`, `condition_met_at`, `first_reading_at`, `last_reading_at`, `last_value`, `returned_to_normal_at`, `acknowledged_by_user_id`, `acknowledged_at`, `ack_comment`, `closed_by_user_id`, `closed_at`, `close_reason`, `close_comment`, `created_at`, `updated_at`, `version` |
 | `api_key_categories` | `api_key_id`, `category_id` |
 | `api_key_usage` | `id`, `api_key_id`, `key_id`, `client_name`, `method`, `path`, `query_string`, `status_code`, `outcome`, `result_count`, `duration_ms`, `ip_address`, `user_agent`, `requested_at` |
 | `api_keys` | `id`, `client_name`, `description`, `key_id`, `secret_hash`, `prefix`, `active`, `created_at`, `created_by_user_id`, `expires_at`, `revoked_at`, `revoked_by`, `revoke_reason`, `last_used_at`, `scope_statuses` |
@@ -2872,7 +2875,7 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `app_settings` | `setting_key`, `value`, `updated_at` |
 | `asset_activation_history` | `id`, `asset_id`, `was_active`, `is_active`, `change_type`, `actor_user_id`, `changed_at` |
 | `asset_classes` | `id`, `name`, `created_at`, `updated_at`, `parent_id` |
-| `asset_entries` | `id`, `asset_code`, `nfc_tag_id`, `nfc_serial`, `class_id`, `asset_name`, `asset_name_fa`, `sub_function_id`, `description`, `active`, `status`, `created_at`, `updated_at`, `field_source`, `field_overrides`, `field_bindings` |
+| `asset_entries` | `id`, `asset_code`, `nfc_tag_id`, `nfc_serial`, `class_id`, `asset_name`, `asset_name_fa`, `sub_function_id`, `description`, `active`, `status`, `criticality`, `created_at`, `updated_at`, `field_source`, `field_overrides`, `field_bindings` |
 | `asset_status_change_requests` | `id`, `asset_id`, `requested_status`, `previous_status`, `applied_old_status`, `status`, `source`, `log_sheet_id`, `log_sheet_entry_id`, `field_key`, `reason`, `requested_by_user_id`, `requested_at`, `decided_by_user_id`, `decided_at`, `decision_note`, `created_at`, `updated_at`, `reading_recorded_at` |
 | `asset_status_history` | `id`, `asset_id`, `old_status`, `new_status`, `change_type`, `source`, `log_sheet_id`, `log_sheet_entry_id`, `field_key`, `actor_user_id`, `changed_at`, `reverted_at`, `request_id` |
 | `attachments` | `id`, `log_sheet_id`, `asset_id`, `field_key`, `kind`, `mime_type`, `size_bytes`, `sha256`, `width`, `height`, `duration_ms`, `storage_key`, `uploaded_at`, `created_by_user_id`, `void_submission_id`, `form_submission_id` |
@@ -2884,6 +2887,7 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `form_definitions` | `id`, `code`, `title`, `description`, `active`, `created_at`, `updated_at`, `created_by_user_id` |
 | `form_fields` | `id`, `form_definition_id`, `field_key`, `label`, `data_type`, `unit`, `required`, `validation`, `sort_order`, `version`, `deleted`, `created_at`, `updated_at` |
 | `form_history_counters` | `reporter_id`, `position` |
+| `form_parameter_readings` | `id`, `form_submission_id`, `asset_id`, `asset_name`, `field_definition_id`, `field_key`, `field_label`, `field_unit`, `data_type`, `value_text`, `numeric_value`, `severity`, `read_at`, `operational_unit_id`, `active` |
 | `form_schema_versions` | `id`, `form_definition_id`, `fields`, `created_at` |
 | `form_submission_action_log` | `id`, `form_submission_id`, `action`, `source`, `actor_user_id`, `action_at`, `recorded_at`, `comment`, `client_action_id` |
 | `form_submission_revisions` | `id`, `form_submission_id`, `form_data`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `submission_status`, `attachment_snapshot` |

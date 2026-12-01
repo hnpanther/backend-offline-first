@@ -79,6 +79,9 @@ public final class ErrorTranslator {
                 .replace("Line row id is repeated:", "شناسه ردیف قلم تکراری است:")
                 .replace("Row needs a parameter:", "ردیف پارامتر لازم دارد:")
                 .replace("Unknown line group kind:", "نوع زیرقلم ناشناخته است:")
+                .replace("Unknown asset criticality:", "اهمیت تجهیز نامعتبر است:")
+                .replace("Rate of change limit must be greater than zero.",
+                        "حد تغییر نسبت به قرائت قبلی باید بزرگ‌تر از صفر باشد.")
                 .replace("Line media needs a row and a column.", "تصویر زیرقلم به ردیف و ستون نیاز دارد.")
                 .replace("Line group has no such column:", "زیرقلم این ستون را ندارد:");
     }

@@ -58,6 +58,9 @@
                                      chartFrom=${@dateUtils.startOfTodayInput()}">
                             <code th:if="${assetCode != ''}" th:text="${assetCode}"></code>
                             <span th:text="${alarm.assetName} ?: ('#' + ${alarm.assetId})"></span>
+                            <span th:if="${assetById[alarm.assetId] != null and assetById[alarm.assetId].criticality != null}"
+                                  class="badge bg-secondary-subtle text-secondary-emphasis status-badge ms-1"
+                                  th:text="${T(com.hnp.backendofflinefirst.domain.AssetCriticality).labelOf(assetById[alarm.assetId].criticality)}"></span>
                             <a sec:authorize="hasAuthority('GET:/reports')"
                                th:href="@{/reports/asset-parameters(assetId=${alarm.assetId}, fieldKey=${alarm.fieldKey}, q=${assetCode}, from=${chartFrom})}"
                                class="btn btn-sm btn-outline-primary ms-1"
@@ -93,6 +96,17 @@
                             <a th:if="${alarm.logSheetId != null}" th:href="@{/log-sheets/{id}(id=${alarm.logSheetId})}"
                                th:text="'#' + ${alarm.logSheetId}"></a>
                             <span th:if="${alarm.logSheetId == null}">—</span>
+                        </dd>
+                        <dt class="col-sm-4">فرم</dt>
+                        <dd class="col-sm-8">
+                            <a th:if="${alarm.formSubmissionId != null}"
+                               sec:authorize="hasAuthority('GET:/form-submissions/{id}')"
+                               th:href="@{/form-submissions/{id}(id=${alarm.formSubmissionId})}"
+                               th:text="'#' + ${alarm.formSubmissionId}"></a>
+                            <span th:if="${alarm.formSubmissionId != null}"
+                                  sec:authorize="!hasAuthority('GET:/form-submissions/{id}')"
+                                  th:text="'#' + ${alarm.formSubmissionId}"></span>
+                            <span th:if="${alarm.formSubmissionId == null}">—</span>
                         </dd>
                         <dt class="col-sm-4" th:if="${alarm.acknowledgedAt != null}">دیده‌شده توسط</dt>
                         <dd class="col-sm-8" th:if="${alarm.acknowledgedAt != null}">

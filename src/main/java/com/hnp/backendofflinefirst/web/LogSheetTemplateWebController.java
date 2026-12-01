@@ -273,6 +273,7 @@ public class LogSheetTemplateWebController {
                            @RequestParam(required = false) Double warningMax,
                            @RequestParam(required = false) Double dangerMin,
                            @RequestParam(required = false) Double dangerMax,
+                           @RequestParam(required = false) Double rateMaxDelta,
                            @RequestParam(required = false) String warningOptions,
                            @RequestParam(required = false) String dangerOptions,
                            // How this field may be filled from a label (text/number only). Absent from an
@@ -337,7 +338,7 @@ public class LogSheetTemplateWebController {
                 FieldValidationSupport.FieldBehaviour.fromForm(allowCustomMarker, allowCustomChecked, signatureScope,
                 FieldValidationSupport.EntryLimit.fromForm(entryMin, entryMax, integerOnlyMarker, integerOnlyChecked),
                 lookupListService.listCodeForField(form.getDataType(), lookupList),
-                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked)));
+                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)));
         field.setVersion(1);
         field.setDeleted(false);
         field.setCreatedAt(now);
@@ -357,6 +358,7 @@ public class LogSheetTemplateWebController {
                               @RequestParam(required = false) Double warningMax,
                               @RequestParam(required = false) Double dangerMin,
                               @RequestParam(required = false) Double dangerMax,
+                           @RequestParam(required = false) Double rateMaxDelta,
                               @RequestParam(required = false) String warningOptions,
                               @RequestParam(required = false) String dangerOptions,
                               // How this field may be filled from a label (text/number only). Absent from an
@@ -417,7 +419,7 @@ public class LogSheetTemplateWebController {
                 FieldValidationSupport.FieldBehaviour.fromForm(allowCustomMarker, allowCustomChecked, signatureScope,
                 FieldValidationSupport.EntryLimit.fromForm(entryMin, entryMax, integerOnlyMarker, integerOnlyChecked),
                 lookupListService.listCodeForField(form.getDataType(), lookupList),
-                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked));
+                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta));
 
         field.setKey(key);
         field.setLabel(form.getLabel());

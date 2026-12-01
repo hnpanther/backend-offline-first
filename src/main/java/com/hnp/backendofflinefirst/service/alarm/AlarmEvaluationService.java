@@ -10,9 +10,11 @@ import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.entity.Alarm;
 import com.hnp.backendofflinefirst.entity.AlarmRule;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.entity.FormParameterReading;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
 import com.hnp.backendofflinefirst.repository.AlarmRepository;
+import com.hnp.backendofflinefirst.repository.FormParameterReadingRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
 import com.hnp.backendofflinefirst.service.LogSheetFieldDefinitionsService;
@@ -83,6 +85,7 @@ public class AlarmEvaluationService {
 
     private final LogSheetRepository logSheetRepository;
     private final LogSheetEntryRepository entryRepository;
+    private final FormParameterReadingRepository formReadings;
     private final AlarmRuleService ruleService;
     private final AlarmRepository alarmRepository;
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
@@ -112,11 +115,19 @@ public class AlarmEvaluationService {
 
         /** The active rule governing this parameter, or null when none does. */
         AlarmRule ruleFor(FieldDefinition definition) {
-            AlarmRule specific = specificByField.get(definition.getId());
+            return definition == null ? null : ruleFor(definition.getId(), definition.getDataType());
+        }
+
+        /** As {@link #ruleFor(FieldDefinition)} for a form sample, which is not a round definition. */
+        AlarmRule ruleFor(Long definitionId, String dataType) {
+            if (definitionId == null) {
+                return null;
+            }
+            AlarmRule specific = specificByField.get(definitionId);
             if (specific != null) {
                 return specific.isActive() ? specific : null; // listed and switched off: silenced
             }
-            if (defaultRule != null && AlarmRuleService.ALARMABLE_TYPES.contains(definition.getDataType())) {
+            if (defaultRule != null && dataType != null && AlarmRuleService.ALARMABLE_TYPES.contains(dataType)) {
                 return defaultRule;
             }
             return null;
@@ -185,7 +196,7 @@ public class AlarmEvaluationService {
                 }
                 Alarm live = liveByPair.get(key);
                 if (live != null) {
-                    reconcile(live, logSheetId, now);
+                    reconcile(live, logSheetId, null, now);
                     continue;
                 }
                 AlarmRule rule = governance.ruleFor(definition);
@@ -237,7 +248,7 @@ public class AlarmEvaluationService {
         alarm.setFieldUnit(definition.getUnit());
         alarm.setAssetName(entry.getAssetName());
         alarm.setOperationalUnitId(newest.unitId());
-        alarm.setLogSheetId(newest.logSheetId());
+        pointAtNewest(alarm, newest);
         alarm.setState(AlarmState.OPEN);
         alarm.setSeverity(AlarmCondition.worst(run));
         alarm.setPriority(rule.getPriority());
@@ -264,7 +275,7 @@ public class AlarmEvaluationService {
                 assetId, definition.getId(), run.size(), alarm.getSeverity());
     }
 
-    private void reconcile(Alarm alarm, Long triggeringSheetId, long now) {
+    private void reconcile(Alarm alarm, Long triggeringSheetId, Long triggeringSubmissionId, long now) {
         List<Reading> readings = history.readings(alarm.getAssetId(), alarm.getFieldKey(),
                 alarm.getFirstReadingAt() - 1, LIFETIME_HISTORY_LIMIT);
         boolean truncated = readings.size() >= LIFETIME_HISTORY_LIMIT;
@@ -281,7 +292,8 @@ public class AlarmEvaluationService {
 
         Reading newest = breaching.get(0);
         Reading fromTrigger = readings.stream()
-                .filter(r -> Objects.equals(r.logSheetId(), triggeringSheetId))
+                .filter(r -> (triggeringSheetId != null && Objects.equals(r.logSheetId(), triggeringSheetId))
+                        || (triggeringSubmissionId != null && Objects.equals(r.formSubmissionId(), triggeringSubmissionId)))
                 .findFirst().orElse(null);
         if (fromTrigger != null && AlarmCondition.breaches(fromTrigger.severity(), trigger)
                 && breaching.size() > alarm.getOccurrenceCount()) {
@@ -293,7 +305,7 @@ public class AlarmEvaluationService {
         alarm.setFirstReadingAt(breaching.get(breaching.size() - 1).readAt());
         alarm.setLastReadingAt(newest.readAt());
         alarm.setLastValue(newest.value());
-        alarm.setLogSheetId(newest.logSheetId());
+        pointAtNewest(alarm, newest);
 
         FieldValidationSeverity worst = AlarmCondition.worst(breaching);
         if (worst.ordinal() > alarm.getSeverity().ordinal()) {
@@ -332,5 +344,115 @@ public class AlarmEvaluationService {
 
         alarm.setUpdatedAt(now);
         alarmRepository.save(alarm);
+    }
+
+    /**
+     * Re-judges the asset-parameter pairs this filing sampled. Inactive rows still name the
+     * pairs, so a void or a reopen can withdraw an alarm, and they are not themselves readings.
+     */
+    @Transactional
+    public void evaluateForm(Long formSubmissionId, String reason) {
+        if (formSubmissionId == null) {
+            return;
+        }
+        List<FormParameterReading> samples = formReadings.findByFormSubmissionId(formSubmissionId);
+        if (samples.isEmpty()) {
+            return;
+        }
+        Map<String, FormParameterReading> byPair = new HashMap<>();
+        for (FormParameterReading sample : samples) {
+            byPair.putIfAbsent(pair(sample.getAssetId(), sample.getFieldDefinitionId()), sample);
+        }
+        Map<String, Alarm> liveByPair = new HashMap<>();
+        for (Alarm alarm : alarmRepository.findLiveForAssets(
+                byPair.values().stream().map(FormParameterReading::getAssetId).collect(java.util.stream.Collectors.toSet()))) {
+            liveByPair.put(pair(alarm.getAssetId(), alarm.getFieldDefinitionId()), alarm);
+        }
+        Governance governance = Governance.of(ruleService.all());
+        boolean withdrawn = !"COMPLETED".equals(reason);
+        long now = System.currentTimeMillis();
+        for (FormParameterReading sample : byPair.values()) {
+            Alarm live = liveByPair.get(pair(sample.getAssetId(), sample.getFieldDefinitionId()));
+            if (live != null) {
+                reconcile(live, null, formSubmissionId, now);
+                continue;
+            }
+            if (withdrawn || !sample.isActive()) {
+                continue;
+            }
+            AlarmRule rule = governance.ruleFor(sample.getFieldDefinitionId(), sample.getDataType());
+            if (rule == null) {
+                continue;
+            }
+            FieldValidationSeverity reading = severity(sample.getSeverity());
+            if (AlarmCondition.breaches(reading, rule.getTriggerSeverity())) {
+                raiseFromSample(rule, sample, now);
+            }
+        }
+    }
+
+    private void raiseFromSample(AlarmRule rule, FormParameterReading sample, long now) {
+        Long watermark = alarmRepository.consumedWatermark(sample.getAssetId(), sample.getFieldDefinitionId());
+        List<Reading> readings = history.readings(sample.getAssetId(), sample.getFieldKey(),
+                watermark == null ? Long.MIN_VALUE : watermark, RAISE_HISTORY_LIMIT);
+        List<Reading> run = AlarmCondition.leadingBreachRun(
+                readings, rule.getTriggerSeverity(), rule.getWindowDays());
+        Reading metBy = AlarmCondition.conditionMetBy(run, rule.getConsecutiveReadings());
+        if (metBy == null) {
+            return;
+        }
+        Reading newest = run.get(0);
+        Reading oldest = run.get(run.size() - 1);
+        Alarm alarm = new Alarm();
+        alarm.setAlarmRuleId(rule.getId());
+        alarm.setAssetId(sample.getAssetId());
+        alarm.setFieldDefinitionId(sample.getFieldDefinitionId());
+        alarm.setFieldKey(sample.getFieldKey());
+        alarm.setFieldLabel(sample.getFieldLabel());
+        alarm.setFieldUnit(sample.getFieldUnit());
+        alarm.setAssetName(sample.getAssetName());
+        alarm.setOperationalUnitId(newest.unitId());
+        pointAtNewest(alarm, newest);
+        alarm.setState(AlarmState.OPEN);
+        alarm.setSeverity(AlarmCondition.worst(run));
+        alarm.setPriority(rule.getPriority());
+        alarm.setTriggerSeverity(rule.getTriggerSeverity());
+        alarm.setConsecutiveReadings(rule.getConsecutiveReadings());
+        alarm.setClearAfterReadings(rule.getClearAfterReadings());
+        alarm.setExpectedAction(rule.getExpectedAction());
+        alarm.setOccurrenceCount(run.size());
+        alarm.setConditionMetAt(metBy.readAt());
+        alarm.setFirstReadingAt(oldest.readAt());
+        alarm.setLastReadingAt(newest.readAt());
+        alarm.setLastValue(newest.value());
+        alarm.setCreatedAt(now);
+        alarm.setUpdatedAt(now);
+        alarm = alarmRepository.saveAndFlush(alarm);
+        lifecycle.record(alarm, AlarmEventType.RAISED, null, newest.logSheetId(), newest.severity(),
+                newest.value(), run.size() + " قرائت پیاپی — " + rule.getName(), now);
+        webhookOutbox.enqueue(alarm, AlarmWebhookOutbox.EVENT_RAISED, run, now);
+        log.info("Alarm {} raised from form {}: rule {}, asset {}, field {}", alarm.getId(),
+                sample.getFormSubmissionId(), rule.getId(), sample.getAssetId(), sample.getFieldDefinitionId());
+    }
+
+    private static void pointAtNewest(Alarm alarm, Reading newest) {
+        if (newest.formSubmissionId() != null) {
+            alarm.setFormSubmissionId(newest.formSubmissionId());
+            alarm.setLogSheetId(null);
+        } else {
+            alarm.setLogSheetId(newest.logSheetId());
+            alarm.setFormSubmissionId(null);
+        }
+    }
+
+    private static FieldValidationSeverity severity(String stored) {
+        if (stored == null || stored.isBlank()) {
+            return FieldValidationSeverity.OK;
+        }
+        try {
+            return FieldValidationSeverity.valueOf(stored);
+        } catch (IllegalArgumentException ex) {
+            return FieldValidationSeverity.OK;
+        }
     }
 }

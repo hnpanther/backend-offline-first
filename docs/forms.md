@@ -119,8 +119,19 @@ and a patrol observation list is a form.
   `parameterSeverity`, with the band text in `parameterBand`. A changed value is judged
   against today's effective parameters, including the asset override, and the other answers
   of the same group are the siblings a state gate reads: a gate on `state` sees the row
-  whose parameter is `state`. An unchanged value keeps the severity and band already
-  stamped, so a later retune does not re-judge a resend. The saved form shows those rows
+  whose parameter is `state`.   An unchanged value keeps the severity and band already
+  stamped, so a later retune does not re-judge a resend. A number parameter may also carry
+  `validation.rateOfChange.maxDelta` (حد تغییر نسبت به قرائت قبلی). Empty means only the band
+  applies. When a previous accepted sample of that asset and parameter exists and the absolute
+  difference is greater than the limit, the row is stamped `DANGER` and the band text says
+  «تغییر نسبت به قرائت قبلی». No previous sample leaves the band as the only judgement.
+  On submit or restore, each answered class parameter (`number`, `select`, `multiselect`) becomes
+  one active `form_parameter_readings` row and the existing alarm queue re-judges that pair.
+  A draft does not. Void and reopen mark the row inactive and re-judge, so the sample leaves the
+  run. Approve and unapprove leave it: the filing is still an accepted reading. A free group and
+  a header asset with no parameter value write no row. The colour on the form stays the band;
+  the supervisor sees the alarm in «آلارم‌ها», and the detail links to the form when that filing
+  is the newest reading. The saved form shows those rows
   as a table: parameter, value, unit, the band and the status word «هشدار» or «خطر».
   The value text and that word use the same orange and red as a log-sheet reading, with a
   right border on the value. When the catalogue is missing, the stored `parameterSeverity`

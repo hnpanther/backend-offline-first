@@ -304,6 +304,7 @@ public class AssetClassWebController {
                            @RequestParam(required = false) Double warningMax,
                            @RequestParam(required = false) Double dangerMin,
                            @RequestParam(required = false) Double dangerMax,
+                           @RequestParam(required = false) Double rateMaxDelta,
                            @RequestParam(required = false) String warningOptions,
                            @RequestParam(required = false) String dangerOptions,
                            // How this field may be filled from a label (text/number only). Absent from an
@@ -357,7 +358,7 @@ public class AssetClassWebController {
                 allowCustomMarker, allowCustomChecked, signatureScope,
                 FieldValidationSupport.EntryLimit.fromForm(entryMin, entryMax, integerOnlyMarker, integerOnlyChecked),
                 lookupListService.listCodeForField(form.getDataType(), lookupList),
-                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked);
+                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta);
         assertBehaviourFitsAClassField(key, behaviour);
         form.setVersion(1);
         form.setDeleted(false);
@@ -385,6 +386,7 @@ public class AssetClassWebController {
                               @RequestParam(required = false) Double warningMax,
                               @RequestParam(required = false) Double dangerMin,
                               @RequestParam(required = false) Double dangerMax,
+                           @RequestParam(required = false) Double rateMaxDelta,
                               @RequestParam(required = false) String warningOptions,
                               @RequestParam(required = false) String dangerOptions,
                               // How this field may be filled from a label (text/number only). Absent from an
@@ -442,7 +444,7 @@ public class AssetClassWebController {
                 allowCustomMarker, allowCustomChecked, signatureScope,
                 FieldValidationSupport.EntryLimit.fromForm(entryMin, entryMax, integerOnlyMarker, integerOnlyChecked),
                 lookupListService.listCodeForField(form.getDataType(), lookupList),
-                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked);
+                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta);
         assertBehaviourFitsAClassField(key, behaviour);
         // Validate (may throw on min > max) before touching the managed entity — `e` is
         // attached for the whole request under Open Session In View, so mutating it first

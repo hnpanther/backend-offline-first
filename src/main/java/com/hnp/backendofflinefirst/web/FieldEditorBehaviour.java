@@ -24,12 +24,13 @@ final class FieldEditorBehaviour {
                              String acceptsCodeMarker, Boolean acceptsCodeChecked,
                              String filterMarker, Boolean filterChecked,
                              String dateTimeMin, String dateTimeMax,
-                             Integer minutesBefore, Integer minutesAfter) {
+                             Integer minutesBefore, Integer minutesAfter,
+                             Double rateMaxDelta) {
         String list = lists.listCodeForField(dataType, lookupList);
         return FieldBehaviour.fromEditor(dataType, allowCustomMarker, allowCustomChecked, signatureScope,
                 EntryLimit.fromForm(entryMin, entryMax, integerOnlyMarker, integerOnlyChecked),
                 list, acceptsCodeMarker, acceptsCodeChecked,
                 filterMarker, filterChecked, lists.parentListCode(list),
-                dateTimeMin, dateTimeMax, minutesBefore, minutesAfter);
+                dateTimeMin, dateTimeMax, minutesBefore, minutesAfter, rateMaxDelta);
     }
 }

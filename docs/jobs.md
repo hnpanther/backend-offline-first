@@ -425,8 +425,8 @@ single-thread executor and its cancellable progress state, not the cron.
 (above), so the evaluation itself runs on `AlarmQueue`'s own single daemon thread
 (`alarm-eval-N`) — never on the thread log-sheet generation and expiry are waiting for.
 
-**Two ways in, one drain.** A completion, void or restore inserts a row into
-`alarm_evaluation_requests` inside its own transaction and, **after it commits**, nudges the
+**Two ways in, one drain.** A completion, void or restore of a round, and a submit, void or reopen
+of a form, inserts a row into `alarm_evaluation_requests` inside its own transaction and, **after it commits**, nudges the
 alarm thread — so an alarm appears within moments of a round arriving. The scheduled nudge is the
 guarantee for everything else: a nudge discarded because a pass was already queued (the executor
 holds one running and one waiting; a third is pointless and dropped), a process that stopped

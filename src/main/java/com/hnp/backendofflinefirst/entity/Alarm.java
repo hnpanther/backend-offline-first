@@ -64,9 +64,13 @@ public class Alarm {
     @Column(name = "operational_unit_id")
     private Long operationalUnitId;
 
-    /** That round. */
+    /** That round, when the newest reading is a finished log sheet. */
     @Column(name = "log_sheet_id")
     private Long logSheetId;
+
+    /** That filing, when the newest reading is an accepted form line. */
+    @Column(name = "form_submission_id")
+    private Long formSubmissionId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "state", nullable = false)

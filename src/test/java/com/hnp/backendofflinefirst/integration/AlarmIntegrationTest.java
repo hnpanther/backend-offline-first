@@ -113,9 +113,14 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired AlarmEvaluationProcessor processor;
     @Autowired AlarmRepository alarmRepository;
     @Autowired AlarmEventRepository eventRepository;
+    @Autowired com.hnp.backendofflinefirst.repository.FormDefinitionRepository formDefinitionRepository;
+    @Autowired com.hnp.backendofflinefirst.repository.FormSubmissionRepository formSubmissionRepository;
+    @Autowired com.hnp.backendofflinefirst.repository.FormParameterReadingRepository formParameterReadingRepository;
 
     private final List<Long> sheetIds = new ArrayList<>();
     private final List<Long> ruleIds = new ArrayList<>();
+    private Long formDefinitionId;
+    private Long formSubmissionId;
     private Fixture f;
     private long t0;
 
@@ -154,6 +159,14 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
             jdbc.update("DELETE FROM log_sheets WHERE id = ?", sheetId);
         }
         jdbc.update("DELETE FROM asset_entries WHERE id IN (?, ?)", f.pumpA(), f.pumpB());
+        if (formSubmissionId != null) {
+            jdbc.update("DELETE FROM alarm_evaluation_requests WHERE form_submission_id = ?", formSubmissionId);
+            jdbc.update("DELETE FROM form_parameter_readings WHERE form_submission_id = ?", formSubmissionId);
+            jdbc.update("DELETE FROM form_submissions WHERE id = ?", formSubmissionId);
+        }
+        if (formDefinitionId != null) {
+            jdbc.update("DELETE FROM form_definitions WHERE id = ?", formDefinitionId);
+        }
         jdbc.update("DELETE FROM field_definitions WHERE class_id = ?", f.classId());
         jdbc.update("DELETE FROM asset_classes WHERE id = ?", f.classId());
         for (Long sub : f.subFunctions()) {
@@ -190,6 +203,52 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(alarm.getOperationalUnitId()).isEqualTo(f.unit());
         assertThat(alarm.getExpectedAction()).isEqualTo("اعزام مکانیک");
         assertThat(events(alarm)).containsExactly(AlarmEventType.RAISED);
+    }
+
+    @Test
+    void aFormLineUsesTheSameAlarmAsARoundAndAVoidDropsAFormOnlyRun() {
+        Long rule = defaultRule("DANGER", 1);
+        long at = day(2);
+        Long submissionId = acceptedForm(at);
+        formParameterReadingRepository.save(sample(submissionId, at, true));
+
+        alarmQueue.requestForm(submissionId, "COMPLETED");
+        processor.drain();
+
+        Alarm alarm = live(rule, f.pumpA());
+        assertThat(alarm).isNotNull();
+        assertThat(alarm.getFormSubmissionId()).isEqualTo(submissionId);
+        assertThat(alarm.getLogSheetId()).isNull();
+        assertThat(alarm.getOccurrenceCount()).isEqualTo(1);
+
+        round(f.pumpA(), 3, 120);
+        alarm = live(rule, f.pumpA());
+        assertThat(alarm.getOccurrenceCount()).isEqualTo(2);
+        assertThat(alarm.getLogSheetId()).isNotNull();
+        assertThat(alarmRepository.findLiveForAssets(List.of(f.pumpA()))).hasSize(1);
+    }
+
+    @Test
+    void voidingTheOnlyFormSampleWithdrawsTheAlarm() {
+        Long rule = defaultRule("DANGER", 1);
+        long at = day(2);
+        Long submissionId = acceptedForm(at);
+        var sample = sample(submissionId, at, true);
+        formParameterReadingRepository.save(sample);
+        alarmQueue.requestForm(submissionId, "COMPLETED");
+        processor.drain();
+        assertThat(live(rule, f.pumpA())).isNotNull();
+
+        sample.setActive(false);
+        formParameterReadingRepository.save(sample);
+        alarmQueue.requestForm(submissionId, "VOIDED");
+        processor.drain();
+
+        assertThat(live(rule, f.pumpA())).isNull();
+        String reason = jdbc.queryForObject(
+                "SELECT close_reason FROM alarms WHERE asset_id = ? AND alarm_rule_id = ?",
+                String.class, f.pumpA(), rule);
+        assertThat(reason).isEqualTo(AlarmCloseReason.EVIDENCE_WITHDRAWN.name());
     }
 
     @Test
@@ -957,6 +1016,49 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         entry.setUpdatedAt(at - 500L);
         EntrySeverityEvaluator.apply(entry, FieldDefinitionSnapshot.toFieldDefinitions(f.snapshot()));
         return entry;
+    }
+
+    /** A submitted filing and one danger sample of the temperature parameter. */
+    private Long acceptedForm(long at) {
+        com.hnp.backendofflinefirst.entity.FormDefinition definition = new com.hnp.backendofflinefirst.entity.FormDefinition();
+        definition.setCode("alarm-form-" + UUID.randomUUID());
+        definition.setTitle("فرم آلارم");
+        definition.setActive(true);
+        definition.setCreatedAt(at);
+        definition.setUpdatedAt(at);
+        formDefinitionId = formDefinitionRepository.save(definition).getId();
+
+        com.hnp.backendofflinefirst.entity.FormSubmission submission = new com.hnp.backendofflinefirst.entity.FormSubmission();
+        submission.setFormDefinitionId(formDefinitionId);
+        submission.setStatus(com.hnp.backendofflinefirst.domain.FormSubmissionStatus.SUBMITTED);
+        submission.setReporterUnitId(f.unit());
+        submission.setSubjectUnitId(f.unit());
+        submission.setSource(ActionSource.WEB);
+        submission.setReportedByUserId(f.supervisor().getId());
+        submission.setCreatedAt(at);
+        submission.setUpdatedAt(at);
+        submission.setSubmittedAt(at);
+        submission.setDeviceTimeAt(at);
+        formSubmissionId = formSubmissionRepository.save(submission).getId();
+        return formSubmissionId;
+    }
+
+    private com.hnp.backendofflinefirst.entity.FormParameterReading sample(Long submissionId, long at, boolean active) {
+        com.hnp.backendofflinefirst.entity.FormParameterReading sample = new com.hnp.backendofflinefirst.entity.FormParameterReading();
+        sample.setFormSubmissionId(submissionId);
+        sample.setAssetId(f.pumpA());
+        sample.setAssetName("پمپ آ");
+        sample.setFieldDefinitionId(f.tempField());
+        sample.setFieldKey("temp");
+        sample.setFieldLabel("دما");
+        sample.setDataType("number");
+        sample.setValueText("120");
+        sample.setNumericValue(120.0);
+        sample.setSeverity("DANGER");
+        sample.setReadAt(at);
+        sample.setOperationalUnitId(f.unit());
+        sample.setActive(active);
+        return sample;
     }
 
     /** The live alarm this rule raised on this asset (one rule may now cover several parameters). */

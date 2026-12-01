@@ -16,6 +16,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
@@ -31,13 +32,15 @@ class LineAnswerServiceTest {
     private AssetFieldQueryService assetFieldQueryService;
     @Mock
     private AssetAccessService assetAccessService;
+    @Mock
+    private ParameterSampleHistory parameterSampleHistory;
 
     private LineAnswerService service;
 
     @BeforeEach
     void setUp() {
         service = new LineAnswerService(lookupAnswerService, assetAnswerService,
-                assetFieldQueryService, assetAccessService);
+                assetFieldQueryService, assetAccessService, parameterSampleHistory);
         lenient().when(lookupAnswerService.stamp(any(), any(), any())).thenAnswer(invocation -> {
             Map<String, Object> incoming = invocation.getArgument(0);
             if (!incoming.containsKey("person")) {
@@ -264,6 +267,33 @@ class LineAnswerServiceTest {
                 "faults", List.of(Map.of("rowId", "r1", "parameterKey", "pressure", "note", "hot"))),
                 null, List.of(pump, group)))
                 .hasMessageContaining("resolved asset");
+    }
+
+    @Test
+    void aJumpPastThePreviousReadingIsDanger() {
+        FieldDefinition pump = asset("pump");
+        FieldDefinition group = group(LineGroups.definition(
+                "ASSET_PARAMETERS", "pump", 0, 5, List.<Map<String, Object>>of()));
+        AssetEntry equipment = new AssetEntry();
+        equipment.setId(7L);
+        equipment.setClassId(3L);
+        when(assetAccessService.visibleUnitIds()).thenReturn(null);
+        when(assetFieldQueryService.resolve(eq("asset"), any(), eq(null), any())).thenReturn(equipment);
+        when(assetFieldQueryService.parametersOf(equipment)).thenReturn(List.of(new ClassParameter(
+                "pressure", "فشار", "number", "bar",
+                Map.of("rateOfChange", Map.of("maxDelta", 5)))));
+        when(parameterSampleHistory.previousNumber(eq(7L), eq("pressure"), anyLong(), any(), any()))
+                .thenReturn(10.0);
+
+        Map<String, Object> stamped = service.stamp(Map.of(
+                "pump", Map.of("assetId", 7),
+                "faults", List.of(Map.of("rowId", "r1", "parameterKey", "pressure", "parameterValue", 20))),
+                null, List.of(pump, group));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) stamped.get("faults");
+        assertThat(rows.get(0)).containsEntry("parameterSeverity", "DANGER");
+        assertThat(rows.get(0).get("parameterBand").toString()).contains("تغییر نسبت به قرائت قبلی");
     }
 
     private static FieldDefinition group(Map<String, Object> validation) {

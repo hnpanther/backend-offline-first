@@ -35,6 +35,7 @@ public class LineAnswerService {
     private final AssetAnswerService assetAnswerService;
     private final AssetFieldQueryService assetFieldQueryService;
     private final AssetAccessService assetAccessService;
+    private final ParameterSampleHistory parameterSampleHistory;
 
     public Map<String, Object> stamp(Map<String, Object> formData, Map<String, Object> previous,
                                      List<FieldDefinition> defs) {
@@ -130,7 +131,7 @@ public class LineAnswerService {
     private Catalogue catalogue(FieldDefinition group, Map<String, Object> formData,
                                 List<FieldDefinition> defs) {
         if (!LineGroups.isAssetParameters(group.getValidation())) {
-            return new Catalogue(List.of(), true);
+            return new Catalogue(null, List.of(), true);
         }
         String assetKey = LineGroups.assetFieldKey(group.getValidation());
         FieldDefinition assetField = defs.stream()
@@ -142,7 +143,7 @@ public class LineAnswerService {
         }
         Long assetId = assetId(formData.get(assetKey));
         if (assetId == null) {
-            return new Catalogue(List.of(), false);
+            return new Catalogue(null, List.of(), false);
         }
         var asset = assetFieldQueryService.resolve(
                 assetField.getDataType(), assetField.getValidation(), assetAccessService.visibleUnitIds(),
@@ -150,7 +151,7 @@ public class LineAnswerService {
         if (asset == null || asset.getClassId() == null) {
             throw new IllegalArgumentException("Asset parameters need a resolved asset: " + assetKey);
         }
-        return new Catalogue(assetFieldQueryService.parametersOf(asset), true);
+        return new Catalogue(asset.getId(), assetFieldQueryService.parametersOf(asset), true);
     }
 
     private Map<String, Object> stampRow(FieldDefinition group, Map<String, Object> row,
@@ -204,7 +205,7 @@ public class LineAnswerService {
         boolean implicit = valueKey != null && LineGroups.columns(group.getValidation()).stream()
                 .noneMatch(Column::followsParameter);
         if (implicit && parameter != null) {
-            if (storeReading(out, valueKey, row.get(valueKey), parameter, previous, siblings)) {
+            if (storeReading(out, valueKey, row.get(valueKey), parameter, previous, siblings, catalogue.assetId())) {
                 kept = true;
             }
         }
@@ -214,7 +215,7 @@ public class LineAnswerService {
                 continue;
             }
             if (column.followsParameter() && parameter != null) {
-                if (storeReading(out, column.key(), cell, parameter, previous, siblings)) {
+                if (storeReading(out, column.key(), cell, parameter, previous, siblings, catalogue.assetId())) {
                     kept = true;
                 }
                 continue;
@@ -317,9 +318,9 @@ public class LineAnswerService {
      * this group as siblings so a state gate can see them. An entry limit is refused.
      * A warning or danger band is recorded, the same way a log sheet keeps an out-of-range reading.
      */
-    private static boolean storeReading(Map<String, Object> out, String key, Object cell,
-                                       ClassParameter parameter, Map<String, Object> previous,
-                                       Map<String, Object> siblings) {
+    private boolean storeReading(Map<String, Object> out, String key, Object cell,
+                                 ClassParameter parameter, Map<String, Object> previous,
+                                 Map<String, Object> siblings, Long assetId) {
         if (AttachmentKind.forFieldDataType(parameter.dataType()) != null) {
             var ids = AttachmentReferences.idsOf(cell);
             if (ids.isEmpty()) {
@@ -349,11 +350,22 @@ public class LineAnswerService {
         out.put(key, cell);
         FieldValidationSeverity severity = FieldValidationSupport.evaluateValue(
                 field.getDataType(), cell, field.getValidation(), siblings);
+        boolean jumped = parameterSampleHistory != null
+                && "number".equals(field.getDataType())
+                && FieldValidationSupport.exceedsRate(field.getValidation(), cell,
+                parameterSampleHistory.previousNumber(assetId, parameter.key(), Long.MAX_VALUE, null, null));
+        if (jumped) {
+            severity = FieldValidationSeverity.DANGER;
+        }
         if (severity != FieldValidationSeverity.OK) {
             out.put(LineGroups.PARAMETER_SEVERITY, severity.name());
         }
         String band = FieldValidationSupport.thresholdSummaryFa(field.getValidation());
-        if (band != null && !band.isBlank() && !"—".equals(band)) {
+        boolean bandUseful = band != null && !band.isBlank() && !"—".equals(band);
+        if (jumped) {
+            String phrase = "تغییر نسبت به قرائت قبلی";
+            out.put(LineGroups.PARAMETER_BAND, bandUseful ? band + " · " + phrase : phrase);
+        } else if (bandUseful) {
             out.put(LineGroups.PARAMETER_BAND, band);
         }
         return true;
@@ -398,7 +410,7 @@ public class LineAnswerService {
         }
     }
 
-    private record Catalogue(List<ClassParameter> parameters, boolean resolved) {
+    private record Catalogue(Long assetId, List<ClassParameter> parameters, boolean resolved) {
     }
 
     private static String text(Object value) {

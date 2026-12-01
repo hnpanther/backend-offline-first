@@ -96,6 +96,7 @@ public class LogSheetService {
      * the commit, so an operator's delivered round can never fail because of an alarm (V17).
      */
     private final com.hnp.backendofflinefirst.service.alarm.AlarmQueue alarmQueue;
+    private final RateOfChangeApplier rateOfChangeApplier;
     private final OperationalUnitScopeService scopeService;
     private final BusinessEventLogger businessEventLogger;
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
@@ -568,6 +569,10 @@ public class LogSheetService {
                 // a resubmit of the same values against a re-snapshotted sheet, or a clear,
                 // both have to leave the flag consistent with what is actually stored.
                 EntrySeverityEvaluator.apply(entry, entryDefs);
+                if (rateOfChangeApplier != null) {
+                    long before = dto.getUpdatedAt() != null ? dto.getUpdatedAt() : now;
+                    rateOfChangeApplier.apply(entry, entryDefs, before);
+                }
                 if (hasEntryFormData(formData)) {
                     if (dto.getCreatedAt() != null) {
                         if (entry.getCreatedAt() == null) {
@@ -1771,6 +1776,10 @@ public class LogSheetService {
             }
             entry.setFormData(values);
             EntrySeverityEvaluator.apply(entry, entryDefs);
+            if (rateOfChangeApplier != null) {
+                long before = sheet.getCompletedAt() != null ? sheet.getCompletedAt() : now;
+                rateOfChangeApplier.apply(entry, entryDefs, before);
+            }
             if (!hasEntryFormData(values)) {
                 logSheetEntryRepository.save(entry);
                 continue;

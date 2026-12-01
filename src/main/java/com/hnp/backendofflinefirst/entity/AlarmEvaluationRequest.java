@@ -22,8 +22,12 @@ public class AlarmEvaluationRequest {
     @Column(name = "id")
     private Long id;
 
-    @Column(name = "log_sheet_id", nullable = false)
+    @Column(name = "log_sheet_id")
     private Long logSheetId;
+
+    /** Set instead of {@link #logSheetId} when a form filing is what changed. Exactly one is set. */
+    @Column(name = "form_submission_id")
+    private Long formSubmissionId;
 
     /**
      * COMPLETED, VOIDED or RESTORED. Decides which of the round's readings can still change an

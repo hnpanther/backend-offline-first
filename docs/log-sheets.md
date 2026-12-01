@@ -1272,7 +1272,7 @@ Two different questions, answered in two different places — and only one of th
 | | Answered by | A value outside it |
 |---|---|---|
 | **Is this an answer at all?** Required, a number that is not one, an option not in the list, a **number outside its entry limit** (`entryRange` / `integerOnly`, roadmap §40) | `FormDataValidationSupport` | **refused** — never stored |
-| **Is this answer normal?** The warning / danger bands, the alerting options, the state condition | `FieldValidationSupport.evaluateValue`, stamped by `EntrySeverityEvaluator` | **stored and judged** — `max_severity`, `breached_fields`, and an alarm if a rule counts it |
+| **Is this answer normal?** The warning / danger bands, the alerting options, the state condition, and — for a number — `validation.rateOfChange.maxDelta` against the previous accepted sample | `FieldValidationSupport.evaluateValue`, then `RateOfChangeApplier` on the live write | **stored and judged** — `max_severity`, `breached_fields`, and an alarm if a rule counts it |
 
 An entry limit is the first kind: what is *possible* — a count out of a fixed total, a dial's
 printed scale — not what is normal ([schema.md](schema.md) — `entryRange`). The refusal names the

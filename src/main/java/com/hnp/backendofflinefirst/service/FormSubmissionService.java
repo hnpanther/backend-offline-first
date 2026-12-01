@@ -67,6 +67,7 @@ public class FormSubmissionService {
     private final LookupAnswerService lookupAnswerService;
     private final AssetAnswerService assetAnswerService;
     private final LineAnswerService lineAnswerService;
+    private final FormParameterReadingService formParameterReadings;
     private final UserRepository userRepository;
 
     @Value("${app.sync.batch-max-items:500}")
@@ -258,7 +259,14 @@ public class FormSubmissionService {
         submission.setUpdatedAt(now);
         FormSubmission saved = submissionRepository.save(submission);
         actionLogger.record(id, action, source, actor, reason);
+        syncFormSamples(saved);
         return saved;
+    }
+
+    private void syncFormSamples(FormSubmission saved) {
+        if (formParameterReadings != null && saved != null && saved.getId() != null) {
+            formParameterReadings.sync(saved);
+        }
     }
 
     private static void requireStatus(FormSubmission submission, FormSubmissionStatus required, String message) {
@@ -383,6 +391,7 @@ public class FormSubmissionService {
                 : submission.getDeviceTimeAt());
         FormSubmission saved = submissionRepository.save(submission);
         actionLogger.record(saved.getId(), FormSubmissionActionType.SUBMIT, source, userId, null, clientActionId);
+        syncFormSamples(saved);
         return saved;
     }
 

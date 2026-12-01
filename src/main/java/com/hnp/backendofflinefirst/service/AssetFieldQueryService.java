@@ -65,7 +65,14 @@ public class AssetFieldQueryService {
      * effective band: the class definition with the asset's own override laid on top.
      */
     public record ClassParameter(String key, String label, String dataType, String unit,
-                                 Map<String, Object> validation) {}
+                                 Map<String, Object> validation, Long definitionId) {
+
+        /** A catalogue row whose definition id is not needed. Alarm samples need the id. */
+        public ClassParameter(String key, String label, String dataType, String unit,
+                              Map<String, Object> validation) {
+            this(key, label, dataType, unit, validation, null);
+        }
+    }
 
     /** The header field a line group names, reduced to what coverage and type need. */
     public record HeaderField(String dataType, Map<String, Object> validation) {}
@@ -433,7 +440,7 @@ public class AssetFieldQueryService {
                 continue;
             }
             out.add(new ClassParameter(def.getKey(), def.getLabel(), def.getDataType(), def.getUnit(),
-                    def.getValidation() == null ? Map.of() : def.getValidation()));
+                    def.getValidation() == null ? Map.of() : def.getValidation(), def.getId()));
         }
         return List.copyOf(out);
     }

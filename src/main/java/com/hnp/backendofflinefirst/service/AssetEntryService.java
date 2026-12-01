@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.AssetCriticality;
 import com.hnp.backendofflinefirst.dto.AssetLookupResponse;
 import com.hnp.backendofflinefirst.entity.AssetClass;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
@@ -76,6 +77,7 @@ public class AssetEntryService {
             candidate.setNfcTagId(trimToNull(form.getNfcTagId()));
             candidate.setNfcSerial(trimToNull(form.getNfcSerial()));
             candidate.setActive(form.isActive());
+            candidate.setCriticality(form.getCriticality());
             normalize(candidate);
             applyNfcInheritance(candidate);
             validateAssetFields(candidate, id);
@@ -93,6 +95,7 @@ public class AssetEntryService {
             // from both ends, and after the setter the old value is gone.
             boolean wasActive = existing.isActive();
             existing.setActive(candidate.isActive());
+            existing.setCriticality(candidate.getCriticality());
 
             // Status is deliberately NOT copied from the form. It moves only through an
             // approved change request (AssetStatusRequestService), so that every change carries
@@ -154,6 +157,7 @@ public class AssetEntryService {
         entry.setNfcSerial(trimToNull(entry.getNfcSerial()));
         entry.setDescription(trimToNull(entry.getDescription()));
         entry.setAssetNameFa(trimToNull(entry.getAssetNameFa()));
+        entry.setCriticality(AssetCriticality.normalize(entry.getCriticality()));
     }
 
     /**

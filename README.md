@@ -117,7 +117,12 @@ This project implements a periodic industrial inspection ("round") system where:
   live alarm per parameter per asset, kept true as rounds arrive — out of order, voided or
   restored — and cleared when readings return to normal. Supervisors see the counts on their
   dashboard the moment they log in, each a link to the queue filtered to what it counts, and
-  acknowledge («دیدم») or close it with a reason at «آلارم‌ها». **Optionally, webhooks**
+  acknowledge («دیدم») or close it with a reason at «آلارم‌ها». A submitted form line that names
+  an asset and a class parameter is the next sample of that same alarm; the detail links to the
+  form when that filing is the newest reading. An asset may be marked حیاتی، مهم or عادی
+  («اهمیت تجهیز»); the badge is only a label beside the equipment and on the alarm. A number
+  field may set «حد تغییر نسبت به قرائت قبلی»; a jump past the previous accepted reading is
+  stored as danger so the existing rule sees it. **Optionally, webhooks**
   («وب‌هوک‌های آلارم», `V21`): an administrator registers any number of receivers in the panel,
   each with its own address, `X-API-Key`, generated signing secret (`X-Webhook-Signature`, an
   HMAC of the timestamp and body), events, phone-number switch and **choice of alarms** — every
