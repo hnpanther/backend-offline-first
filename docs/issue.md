@@ -1114,3 +1114,641 @@ F-01 through F-12 have an implementation or a recorded retention decision. The o
 - [ ] Upgrade a staging copy of the site database to V36/V37, then update the pilot tablet. Verify an existing final, a server draft and offline work created before the upgrade.
 - [ ] On the physical tablet, file a safety violation offline. Check filing-unit scope, dependent unit lookup, date bounds and photo. Restart the app, interrupt delivery and resume. Verify one final and the original photo on the server. Repeat with a panel edit and reopen to check conflict recovery.
 - [ ] Verify the site's actual retention settings and check delivered, conflicted and refused records against F-11. Record the backend/APK versions and pilot results before wider rollout.
+
+---
+
+# Production-readiness review — 2026-12-01
+
+A read-only review of this backend and the PWA (`offline-first-pwa`) for **data loss, online and
+offline sync, bugs, security and performance**. Entries are `R-nn` so that they do not collide
+with `B-`, `D-`, `F-` and `P-` above or in the PWA's `docs/issue.md`. Paths starting with
+`src/services`, `src/pages`, `src/hooks` or `vite.config.ts` are in the PWA repository; the rest are
+in this one.
+
+**How it was done.** The code was read; nothing was run, measured or changed. Data loss and sync on
+the PWA, and performance on both sides, were traced end to end. Server-side integrity and security
+were reviewed at their key points only: JWT, the filter chains, attachment upload and download, MIME
+detection, the webhook SSRF guard, shipped defaults, token storage, the APK manifest, the orphan
+sweep and the batch submit path. **Per-endpoint IDOR across `controller/` and `web/` was not
+reviewed** and is listed in the plan below. Performance costs are estimates from the code, not
+measurements.
+
+**Verdict.** Nothing found stops the system working on day one. The offline design — idempotency
+keys, one transaction per submitted item, refused work kept, a wipe only on an explicit order — is
+sound. Five entries lose or never deliver data under ordinary plant conditions (a flaky link, a
+shared tablet, a deploy during a shift) and should be fixed before production: R-01, R-02, R-03,
+R-04 and R-05. Two performance entries get worse every month the system runs: R-16 and R-17.
+
+## Summary
+
+| Id | Severity | Kind | Title | Related | Status |
+|---|---|---|---|---|---|
+| [R-01](#r-01) | High | Data loss | Purging a delivered round strands its unsent attachments forever | — | Open |
+| [R-02](#r-02) | High | Data loss | A round completed in the panel absorbs the same assignee's undelivered offline readings | AGENTS.md #200 | Open |
+| [R-03](#r-03) | High | Data loss | A deploy reloads every tablet mid-form; the session lock does not protect form routes | PWA roadmap §8 | Open |
+| [R-04](#r-04) | High | Data loss | A form final answered 5xx or 401 is marked `DENIED` and may be purged | F-11 | Open |
+| [R-05](#r-05) | High–Medium | Sync | A transient database failure turns a completed round into a permanent `ERROR` | — | Open |
+| [R-06](#r-06) | Medium | Data loss | The fill page writes the whole `entries` array from stale data | — | Open |
+| [R-07](#r-07) | Medium | Data loss | A submit result is applied from the snapshot taken when the pass began | — | Open |
+| [R-08](#r-08) | Medium | Sync | An archived completion finished after its deadline is never sent | P-02 | Open |
+| [R-09](#r-09) | Medium | Data loss | The undelivered count shown before a wipe omits most of what the wipe destroys | — | Open |
+| [R-10](#r-10) | Low | Sync | A large submit chunk can time out on every pass, silently | — | Open |
+| [R-11](#r-11) | Low–Medium | Data loss | The attachment ceiling hard-deletes an "unreferenced" file | B-05 | Open |
+| [R-12](#r-12) | Medium | Security | The readiness check compares the database password with the wrong default | B-07 | Open |
+| [R-13](#r-13) | Medium | Security | The offline-session ceiling ships switched off | P-09 | Open |
+| [R-14](#r-14) | Low | Security | Webhook DNS check and connection resolve separately | — | Open |
+| [R-15](#r-15) | Low | Architecture | Scheduled jobs have no cross-instance lock | roadmap §19 | Open |
+| [R-16](#r-16) | High | Performance | The inbox is pulled several times over, and every pull re-downloads every asset directory | roadmap §3 | Open |
+| [R-17](#r-17) | High | Performance | The previous-readings query in every bundle reads each asset's whole history | — | Open |
+| [R-18](#r-18) | Medium–High | Performance | Rate-of-change lookups re-read asset history on every write | roadmap §57 | Open |
+| [R-19](#r-19) | Medium | Performance | Log-sheet detail page resolves labels one query per row | — | Open |
+| [R-20](#r-20) | Medium | Performance | The form-submission list sorts the whole table for a plant-wide viewer | roadmap §54 | Open |
+| [R-21](#r-21) | Low | Performance | Idle sync tick, NFC enrichment and Excel export | P-08 | Open |
+
+## Data loss and sync
+
+### R-01
+
+**Purging a delivered round strands its unsent attachments forever.**
+
+*Where.*
+- `src/services/sync/cleanupLogSheets.ts:66-68` and `:127-134`.
+- `src/utils/attachmentOwnership.ts:47` (`if (!userId || !sheet) return false`).
+- `src/services/sync/attachmentSync.ts:107-111` (`ownWork`).
+- `src/services/sync/index.ts`, where the purge runs before the attachment pass.
+
+*What.*
+1. A round is delivered (`syncStatus = 'synced'`) while one of its photos is still queued — an upload timed out on a weak link, or its owner signed out and a colleague is using the tablet.
+2. After the synced window (24 h by default, settable to 1 h), `isEligibleForLocalPurge` looks at the round only and deletes it. `deleteSyncedAttachmentsForLogSheet` removes only uploaded files, so the queued photo row stays.
+3. `ownWork` reads the owning round, finds nothing, and `isAttachmentUploadableByUser` returns `false`. The photo is never uploaded.
+4. It is also never counted as undelivered. A wipe or a reinstall destroys it.
+
+The function's own comment (`cleanupLogSheets.ts:97-100`) promises the opposite: "the queue can finish delivering them long after the local sheet is gone".
+
+*Fix.* Both layers:
+1. **Purge rule.** A round may be deleted only when the server holds everything — the round **and** every attachment of it. Pass in the count of unsent attachments per round and re-check inside the delete's transaction:
+
+   ```ts
+   const pendingBySheet = await countUnsentAttachmentsBySheet() // indexed read on status
+   for (const sheet of sheets) {
+     if (pendingBySheet.get(sheet.localId)) { survivors.push(sheet); continue }
+     if (!isEligibleForLocalPurge(sheet, now, windows)) { survivors.push(sheet); continue }
+     await db.transaction('rw', db.logSheets, db.attachments, async () => {
+       if (await hasUnsentAttachments(sheet.localId)) return // re-queued meanwhile
+       await db.logSheets.delete(sheet.localId)
+       await deleteSyncedAttachmentsForLogSheet(sheet.localId)
+     })
+   }
+   ```
+
+2. **The queue must not depend on the round row** (defence in depth). Every attachment row already carries `createdByUserId` and the server sheet id:
+
+   ```ts
+   if (!sheet) {
+     return !!userId && attachment.createdByUserId === userId && !!attachment.logSheetServerId
+   }
+   ```
+
+3. Count unsent attachments in the backlog (R-09).
+
+*Verify.* A synced round with one `pending` attachment, purged with a 0 h window, must survive. With its row deleted by hand, the queue must still upload the file.
+
+### R-02
+
+**A round completed in the panel absorbs the same assignee's undelivered offline readings.**
+
+*Where.*
+- `src/services/sync/logSheetSync.ts:168-215` (the `mark-synced` branch).
+- `src/utils/logSheetWorkflow.ts:97-122` (`shouldArchiveBeforeServerOverwrite`, `shouldPreserveLocalFormData`).
+- Server side: `LogSheetService.completeFromWeb` does not change the assignee.
+
+*What.*
+1. Operator X fills a round offline. The progress lane only sends while online, so these readings exist only on the tablet.
+2. A supervisor completes the same round in the panel; X stays the assignee. X completing it on another device has the same effect.
+3. X opens the round. The merge takes `mark-synced`, and because the local owner equals the server assignee, `preserveLocal` is true and **no archive is taken**.
+4. The row becomes `submitted`/`synced`. Its readings are never sent, are no longer counted as undelivered, and are purged 24 h later.
+5. `removeArchivedLogSheet(serverId, X)` also deletes any earlier archive X had of this round.
+
+*Why.* "The local owner is the server assignee, so this completion is ours" is false when the completion came from the panel or another device. AGENTS.md #200 fixed only the case where the assignee is somebody else.
+
+*Fix.*
+- Decide "this device completed it" from the device's own evidence, not from ownership:
+
+  ```ts
+  const ownCompletion =
+    existing.status === 'submitted' && !!existing.clientActionId && existing.syncStatus !== 'failed'
+  const hasUndeliveredEdits = existing.status === 'draft' && sheetHasLocalWork(existing)
+
+  if (hasUndeliveredEdits || (!ownCompletion && sheetHasLocalWork(existing))) {
+    await archiveLocalWorkBeforeClear(existing) // counted as undelivered until the server keeps it
+  }
+  if (ownCompletion && preserveLocal) {
+    await removeArchivedLogSheet(serverId, sessionUserId)
+  }
+  ```
+
+- **Better than archiving alone: deliver it.** Send the edited draft through the ordinary submit path with a fresh `clientActionId`. The server already keeps a second completion as a void submission (V14) for the supervisor to review. Release the local copy once the answer is `SUPERSEDE` with `kept: true`.
+
+*Verify.* A draft with two readings, assignee X, server answering `SUBMITTED` with assignee X. Expect an archive, an undelivered count of 1, and after reconnecting a void submission on the server.
+
+### R-03
+
+**A deploy reloads every tablet mid-form; the session lock does not protect form routes.**
+
+*Where.*
+- `vite.config.ts:111,168-169` (`registerType: 'autoUpdate'`, `skipWaiting: true`, `clientsClaim: true`).
+- `src/main.tsx:21-29`.
+- `src/hooks/useOfflineSessionGuard.ts:14-17` — `isFillRoute` matches only `/logsheets/:id`. It is also used at `src/hooks/useDeviceStatusWatch.ts:58`.
+- `src/pages/FormFillPage.tsx` keeps values in memory only until «ذخیره پیش‌نویس» ("save draft") is pressed. There is no autosave.
+
+*What.*
+- **A deploy during a shift.** Every tablet that reaches the server gets the new service worker. `skipWaiting` + `clientsClaim` activate it at once, and `autoUpdate` reloads the page. Anything typed and not yet saved is gone — a form, or the asset currently being edited.
+- **Form routes are not fill routes.** `/forms/new/:formId` and `/forms/:localId` are not recognised, so the offline-session lock or a device revoke signs the user out to `/login` in the middle of a form.
+
+The reload is PWA roadmap §8, still open, and §8 names only the asset form.
+
+*Fix.* Nothing the operator typed lives only in memory:
+1. **Update on consent.**
+
+   ```ts
+   // vite.config.ts
+   VitePWA({ registerType: 'prompt', workbox: { skipWaiting: false, clientsClaim: true, ... } })
+
+   // main.tsx
+   const updateSW = registerSW({
+     immediate: true,
+     onNeedRefresh() { useAppStore.getState().setUpdateAvailable(() => updateSW(true)) }
+   })
+   ```
+
+   - Show a "new version ready" bar.
+   - Call `updateSW(true)` only when no dirty form is open and no sync pass is running.
+   - An update may apply itself on the list page after 30 s of idleness.
+2. **Autosave.**
+   - In `FormFillPage` and the asset editor, write every change to Dexie with a debounce of about 1 s.
+   - Flush immediately on `visibilitychange` (to `hidden`) and on `pagehide`.
+   - Keep this separate from the formal save: an `autosaveFormData` field that the page offers to resume when it is opened again.
+3. **`isFillRoute`** covers every data-entry route: `/forms/new/`, `/forms/:id`, the asset page and the round page. On these routes the lock waits for the save, or flushes the autosave first and then signs out.
+4. A **dirty-form registry** in the store (a `Set<string>`), consulted by both the update and the lock.
+
+*Verify.* Install build A, half-fill a form, deploy build B and bring the tablet online. The page must not reload, and the values must be back after the update is applied.
+
+### R-04
+
+**A form final answered 5xx or 401 is marked `DENIED` and may be purged.**
+
+*Where.*
+- `src/services/sync/formSubmitSync.ts:87-101` — anything but `status === 0` becomes `DENIED` (or `VALIDATION_ERROR` for 400/413/422).
+- `src/services/sync/cleanupFormSubmissions.ts:59-64` — a `failed` final that is not `VALIDATION_ERROR` is purged on the failed window.
+- Compare `src/services/sync/submitChunks.ts:40`, where rounds treat `0, 408, 429, 502, 503, 504` as transient.
+
+*What.*
+1. The server is restarting (nginx answers 502/503), a transient 500 occurs, or the token has expired (401).
+2. The final is marked `DENIED`/`failed`, and the operator is told it was refused.
+3. With the unsynced purge on — or on a device that never received a policy, on the legacy seven-day window — **the only copy** of the filing is deleted and its attachments are orphaned.
+
+F-11 records the retention half as a decision. This entry adds the classification half: the refusal F-11 talks about can be a server restart. Rounds are protected by `isUndeliveredRound` (P-05); forms have no equivalent.
+
+*Fix.* One failure classification for every queue:
+
+```ts
+// src/services/sync/failureClassifier.ts — rounds, forms, attachments, fault reports
+export type DeliveryFailure = 'transient' | 'auth' | 'too-large' | 'invalid' | 'denied'
+export function classifyDeliveryFailure(err: unknown): DeliveryFailure {
+  if (!(err instanceof ApiError)) return 'transient'
+  if ([0, 408, 425, 429, 500, 502, 503, 504].includes(err.status)) return 'transient'
+  if (err.status === 401) return 'auth'          // keep pending, ask for sign-in
+  if (err.status === 413) return 'too-large'
+  if ([400, 422].includes(err.status)) return 'invalid'
+  return 'denied'                                 // 403, 404, 409 with a business code
+}
+```
+
+- Treat 500 as transient, but keep an attempt count with exponential backoff (capped at, say, 15 min), and show the failure after N attempts. `clientActionId` makes the retry safe.
+- In `isEligibleForFormLocalPurge`, never purge a final the server has no record of: `serverStatus` empty or `DRAFT`, and `lastSubmitOutcome !== 'DUPLICATE'`. This is the form equivalent of `isUndeliveredRound`.
+
+*Verify.* A 503 on a form final leaves it `pending`. A 403 with a 0 h window does not purge it, because the server holds nothing.
+
+### R-05
+
+**A transient database failure turns a completed round into a permanent `ERROR`.**
+
+*Where.*
+- `LogSheetService.java:182-195` — any `RuntimeException` in one item becomes outcome `ERROR`.
+- The PWA marks it `failed`, and the queue never retries a failed row (`src/services/auth/sessionContext.ts:301`). Only `VALIDATION_ERROR` has a correct-and-resubmit path.
+
+*What.* A deadlock, a lock timeout, `CannotAcquireLockException`, Hikari running out of connections during a nightly job, or `ObjectOptimisticLockingFailureException` while a supervisor edits the same sheet in the panel. Any of these leaves a whole shift's round `failed` until somebody reopens it. The data is kept, but it is not delivered, so reports and alarms never see it. The AGENTS.md outcome table assumes `ERROR` is never transient.
+
+*Fix.* Server side, compatible with older tablets:
+1. **Retry the item on transient failures.** The item's transaction has rolled back, so repeating it is safe:
+
+   ```java
+   private LogSheetSubmitResult submitOneIsolated(LogSheetDto dto) {
+       for (int attempt = 1; ; attempt++) {
+           try {
+               return perItemTransaction().execute(status -> submitOne(dto));
+           } catch (TransientDataAccessException | CannotCreateTransactionException
+                    | ObjectOptimisticLockingFailureException e) {
+               if (attempt >= 3) return retryLater(dto, e);
+               sleepQuietly(100L * attempt * attempt + ThreadLocalRandom.current().nextLong(50));
+           } catch (RuntimeException e) {
+               return error(dto, e); // a bug or bad data
+           }
+       }
+   }
+   ```
+
+   `TransientDataAccessException` covers `CannotAcquireLockException`, `PessimisticLockingFailureException`, `QueryTimeoutException` and `RecoverableDataAccessException`. Spring's default translator maps PostgreSQL serialisation failures (`40001`) and deadlocks (`40P01`) into this family.
+2. **A new outcome, `RETRY`.** The PWA keeps the row `pending`. Also teach the PWA that an unknown outcome is transient, so a future outcome can never cost work.
+   - **Compatibility:** an older tablet does not know `RETRY`. Until every tablet is updated, the server can answer the whole request 503 instead, which the current PWA already treats as transient. Choose by an `X-App-Version` header.
+3. Apply the same to `saveProgressOneIsolated` and to the form final submit.
+
+*Docs.* The outcome table in `log-sheets.md` and AGENTS.md, and the PWA's `docs/sync.md`.
+
+*Verify.* An integration test whose first `submitOne` throws `CannotAcquireLockException` ends `OK`. Three failures in a row end `RETRY`.
+
+### R-06
+
+**The fill page writes the whole `entries` array from stale data.**
+
+*Where.*
+- `src/pages/LogSheetFillPage.tsx:921-934` — the save is built from React state.
+- `src/pages/LogSheetFillPage.tsx:701-710` and `:732-744` — effects read the row, await, then overwrite state or the database (`nfcBackfilled`).
+- `src/services/sync/progressSync.ts:274-296` — a re-read and an update that are not one transaction.
+- `src/services/sync/attachmentIdTaken.ts:154-171`.
+
+*What.*
+1. On a flaky link every reachability flip refreshes the inbox (R-16).
+2. The effect reads the row. Meanwhile the operator saves asset A.
+3. The effect puts the old copy, without A, back on screen. With `nfcBackfilled` it also writes that copy to the database.
+4. The next save (asset B) writes the whole stale list. A's reading and its edit marker are gone, and the round is completed and sent without A.
+
+The progress acknowledgement can revert a save in the same way, and after an id re-mint the next save writes the old attachment id back.
+
+*Fix.*
+- **Now:** a save patches only its own entry, inside one Dexie transaction, on the latest row:
+
+  ```ts
+  await updateLogSheetFrom(localId, current => ({
+    entries: current.entries.map(e => e.id === entryId ? { ...e, formData, locallyEditedAt: now } : e)
+  }))
+  ```
+
+- The load and inbox effects never write `entries`. Discard stale results with a request counter or an `AbortController` (`if (requestId !== latestRequestId) return`).
+- `progressSync` and `attachmentIdTaken` clear markers inside `updateLogSheetFrom`, and only while the marker still holds the value that was sent (compare-and-clear).
+- **Target:** move entries out of the `logSheets` document into their own store, `logSheetEntries` keyed `[sheetLocalId+entryId]`, in a new `version(n+1)` with a migration. Each save is then one atomic `put` of one row: a lost update between assets becomes structurally impossible, and a save costs O(1) instead of O(assets).
+
+*Verify.* Delay the effect artificially while `saveEntry(A)` runs; A must remain in the database.
+
+### R-07
+
+**A submit result is applied from the snapshot taken when the pass began.**
+
+*Where.* `src/services/sync/index.ts:379-396`, with `src/services/storage/index.ts:139-146` and `src/utils/logSheetStatus.ts:231-243`.
+
+*What.*
+1. The app considers the server unreachable while `navigator.onLine` is true, so a pass sends the completion (up to 20 s).
+2. Meanwhile the operator reverts to draft — allowed, because the app thinks it is offline — and edits an asset.
+3. The `SUBMITTED` answer arrives. The write puts the pre-revert `entries` back and marks the row `synced`. The edit is lost, and the row is a draft marked synced.
+
+*Fix.*
+- Apply the result with compare-and-set, and never write `entries` from it:
+
+  ```ts
+  await db.transaction('rw', db.logSheets, async () => {
+    const row = await db.logSheets.get(localId)
+    if (!row || row.status !== 'submitted' || row.clientActionId !== sentActionId) return // stale answer
+    await db.logSheets.update(localId, { syncStatus: 'synced', serverStatus, syncedAt: Date.now() })
+  })
+  ```
+
+- Disable "revert to draft" while `syncStatus === 'syncing'`, with a "sending" message.
+
+### R-08
+
+**An archived completion finished after its deadline is never sent.**
+
+*Where.*
+- `src/services/storage/logSheetArchive.ts:117` filters with `isLogSheetExpiredForSync`.
+- `src/services/sync/undelivered.ts:72` and `src/services/sync/backlogReport.ts:50` do not count archives.
+
+*What.* The live queue dropped the expiry filter under P-02, and the server keeps late work since V25, but the archive path still filters. A late completion that was archived is never sent and not counted as undelivered.
+
+*Fix.* Remove the filter and count undelivered archives in `undelivered` and `backlogReport`.
+
+### R-09
+
+**The undelivered count shown before a wipe omits most of what the wipe destroys.**
+
+*Where.* `src/services/sync/backlogReport.ts:50`, `src/services/sync/undelivered.ts:71-90`.
+
+*What.* Only live rounds are counted. The count leaves out:
+- queued submissions,
+- archives,
+- form drafts and finals,
+- NFC fault reports,
+- unsent attachments, including R-01's.
+
+The PWA's `docs/sync.md` says this number answers "what would be lost if this tablet were wiped". An administrator who sees zero orders the wipe, and the data is gone.
+
+*Fix.*
+- Report the backlog by kind (an additive wire change):
+
+  ```json
+  { "rounds": 2, "archives": 1, "formDrafts": 3, "formFinals": 0,
+    "attachments": { "count": 14, "bytes": 52000000 }, "nfcFaultReports": 0 }
+  ```
+
+- The device page shows every part. A non-zero total makes the wipe order ask for the count to be typed in.
+- Update `security.md` §3c here and `docs/sync.md` in the PWA together.
+
+### R-10
+
+**A large submit chunk can time out on every pass, silently.**
+
+*Where.* `src/services/api/client.ts:50` (`REQUEST_TIMEOUT_MS = 20_000`) and `src/services/sync/submitChunks.ts:24-27` (chunks up to 8 MB).
+
+*What.* On a 200 kbit/s uplink, 8 MB takes about five minutes. The timeout is transient, so the same chunk is sent on every pass, and transient errors are not shown to the operator. Nothing is lost, but nothing is delivered either.
+
+*Fix.*
+- Scale the timeout with the body: `max(20 s, bytes / 50 KB/s)`.
+- Halve a chunk after a timeout, as for 413.
+- After three timeouts of the same chunk, tell the operator that sending is slow.
+
+### R-11
+
+**The attachment ceiling hard-deletes an "unreferenced" file.**
+
+*Where.* `AttachmentService.java:430-475` (`enforceCount`).
+
+*What.* When a field reaches its ceiling, the oldest file that `form_data` does not reference is deleted. That is safe only while "the reference arrives before the bytes" holds, which depends on the progress push running earlier in the pass than the attachment queue. If a progress push is refused (`VALIDATION_ERROR` on the progress lane), or the pass order ever changes, a sibling photo whose reference has not arrived looks like a leftover and is deleted.
+
+*Fix.* Quarantine instead of delete:
+- Add a `reclaimed_at` column. A reclaimed row stops counting against the ceiling, but its file is kept for N days (say 7).
+- A reference arriving in that time restores it automatically.
+- `AttachmentSweepService` deletes it after the grace period.
+- This needs a migration, e.g. `V43__attachment_reclaim_quarantine.sql`.
+
+## Security
+
+### R-12
+
+**The readiness check compares the database password with the wrong default.**
+
+*Where.* `ProductionReadinessRunner.java:148` compares with `"postgres"`, but the shipped default is `offline_first_app` (`application.properties:5`). **The check can never fire.**
+
+*What else is still true.* B-07 is recorded as "won't fix in code". Its premise was that a deployer reads a warning, and this one cannot appear. Every other shipped default still only warns:
+- `app.auth.ldap.trust-self-signed=true` (`:126`) — any LAN host can pose as the domain controller and receive users' AD passwords.
+- CORS `*` (`:80`).
+- The published JWT secret (`:88`). The live-`jti`-per-uid check limits what a forged token can do, but a valid signature for any user can still be made.
+- `admin/admin123` (`AdminBootstrapRunner.java:40`).
+
+*Fix.*
+1. Compare against the real shipped values: `SHIPPED_DATASOURCE_PASSWORDS = Set.of("offline_first_app", "postgres")`.
+2. Revisit B-07 with a `prod` profile that refuses to start on any finding, with an explicit, logged escape hatch (`APP_SECURITY_ACCEPT_INSECURE_DEFAULTS=<date>`). Development keeps the warning:
+
+   ```properties
+   # application-prod.properties
+   app.security.enforce-production-config=true
+   app.auth.ldap.trust-self-signed=false
+   app.cors.allowed-origins=
+   ```
+
+3. Give the bootstrap admin a `must_change_password` flag, so that the panel shows only the change-password page until it is changed. This needs a migration if no such flag exists.
+4. Have the install procedure in `deployment.md` generate `APP_AUTH_JWT_SECRET` with `openssl rand -base64 64`.
+
+### R-13
+
+**The offline-session ceiling ships switched off.**
+
+*Where.*
+- `src/services/auth/index.ts:8-20` — an expired token stays valid while the server is unreachable (deliberate).
+- `V28__*.sql:99` — `device.offline_session_limit_enabled = false`.
+
+*What.* A shared or lost tablet that never reaches the network keeps the last user's session indefinitely, with the sensitive IndexedDB contents readable. The next person can also record readings under the previous user's name, which is an attribution problem. P-09 accepts the storage half; this entry is about the default.
+
+*Fix.*
+- Ship the ceiling on, at 24–72 h, sized to the longest real outage. The lock signs out and deletes nothing, so it costs no data.
+- An idle lock: after X minutes, show «ادامه به‌عنوان …» / «کاربر دیگر» ("continue as …" / "another user"), confirmed with a local PIN stored as PBKDF2 or Argon2 with a salt — never the AD password.
+- At rest, rely on Android device encryption and an MDM-enforced screen lock. Encrypting IndexedDB with a non-extractable WebCrypto key held on the same device does not protect a stolen tablet.
+
+### R-14
+
+**Webhook DNS check and connection resolve separately.**
+
+*Where.* `service/alarm/AlarmWebhookTargetPolicy.java`, `AlarmWebhookDispatcher.java:273-275`.
+
+*What.* The host is resolved and checked at send time and redirects are refused, but `HttpClient` resolves again, which leaves a small DNS-rebinding window. The class javadoc already records this.
+
+*Fix.* For production, make `app.alarm.webhook.allowed-hosts` mandatory: an empty list sends nothing. If needed, connect to the checked address with a `Host` header.
+
+### R-15
+
+**Scheduled jobs have no cross-instance lock.**
+
+*Where.* `LogSheetScheduler`, `AttachmentSweepService`, `AuditRetentionService`, `AlarmQueue` and `AlarmWebhookDispatcher` are plain `@Scheduled` methods.
+
+*What.* Correct for one instance (roadmap §19). A second instance for HA would duplicate generation and run purges concurrently.
+
+*Fix.* Before any second instance: ShedLock with `JdbcTemplateLockProvider` on the same PostgreSQL, or `pg_try_advisory_lock` at the top of each job. Until then, `deployment.md` should state "exactly one instance" explicitly.
+
+### Checked and correct
+
+- **JWT.** The token carries identity only (`sub`, `uid`, `jti`). Authorities are read from the database per request. The `jti` must be a live session of the same uid. A key shorter than 32 bytes refuses to start.
+- **Panel.** CSRF is on, one session per user, a strict CSP (`script-src 'self'`, `frame-ancestors 'none'`). Actuator exposes only the health probes publicly, and Swagger is admin-only.
+- **Files.** MIME type is detected from magic bytes, never the client's label. Storage paths are guarded with `normalize` + `startsWith(root)`. The size ceiling is applied while reading, and downloads are streamed with `Range` support.
+- **Webhooks.** Redirects are not followed. Loopback, link-local and unspecified addresses are refused.
+- **APK.** `allowBackup=false`, cleartext is forbidden, and the plant CA is bundled.
+
+## Performance
+
+### R-16
+
+**The inbox is pulled several times over, and every pull re-downloads every asset directory.**
+
+*Where.*
+- `useInboxSync()` is mounted in three places: `src/components/layout/AppLayout.tsx:25`, `src/pages/LogSheetListPage.tsx:113` and `src/pages/LogSheetFillPage.tsx:503`. Each copy has an effect (`src/hooks/useInboxSync.ts:147-151`) that runs a full pull on mount and whenever `serverReachable` changes.
+- `serverReachable` flips on any request success or failure (`src/services/api/client.ts:217/250/255`). A flaky link starts two overlapping pulls with no single-flight.
+- Every pull ends with `pullAssetDirectories()` (`src/services/forms/formAssetDirectory.ts:17-44`), which re-downloads the whole directory of every offline asset field, with no revision, ETag or `since`. At about 1,500 assets that is 15 sequential requests per field. On the server each page first rebuilds the caller's whole fillable-form catalogue (`FormApiController.java:78`, `getFillable`).
+- **Silent truncation:** `MAX_PAGES = 30` × `DIRECTORY_LIMIT = 100`. Assets beyond 3,000 are dropped without a warning and cannot be found offline. **This is a correctness bug as well.**
+
+*Fix.*
+1. **One sync coordinator.** Keep the automatic effect in `AppLayout` only; pages call `refreshInbox`. Add a single-flight:
+
+   ```ts
+   let inflight: Promise<void> | null = null
+   export function refreshInboxOnce(opts) { return inflight ??= doRefresh(opts).finally(() => { inflight = null }) }
+   ```
+
+   Across tabs, run the sync pass and the pull inside `navigator.locks.request('sync', ...)` (Web Locks API).
+2. **Edge trigger.** Pull only when `serverReachable` goes from false to true.
+3. **Conditional or incremental fetch.**
+   - The directory endpoint returns a `revision` (the newest `updated_at` of the assets and the caller's scope), or `ETag` + `If-None-Match` → `304`. The client stores it and downloads only when it changed.
+   - Better still is an incremental `since=<revision>` with tombstones, the same shape the lookup lists use (V23).
+4. **No silent truncation.** The server returns `total` and `truncated`; the client pages to the end or warns.
+5. **Server.** Compute `getFillable` on the first page only, or cache it for a few seconds keyed by user and permission version.
+
+### R-17
+
+**The previous-readings query in every bundle reads each asset's whole history.**
+
+*Where.* `LogSheetBundleService.java:83,152-164` → `ParameterSampleHistory.displayByAsset` → `LogSheetEntryRepository.findRecentAcceptedAnswers` (`:443-481`).
+
+*What.*
+- `rn <= 30` is applied only after **every** entry of every asset has been joined to `log_sheets`, checked with `jsonb_typeof` and numbered.
+- The query has no `max_severity IS NOT NULL`, so the partial index `idx_log_sheet_entries_asset_read` (V1, line 1329) cannot be used — the V1 comment warns about exactly this, because unfilled entries are the majority.
+- About 230 rows per asset per year. One 47-asset bundle reads about 54k rows of jsonb after five years — per assigned round, per pull, multiplied by R-16.
+
+*Fix — a read model (target):*
+
+```sql
+-- V43__asset_parameter_latest.sql
+CREATE TABLE asset_parameter_latest (
+    asset_id     bigint  NOT NULL,
+    field_key    text    NOT NULL,
+    value_text   text    NOT NULL,
+    read_at      bigint  NOT NULL,   -- completed_at of the round it came from
+    log_sheet_id bigint  NOT NULL,
+    entry_id     bigint  NOT NULL,
+    PRIMARY KEY (asset_id, field_key)
+);
+-- backfill once from the newest accepted entry per (asset, key)
+```
+
+- **Write** it in the same transaction that makes a round `SUBMITTED` or `APPROVED`, and on correction, reopen and withdrawal:
+
+  ```sql
+  INSERT INTO asset_parameter_latest AS t (...) VALUES (...)
+  ON CONFLICT (asset_id, field_key) DO UPDATE SET ...
+  WHERE t.read_at < EXCLUDED.read_at
+     OR (t.read_at = EXCLUDED.read_at AND t.log_sheet_id < EXCLUDED.log_sheet_id);
+  ```
+
+- **Read** with `WHERE asset_id = ANY(:ids)` on the primary key: O(assets × parameters).
+- **Semantics.** Today's query means "newest within the last 30 rounds"; the table means "newest ever". If the 30-round window is intended, add a `round_seq` column and filter on read.
+- **Withdrawal or void.** Recompute from history the rows whose `log_sheet_id` is that round. This path is rare.
+
+*Fix — quicker, no new table:*
+- Add `AND e.max_severity IS NOT NULL`, after confirming every filled entry is stamped (`EntrySeverityBackfillRunner`).
+- Denormalise `completed_at` onto `log_sheet_entries`, with an index `(asset_id, completed_at DESC) WHERE max_severity IS NOT NULL`.
+- Rewrite as `unnest(:ids) CROSS JOIN LATERAL (... ORDER BY completed_at DESC LIMIT 30)`.
+
+*Docs.* `performance.md`, `schema.md`, and roadmap «previous reading», which said the value should be sent once and not recomputed per tick.
+
+### R-18
+
+**Rate-of-change lookups re-read asset history on every write.**
+
+*Where.*
+- `RateOfChangeApplier.java:45` → `findPreviousAcceptedNumber` (`LogSheetEntryRepository.java:416-435`).
+- `LineAnswerService.java:354-357`.
+
+*What.*
+- `ORDER BY s.completed_at` sorts on the joined table, so all of the asset's entries are read.
+- The lookup runs for every entry × every rate-limited field, on every submit and every progress push, whether or not the value changed. A submit resends all 47 entries.
+- In `LineAnswerService`, `previousNumber(...)` is evaluated before `exceedsRate`, even when `rateMaxDelta` is null.
+- Roadmap §57 calls it "one indexed row"; it is per-asset, but not one indexed row.
+
+*Fix.*
+1. Read the previous value from `asset_parameter_latest` (R-17). Fall back to the history query only when `before < read_at`, i.e. a back-dated round delivered late.
+2. Run it only for entries whose value changed from the server's stored copy.
+3. Batch every (asset, key) pair of one submit into one query.
+4. In `LineAnswerService`, check `if (rateMaxDelta == null) return false` first — a one-line fix.
+
+### R-19
+
+**Log-sheet detail page resolves labels one query per row.**
+
+*Where.* `templates/log-sheet-detail.html:581,585,613,623,685-692,358`. `@labels.assetClassLabel(...)` and `@labels.userDisplayName(...)` inside loops reach `ReferenceLabelService.java:108,175` → `findById`. The page has 13 such calls; other templates have 7 more.
+
+*Cost.* About 2 × entries + 2 × revisions queries — over 100 for a 47-asset round with history. With `open-in-view=false`, each takes its own transaction and connection.
+
+*Fix.*
+- The controller collects the ids and builds `Map<Long,String>` labels with the batch methods `ReferenceLabelService` already has. The template reads `${userNames[entry.filledByUserId]}`.
+- Mind the null-index trap in AGENTS.md: use `?:` or `#maps.containsKey`.
+- Record the query count before and after in `performance.md`.
+
+### R-20
+
+**The form-submission list sorts the whole table for a plant-wide viewer.**
+
+*Where.* `FormSubmissionRepository.java:45-59`.
+
+*What.*
+- `ORDER BY s.updatedAt DESC` with `:unrestricted = TRUE` and no form filter matches no index; every V29 index leads with a unit, reporter or form column.
+- The `(:unrestricted = TRUE OR s.subjectUnitId IN :unitIds)` shape also keeps a generic plan from using an index well for scoped users.
+- Full entities are loaded, including `form_data` and `field_definitions_snapshot`, just to list them.
+
+*Cost.* At the planned 400 filings a day, about 146k rows a year, sorted and `count(*)`ed on every view.
+
+*Fix.*
+
+```sql
+CREATE INDEX idx_form_submissions_updated ON form_submissions (updated_at DESC, id DESC);
+```
+
+- Split the query into an unrestricted method and a scoped method, with no `OR`.
+- Return a projection DTO without the jsonb columns.
+- Use keyset pagination (`WHERE (updated_at, id) < (:u, :i)`) for deep pages.
+
+### R-21
+
+**Idle sync tick, NFC enrichment and Excel export.**
+
+- **Idle tick.** With nothing pending, each 30 s tick still reads the whole `logSheets` table: `src/services/sync/index.ts:241` calls `reportBacklog()` with no rows, and `src/services/sync/backlogReport.ts:66` falls back to `getAllLogSheets()`. P-08 fixed only the tick that has work. Recompute only when something changed (a change counter in `syncMeta`), or read through the `syncStatus` index.
+- **NFC enrichment.** `enrichEntriesWithNfc` (`src/pages/LogSheetFillPage.tsx:125`) reads the whole `assetEntries` table. Use `bulkGet(entryAssetIds)`.
+- **Excel export.** Built as a full `XSSFWorkbook` in memory (`ExcelUtils.java:101`). Fine at the default 10k rows, but `excel.export.max_rows` can be raised to a million, an out-of-memory risk. Use `SXSSFWorkbook(100)` and cap the setting in `AppSettingsService` at about 200k.
+
+### Checked and fine
+
+- **JPA.** No relationships or EAGER fetches on entities; `open-in-view=false`; `findAll()` only on small tables.
+- **Attachments.** Downloads are streamed and uploads apply the size ceiling while reading. The nightly sweep works in batches with a 24 h grace period.
+- **Jobs.** Generation reads `next_run_at`; expiry runs one transaction per round on the `due_at` index.
+- **PWA.** The push queues read through the `status`/`syncStatus` indexes, object URLs are revoked, and the ZXing wasm is precached.
+
+## Target architecture
+
+These principles close the root causes above, not only the symptoms:
+
+1. **A delivery ledger.** Everything created on a tablet — round, entry, round answer, form, attachment, NFC report — has an explicit delivery state (`local → sent → acked`). One rule: a row may be purged only when it and everything depending on it is acked, or the server ordered a wipe. The undelivered count is read from the same ledger. Closes R-01, R-04, R-08 and R-09.
+2. **One failure classification** (`failureClassifier.ts`) for every queue, plus a server `RETRY` outcome and "an unknown outcome is transient". Closes R-04 and R-05.
+3. **Local writes are atomic patches.** No code writes a whole `entries` or `formData` from memory. Every write goes through `updateLogSheetFrom`/`modify` inside a Dexie transaction, and asynchronous results are applied with compare-and-set (`clientActionId`, a version). Target: entries in their own store. Closes R-06 and R-07.
+4. **Nothing typed lives only in memory.** Debounced autosave, a flush on `visibilitychange`/`pagehide`, and a service-worker update only on consent and only with no dirty form open. Closes R-03.
+5. **One sync coordinator.** Web Locks across tabs, single-flight pulls, edge triggers, and a conditional or incremental fetch with a revision for everything that comes down. Closes R-16.
+6. **A read model for hot questions.** "The latest reading of each (asset, parameter)" is a table maintained in the submit transaction, not a history scan. Closes R-17 and R-18, and is the base for the CBM and trend reports (roadmap §53C, §57).
+7. **Strict configuration in the `prod` profile.** Refuse to start on shipped defaults; one instance until a distributed lock exists; the offline-session ceiling on. Closes R-12, R-13 and R-15.
+
+## Plan
+
+**Before go-live:**
+
+| Work | Repository | Migration / wire contract |
+|---|---|---|
+| R-01 — purge rule, and attachment ownership without the round row | PWA | — |
+| R-02 — archive and deliver an edited draft | PWA | — |
+| R-03 — `registerType: 'prompt'`, form autosave, `isFillRoute` | PWA | — |
+| R-04 — form failure classification; never purge an undelivered form | PWA | — |
+| R-05 — item retry, `RETRY` / 503 | both | batch contract (additive) |
+| R-12 — readiness password check; `prod` fail-fast; LDAP trust off | backend | — |
+| R-16 — single-flight, one mount, no silent truncation | PWA (+ `total`/`truncated` in the API) | additive |
+| IDOR review of every controller in `controller/` and `web/` | backend | — |
+
+**First month:**
+- R-06, R-07, R-08.
+- R-09 (the backlog contract).
+- R-17 and R-18 (`asset_parameter_latest` in `V43`).
+- R-19 and R-20 (the index in `V43`/`V44`).
+- R-13.
+
+**Later:**
+- R-10, R-11 (quarantine).
+- R-21.
+- R-14 (a mandatory allow-list).
+- R-15 (ShedLock, if HA is needed).
+- Moving entries into their own Dexie store.
+
+Per CLAUDE.md, each fix lands with regression tests — failure, retry and older data — and the matching documents in the same commit:
+- **Backend:** `schema.md`, `log-sheets.md`, `performance.md`, `security.md`, AGENTS.md.
+- **PWA:** `docs/sync.md`, `docs/storage.md`, AGENTS.md.
+
+Test the offline path for real: disconnect the server, reopen stored work, reconnect and verify delivery. The next migration is `V43__*.sql`.
