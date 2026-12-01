@@ -83,15 +83,15 @@
                 همان شدت آغازگر و همان اقدام مورد انتظار. فقط تعداد قرائت پیاپی این دارایی عوض می‌شود.
                 رفع را خالی بگذارید تا مثل خود قاعده بماند. آلارم بازی که قبلاً ساخته شده عدد خودش را نگه می‌دارد.
             </p>
-            <div class="table-responsive mb-3" th:if="${#maps.containsKey(exceptionsByRule, editing.id)}">
-                <table class="table table-sm align-middle mb-0">
+            <div class="enterprise-table-viewport mb-3" th:if="${#maps.containsKey(exceptionsByRule, editing.id)}">
+                <table class="table table-sm mb-0 align-middle enterprise-data-table" data-enterprise-table-key="alarm-rule-exceptions">
                     <thead>
                         <tr>
                             <th>دارایی</th>
                             <th>پارامتر</th>
                             <th>قرائت پیاپی</th>
                             <th>رفع پس از</th>
-                            <th></th>
+                            <th class="text-end enterprise-operation-column">عملیات</th>
                         </tr>
                     </thead>
                     <tbody>
