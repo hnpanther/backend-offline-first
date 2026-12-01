@@ -991,6 +991,9 @@ public final class ErrorTranslator {
         if (detail.contains("ux_alarm_webhook_endpoints_name_lower")) {
             return "وب‌هوک دیگری با همین نام ثبت شده است.";
         }
+        if (detail.contains("uq_alarm_rule_asset_exceptions_asset_field")) {
+            return "برای این دارایی و پارامتر قبلاً استثنا ثبت شده است.";
+        }
         // Reference data (V22). The services check each of these first and say it with a next
         // step; these fire only when two administrators raced past the check.
         if (detail.contains("ux_lookup_lists_code_lower")) {

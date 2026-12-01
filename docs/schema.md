@@ -65,8 +65,9 @@ each index exists.
 | V39 | `V39__form_line_attachments.sql` | A photo on one row of a repeating form group. `attachments.line_row_id` and `attachments.line_column_key` are null for every header field and every log-sheet file. |
 | V40 | `V40__criticality_rate_of_change_and_form_alarm_samples.sql` | `asset_entries.criticality` (`CRITICAL` / `IMPORTANT` / `NORMAL`, or null). `alarms.form_submission_id`. `alarm_evaluation_requests.form_submission_id`, with `log_sheet_id` nullable and exactly one of the two set. `form_parameter_readings`: one accepted asset-parameter line, inactive after void or reopen. |
 | V41 | `V41__reading_breach_cause_and_asset_rate.sql` | Why a reading breached: `log_sheet_entries.breach_causes` and the same column on `log_sheet_entry_revisions`; `form_parameter_readings.breach_cause`; `alarms.last_breach_cause`; `alarm_events.breach_cause`. Codes are `BAND_WARNING`, `BAND_DANGER`, `RATE`, `BAND_WARNING_AND_RATE`, `BAND_DANGER_AND_RATE`. The asset rate limit is not a new column: it is `validation.rateOfChange` on the asset's own override. |
+| V42 | `V42__alarm_rule_asset_exceptions.sql` | One asset of a ruled parameter may use a different consecutive count, and optionally a different clear-after. `alarm_rule_asset_exceptions` hangs on the rule that governs the parameter. `uq_alarm_rule_asset_exceptions_asset_field` is one row per asset and parameter. |
 
-**The next new change is `V42__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V43__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -2688,6 +2689,23 @@ in two statements and attaches each list; the service rewrites a rule's rows **b
 save that keeps a parameter never deletes and re-inserts its key in one flush. Audited, like the rule:
 putting a parameter into a rule, or taking one out, is an administrative decision.
 
+## `alarm_rule_asset_exceptions` (V42)
+
+One asset of a parameter the rule already governs may raise after a different run. The row is
+(`alarm_rule_id`, `asset_id`, `field_definition_id`, `consecutive_readings`, `clear_after_readings`).
+Consecutive is required, 1–20. Clear-after is nullable: null means the rule's own number, and a
+value is also 1–20. **`uq_alarm_rule_asset_exceptions_asset_field`** is unique on
+(`asset_id`, `field_definition_id`), so the pair has one exception whichever rule it sits on.
+`idx_alarm_rule_asset_exceptions_rule` lists a rule's rows for the editor.
+
+The exception is not a third kind of rule. The trigger, the window, the priority and the expected
+action stay on `alarm_rules`. Evaluation reads the row only when `alarm_rule_id` is the rule that
+governs that parameter now; a stale row left on another rule does not count. The numbers actually
+used are copied onto the alarm, so a later edit of the exception changes the next raise only.
+Both foreign keys to `alarm_rules` and `asset_entries` cascade. The service also deletes the rows
+one by one before deleting a rule, so each removal is audited. A parameter cannot move into or out
+of a specific rule while an exception still names it.
+
 ## `alarms`
 
 One row per **condition** — (`asset_id`, `field_definition_id`) since V18 — and its lifecycle.
@@ -2865,6 +2883,7 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 |---|---|
 | `alarm_evaluation_requests` | `id`, `log_sheet_id`, `form_submission_id`, `reason`, `attempts`, `next_attempt_at`, `last_error`, `created_at` |
 | `alarm_events` | `id`, `alarm_id`, `event_type`, `occurred_at`, `actor_user_id`, `log_sheet_id`, `severity`, `value_text`, `breach_cause`, `comment` |
+| `alarm_rule_asset_exceptions` | `id`, `alarm_rule_id`, `asset_id`, `field_definition_id`, `consecutive_readings`, `clear_after_readings`, `created_at`, `updated_at` |
 | `alarm_rule_fields` | `alarm_rule_id`, `field_definition_id` |
 | `alarm_rules` | `id`, `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `window_days`, `priority`, `expected_action`, `active`, `created_by_user_id`, `updated_by_user_id`, `created_at`, `updated_at`, `scope`, `name` |
 | `alarm_webhook_deliveries` | `id`, `event_id`, `event_type`, `alarm_id`, `payload`, `state`, `attempts`, `next_attempt_at`, `last_attempt_at`, `last_status_code`, `last_error`, `delivered_at`, `created_at`, `endpoint_id`, `endpoint_name` |

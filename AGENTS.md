@@ -1086,3 +1086,10 @@ with no value on as many pages as the asset has rounds, each page an empty table
 query and its count both require a non-blank `jsonb_extract_path_text` for that key.
 `findSubmittedReadingRowsByAssetId` stays the unfiltered path, used when no parameter is
 selected and by the banner's round count.
+251. **An asset alarm exception is applied only when a new alarm is raised, and only when it
+sits on the rule that governs the parameter now.** The consecutive count and the clear-after
+actually used are copied onto the alarm. Reconciling a live alarm keeps reading those frozen
+columns; looking up the exception again would change an open alarm when an administrator edits
+the row. A row whose `alarm_rule_id` is not the governing rule is ignored, so a parameter that
+moved does not silently keep its old count — the save refuses that move until the exception is
+removed. `findByAssetIdIn` must not be called with an empty set: PostgreSQL rejects `IN ()`.

@@ -9,11 +9,13 @@ import com.hnp.backendofflinefirst.domain.AlarmState;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.entity.Alarm;
 import com.hnp.backendofflinefirst.entity.AlarmRule;
+import com.hnp.backendofflinefirst.entity.AlarmRuleAssetException;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.FormParameterReading;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
 import com.hnp.backendofflinefirst.repository.AlarmRepository;
+import com.hnp.backendofflinefirst.repository.AlarmRuleAssetExceptionRepository;
 import com.hnp.backendofflinefirst.repository.FormParameterReadingRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
@@ -88,6 +90,7 @@ public class AlarmEvaluationService {
     private final FormParameterReadingRepository formReadings;
     private final AlarmRuleService ruleService;
     private final AlarmRepository alarmRepository;
+    private final AlarmRuleAssetExceptionRepository exceptionRepository;
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
     private final AlarmReadingHistory history;
     private final AlarmLifecycle lifecycle;
@@ -179,6 +182,7 @@ public class AlarmEvaluationService {
         boolean voided = "VOIDED".equals(reason);
         Map<Long, LogSheet> sheetCache = new HashMap<>();
         sheetCache.put(sheet.getId(), sheet);
+        Map<String, AlarmRuleAssetException> exceptions = exceptionsFor(assetIds);
         Set<String> done = new LinkedHashSet<>();
         long now = System.currentTimeMillis();
 
@@ -208,7 +212,7 @@ public class AlarmEvaluationService {
                         ? reading != null && !AlarmCondition.breaches(reading, rule.getTriggerSeverity())
                         : AlarmCondition.breaches(reading, rule.getTriggerSeverity());
                 if (canRaise) {
-                    raiseIfMet(rule, entry, definition, now);
+                    raiseIfMet(rule, entry, definition, now, exceptions);
                 }
             }
         }
@@ -220,19 +224,33 @@ public class AlarmEvaluationService {
         return AlarmReadingHistory.isAnswered(raw) ? history.severityOf(entry, key, sheetCache) : null;
     }
 
+    private Map<String, AlarmRuleAssetException> exceptionsFor(Set<Long> assetIds) {
+        Map<String, AlarmRuleAssetException> out = new HashMap<>();
+        if (assetIds == null || assetIds.isEmpty()) {
+            return out;
+        }
+        for (AlarmRuleAssetException exception : exceptionRepository.findByAssetIdIn(assetIds)) {
+            out.put(pair(exception.getAssetId(), exception.getFieldDefinitionId()), exception);
+        }
+        return out;
+    }
+
     private static String pair(Long assetId, Long fieldDefinitionId) {
         return assetId + ":" + fieldDefinitionId;
     }
 
-    private void raiseIfMet(AlarmRule rule, LogSheetEntry entry, FieldDefinition definition, long now) {
+    private void raiseIfMet(AlarmRule rule, LogSheetEntry entry, FieldDefinition definition, long now,
+                            Map<String, AlarmRuleAssetException> exceptions) {
         Long assetId = entry.getAssetId();
+        int consecutive = ruleService.consecutiveFor(rule, assetId, definition.getId(), exceptions);
+        int clearAfter = ruleService.clearAfterFor(rule, assetId, definition.getId(), exceptions);
         Long watermark = alarmRepository.consumedWatermark(assetId, definition.getId());
         List<Reading> readings = history.readings(assetId, definition.getKey(),
                 watermark == null ? Long.MIN_VALUE : watermark, RAISE_HISTORY_LIMIT);
 
         List<Reading> run = AlarmCondition.leadingBreachRun(
                 readings, rule.getTriggerSeverity(), rule.getWindowDays());
-        Reading metBy = AlarmCondition.conditionMetBy(run, rule.getConsecutiveReadings());
+        Reading metBy = AlarmCondition.conditionMetBy(run, consecutive);
         if (metBy == null) {
             return;
         }
@@ -253,8 +271,8 @@ public class AlarmEvaluationService {
         alarm.setSeverity(AlarmCondition.worst(run));
         alarm.setPriority(rule.getPriority());
         alarm.setTriggerSeverity(rule.getTriggerSeverity());
-        alarm.setConsecutiveReadings(rule.getConsecutiveReadings());
-        alarm.setClearAfterReadings(rule.getClearAfterReadings());
+        alarm.setConsecutiveReadings(consecutive);
+        alarm.setClearAfterReadings(clearAfter);
         alarm.setExpectedAction(rule.getExpectedAction());
         alarm.setOccurrenceCount(run.size());
         alarm.setConditionMetAt(metBy.readAt());
@@ -369,6 +387,8 @@ public class AlarmEvaluationService {
             liveByPair.put(pair(alarm.getAssetId(), alarm.getFieldDefinitionId()), alarm);
         }
         Governance governance = Governance.of(ruleService.all());
+        Map<String, AlarmRuleAssetException> exceptions = exceptionsFor(
+                byPair.values().stream().map(FormParameterReading::getAssetId).collect(java.util.stream.Collectors.toSet()));
         boolean withdrawn = !"COMPLETED".equals(reason);
         long now = System.currentTimeMillis();
         for (FormParameterReading sample : byPair.values()) {
@@ -386,18 +406,23 @@ public class AlarmEvaluationService {
             }
             FieldValidationSeverity reading = severity(sample.getSeverity());
             if (AlarmCondition.breaches(reading, rule.getTriggerSeverity())) {
-                raiseFromSample(rule, sample, now);
+                raiseFromSample(rule, sample, now, exceptions);
             }
         }
     }
 
-    private void raiseFromSample(AlarmRule rule, FormParameterReading sample, long now) {
+    private void raiseFromSample(AlarmRule rule, FormParameterReading sample, long now,
+                                  Map<String, AlarmRuleAssetException> exceptions) {
+        int consecutive = ruleService.consecutiveFor(
+                rule, sample.getAssetId(), sample.getFieldDefinitionId(), exceptions);
+        int clearAfter = ruleService.clearAfterFor(
+                rule, sample.getAssetId(), sample.getFieldDefinitionId(), exceptions);
         Long watermark = alarmRepository.consumedWatermark(sample.getAssetId(), sample.getFieldDefinitionId());
         List<Reading> readings = history.readings(sample.getAssetId(), sample.getFieldKey(),
                 watermark == null ? Long.MIN_VALUE : watermark, RAISE_HISTORY_LIMIT);
         List<Reading> run = AlarmCondition.leadingBreachRun(
                 readings, rule.getTriggerSeverity(), rule.getWindowDays());
-        Reading metBy = AlarmCondition.conditionMetBy(run, rule.getConsecutiveReadings());
+        Reading metBy = AlarmCondition.conditionMetBy(run, consecutive);
         if (metBy == null) {
             return;
         }
@@ -417,8 +442,8 @@ public class AlarmEvaluationService {
         alarm.setSeverity(AlarmCondition.worst(run));
         alarm.setPriority(rule.getPriority());
         alarm.setTriggerSeverity(rule.getTriggerSeverity());
-        alarm.setConsecutiveReadings(rule.getConsecutiveReadings());
-        alarm.setClearAfterReadings(rule.getClearAfterReadings());
+        alarm.setConsecutiveReadings(consecutive);
+        alarm.setClearAfterReadings(clearAfter);
         alarm.setExpectedAction(rule.getExpectedAction());
         alarm.setOccurrenceCount(run.size());
         alarm.setConditionMetAt(metBy.readAt());

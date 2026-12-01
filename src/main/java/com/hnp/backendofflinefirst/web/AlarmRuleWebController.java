@@ -1,14 +1,19 @@
 package com.hnp.backendofflinefirst.web;
 
 import com.hnp.backendofflinefirst.domain.AlarmWebhookState;
+import com.hnp.backendofflinefirst.dto.SelectOptionDto;
 import com.hnp.backendofflinefirst.entity.AlarmRule;
+import com.hnp.backendofflinefirst.entity.AlarmRuleAssetException;
 import com.hnp.backendofflinefirst.entity.AssetClass;
+import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.repository.AlarmWebhookDeliveryRepository;
 import com.hnp.backendofflinefirst.repository.AlarmWebhookEndpointRepository;
 import com.hnp.backendofflinefirst.repository.AssetClassRepository;
+import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
 import com.hnp.backendofflinefirst.repository.FieldDefinitionRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
+import com.hnp.backendofflinefirst.service.AssetAccessService;
 import com.hnp.backendofflinefirst.service.alarm.AlarmRuleService;
 import com.hnp.backendofflinefirst.service.alarm.AlarmRuleService.RuleForm;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
@@ -17,10 +22,12 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.util.ArrayList;
@@ -53,6 +60,8 @@ public class AlarmRuleWebController {
 
     private final AlarmRuleService ruleService;
     private final FieldDefinitionRepository fieldDefinitionRepository;
+    private final AssetEntryRepository assetEntryRepository;
+    private final AssetAccessService assetAccessService;
     private final AssetClassRepository assetClassRepository;
     private final AlarmWebhookDeliveryRepository deliveryRepository;
     private final AlarmWebhookEndpointRepository endpointRepository;
@@ -68,6 +77,10 @@ public class AlarmRuleWebController {
 
     /** The picker groups parameters under their class, so «which class is this» is never a question. */
     public record FieldGroup(String classLabel, List<FieldOption> options) {}
+
+    /** One asset whose run differs from the rule that governs its parameter. */
+    public record ExceptionView(Long id, Long ruleId, String assetLabel, String parameterLabel,
+                                int consecutive, Integer clearAfter) {}
 
     @GetMapping("/alarm-rules")
     @PreAuthorize("hasAuthority('GET:/alarm-rules')")
@@ -114,6 +127,8 @@ public class AlarmRuleWebController {
         model.addAttribute("fieldCount", optionById.size());
         model.addAttribute("editing", editing);
         model.addAttribute("editingFieldIds", editing == null ? Set.of() : Set.copyOf(editing.getFieldDefinitionIds()));
+        model.addAttribute("exceptionFields", exceptionFields(editing, optionById));
+        model.addAttribute("exceptionsByRule", exceptionsByRule(rules, optionById));
         model.addAttribute("noFields", Set.of());
         model.addAttribute("activeWebhooks", endpointRepository.findByActiveTrueOrderByIdAsc().size());
         model.addAttribute("pendingDeliveries", deliveryRepository.countByState(AlarmWebhookState.PENDING));
@@ -192,6 +207,104 @@ public class AlarmRuleWebController {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
         }
         return "redirect:/alarm-rules";
+    }
+
+    /**
+     * Assets the exception form may offer. The same reporting scope the save checks, so the
+     * list cannot offer an asset the save would then refuse.
+     */
+    @GetMapping("/alarm-rules/options/assets")
+    @PreAuthorize("hasAuthority('GET:/alarm-rules')")
+    @ResponseBody
+    public List<SelectOptionDto> assetOptions(@RequestParam(required = false) String q,
+                                               @RequestParam(defaultValue = "30") int limit) {
+        int safeLimit = Math.min(Math.max(limit, 1), 100);
+        return assetAccessService.findReportableAssets(q, PageRequest.of(0, safeLimit))
+                .getContent().stream()
+                .map(asset -> SelectOptionDto.of(String.valueOf(asset.getId()), assetLabel(asset)))
+                .toList();
+    }
+
+    @PostMapping("/alarm-rules/{id}/exceptions")
+    @PreAuthorize("hasAuthority('POST:/alarm-rules/{id}')")
+    public String addException(@PathVariable Long id,
+                               @RequestParam(required = false) Long assetId,
+                               @RequestParam(required = false) Long fieldDefinitionId,
+                               @RequestParam(required = false) Integer consecutiveReadings,
+                               @RequestParam(required = false) Integer clearAfterReadings,
+                               RedirectAttributes ra) {
+        try {
+            ruleService.addException(id, assetId, fieldDefinitionId, consecutiveReadings, clearAfterReadings);
+            ra.addFlashAttribute("successMessage", "استثنای دارایی ثبت شد.");
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        } catch (DataIntegrityViolationException e) {
+            ra.addFlashAttribute("errorMessage", "برای این دارایی و پارامتر قبلاً استثنا ثبت شده است.");
+        }
+        return "redirect:/alarm-rules?edit=" + id;
+    }
+
+    @PostMapping("/alarm-rules/{id}/exceptions/{exceptionId}/delete")
+    @PreAuthorize("hasAuthority('POST:/alarm-rules/{id}')")
+    public String removeException(@PathVariable Long id, @PathVariable Long exceptionId, RedirectAttributes ra) {
+        try {
+            ruleService.removeException(id, exceptionId);
+            ra.addFlashAttribute("successMessage", "استثنای دارایی حذف شد.");
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        }
+        return "redirect:/alarm-rules?edit=" + id;
+    }
+
+    private List<FieldOption> exceptionFields(AlarmRule editing, Map<Long, FieldOption> optionById) {
+        if (editing == null) {
+            return List.of();
+        }
+        if (editing.isDefaultRule()) {
+            return optionById.values().stream()
+                    .filter(option -> option.ownerRuleId() == null)
+                    .filter(option -> AlarmRuleService.ALARMABLE_TYPES.contains(option.dataType()))
+                    .toList();
+        }
+        return editing.getFieldDefinitionIds().stream()
+                .map(optionById::get)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+    }
+
+    private Map<Long, List<ExceptionView>> exceptionsByRule(List<AlarmRule> rules, Map<Long, FieldOption> optionById) {
+        List<AlarmRuleAssetException> exceptions = new ArrayList<>();
+        for (AlarmRule rule : rules) {
+            exceptions.addAll(ruleService.exceptionsOf(rule.getId()));
+        }
+        Set<Long> assetIds = exceptions.stream().map(AlarmRuleAssetException::getAssetId)
+                .collect(Collectors.toSet());
+        Map<Long, AssetEntry> assets = assetIds.isEmpty() ? Map.of()
+                : assetEntryRepository.findAllById(assetIds).stream()
+                        .collect(Collectors.toMap(AssetEntry::getId, asset -> asset, (a, b) -> a));
+        Map<Long, List<ExceptionView>> byRule = new LinkedHashMap<>();
+        for (AlarmRuleAssetException exception : exceptions) {
+            FieldOption parameter = optionById.get(exception.getFieldDefinitionId());
+            AssetEntry asset = assets.get(exception.getAssetId());
+            String parameterLabel = parameter == null
+                    ? "#" + exception.getFieldDefinitionId()
+                    : parameter.classLabel() + " — " + parameter.label();
+            byRule.computeIfAbsent(exception.getAlarmRuleId(), id -> new ArrayList<>())
+                    .add(new ExceptionView(exception.getId(), exception.getAlarmRuleId(),
+                            asset == null ? "#" + exception.getAssetId() : assetLabel(asset),
+                            parameterLabel, exception.getConsecutiveReadings(),
+                            exception.getClearAfterReadings()));
+        }
+        return byRule;
+    }
+
+    private static String assetLabel(AssetEntry asset) {
+        String code = asset.getAssetCode() == null ? "" : asset.getAssetCode();
+        String name = asset.getAssetName() == null ? "" : asset.getAssetName();
+        if (code.isBlank()) {
+            return name.isBlank() ? "#" + asset.getId() : name;
+        }
+        return name.isBlank() ? code : code + " — " + name;
     }
 
     private static FieldOption option(FieldDefinition field, Map<Long, AssetClass> classes,

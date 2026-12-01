@@ -23,6 +23,7 @@
         <strong>قاعده اختصاصی</strong> یک یا چند پارامتر را با شرط خودش پوشش می‌دهد و بر قاعده عمومی مقدم است —
         حتی وقتی غیرفعال است؛ پس برای ساکت کردن یک پارامتر، آن را در یک قاعده اختصاصی غیرفعال بگذارید.
         هر پارامتر فقط در یک قاعده می‌آید.
+        برای یک دارایی می‌توان روی همان قاعده استثنا گذاشت تا زودتر یا دیرتر از بقیه خبر بدهد.
     </div>
 
     <!-- Webhook status. The receivers and their delivery log are on their own page (V21). -->
@@ -75,6 +76,71 @@
                     نگه می‌دارند؛ تغییر برای آلارم‌های بعدی است.
                 </div>
             </form>
+
+            <hr class="my-4">
+            <h6 class="fw-semibold mb-1">استثنا برای یک دارایی</h6>
+            <p class="small text-muted mb-3">
+                همان شدت آغازگر و همان اقدام مورد انتظار. فقط تعداد قرائت پیاپی این دارایی عوض می‌شود.
+                رفع را خالی بگذارید تا مثل خود قاعده بماند. آلارم بازی که قبلاً ساخته شده عدد خودش را نگه می‌دارد.
+            </p>
+            <div class="table-responsive mb-3" th:if="${#maps.containsKey(exceptionsByRule, editing.id)}">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>دارایی</th>
+                            <th>پارامتر</th>
+                            <th>قرائت پیاپی</th>
+                            <th>رفع پس از</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="ex : ${exceptionsByRule.get(editing.id)}">
+                            <td th:text="${ex.assetLabel()}"></td>
+                            <td th:text="${ex.parameterLabel()}"></td>
+                            <td th:text="${ex.consecutive()}"></td>
+                            <td th:text="${ex.clearAfter() == null ? 'مثل قاعده' : ex.clearAfter()}"></td>
+                            <td class="text-end">
+                                <form th:action="@{/alarm-rules/{id}/exceptions/{exceptionId}/delete(id=${editing.id}, exceptionId=${ex.id()})}"
+                                      method="post" class="d-inline"
+                                      data-confirm="این استثنا حذف شود؟ آلارم باز عدد خودش را نگه می‌دارد.">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">حذف</button>
+                                </form>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <form th:action="@{/alarm-rules/{id}/exceptions(id=${editing.id})}" method="post" class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold text-muted" for="exceptionAsset">دارایی</label>
+                    <select class="form-select form-select-sm remote-select" id="exceptionAsset" name="assetId" required
+                            th:attr="data-remote-url=@{/alarm-rules/options/assets}"
+                            data-placeholder="جستجوی کد یا نام دارایی…" data-empty-label="انتخاب دارایی…">
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small fw-semibold text-muted" for="exceptionField">پارامتر</label>
+                    <select class="form-select form-select-sm" id="exceptionField" name="fieldDefinitionId" required>
+                        <option value="">انتخاب پارامتر…</option>
+                        <option th:each="o : ${exceptionFields}" th:value="${o.id()}"
+                                th:text="${o.classLabel()} + ' — ' + ${o.label()}"></option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-semibold text-muted" for="exceptionConsecutive">قرائت پیاپی</label>
+                    <input type="number" class="form-control form-control-sm" id="exceptionConsecutive"
+                           name="consecutiveReadings" min="1" max="20" value="1" required>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-semibold text-muted" for="exceptionClear">رفع پس از</label>
+                    <input type="number" class="form-control form-control-sm" id="exceptionClear"
+                           name="clearAfterReadings" min="1" max="20" placeholder="مثل قاعده">
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-sm btn-outline-primary">افزودن استثنا</button>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -92,6 +158,14 @@
                                   + (${defaultRule.windowDays != null} ? ' در ' + ${defaultRule.windowDays} + ' روز' : '')
                                   + '؛ رفع پس از ' + ${defaultRule.clearAfterReadings} + '؛ اولویت ' + ${defaultRule.priority.labelFa()}"></span>
                     <div class="text-muted mt-1" th:text="${defaultRule.expectedAction}"></div>
+                    <div class="mt-2" th:if="${#maps.containsKey(exceptionsByRule, defaultRule.id)}">
+                        <div class="small" th:each="ex : ${exceptionsByRule.get(defaultRule.id)}">
+                            <span th:text="${ex.assetLabel()}"></span>
+                            <span class="text-muted"> · </span>
+                            <span th:text="${ex.parameterLabel()}"></span>
+                            <span class="text-muted" th:text="${' · ' + ex.consecutive() + ' بار'}"></span>
+                        </div>
+                    </div>
                 </div>
                 <a sec:authorize="hasAuthority('POST:/alarm-rules/{id}')" class="btn btn-sm btn-outline-primary"
                    th:href="@{/alarm-rules(edit=${defaultRule.id})}"><i class="bi bi-pencil me-1" aria-hidden="true"></i>ویرایش</a>
@@ -153,6 +227,12 @@
                         <td class="enterprise-primary-cell">
                             <div class="fw-semibold" th:text="${r.name}"></div>
                             <div class="small text-muted" th:text="${r.expectedAction}"></div>
+                            <div th:if="${#maps.containsKey(exceptionsByRule, r.id)}">
+                                <div class="small mt-1" th:each="ex : ${exceptionsByRule.get(r.id)}">
+                                    <span th:text="${ex.assetLabel()}"></span>
+                                    <span class="text-muted" th:text="${' · ' + ex.consecutive() + ' بار'}"></span>
+                                </div>
+                            </div>
                         </td>
                         <td>
                             <div class="alarm-rule-chips">

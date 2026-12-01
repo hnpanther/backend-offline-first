@@ -70,6 +70,22 @@ rule that has raised an alarm cannot be deleted — its alarms point at it — o
 Editing a rule changes the alarms it will raise; a live alarm keeps the trigger, consecutive and
 clear-after it was raised under (frozen onto the alarm row).
 
+**An asset exception (V42)** is a row on the rule that governs the parameter, not a third kind of
+rule and not a private class. It names one asset and one field definition. It replaces that pair's
+consecutive count, and optionally its clear-after; a blank clear-after keeps the rule's. The
+trigger, the window, the priority and the expected action stay the rule's. The numbers actually
+used are frozen onto the alarm, so changing or removing the exception affects the next raise only.
+A live alarm keeps the count it was raised under.
+
+The exception has to sit on the governing rule. The default refuses a parameter a specific rule
+lists («استثنا را روی همان قاعده بگذارید»). A specific rule refuses a parameter it does not list.
+One pair has one exception (`uq_alarm_rule_asset_exceptions_asset_field`). Taking a parameter out
+of a rule, or adding it to another, is refused while an exception still names it — the row would
+otherwise keep counting after the parameter had moved. A switched-off specific rule still silences
+its parameters; the exception does not revive them. A private parameter with no field definition
+still has no rule and no exception. The editor is the same «قواعد آلارم» page, on the rule being
+edited, and reuses `POST:/alarm-rules/{id}`.
+
 **Why «clear after» and not a deadband.** A numeric deadband («back below 85, not merely below
 90») only exists for numbers. «N normal readings in a row» works for numbers and options alike,
 and is ISA-18.2's off-delay.
@@ -327,7 +343,8 @@ therefore excluded from the generic `audit_log` (`AuditEntitySupport`); **rules 
 
 The `/alarm-rules` editor uses the same local operational-page styling: distinct cards for
 the general rule, creating a specific rule and editing. Parameter selection, defaults,
-validation and submission remain unchanged.
+validation and submission remain unchanged. Editing a rule also offers «استثنا برای یک دارایی»:
+a searchable asset, a parameter of that rule, a consecutive count and an optional clear-after.
 
 An alarm belongs to the unit responsible for the round that raised it. It is visible to exactly
 the people who could see that unit's rounds — `getAccessibleUnitIds`, which includes the units

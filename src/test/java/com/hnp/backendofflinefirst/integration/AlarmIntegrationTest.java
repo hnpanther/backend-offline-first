@@ -66,6 +66,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -73,6 +74,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -203,6 +206,140 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(alarm.getOperationalUnitId()).isEqualTo(f.unit());
         assertThat(alarm.getExpectedAction()).isEqualTo("اعزام مکانیک");
         assertThat(events(alarm)).containsExactly(AlarmEventType.RAISED);
+    }
+
+    @Test
+    void oneAssetAlarmsOnTheFirstWarningWhileTheOthersWaitForThree() {
+        Long rule = rule(f.tempField(), "WARNING", 3, 2, null);
+        asAdmin();
+        ruleService.addException(rule, f.pumpA(), f.tempField(), 1, null);
+
+        round(f.pumpA(), 1, 85);
+        Alarm early = live(rule, f.pumpA());
+        assertThat(early).isNotNull();
+        assertThat(early.getConsecutiveReadings()).isEqualTo(1);
+        assertThat(early.getClearAfterReadings()).as("a blank clear-after keeps the rule's").isEqualTo(2);
+        assertThat(early.getExpectedAction()).isEqualTo("اعزام مکانیک");
+
+        round(f.pumpB(), 1, 85);
+        round(f.pumpB(), 2, 85);
+        assertThat(live(rule, f.pumpB())).as("the rule's own count still applies").isNull();
+        round(f.pumpB(), 3, 85);
+        Alarm ordinary = live(rule, f.pumpB());
+        assertThat(ordinary).isNotNull();
+        assertThat(ordinary.getConsecutiveReadings()).isEqualTo(3);
+        assertThat(ordinary.getOccurrenceCount()).isEqualTo(3);
+    }
+
+    @Test
+    void anOpenAlarmKeepsTheCountItWasRaisedUnderWhenTheExceptionChanges() {
+        Long rule = rule(f.tempField(), "WARNING", 3, 1, null);
+        asAdmin();
+        var exception = ruleService.addException(rule, f.pumpA(), f.tempField(), 1, null);
+        round(f.pumpA(), 1, 85);
+        Alarm open = live(rule, f.pumpA());
+        assertThat(open.getConsecutiveReadings()).isEqualTo(1);
+
+        ruleService.removeException(rule, exception.getId());
+        ruleService.addException(rule, f.pumpA(), f.tempField(), 5, null);
+        round(f.pumpA(), 2, 85);
+
+        Alarm still = alarmRepository.findById(open.getId()).orElseThrow();
+        assertThat(still.getState()).isEqualTo(AlarmState.OPEN);
+        assertThat(still.getConsecutiveReadings()).isEqualTo(1);
+        assertThat(still.getOccurrenceCount()).isEqualTo(2);
+    }
+
+    @Test
+    void removingTheExceptionReturnsTheAssetToTheRulesCount() {
+        Long rule = rule(f.tempField(), "WARNING", 3, 1, null);
+        asAdmin();
+        var exception = ruleService.addException(rule, f.pumpA(), f.tempField(), 1, null);
+        round(f.pumpA(), 1, 85);
+        alarmService.close(live(rule, f.pumpA()).getId(), f.supervisor().getId(), "رسیدگی شد");
+        ruleService.removeException(rule, exception.getId());
+
+        round(f.pumpA(), 2, 85);
+        round(f.pumpA(), 3, 85);
+        assertThat(live(rule, f.pumpA())).isNull();
+        round(f.pumpA(), 4, 85);
+        assertThat(live(rule, f.pumpA())).isNotNull();
+        assertThat(live(rule, f.pumpA()).getConsecutiveReadings()).isEqualTo(3);
+    }
+
+    @Test
+    void anExceptionClearAfterNeedsItsOwnNormalReadings() {
+        Long rule = rule(f.tempField(), "WARNING", 3, 1, null);
+        asAdmin();
+        ruleService.addException(rule, f.pumpA(), f.tempField(), 1, 2);
+        round(f.pumpA(), 1, 85);
+        Long id = live(rule, f.pumpA()).getId();
+        alarmService.acknowledge(id, f.supervisor().getId(), null);
+
+        round(f.pumpA(), 2, 50);
+        assertThat(alarmRepository.findById(id).orElseThrow().getState()).isEqualTo(AlarmState.ACKNOWLEDGED);
+
+        round(f.pumpA(), 3, 50);
+        Alarm closed = alarmRepository.findById(id).orElseThrow();
+        assertThat(closed.getState()).isEqualTo(AlarmState.CLOSED);
+        assertThat(closed.getCloseReason()).isEqualTo(AlarmCloseReason.RETURNED_TO_NORMAL);
+    }
+
+    @Test
+    void aFormSampleUsesTheAssetException() {
+        Long rule = rule(f.tempField(), "DANGER", 3, 1, null);
+        asAdmin();
+        ruleService.addException(rule, f.pumpA(), f.tempField(), 1, null);
+        long at = day(2);
+        Long submissionId = acceptedForm(at);
+        formParameterReadingRepository.save(sample(submissionId, at, true));
+        alarmQueue.requestForm(submissionId, "COMPLETED");
+        processor.drain();
+
+        Alarm alarm = live(rule, f.pumpA());
+        assertThat(alarm).isNotNull();
+        assertThat(alarm.getConsecutiveReadings()).isEqualTo(1);
+        assertThat(alarm.getFormSubmissionId()).isEqualTo(submissionId);
+    }
+
+    @Test
+    void aSwitchedOffRuleDoesNotRaiseFromItsException() {
+        Long rule = rule(f.tempField(), "WARNING", 3, 1, null);
+        asAdmin();
+        ruleService.addException(rule, f.pumpA(), f.tempField(), 1, null);
+        switchOff(rule, List.of(f.tempField()), "WARNING", 3);
+
+        round(f.pumpA(), 1, 85);
+        assertThat(liveOn(f.pumpA(), f.tempField())).isNull();
+    }
+
+    @Test
+    void anExceptionMustSitOnTheRuleThatGovernsTheParameter() {
+        Long specific = rule(f.tempField(), "WARNING", 3, 1, null);
+        Long fallback = defaultRule("DANGER", 1);
+        asAdmin();
+
+        assertThatThrownBy(() -> ruleService.addException(fallback, f.pumpA(), f.tempField(), 1, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("قاعده اختصاصی");
+        assertThatThrownBy(() -> ruleService.addException(specific, f.pumpA(), f.stateField(), 1, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("در این قاعده نیست");
+        var onTheDefault = ruleService.addException(fallback, f.pumpA(), f.stateField(), 1, null);
+        assertThatThrownBy(() -> ruleService.update(specific, new RuleForm(null, null,
+                List.of(f.tempField(), f.stateField()), "WARNING", 3, 1, null, "HIGH", "اعزام مکانیک", true),
+                f.supervisor().getId()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("قاعده دیگری");
+        ruleService.removeException(fallback, onTheDefault.getId());
+        ruleService.addException(specific, f.pumpA(), f.tempField(), 1, null);
+        assertThatThrownBy(() -> ruleService.addException(specific, f.pumpA(), f.tempField(), 2, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("قبلاً استثنا");
+        assertThatThrownBy(() -> ruleService.update(specific, new RuleForm(null, null, List.of(f.stateField()),
+                "WARNING", 3, 1, null, "HIGH", "اعزام مکانیک", true), f.supervisor().getId()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("اول استثنا را بردارید");
     }
 
     @Test
@@ -897,6 +1034,40 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         String after = mvc.perform(get("/alarm-rules").with(user(admin)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(after).as("each parameter chip names its class").contains(className + " — دما");
+    }
+
+    @Test
+    void theEditPageSavesAnAssetExceptionAndShowsIt() throws Exception {
+        Long rule = rule(f.tempField(), "WARNING", 3, 1, null);
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        AppUserDetails admin = principal(f.supervisor(), "ADMIN", "GET:/alarm-rules", "POST:/alarm-rules/{id}");
+
+        String page = mvc.perform(get("/alarm-rules").param("edit", String.valueOf(rule)).with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(page).contains("استثنا برای یک دارایی")
+                .contains("/alarm-rules/options/assets")
+                .contains("value=\"" + f.tempField() + "\"");
+
+        mvc.perform(get("/alarm-rules/options/assets").param("q", f.pumpACode()).with(user(admin)))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(f.pumpACode())));
+
+        mvc.perform(post("/alarm-rules/" + rule + "/exceptions").with(user(admin)).with(csrf())
+                        .param("assetId", String.valueOf(f.pumpA()))
+                        .param("fieldDefinitionId", String.valueOf(f.tempField()))
+                        .param("consecutiveReadings", "1"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/alarm-rules?edit=" + rule));
+
+        String saved = mvc.perform(get("/alarm-rules").param("edit", String.valueOf(rule)).with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(saved).contains(f.pumpACode()).contains("مثل قاعده");
+
+        Long exceptionId = ruleService.exceptionsOf(rule).get(0).getId();
+        mvc.perform(post("/alarm-rules/" + rule + "/exceptions/" + exceptionId + "/delete")
+                        .with(user(admin)).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(ruleService.exceptionsOf(rule)).isEmpty();
     }
 
     @Test

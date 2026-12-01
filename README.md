@@ -114,6 +114,8 @@ This project implements a periodic industrial inspection ("round") system where:
   parameter** («an alarm after three dangers in a row») and **specific rules of one or many
   parameters** that override it — picked from a searchable list showing each parameter's class.
   A parameter is in at most one rule; a switched-off specific rule silences its parameters. One
+  asset of a ruled parameter can use a different consecutive count — an exception on that same
+  rule, not a second rule — and a live alarm keeps the count it was raised under. One
   live alarm per parameter per asset, kept true as rounds arrive — out of order, voided or
   restored — and cleared when readings return to normal. Supervisors see the counts on their
   dashboard the moment they log in, each a link to the queue filtered to what it counts, and

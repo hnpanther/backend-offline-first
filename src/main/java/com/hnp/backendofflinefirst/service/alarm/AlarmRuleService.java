@@ -10,12 +10,18 @@ import com.hnp.backendofflinefirst.domain.AlarmState;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.entity.Alarm;
 import com.hnp.backendofflinefirst.entity.AlarmRule;
+import com.hnp.backendofflinefirst.entity.AlarmRuleAssetException;
 import com.hnp.backendofflinefirst.entity.AlarmRuleField;
+import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.repository.AlarmRepository;
+import com.hnp.backendofflinefirst.repository.AlarmRuleAssetExceptionRepository;
 import com.hnp.backendofflinefirst.repository.AlarmRuleFieldRepository;
 import com.hnp.backendofflinefirst.repository.AlarmRuleRepository;
+import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
 import com.hnp.backendofflinefirst.repository.FieldDefinitionRepository;
+import com.hnp.backendofflinefirst.security.SecurityUtils;
+import com.hnp.backendofflinefirst.service.AssetAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,8 +65,11 @@ public class AlarmRuleService {
 
     private final AlarmRuleRepository ruleRepository;
     private final AlarmRuleFieldRepository ruleFieldRepository;
+    private final AlarmRuleAssetExceptionRepository exceptionRepository;
     private final AlarmRepository alarmRepository;
     private final FieldDefinitionRepository fieldDefinitionRepository;
+    private final AssetEntryRepository assetEntryRepository;
+    private final AssetAccessService assetAccessService;
     private final AlarmLifecycle lifecycle;
     private final AlarmWebhookEndpointRuleRepository webhookRuleRepository;
     private final AlarmWebhookEndpointRepository endpointRepository;
@@ -124,6 +133,7 @@ public class AlarmRuleService {
             rule.setName(nameOr(form.name(), DEFAULT_RULE_NAME));
         } else {
             Set<Long> fields = validatedFields(form.fieldDefinitionIds(), null);
+            assertNoForeignException(null, fields);
             rule.setFieldDefinitionIds(fields);
             rule.setName(nameOr(form.name(), derivedName(fields)));
         }
@@ -157,6 +167,7 @@ public class AlarmRuleService {
         Set<Long> fields = new LinkedHashSet<>();
         if (rule.getScope() == AlarmRuleScope.FIELDS) {
             fields = validatedFields(form.fieldDefinitionIds(), rule.getId());
+            assertFieldsMayChange(rule.getId(), current, fields);
             rule.setName(nameOr(form.name(), derivedName(fields)));
         } else {
             rule.setName(nameOr(form.name(), DEFAULT_RULE_NAME));
@@ -207,7 +218,138 @@ public class AlarmRuleService {
         for (AlarmRuleField link : ruleFieldRepository.findByAlarmRuleId(rule.getId())) {
             ruleFieldRepository.delete(link);
         }
+        for (AlarmRuleAssetException exception : exceptionRepository.findByAlarmRuleIdOrderByIdAsc(rule.getId())) {
+            exceptionRepository.delete(exception);
+        }
         ruleRepository.delete(rule);
+    }
+
+    /**
+     * One asset of a parameter this rule governs may raise sooner or later than the rule's
+     * own count. The trigger, the priority and the expected action stay the rule's.
+     * A blank clear-after keeps the rule's clear-after. A live alarm keeps the numbers it
+     * was raised under.
+     */
+    @Transactional
+    public AlarmRuleAssetException addException(Long ruleId, Long assetId, Long fieldDefinitionId,
+                                                 Integer consecutiveReadings, Integer clearAfterReadings) {
+        AlarmRule rule = ruleRepository.findById(ruleId)
+                .orElseThrow(() -> new IllegalArgumentException("قاعده آلارم پیدا نشد."));
+        if (assetId == null) {
+            throw new IllegalArgumentException("دارایی را انتخاب کنید.");
+        }
+        AssetEntry asset = assetEntryRepository.findById(assetId)
+                .orElseThrow(() -> new IllegalArgumentException("دارایی پیدا نشد."));
+        if (SecurityUtils.isUnitScopedOnly() && assetAccessService.findReportable(asset.getId()).isEmpty()) {
+            throw new IllegalArgumentException("دارایی پیدا نشد.");
+        }
+        FieldDefinition field = fieldDefinitionId == null ? null
+                : fieldDefinitionRepository.findById(fieldDefinitionId).orElse(null);
+        assertGoverned(rule, field);
+        if (exceptionRepository.findByAssetIdAndFieldDefinitionId(assetId, field.getId()).isPresent()) {
+            throw new IllegalArgumentException("برای این دارایی و پارامتر قبلاً استثنا ثبت شده است.");
+        }
+        int consecutive = bounded(consecutiveReadings, 1, "تعداد قرائت پیاپی");
+        Integer clearAfter = clearAfterReadings == null ? null
+                : bounded(clearAfterReadings, 1, "تعداد قرائت عادی برای رفع");
+        long now = System.currentTimeMillis();
+        AlarmRuleAssetException exception = new AlarmRuleAssetException();
+        exception.setAlarmRuleId(rule.getId());
+        exception.setAssetId(asset.getId());
+        exception.setFieldDefinitionId(field.getId());
+        exception.setConsecutiveReadings(consecutive);
+        exception.setClearAfterReadings(clearAfter);
+        exception.setCreatedAt(now);
+        exception.setUpdatedAt(now);
+        return exceptionRepository.save(exception);
+    }
+
+    @Transactional
+    public void removeException(Long ruleId, Long exceptionId) {
+        AlarmRuleAssetException exception = exceptionRepository.findById(exceptionId)
+                .orElseThrow(() -> new IllegalArgumentException("استثنای دارایی پیدا نشد."));
+        if (!exception.getAlarmRuleId().equals(ruleId)) {
+            throw new IllegalArgumentException("استثنای دارایی پیدا نشد.");
+        }
+        exceptionRepository.delete(exception);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AlarmRuleAssetException> exceptionsOf(Long ruleId) {
+        return exceptionRepository.findByAlarmRuleIdOrderByIdAsc(ruleId);
+    }
+
+    /**
+     * The numbers a new alarm for this asset and parameter is raised under. An exception
+     * counts only when it sits on the rule that governs the parameter now.
+     */
+    public int consecutiveFor(AlarmRule rule, Long assetId, Long fieldDefinitionId,
+                              java.util.Map<String, AlarmRuleAssetException> byPair) {
+        AlarmRuleAssetException exception = governingException(rule, assetId, fieldDefinitionId, byPair);
+        return exception == null ? rule.getConsecutiveReadings() : exception.getConsecutiveReadings();
+    }
+
+    public int clearAfterFor(AlarmRule rule, Long assetId, Long fieldDefinitionId,
+                             java.util.Map<String, AlarmRuleAssetException> byPair) {
+        AlarmRuleAssetException exception = governingException(rule, assetId, fieldDefinitionId, byPair);
+        if (exception == null || exception.getClearAfterReadings() == null) {
+            return rule.getClearAfterReadings();
+        }
+        return exception.getClearAfterReadings();
+    }
+
+    private static AlarmRuleAssetException governingException(AlarmRule rule, Long assetId, Long fieldDefinitionId,
+                                                               java.util.Map<String, AlarmRuleAssetException> byPair) {
+        if (byPair == null || rule == null || assetId == null || fieldDefinitionId == null) {
+            return null;
+        }
+        AlarmRuleAssetException exception = byPair.get(assetId + ":" + fieldDefinitionId);
+        if (exception == null || !rule.getId().equals(exception.getAlarmRuleId())) {
+            return null;
+        }
+        return exception;
+    }
+
+    private void assertGoverned(AlarmRule rule, FieldDefinition field) {
+        if (field == null || field.isDeleted() || field.getDataType() == null
+                || !ALARMABLE_TYPES.contains(field.getDataType())) {
+            throw new IllegalArgumentException("این پارامتر در این قاعده نیست.");
+        }
+        if (rule.getScope() == AlarmRuleScope.FIELDS) {
+            if (!currentFields(rule.getId()).contains(field.getId())) {
+                throw new IllegalArgumentException("این پارامتر در این قاعده نیست.");
+            }
+            return;
+        }
+        AlarmRule owner = ruleByField().get(field.getId());
+        if (owner != null) {
+            throw new IllegalArgumentException(
+                    "این پارامتر قاعده اختصاصی دارد؛ استثنا را روی همان قاعده بگذارید.");
+        }
+    }
+
+    private void assertFieldsMayChange(Long ruleId, Set<Long> before, Set<Long> after) {
+        Set<Long> removed = new LinkedHashSet<>(before);
+        removed.removeAll(after);
+        if (!removed.isEmpty() && exceptionRepository.existsByAlarmRuleIdAndFieldDefinitionIdIn(ruleId, removed)) {
+            throw new IllegalArgumentException(
+                    "این پارامتر برای یک دارایی استثنا دارد. اول استثنا را بردارید.");
+        }
+        Set<Long> added = new LinkedHashSet<>(after);
+        added.removeAll(before);
+        assertNoForeignException(ruleId, added);
+    }
+
+    private void assertNoForeignException(Long thisRuleId, Set<Long> fieldIds) {
+        if (fieldIds == null || fieldIds.isEmpty()) {
+            return;
+        }
+        for (AlarmRuleAssetException exception : exceptionRepository.findByFieldDefinitionIdIn(fieldIds)) {
+            if (thisRuleId == null || !thisRuleId.equals(exception.getAlarmRuleId())) {
+                throw new IllegalArgumentException(
+                        "این پارامتر برای یک دارایی روی قاعده دیگری استثنا دارد. اول آن استثنا را بردارید.");
+            }
+        }
     }
 
     private Set<Long> currentFields(Long ruleId) {
