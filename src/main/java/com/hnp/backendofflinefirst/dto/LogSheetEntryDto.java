@@ -54,4 +54,14 @@ public class LogSheetEntryDto {
      * <p>Null when nobody has filled the entry yet, or when the account has since been deleted.
      */
     private String filledByName;
+
+    /**
+     * Previous accepted reading of each simple parameter, already formatted for display
+     * (value, then the Jalali time). Server-authoritative and ignored on submit: the tablet
+     * shows it beside the input and must not send it back.
+     *
+     * <p>Absent when this asset has no earlier sample the server could find. A value recorded
+     * after the bundle was downloaded stays as it was until the next sync.
+     */
+    private Map<String, String> previousReadings;
 }

@@ -679,6 +679,19 @@ empty tooltip. An entry limit (§40) rides on a separate line marked as an input
 band, and only when there is also a band to show. A state gate (§36) is one line per state, and
 the line that applied to this reading is marked.
 
+When that mark exists and this asset has an earlier accepted sample of the same parameter, the
+popover adds one line, `قرائت قبلی: …`. The sample is the same one a rate-of-change limit uses:
+the newest `SUBMITTED` or `APPROVED` answer on a log sheet, or the newest active
+`form_parameter_readings` row, and the later of the two wins. The round on screen is excluded,
+so its own answer is not described as the previous one. Drafts, voids, cancelled rounds and
+inactive form samples are not samples. The sheet side looks at the last thirty finished rounds
+of that asset; a parameter not answered in that window has no line. The form side is exact.
+Numbers, choices and lookup labels are shown. A photo, a voice note, a video, a signature and
+a location are not. A field with no thresholds still has no mark. The tablet does not use this
+popover: the same text is carried on the bundle as `entries[].previousReadings` and drawn above
+the input, and it is not sent back on submit. A value recorded after the bundle was downloaded
+stays as it was until the next sync.
+
 **The band shown is the one the reading was judged against — the sheet's frozen copy, never
 today's definition.** Pre-V5 sheets (no `field_overrides_snapshot`) and pre-V9/V10 sheets (no
 sheet-level snapshot) still resolve through `groupByAsset`; what they lack is the freeze, so the

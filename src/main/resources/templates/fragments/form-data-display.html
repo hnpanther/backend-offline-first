@@ -31,11 +31,11 @@
   With no logSheetId the field degrades to "N پیوست" rather than emitting a broken URL.
 -->
 <div th:fragment="table(formData, fieldDefs, attachmentsById, logSheetId)" class="form-data-table">
-    <div th:replace="~{:: rowsTable(${formData}, ${fieldDefs}, ${attachmentsById}, ${logSheetId}, false)}"></div>
+    <div th:replace="~{:: rowsTable(${formData}, ${fieldDefs}, ${attachmentsById}, ${logSheetId}, false, null)}"></div>
 </div>
 
-<div th:fragment="tableAll(formData, fieldDefs, attachmentsById, logSheetId)" class="form-data-table">
-    <div th:replace="~{:: rowsTable(${formData}, ${fieldDefs}, ${attachmentsById}, ${logSheetId}, true)}"></div>
+<div th:fragment="tableAll(formData, fieldDefs, attachmentsById, logSheetId, previousByKey)" class="form-data-table">
+    <div th:replace="~{:: rowsTable(${formData}, ${fieldDefs}, ${attachmentsById}, ${logSheetId}, true, ${previousByKey})}"></div>
 </div>
 
 <!-- Ad-hoc form submission: same rows, attachment URLs under /form-submissions/{id}/attachments/... -->
@@ -139,10 +139,10 @@
     </div>
 </div>
 
-<div th:fragment="rowsTable(formData, fieldDefs, attachmentsById, logSheetId, showAll)"
+<div th:fragment="rowsTable(formData, fieldDefs, attachmentsById, logSheetId, showAll, previousByKey)"
      th:with="rows=${showAll
-                     ? @formDataView.allRows(formData, fieldDefs, attachmentsById != null ? attachmentsById : {}, logSheetId)
-                     : @formDataView.rows(formData, fieldDefs, attachmentsById != null ? attachmentsById : {}, logSheetId)}">
+                     ? @formDataView.allRows(formData, fieldDefs, attachmentsById != null ? attachmentsById : {}, logSheetId, previousByKey)
+                     : @formDataView.rows(formData, fieldDefs, attachmentsById != null ? attachmentsById : {}, logSheetId, previousByKey)}">
     <div th:replace="~{:: rowsBody(${rows}, ${logSheetId})}"></div>
 </div>
 
@@ -171,7 +171,7 @@
                             data-bs-placement="auto"
                             data-bs-custom-class="form-data-band-popover"
                             th:attr="data-bs-content=${row.bandSummary}"
-                            aria-label="محدوده مجاز و خطر این پارامتر">
+                            aria-label="محدوده و قرائت قبلی این پارامتر">
                         <i class="bi bi-info-circle" aria-hidden="true"></i>
                     </button>
                 </th>

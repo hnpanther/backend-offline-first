@@ -206,6 +206,12 @@ public class FormDataViewHelper {
      */
     public List<FormFieldRow> rows(Object formData, List<FieldDefinition> fieldDefs,
                                    Map<String, Attachment> attachmentsById, Long logSheetId) {
+        return rows(formData, fieldDefs, attachmentsById, logSheetId, null);
+    }
+
+    public List<FormFieldRow> rows(Object formData, List<FieldDefinition> fieldDefs,
+                                   Map<String, Attachment> attachmentsById, Long logSheetId,
+                                   Map<String, String> previousByKey) {
         Map<String, Object> data = asMap(formData);
         if (data.isEmpty()) return List.of();
 
@@ -213,7 +219,7 @@ public class FormDataViewHelper {
         Map<String, FieldDefinition> defByKey = defsByKey(fieldDefs);
         for (Map.Entry<String, Object> e : data.entrySet()) {
             rows.add(row(e.getKey(), e.getValue(), defByKey.get(e.getKey()), attachmentsById,
-                    Set.of(), data, fieldDefs, logSheetId));
+                    Set.of(), data, fieldDefs, logSheetId, previousByKey));
         }
         return rows;
     }
@@ -249,20 +255,32 @@ public class FormDataViewHelper {
      */
     public List<FormFieldRow> allRows(Object formData, List<FieldDefinition> fieldDefs,
                                       Map<String, Attachment> attachmentsById) {
-        return allRows(formData, fieldDefs, attachmentsById, Set.of(), null);
+        return allRows(formData, fieldDefs, attachmentsById, (Long) null);
     }
 
     /** As above, for a live round — see {@link #rows(Object, List, Map, Long)} for {@code logSheetId}. */
     public List<FormFieldRow> allRows(Object formData, List<FieldDefinition> fieldDefs,
                                       Map<String, Attachment> attachmentsById, Long logSheetId) {
-        return allRows(formData, fieldDefs, attachmentsById, Set.of(), logSheetId);
+        return allRows(formData, fieldDefs, attachmentsById, Set.of(), logSheetId, null);
+    }
+
+    /**
+     * As {@link #allRows(Object, List, Map, Long)}, and each band popover also names the previous
+     * accepted reading of that parameter when {@code previousByKey} has one. A field with no band
+     * still has no mark.
+     */
+    public List<FormFieldRow> allRows(Object formData, List<FieldDefinition> fieldDefs,
+                                      Map<String, Attachment> attachmentsById, Long logSheetId,
+                                      Map<String, String> previousByKey) {
+        return allRows(formData, fieldDefs, attachmentsById, Set.of(), logSheetId, previousByKey);
     }
 
     private List<FormFieldRow> allRows(Object formData, List<FieldDefinition> fieldDefs,
                                        Map<String, Attachment> attachmentsById,
-                                       Set<String> removedIds, Long logSheetId) {
+                                       Set<String> removedIds, Long logSheetId,
+                                       Map<String, String> previousByKey) {
         if (fieldDefs == null || fieldDefs.isEmpty()) {
-            return rows(formData, fieldDefs, attachmentsById, logSheetId);
+            return rows(formData, fieldDefs, attachmentsById, logSheetId, previousByKey);
         }
         Map<String, Object> data = asMap(formData);
         List<FormFieldRow> rows = new ArrayList<>();
@@ -271,11 +289,11 @@ public class FormDataViewHelper {
         for (FieldDefinition fd : fieldDefs) {
             String key = fd.getKey();
             if (key == null || !rendered.add(key)) continue;
-            rows.add(row(key, data.get(key), fd, attachmentsById, removedIds, data, fieldDefs, logSheetId));
+            rows.add(row(key, data.get(key), fd, attachmentsById, removedIds, data, fieldDefs, logSheetId, previousByKey));
         }
         for (Map.Entry<String, Object> e : data.entrySet()) {
             if (rendered.contains(e.getKey())) continue;
-            rows.add(row(e.getKey(), e.getValue(), null, attachmentsById, removedIds, data, fieldDefs, logSheetId));
+            rows.add(row(e.getKey(), e.getValue(), null, attachmentsById, removedIds, data, fieldDefs, logSheetId, previousByKey));
         }
         return rows;
     }
@@ -304,7 +322,7 @@ public class FormDataViewHelper {
     private FormFieldRow row(String key, Object value, FieldDefinition fd,
                              Map<String, Attachment> attachmentsById, Set<String> removedIds,
                              Map<String, Object> siblings, List<FieldDefinition> fieldDefs,
-                             Long logSheetId) {
+                             Long logSheetId, Map<String, String> previousByKey) {
         String label = fd != null && fd.getLabel() != null ? fd.getLabel() : key;
         String unit = fd != null ? fd.getUnit() : null;
 
@@ -312,7 +330,7 @@ public class FormDataViewHelper {
         // class schema with the asset's frozen delta applied by groupByAsset — and from the same
         // entry's answers so a gate can say which state applied. Nothing here for media / location /
         // lookup / signature: those types have no thresholds.
-        String band = bandSummaryText(fd, siblings, fieldDefs);
+        String band = bandSummaryText(fd, siblings, fieldDefs, previousFor(previousByKey, key));
 
         if (fd != null && SignatureValues.isSignatureField(fd.getDataType())) {
             return signatureRow(label, value, attachmentsById, removedIds, siblings, fieldDefs, logSheetId);
@@ -380,12 +398,29 @@ public class FormDataViewHelper {
 
     /** Popover text for the band info mark, or null when the field has no thresholds to show. */
     private static String bandSummaryText(FieldDefinition fd, Map<String, Object> siblings,
-                                          List<FieldDefinition> fieldDefs) {
+                                          List<FieldDefinition> fieldDefs, String previous) {
         if (fd == null) {
             return null;
         }
-        BandSummary summary = BandSummary.of(fd, siblings, fieldDefs);
+        BandSummary summary = BandSummary.of(fd, siblings, fieldDefs).withPrevious(previous);
         return summary.isEmpty() ? null : summary.popoverText();
+    }
+
+    /** Case-insensitive: a stored key and a class key can differ only by case. */
+    private static String previousFor(Map<String, String> previousByKey, String key) {
+        if (previousByKey == null || previousByKey.isEmpty() || key == null) {
+            return null;
+        }
+        String direct = previousByKey.get(key);
+        if (direct != null) {
+            return direct;
+        }
+        for (var entry : previousByKey.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(key)) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
     /**
@@ -494,7 +529,7 @@ public class FormDataViewHelper {
         }
         // A superseded value has no round of its own to be judged against: a ROUND signature in
         // the history shows as unverified rather than against today's readings.
-        return allRows(formData, fieldDefs, resolved, removed, null);
+        return allRows(formData, fieldDefs, resolved, removed, null, null);
     }
 
     /**

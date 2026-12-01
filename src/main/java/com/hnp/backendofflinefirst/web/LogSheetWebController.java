@@ -124,6 +124,7 @@ public class LogSheetWebController {
     private final MasterDataUniquenessValidator uniquenessValidator;
     private final com.hnp.backendofflinefirst.service.LogSheetFilterOptionsService filterOptionsService;
     private final com.hnp.backendofflinefirst.service.LogSheetCategoryService categoryService;
+    private final com.hnp.backendofflinefirst.service.ParameterSampleHistory parameterSampleHistory;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/log-sheets')")
@@ -296,6 +297,7 @@ public class LogSheetWebController {
         Map<Long, List<FieldDefinition>> fieldsByAsset = fieldDefinitionsService.groupByAsset(sheet, entries);
         model.addAttribute("entries", entries);
         model.addAttribute("fieldsByAsset", fieldsByAsset);
+        model.addAttribute("previousByAsset", previousByAsset(entries, id));
         addAssetCodes(model, entries);
         model.addAttribute("history", actionLogger.history(id));
 
@@ -982,6 +984,7 @@ public class LogSheetWebController {
         model.addAttribute("logSheet", sheet);
         model.addAttribute("entries", entries);
         model.addAttribute("fieldsByAsset", fieldsByAsset);
+        model.addAttribute("previousByAsset", previousByAsset(entries, id));
         model.addAttribute("deferEntryDetails", deferDetails);
         model.addAttribute("fillClassLabels", referenceLabelService.assetClassLabelsFor(
                 entries.stream().map(LogSheetEntry::getClassId).filter(Objects::nonNull).distinct().toList()));
@@ -1009,6 +1012,7 @@ public class LogSheetWebController {
         model.addAttribute("logSheet", sheet);
         model.addAttribute("entry", entry);
         model.addAttribute("fieldDefs", fieldDefinitionsService.resolveForEntry(sheet, entry));
+        model.addAttribute("previousByAsset", previousByAsset(List.of(entry), id));
         addAssetCodes(model, List.of(entry));
         model.addAttribute("attachmentsById", attachmentService.findForEntry(id, entry.getAssetId()).stream()
                 .collect(Collectors.toMap(Attachment::getId, a -> a)));
@@ -1101,6 +1105,8 @@ public class LogSheetWebController {
         model.addAttribute("attachmentsById", attachmentService.findForLogSheet(id).stream()
                 .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a, LinkedHashMap::new)));
         model.addAttribute("logSheetId", id);
+        model.addAttribute("previousByKey", previousByAsset(List.of(saved), id)
+                .getOrDefault(saved.getAssetId(), Map.of()));
         return "fragments/fill-entry-summary :: summaryFromModel";
     }
 
@@ -1369,5 +1375,20 @@ public class LogSheetWebController {
                 .filter(a -> a.getAssetCode() != null)
                 .collect(Collectors.toMap(AssetEntry::getId, AssetEntry::getAssetCode, (a, b) -> a, LinkedHashMap::new));
         model.addAttribute("assetCodeById", assetCodeById);
+    }
+
+    /**
+     * Previous accepted readings for the assets on this page. Always a map, never null, so a
+     * template can index it. The sheet itself is excluded.
+     */
+    private Map<Long, Map<String, String>> previousByAsset(List<LogSheetEntry> entries, Long sheetId) {
+        List<Long> assetIds = entries.stream()
+                .map(LogSheetEntry::getAssetId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, Map<String, String>> found = parameterSampleHistory.displayByAsset(
+                assetIds, Long.MAX_VALUE, sheetId);
+        return found == null ? Map.of() : found;
     }
 }

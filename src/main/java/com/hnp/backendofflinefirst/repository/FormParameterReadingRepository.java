@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface FormParameterReadingRepository extends JpaRepository<FormParameterReading, Long> {
@@ -55,4 +56,20 @@ public interface FormParameterReadingRepository extends JpaRepository<FormParame
                                       @Param("key") String key,
                                       @Param("before") long before,
                                       @Param("excludeSubmissionId") long excludeSubmissionId);
+
+    /**
+     * The newest active sample of every parameter on these assets, one row per asset and key.
+     * The partial index {@code idx_form_parameter_readings_asset_key} serves this.
+     */
+    @Query(value = """
+            SELECT DISTINCT ON (r.asset_id, lower(r.field_key))
+                   r.asset_id, r.field_key, r.value_text, r.numeric_value, r.read_at
+              FROM form_parameter_readings r
+             WHERE r.asset_id IN (:assetIds)
+               AND r.active = true
+               AND r.read_at < :before
+             ORDER BY r.asset_id, lower(r.field_key), r.read_at DESC, r.id DESC
+            """, nativeQuery = true)
+    List<Object[]> findLatestActiveForAssets(@Param("assetIds") Collection<Long> assetIds,
+                                             @Param("before") long before);
 }

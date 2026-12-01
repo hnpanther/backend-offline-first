@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org"><body>
 <div th:fragment="detail" th:attr="data-entry-detail=${entry.id}">
-    <div th:replace="~{fragments/fill-entry-summary :: summary(${entry}, ${fieldDefs}, ${attachmentsById}, ${logSheet.id})}"></div>
+    <div th:replace="~{fragments/fill-entry-summary :: summary(${entry}, ${fieldDefs}, ${attachmentsById}, ${logSheet.id}, ${previousByAsset.get(entry.assetId)})}"></div>
     <div th:replace="~{::dialog}"></div>
 </div>
         <div th:fragment="dialog" class="modal fade fill-entry-modal" tabindex="-1"

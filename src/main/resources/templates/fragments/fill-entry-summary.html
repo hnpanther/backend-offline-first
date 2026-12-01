@@ -16,10 +16,10 @@
   vanish, because "not measured" and "not a parameter of this class" are the two things the person
   filling the sheet most needs to tell apart.
 -->
-<div th:fragment="summary(entry, fieldDefs, attachmentsById, logSheetId)"
+<div th:fragment="summary(entry, fieldDefs, attachmentsById, logSheetId, previousByKey)"
      class="fill-entry-summary"
      th:attr="data-entry-summary=${entry.id}">
-    <div th:replace="~{fragments/form-data-display :: tableAll(${entry.formData}, ${fieldDefs}, ${attachmentsById}, ${logSheetId})}"></div>
+    <div th:replace="~{fragments/form-data-display :: tableAll(${entry.formData}, ${fieldDefs}, ${attachmentsById}, ${logSheetId}, ${previousByKey})}"></div>
 </div>
 
 <!--
@@ -32,5 +32,5 @@
   two ways in; the alternative was a second copy of the markup that could drift from the first.
 -->
 <div th:fragment="summaryFromModel"
-     th:replace="~{:: summary(${entry}, ${fieldDefs}, ${attachmentsById}, ${logSheetId})}"></div>
+     th:replace="~{:: summary(${entry}, ${fieldDefs}, ${attachmentsById}, ${logSheetId}, ${previousByKey})}"></div>
 </html>

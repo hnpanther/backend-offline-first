@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -392,4 +393,50 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
                                               @Param("key") String key,
                                               @Param("before") long before,
                                               @Param("excludeEntryId") long excludeEntryId);
+
+    /**
+     * The newest simple answer of each parameter on each of these assets, taken from the last
+     * thirty finished rounds of that asset. {@code excludeSheetId} of {@code -1} excludes nothing.
+     * One window for the assets on the page, not a scan of every reading the plant has stored.
+     * A parameter that was not answered inside those thirty rounds is absent.
+     */
+    @Query(value = """
+            WITH recent AS (
+                SELECT e.asset_id, e.form_data, s.completed_at, s.id AS sheet_id,
+                       row_number() OVER (
+                           PARTITION BY e.asset_id
+                           ORDER BY s.completed_at DESC, s.id DESC
+                       ) AS rn
+                  FROM log_sheet_entries e
+                  JOIN log_sheets s ON s.id = e.log_sheet_id
+                 WHERE e.asset_id IN (:assetIds)
+                   AND s.status IN ('SUBMITTED', 'APPROVED')
+                   AND s.completed_at IS NOT NULL
+                   AND s.completed_at < :before
+                   AND s.id <> :excludeSheetId
+                   AND jsonb_typeof(e.form_data) = 'object'
+                   AND e.form_data <> CAST('{}' AS jsonb)
+            )
+            SELECT picked.asset_id, picked.field_key, picked.value_text, picked.read_at
+              FROM (
+                SELECT r.asset_id,
+                       kv.key AS field_key,
+                       kv.value AS value_text,
+                       r.completed_at AS read_at,
+                       row_number() OVER (
+                           PARTITION BY r.asset_id, lower(kv.key)
+                           ORDER BY r.completed_at DESC, r.sheet_id DESC
+                       ) AS pick
+                  FROM recent r
+                  CROSS JOIN LATERAL jsonb_each_text(r.form_data) kv
+                 WHERE r.rn <= 30
+                   AND kv.value IS NOT NULL
+                   AND btrim(kv.value) <> ''
+                   AND kv.value <> 'null'
+              ) picked
+             WHERE picked.pick = 1
+            """, nativeQuery = true)
+    List<Object[]> findRecentAcceptedAnswers(@Param("assetIds") Collection<Long> assetIds,
+                                             @Param("before") long before,
+                                             @Param("excludeSheetId") long excludeSheetId);
 }

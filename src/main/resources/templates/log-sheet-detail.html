@@ -590,7 +590,7 @@
                                      exactly like parameters the class does not have. The toolbar
                                      above hides the unanswered rows again for anyone who wants
                                      only the readings. */-->
-                                <div th:replace="~{fragments/form-data-display :: tableAll(${entry.formData}, ${fieldsByAsset.get(entry.assetId)}, ${attachmentsById}, ${logSheet.id})}"></div>
+                                <div th:replace="~{fragments/form-data-display :: tableAll(${entry.formData}, ${fieldsByAsset.get(entry.assetId)}, ${attachmentsById}, ${logSheet.id}, ${previousByAsset.get(entry.assetId)})}"></div>
                                 <!--/* Superseded readings.
                                      Rendered only where something was actually replaced: a first
                                      fill writes no revision, so an ordinary round shows nothing

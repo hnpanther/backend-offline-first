@@ -193,7 +193,7 @@
                              after every save rather than rebuilt in the browser. -->
                         <div th:if="${deferEntryDetails}" th:with="stored=${@formDataView.hasMeaningfulData(entry.formData)}" th:attr="data-entry-summary=${entry.id},data-stored=${stored}">در حال دریافت…</div>
                         <th:block th:unless="${deferEntryDetails}">
-                        <div th:replace="~{fragments/fill-entry-summary :: summary(${entry}, ${fieldsByAsset.get(entry.assetId)}, ${attachmentsById}, ${logSheet.id})}"></div>
+                        <div th:replace="~{fragments/fill-entry-summary :: summary(${entry}, ${fieldsByAsset.get(entry.assetId)}, ${attachmentsById}, ${logSheet.id}, ${previousByAsset.get(entry.assetId)})}"></div>
                         <div th:if="${fieldsByAsset.get(entry.assetId) == null or #lists.isEmpty(fieldsByAsset.get(entry.assetId))}"
                              class="fill-no-fields">
                             <i class="bi bi-info-circle" aria-hidden="true"></i>

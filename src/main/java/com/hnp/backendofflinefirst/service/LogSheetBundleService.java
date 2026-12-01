@@ -70,6 +70,7 @@ public class LogSheetBundleService {
     private final AttachmentService attachmentService;
     private final UserRepository userRepository;
     private final SignatureVerificationService signatureVerificationService;
+    private final ParameterSampleHistory parameterSampleHistory;
 
     public LogSheetBundleDto buildFullBundle(Long logSheetId) {
         LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(logSheetId);
@@ -79,11 +80,16 @@ public class LogSheetBundleService {
     public LogSheetBundleDto buildFullBundle(LogSheet sheet) {
         List<LogSheetEntry> rawEntries = logSheetEntryRepository.findByLogSheetId(sheet.getId());
         Map<Long, String> fillerNames = resolveFillerNames(rawEntries);
+        Map<Long, Map<String, String>> previousByAsset = previousReadings(rawEntries, sheet.getId());
         List<LogSheetEntryDto> entries = rawEntries.stream()
                 .map(entry -> {
                     LogSheetEntryDto dto = LogSheetEntryMapper.toDto(entry);
                     dto.setFilledByName(entry.getFilledByUserId() == null
                             ? null : fillerNames.get(entry.getFilledByUserId()));
+                    Map<String, String> previous = previousByAsset.get(entry.getAssetId());
+                    if (previous != null && !previous.isEmpty()) {
+                        dto.setPreviousReadings(previous);
+                    }
                     return dto;
                 })
                 .toList();
@@ -136,6 +142,25 @@ public class LogSheetBundleService {
             names.put(user.getId(), label);
         }
         return names;
+    }
+
+    /**
+     * One lookup for every asset on the round. The current sheet is excluded so a finished
+     * round does not describe its own answer as the previous one. Empty when the history
+     * service is absent (a unit test that does not exercise this) or no asset has an id.
+     */
+    private Map<Long, Map<String, String>> previousReadings(List<LogSheetEntry> entries, Long sheetId) {
+        if (parameterSampleHistory == null) {
+            return Map.of();
+        }
+        List<Long> assetIds = entries.stream()
+                .map(LogSheetEntry::getAssetId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, Map<String, String>> found = parameterSampleHistory.displayByAsset(
+                assetIds, Long.MAX_VALUE, sheetId);
+        return found == null ? Map.of() : found;
     }
 
     public LogSheetBundleDto buildMetadataOnly(LogSheet sheet) {

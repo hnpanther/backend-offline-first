@@ -128,7 +128,8 @@ and a patrol observation list is a form.
   «تغییر نسبت به قرائت قبلی». The row also stores `parameterBreachCause`: the band
   (`BAND_WARNING` or `BAND_DANGER`), the rate (`RATE`), or both. No previous sample leaves the
   band as the only judgement. The accepted sample copies that cause, and the alarm shows it
-  beside the value.
+  beside the value. That same accepted sample is what a log sheet's info mark and the tablet
+  show as the previous reading of the parameter.
   On submit or restore, each answered class parameter (`number`, `select`, `multiselect`) becomes
   one active `form_parameter_readings` row and the existing alarm queue re-judges that pair.
   A draft does not. Void and reopen mark the row inactive and re-judge, so the sample leaves the

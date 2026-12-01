@@ -117,6 +117,20 @@ public final class BandSummary {
         return new BandSummary(lines);
     }
 
+    /**
+     * Appends the previous accepted reading, and only onto a band that already has lines.
+     * A parameter with no thresholds keeps having no mark; the previous value is not a reason
+     * to invent one.
+     */
+    public BandSummary withPrevious(String previous) {
+        if (previous == null || previous.isBlank() || lines.isEmpty()) {
+            return this;
+        }
+        List<String> next = new ArrayList<>(lines);
+        next.add("قرائت قبلی: " + previous.trim());
+        return new BandSummary(next);
+    }
+
     public boolean isEmpty() {
         return lines.isEmpty();
     }

@@ -254,6 +254,45 @@ class BandSummaryTest {
         }
     }
 
+    @Nested
+    @DisplayName("previous reading")
+    class PreviousReading {
+
+        @Test
+        @DisplayName("a band that already has lines gains one line for the previous reading")
+        void appendedWhenTheBandExists() {
+            FieldDefinition field = numberField("amps", "جریان", "A",
+                    FieldValidationSupport.build("number", null, 0.0, 80.0, null, null, null, null));
+
+            String text = BandSummary.of(field, Map.of("amps", 70))
+                    .withPrevious("70 · 1404/09/04 08:10")
+                    .popoverText();
+
+            assertThat(text).contains("قرائت قبلی: 70 · 1404/09/04 08:10");
+            assertThat(text).contains("0 تا 80");
+        }
+
+        @Test
+        @DisplayName("no previous sample leaves the band text unchanged")
+        void absentPreviousChangesNothing() {
+            FieldDefinition field = numberField("amps", "جریان", "A",
+                    FieldValidationSupport.build("number", null, 0.0, 80.0, null, null, null, null));
+            BandSummary band = BandSummary.of(field, Map.of("amps", 70));
+
+            assertThat(band.withPrevious(null).popoverText()).isEqualTo(band.popoverText());
+            assertThat(band.withPrevious("  ").popoverText()).isEqualTo(band.popoverText());
+        }
+
+        @Test
+        @DisplayName("a previous reading does not create a mark the field did not already have")
+        void noMarkWithoutABand() {
+            FieldDefinition field = numberField("note", "یادداشت", null, Map.of());
+
+            assertThat(BandSummary.of(field, Map.of("note", "سلام")).withPrevious("سلام · 1404/09/04 08:10").isEmpty())
+                    .isTrue();
+        }
+    }
+
     private static FieldDefinition numberField(String key, String label, String unit,
                                                Map<String, Object> validation) {
         FieldDefinition fd = new FieldDefinition();
