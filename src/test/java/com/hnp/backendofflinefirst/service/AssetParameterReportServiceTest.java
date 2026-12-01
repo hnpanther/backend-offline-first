@@ -27,6 +27,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -96,6 +98,24 @@ class AssetParameterReportServiceTest {
         assertThat(page.getContent().get(0).fieldLabel()).isEqualTo("دما");
         assertThat(page.getContent().get(0).displayValue()).isEqualTo("40");
         assertThat(page.getContent().get(0).severity()).isEqualTo(FieldValidationSeverity.OK);
+    }
+
+    /**
+     * Selecting a parameter pages the rounds that stored it. The unfiltered round count must
+     * not become the page total, or a parameter nobody answered still has a page per round.
+     */
+    @Test
+    void aSelectedParameterPagesOnlyRoundsThatStoredIt() {
+        when(assetAccessService.findReportable(5L)).thenReturn(Optional.empty());
+        when(logSheetEntryRepository.findSubmittedReadingsForField(
+                eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull(), eq("pressure"), any()))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 25), 0));
+
+        var page = service.buildValueHistoryPage(5L, "pressure", null, null, PageRequest.of(0, 25));
+
+        assertThat(page.getTotalElements()).isZero();
+        assertThat(page.getContent()).isEmpty();
+        verify(logSheetEntryRepository, never()).findSubmittedReadingRowsByAssetId(any(), any(), any(), any(), any());
     }
 
     @Test

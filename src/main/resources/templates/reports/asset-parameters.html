@@ -180,7 +180,8 @@
                         <tr th:if="${#lists.isEmpty(valueHistory)}" class="enterprise-empty-row">
                             <td colspan="6" class="text-center text-muted py-5 enterprise-empty-cell">
                                 <i class="bi bi-inbox fs-3 d-block mb-2 opacity-50"></i>
-                                در این بازه round ثبت‌شده‌ای برای این دارایی وجود ندارد.
+                                <span th:if="${selectedFieldKey != null and !#strings.isEmpty(selectedFieldKey)}">برای این پارامتر در این بازه مقداری ثبت نشده است.</span>
+                                <span th:unless="${selectedFieldKey != null and !#strings.isEmpty(selectedFieldKey)}">در این بازه round ثبت‌شده‌ای برای این دارایی وجود ندارد.</span>
                             </td>
                         </tr>
                     </tbody>

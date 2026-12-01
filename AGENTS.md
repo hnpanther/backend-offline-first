@@ -1080,3 +1080,9 @@ both `listsReferencedByForm` and `addOfflineLease`, or the panel search 404s or 
 downloads a list the author marked online-only. The image owner is `field_key` plus
 `line_row_id` and `line_column_key` (V39). Leaving those null on a `lines` upload hits
 "Field does not accept media", because the group itself is not an image field.
+250. **The parameter history must page the rounds that stored the selected key.** Counting
+every finished round of the asset and then dropping other keys in Java leaves a parameter
+with no value on as many pages as the asset has rounds, each page an empty table. The page
+query and its count both require a non-blank `jsonb_extract_path_text` for that key.
+`findSubmittedReadingRowsByAssetId` stays the unfiltered path, used when no parameter is
+selected and by the banner's round count.

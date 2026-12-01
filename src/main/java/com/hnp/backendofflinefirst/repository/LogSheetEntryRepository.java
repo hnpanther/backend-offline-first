@@ -354,6 +354,46 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
                                                        @Param("to") Long to,
                                                        Pageable pageable);
 
+    /**
+     * The same window as {@link #findSubmittedReadingRowsByAssetId}, limited to entries that
+     * stored a real value for one parameter. The page and its count both use this predicate:
+     * paging every round of the asset and then dropping the ones without the key leaves an
+     * empty table that still has a page per round.
+     *
+     * <p>A missing key, JSON null, a blank string and the text {@code null} are not values.
+     * {@code jsonb_extract_path_text} is case-sensitive, matching the history's own key match.
+     */
+    @Query(value = """
+            SELECT e.id, s.id, COALESCE(s.completedAt, s.submittedAt), s.templateName, s.operatorName, e.formData
+            FROM LogSheetEntry e, LogSheet s
+            WHERE e.logSheetId = s.id
+              AND e.assetId = :assetId
+              AND s.status IN :statuses
+              AND (:from IS NULL OR COALESCE(s.completedAt, s.submittedAt) >= :from)
+              AND (:to IS NULL OR COALESCE(s.completedAt, s.submittedAt) <= :to)
+              AND function('jsonb_extract_path_text', e.formData, :fieldKey) IS NOT NULL
+              AND function('btrim', function('jsonb_extract_path_text', e.formData, :fieldKey)) <> ''
+              AND function('jsonb_extract_path_text', e.formData, :fieldKey) <> 'null'
+            ORDER BY COALESCE(s.completedAt, s.submittedAt) DESC
+            """,
+            countQuery = """
+            SELECT COUNT(e) FROM LogSheetEntry e, LogSheet s
+            WHERE e.logSheetId = s.id
+              AND e.assetId = :assetId
+              AND s.status IN :statuses
+              AND (:from IS NULL OR COALESCE(s.completedAt, s.submittedAt) >= :from)
+              AND (:to IS NULL OR COALESCE(s.completedAt, s.submittedAt) <= :to)
+              AND function('jsonb_extract_path_text', e.formData, :fieldKey) IS NOT NULL
+              AND function('btrim', function('jsonb_extract_path_text', e.formData, :fieldKey)) <> ''
+              AND function('jsonb_extract_path_text', e.formData, :fieldKey) <> 'null'
+            """)
+    Page<Object[]> findSubmittedReadingsForField(@Param("assetId") Long assetId,
+                                                  @Param("statuses") java.util.Collection<LogSheetStatus> statuses,
+                                                  @Param("from") Long from,
+                                                  @Param("to") Long to,
+                                                  @Param("fieldKey") String fieldKey,
+                                                  Pageable pageable);
+
     @Query("""
             SELECT e.id, s.id, COALESCE(s.completedAt, s.submittedAt), s.templateName, s.operatorName, e.formData, e.classId
             FROM LogSheetEntry e, LogSheet s

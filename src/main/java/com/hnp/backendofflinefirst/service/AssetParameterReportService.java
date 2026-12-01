@@ -90,8 +90,15 @@ public class AssetParameterReportService {
         if (assetId == null) {
             return Page.empty(pageable);
         }
-        Page<Object[]> rawPage = logSheetEntryRepository.findSubmittedReadingRowsByAssetId(
-                assetId, LogSheetStatus.COMPLETED_STATUSES, from, to, pageable);
+        // A selected parameter pages the rounds that stored it. Paging every round of the asset
+        // and dropping the rest in Java leaves a parameter with no value on as many pages as
+        // the asset has rounds.
+        boolean oneParameter = fieldKey != null && !fieldKey.isBlank();
+        Page<Object[]> rawPage = oneParameter
+                ? logSheetEntryRepository.findSubmittedReadingsForField(
+                        assetId, LogSheetStatus.COMPLETED_STATUSES, from, to, fieldKey, pageable)
+                : logSheetEntryRepository.findSubmittedReadingRowsByAssetId(
+                        assetId, LogSheetStatus.COMPLETED_STATUSES, from, to, pageable);
         Map<String, FieldDefinition> defsByKey = definitionsByKey(assetId);
         List<AssetParameterValueRow> rows = new ArrayList<>();
         for (Object[] raw : rawPage.getContent()) {

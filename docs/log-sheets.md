@@ -688,8 +688,8 @@ inactive form samples are not samples. The sheet side looks at the last thirty f
 of that asset; a parameter not answered in that window has no line. The form side is exact.
 Numbers, choices and lookup labels are shown. A photo, a voice note, a video, a signature and
 a location are not. A field with no thresholds still has no mark. The tablet does not use this
-popover: the same text is carried on the bundle as `entries[].previousReadings` and drawn above
-the input, and it is not sent back on submit. A value recorded after the bundle was downloaded
+popover: the same text is carried on the bundle as `entries[].previousReadings` and opened from
+a small info mark under the field, and it is not sent back on submit. A value recorded after the bundle was downloaded
 stays as it was until the next sync.
 
 **The band shown is the one the reading was judged against — the sheet's frozen copy, never

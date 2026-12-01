@@ -89,6 +89,38 @@ class LogSheetVoidAndNotesIntegrationTest extends AbstractPostgresIntegrationTes
         assertThat(reportService.countSubmittedReadings(fx.asset.getId(), null, null)).isEqualTo(1);
     }
 
+    /**
+     * The history used to page every finished round of the asset and then drop other keys in
+     * Java, so a parameter with no value still had a page per round.
+     */
+    @Test
+    void aParameterWithNoStoredValueDoesNotPageTheOtherRounds() {
+        Fixture fx = seedSubmittedSheetWithReading();
+        long now = System.currentTimeMillis();
+        submittedReading(fx, Map.of("note", "seen"), now - 4_000);
+        submittedReading(fx, Map.of(), now - 3_000);
+        submittedReading(fx, Map.of("pressure", ""), now - 2_000);
+        submittedReading(fx, Map.of("pressure", "null"), now - 1_000);
+        submittedReading(fx, Map.of("pressure", 151), now);
+
+        var empty = reportService.buildValueHistoryPage(
+                fx.asset.getId(), "vibration", null, null, PageRequest.of(0, 1));
+        assertThat(empty.getTotalElements()).isZero();
+        assertThat(empty.getTotalPages()).isZero();
+
+        var blanks = reportService.buildValueHistoryPage(
+                fx.asset.getId(), "note", null, null, PageRequest.of(0, 1));
+        assertThat(blanks.getTotalElements()).isEqualTo(1);
+
+        var pressure = reportService.buildValueHistoryPage(
+                fx.asset.getId(), "pressure", null, null, PageRequest.of(0, 1));
+        assertThat(pressure.getTotalElements()).isEqualTo(1);
+        assertThat(pressure.getTotalPages()).isEqualTo(1);
+        assertThat(pressure.getContent()).singleElement()
+                .extracting(row -> row.displayValue())
+                .isEqualTo("151");
+    }
+
     @Test
     void unitSupervisorCanVoidAndCannotReopenVoidedDirectly() {
         Fixture fx = seedSubmittedSheetWithReading();
@@ -233,6 +265,27 @@ class LogSheetVoidAndNotesIntegrationTest extends AbstractPostgresIntegrationTes
         entry.setUpdatedAt(now);
         logSheetEntryRepository.save(entry);
         return fx;
+    }
+
+    private void submittedReading(Fixture fx, Map<String, Object> formData, long when) {
+        LogSheet sheet = new LogSheet();
+        sheet.setTemplateName("Void Sheet");
+        sheet.setOperationalUnitId(fx.unit.getId());
+        sheet.setStatus(LogSheetStatus.SUBMITTED);
+        sheet.setOrigin(GenerationMode.MANUAL);
+        sheet.setCompletedAt(when);
+        sheet.setSubmittedAt(when);
+        sheet.setCreatedAt(when);
+        sheet.setUpdatedAt(when);
+        sheet = logSheetRepository.save(sheet);
+
+        LogSheetEntry entry = new LogSheetEntry();
+        entry.setLogSheetId(sheet.getId());
+        entry.setAssetId(fx.asset.getId());
+        entry.setAssetName(fx.asset.getAssetName());
+        entry.setClassId(fx.asset.getClassId());
+        entry.setFormData(new HashMap<>(formData));
+        logSheetEntryRepository.save(entry);
     }
 
     private Fixture seedOpenSheetForFill() {

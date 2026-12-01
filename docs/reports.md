@@ -444,6 +444,11 @@ currently on the page (`GET /reports/asset-parameters/export`, the same `GET:/re
 authority). The asset is checked against reporting scope again while the file is built; an
 id outside that scope is refused and no rows are read. The file stops at the export row cap.
 
+The history table pages the rounds that stored the selected parameter. A round that never
+recorded that key, or stored it blank, is not a row and does not add a page. With no parameter
+selected, a page is still one slice of the asset's finished rounds, and each round contributes
+every key it stored. The banner count stays the number of finished rounds in the window.
+
 ### When a parameter is retired, what happens to the readings taken under it
 
 A class's parameter list changes over time. The readings already recorded do not move — they sit
