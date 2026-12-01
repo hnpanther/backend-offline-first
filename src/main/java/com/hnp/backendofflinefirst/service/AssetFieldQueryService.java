@@ -1,16 +1,16 @@
 package com.hnp.backendofflinefirst.service;
 
-import com.hnp.backendofflinefirst.domain.AssetSelectionMode;
+import com.hnp.backendofflinefirst.domain.AssetFieldResolver;
 import com.hnp.backendofflinefirst.domain.AssetValues;
 import com.hnp.backendofflinefirst.domain.FieldCaptureSupport;
+import com.hnp.backendofflinefirst.domain.FieldSource;
 import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
-import com.hnp.backendofflinefirst.entity.LogSheetTemplate;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.ScopeTemplateAssetQuery;
 import com.hnp.backendofflinefirst.repository.FieldDefinitionRepository;
-import com.hnp.backendofflinefirst.repository.LogSheetTemplateRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -21,14 +21,15 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * Which equipment an asset field may name. Hierarchy coverage is the caller's location
- * tree. Template coverage is the active assets of templates in the caller's units, both
- * the frozen explicit list and a scope walk. The two are not the same set.
+ * tree. Template coverage is the active assets of every template in the caller's units,
+ * both the frozen explicit list and a scope walk, in asset-id order. The two are not the
+ * same set. A scope is not loaded whole to answer either question.
  *
  * <p>{@code unitIds == null} means the caller is not unit-scoped. An empty set means no
  * units, and both arms return nothing.
@@ -41,10 +42,9 @@ public class AssetFieldQueryService {
     public static final int DIRECTORY_LIMIT = 100;
 
     private final AssetEntryRepository assetEntryRepository;
-    private final LogSheetTemplateRepository templateRepository;
+    private final ScopeTemplateAssetQuery scopeTemplateAssets;
     private final FieldDefinitionRepository fieldDefinitionRepository;
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
-    private final AssetHierarchyService hierarchyService;
 
     public record AssetHit(long assetId, String code, String label, String tag,
                            Long classId, Long positionId) {}
@@ -70,8 +70,24 @@ public class AssetFieldQueryService {
     /** The header field a line group names, reduced to what coverage and type need. */
     public record HeaderField(String dataType, Map<String, Object> validation) {}
 
+    /**
+     * {@code definitions} is one brief list per class id. {@code assetDefinitions} is present
+     * only for an asset whose own bands or field list differ from that class, keyed by asset
+     * id, so a class id and an asset id can never overwrite each other.
+     */
     public record DirectoryPage(List<AssetHit> assets, Map<Long, List<ParameterBrief>> definitions,
-                                long nextAfterId, boolean hasMore) {}
+                                long nextAfterId, boolean hasMore,
+                                Map<Long, List<ParameterBrief>> assetDefinitions) {
+        public DirectoryPage(List<AssetHit> assets, Map<Long, List<ParameterBrief>> definitions,
+                             long nextAfterId, boolean hasMore) {
+            this(assets, definitions, nextAfterId, hasMore, Map.of());
+        }
+    }
+
+    /** Class briefs plus the assets on this page whose effective parameters differ. */
+    record DefinitionIndex(Map<Long, List<ParameterBrief>> classDefinitions,
+                           Map<Long, List<ParameterBrief>> assetDefinitions) {
+    }
 
     @Transactional(readOnly = true)
     public List<AssetHit> search(String dataType, Map<String, Object> validation,
@@ -95,27 +111,28 @@ public class AssetFieldQueryService {
     public DirectoryPage directory(String dataType, Map<String, Object> validation,
                                    Set<Long> unitIds, long afterId, int limit) {
         if (!FieldCaptureSupport.offlineAsset(dataType, validation)) {
-            return new DirectoryPage(List.of(), Map.of(), afterId, false);
+            return new DirectoryPage(List.of(), Map.of(), afterId, false, Map.of());
         }
         int size = clamp(limit, DIRECTORY_LIMIT);
-        Map<Long, AssetEntry> hits = new LinkedHashMap<>();
-        boolean more = false;
+        List<List<AssetEntry>> arms = new ArrayList<>();
         if (FieldCaptureSupport.includesHierarchy(validation)) {
-            more |= addPage(hits, hierarchyPage(unitIds, afterId, size), size);
+            arms.add(hierarchyPage(unitIds, afterId, size));
         }
-        if (FieldCaptureSupport.includesTemplates(validation)) {
-            List<Long> templateIds = explicitTemplateIds(templatesFor(unitIds));
-            if (!templateIds.isEmpty()) {
-                more |= addPage(hits, assetEntryRepository.pageActiveOnTemplatesAfter(
-                        templateIds, afterId, PageRequest.of(0, size)), size);
-            }
-            more |= addPage(hits, scopeAssetsAfter(unitIds, afterId, size), size);
+        if (FieldCaptureSupport.includesTemplates(validation) && hasUnits(unitIds)) {
+            boolean unrestricted = unitIds == null;
+            Collection<Long> units = unitArgs(unitIds);
+            arms.add(assetEntryRepository.pageActiveOnExplicitTemplatesAfter(
+                    unrestricted, units, afterId, PageRequest.of(0, size)));
+            arms.add(assetsInOrder(scopeTemplateAssets.pageIds(unrestricted, units, afterId, size)));
         }
-        List<AssetHit> assets = toHits(hits.values(), size);
+        DirectorySlice slice = firstPage(arms, size);
+        List<AssetHit> assets = toHits(slice.assets(), size);
         long next = assets.isEmpty() ? afterId : assets.get(assets.size() - 1).assetId();
-        Map<Long, List<ParameterBrief>> definitions = FieldCaptureSupport.includeDefinitions(validation)
-                ? definitionsFor(assets) : Map.of();
-        return new DirectoryPage(assets, definitions, next, more || hits.size() > size);
+        DefinitionIndex definitions = FieldCaptureSupport.includeDefinitions(validation)
+                ? definitionsFor(slice.assets())
+                : new DefinitionIndex(Map.of(), Map.of());
+        return new DirectoryPage(assets, definitions.classDefinitions(), next, slice.hasMore(),
+                definitions.assetDefinitions());
     }
 
     @Transactional(readOnly = true)
@@ -172,49 +189,19 @@ public class AssetFieldQueryService {
     }
 
     private List<AssetEntry> templateSearch(Set<Long> unitIds, String term, int size) {
-        List<LogSheetTemplate> templates = templatesFor(unitIds);
-        List<Long> explicit = explicitTemplateIds(templates);
-        Map<Long, AssetEntry> hits = new LinkedHashMap<>();
-        if (!explicit.isEmpty()) {
-            String q = term.isEmpty() ? "" : term;
-            addAll(hits, assetEntryRepository.searchActiveOnTemplates(explicit, q, PageRequest.of(0, size)));
+        if (!hasUnits(unitIds)) {
+            return List.of();
         }
-        String needle = term.toLowerCase(Locale.ROOT);
-        for (LogSheetTemplate template : templates) {
-            if (template.getAssetSelectionMode() != AssetSelectionMode.SCOPE) {
-                continue;
-            }
-            for (AssetEntry asset : hierarchyService.findAssetsInScope(
-                    template.getScopeType(), template.getScopeId(), template.getClassId())) {
-                if (asset.isActive() && matches(asset, needle)) {
-                    hits.putIfAbsent(asset.getId(), asset);
-                }
-                if (hits.size() >= size) {
-                    return List.copyOf(hits.values());
-                }
-            }
+        boolean unrestricted = unitIds == null;
+        Collection<Long> units = unitArgs(unitIds);
+        String q = term.isEmpty() ? "" : term;
+        Map<Long, AssetEntry> hits = new LinkedHashMap<>();
+        addAll(hits, assetEntryRepository.searchActiveOnExplicitTemplates(
+                unrestricted, units, q, PageRequest.of(0, size)));
+        if (hits.size() < size) {
+            addAll(hits, scopeTemplateAssets.search(unrestricted, units, q, size - hits.size()));
         }
         return List.copyOf(hits.values());
-    }
-
-    private List<AssetEntry> scopeAssetsAfter(Set<Long> unitIds, long afterId, int size) {
-        List<AssetEntry> out = new ArrayList<>();
-        for (LogSheetTemplate template : templatesFor(unitIds)) {
-            if (template.getAssetSelectionMode() != AssetSelectionMode.SCOPE) {
-                continue;
-            }
-            for (AssetEntry asset : hierarchyService.findAssetsInScope(
-                    template.getScopeType(), template.getScopeId(), template.getClassId())) {
-                if (asset.isActive() && asset.getId() != null && asset.getId() > afterId) {
-                    out.add(asset);
-                }
-                if (out.size() >= size) {
-                    return out;
-                }
-            }
-        }
-        out.sort((a, b) -> Long.compare(a.getId(), b.getId()));
-        return out.size() > size ? out.subList(0, size) : out;
     }
 
     private boolean inHierarchy(Set<Long> unitIds, AssetEntry asset) {
@@ -228,81 +215,153 @@ public class AssetFieldQueryService {
     }
 
     private boolean onTemplate(Set<Long> unitIds, AssetEntry asset) {
-        for (LogSheetTemplate template : templatesFor(unitIds)) {
-            if (template.getAssetSelectionMode() == AssetSelectionMode.EXPLICIT && template.getId() != null) {
-                if (assetEntryRepository.findActiveOnTemplates(List.of(template.getId()), asset.getId()).isPresent()) {
-                    return true;
-                }
-            }
-            if (template.getAssetSelectionMode() == AssetSelectionMode.SCOPE
-                    && asset.getClassId() != null
-                    && asset.getClassId().equals(template.getClassId())) {
-                boolean named = hierarchyService.findAssetsInScope(
-                                template.getScopeType(), template.getScopeId(), template.getClassId())
-                        .stream().anyMatch(row -> asset.getId().equals(row.getId()));
-                if (named) {
-                    return true;
-                }
-            }
+        if (!hasUnits(unitIds) || asset.getId() == null) {
+            return false;
         }
-        return false;
+        boolean unrestricted = unitIds == null;
+        Collection<Long> units = unitArgs(unitIds);
+        if (assetEntryRepository.existsActiveOnExplicitTemplates(unrestricted, units, asset.getId())) {
+            return true;
+        }
+        return scopeTemplateAssets.contains(unrestricted, units, asset.getId());
     }
 
-    private List<LogSheetTemplate> templatesFor(Set<Long> unitIds) {
-        if (unitIds != null && unitIds.isEmpty()) {
+    private static boolean hasUnits(Set<Long> unitIds) {
+        return unitIds == null || !unitIds.isEmpty();
+    }
+
+    /** A dummy id keeps {@code IN (:unitIds)} legal when the caller is not unit-scoped. */
+    private static Collection<Long> unitArgs(Set<Long> unitIds) {
+        return unitIds == null ? List.of(-1L) : unitIds;
+    }
+
+    private List<AssetEntry> assetsInOrder(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
             return List.of();
         }
-        if (unitIds == null) {
-            return templateRepository.findAll(PageRequest.of(0, 200)).getContent();
-        }
-        return templateRepository.findByOperationalUnitIdInOrderByIdDesc(unitIds);
-    }
-
-    private static List<Long> explicitTemplateIds(List<LogSheetTemplate> templates) {
-        List<Long> ids = new ArrayList<>();
-        for (LogSheetTemplate template : templates) {
-            if (template.getId() != null && template.getAssetSelectionMode() == AssetSelectionMode.EXPLICIT) {
-                ids.add(template.getId());
+        Map<Long, AssetEntry> byId = new LinkedHashMap<>();
+        for (AssetEntry asset : assetEntryRepository.findAllById(ids)) {
+            if (asset.getId() != null) {
+                byId.put(asset.getId(), asset);
             }
         }
-        return ids;
+        List<AssetEntry> ordered = new ArrayList<>();
+        for (Long id : ids) {
+            AssetEntry asset = byId.get(id);
+            if (asset != null) {
+                ordered.add(asset);
+            }
+        }
+        return ordered;
+    }
+
+    /**
+     * The next page across arms that are each already the next {@code size} ids of that arm.
+     * Taking the lowest ids is complete: anything an arm did not return sorts at or after
+     * that arm's own last id, which cannot precede the page cut.
+     */
+    record DirectorySlice(List<AssetEntry> assets, boolean hasMore) {
+    }
+
+    static DirectorySlice firstPage(List<List<AssetEntry>> arms, int size) {
+        Map<Long, AssetEntry> byId = new TreeMap<>();
+        boolean armFull = false;
+        if (arms != null) {
+            for (List<AssetEntry> arm : arms) {
+                if (arm == null) {
+                    continue;
+                }
+                if (arm.size() >= size) {
+                    armFull = true;
+                }
+                for (AssetEntry asset : arm) {
+                    if (asset != null && asset.getId() != null && asset.isActive()) {
+                        byId.putIfAbsent(asset.getId(), asset);
+                    }
+                }
+            }
+        }
+        List<AssetEntry> page = new ArrayList<>();
+        for (AssetEntry asset : byId.values()) {
+            if (page.size() == size) {
+                break;
+            }
+            page.add(asset);
+        }
+        return new DirectorySlice(List.copyOf(page), armFull || byId.size() > size);
     }
 
     /**
      * One brief per class on this page, including fields inherited from a parent class.
      * Keyed by the equipment's class id. A parent field left under the parent's id would be
-     * invisible to an asset of the sub-class.
+     * invisible to an asset of the sub-class. An asset whose own override changes that list
+     * is returned separately, under its asset id.
      */
-    private Map<Long, List<ParameterBrief>> definitionsFor(List<AssetHit> assets) {
+    private DefinitionIndex definitionsFor(List<AssetEntry> assets) {
         Set<Long> classIds = new LinkedHashSet<>();
-        for (AssetHit hit : assets) {
-            if (hit.classId() != null) {
-                classIds.add(hit.classId());
+        for (AssetEntry asset : assets) {
+            if (asset.getClassId() != null) {
+                classIds.add(asset.getClassId());
             }
         }
         if (classIds.isEmpty()) {
-            return Map.of();
+            return new DefinitionIndex(Map.of(), Map.of());
         }
-        Map<Long, List<ParameterBrief>> out = new LinkedHashMap<>();
-        for (Map.Entry<Long, List<FieldDefinition>> entry : fieldDefinitionsService.flattenedByClass(classIds).entrySet()) {
-            List<ParameterBrief> briefs = new ArrayList<>();
-            for (FieldDefinition field : entry.getValue()) {
-                if (field == null || field.isDeleted() || field.getKey() == null || field.getKey().isBlank()) {
+        return definitionIndex(fieldDefinitionsService.flattenedByClass(classIds), assets);
+    }
+
+    /**
+     * Class briefs for every class on the page, and a separate list for each asset whose
+     * effective parameters differ. The two maps stay apart: an asset id and a class id are
+     * different sequences and can share a number.
+     */
+    static DefinitionIndex definitionIndex(Map<Long, List<FieldDefinition>> byClass, List<AssetEntry> assets) {
+        Map<Long, List<ParameterBrief>> classes = new LinkedHashMap<>();
+        if (byClass != null) {
+            for (Map.Entry<Long, List<FieldDefinition>> entry : byClass.entrySet()) {
+                List<ParameterBrief> briefs = briefsOf(entry.getValue());
+                if (!briefs.isEmpty()) {
+                    classes.put(entry.getKey(), briefs);
+                }
+            }
+        }
+        Map<Long, List<ParameterBrief>> own = new LinkedHashMap<>();
+        if (assets != null) {
+            for (AssetEntry asset : assets) {
+                if (asset == null || asset.getId() == null || asset.getClassId() == null) {
                     continue;
                 }
-                FieldValidationSupport.NumericRange warning = FieldValidationSupport.warningRange(field.getValidation());
-                FieldValidationSupport.NumericRange danger = FieldValidationSupport.dangerRange(field.getValidation());
-                briefs.add(new ParameterBrief(
-                        field.getKey(), field.getLabel(), field.getDataType(), field.getUnit(),
-                        warning == null ? null : warning.min(), warning == null ? null : warning.max(),
-                        danger == null ? null : danger.min(), danger == null ? null : danger.max(),
-                        fillValidation(field.getValidation())));
-            }
-            if (!briefs.isEmpty()) {
-                out.put(entry.getKey(), briefs);
+                List<FieldDefinition> classFields = byClass == null
+                        ? List.of() : byClass.getOrDefault(asset.getClassId(), List.of());
+                List<ParameterBrief> effective = briefsOf(AssetFieldResolver.applyAssetOverrides(
+                        classFields, FieldSource.from(asset.getFieldSource()),
+                        asset.getFieldOverrides(), asset.getClassId()));
+                if (!effective.equals(classes.getOrDefault(asset.getClassId(), List.of()))) {
+                    own.put(asset.getId(), effective);
+                }
             }
         }
-        return out;
+        return new DefinitionIndex(classes, own);
+    }
+
+    private static List<ParameterBrief> briefsOf(List<FieldDefinition> fields) {
+        if (fields == null || fields.isEmpty()) {
+            return List.of();
+        }
+        List<ParameterBrief> briefs = new ArrayList<>();
+        for (FieldDefinition field : fields) {
+            if (field == null || field.isDeleted() || field.getKey() == null || field.getKey().isBlank()) {
+                continue;
+            }
+            FieldValidationSupport.NumericRange warning = FieldValidationSupport.warningRange(field.getValidation());
+            FieldValidationSupport.NumericRange danger = FieldValidationSupport.dangerRange(field.getValidation());
+            briefs.add(new ParameterBrief(
+                    field.getKey(), field.getLabel(), field.getDataType(), field.getUnit(),
+                    warning == null ? null : warning.min(), warning == null ? null : warning.max(),
+                    danger == null ? null : danger.min(), danger == null ? null : danger.max(),
+                    fillValidation(field.getValidation())));
+        }
+        return List.copyOf(briefs);
     }
 
     /** Options for a choice, bands for a number. Anything else in the class validation stays on the server. */
@@ -321,16 +380,6 @@ public class AssetFieldQueryService {
         return out.isEmpty() ? Map.of() : out;
     }
 
-    private static boolean matches(AssetEntry asset, String needle) {
-        return contains(asset.getAssetCode(), needle)
-                || contains(asset.getAssetName(), needle)
-                || contains(asset.getNfcTagId(), needle);
-    }
-
-    private static boolean contains(String value, String needle) {
-        return value != null && value.toLowerCase(Locale.ROOT).contains(needle);
-    }
-
     private static List<AssetEntry> activeOnly(List<AssetEntry> rows) {
         List<AssetEntry> out = new ArrayList<>();
         for (AssetEntry row : rows) {
@@ -347,11 +396,6 @@ public class AssetFieldQueryService {
                 hits.putIfAbsent(row.getId(), row);
             }
         }
-    }
-
-    private static boolean addPage(Map<Long, AssetEntry> hits, List<AssetEntry> rows, int size) {
-        addAll(hits, rows);
-        return rows.size() >= size;
     }
 
     private static List<AssetHit> toHits(Collection<AssetEntry> rows, int size) {

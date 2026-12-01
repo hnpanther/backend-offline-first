@@ -15,7 +15,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), and [technical delivery details](#cbm-technical).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 step 1 is built** — the panel info mark; steps 2–3 remain.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §56) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 step 1 is built** — the panel info mark; steps 2–3 remain.)
 - **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -7898,3 +7898,59 @@ Do not add an index, a rollup or a projection because of this rate. The bars tha
 5. Partitioning, and a second application instance ([§19](#19-running-more-than-one-instance--kubernetes-or-any-n-node-deployment)), are a different problem. This volume does not raise them.
 
 **What would make it urgent:** a report page over its normal date window above about a second, or a requirement to chart one asset's parameter across filings with no form selection and no date bound.
+
+---
+
+<a id="form-calculated-fields"></a>
+
+# 55. A calculated field on a form — **not built**
+
+Asked as: can a form compute a value from the other answers, and is that worth having.
+
+**Nothing here is built.** A form field today stores what the operator entered. A line group stores one parameter reading per row. There is no formula, and there must not be a free-text formula box.
+
+## Why a free formula is the wrong shape
+
+A formula typed into the form builder is a program. Two clients (the panel and the tablet) and the server would each need the same parser, the same order of operations and the same rounding, and a formula saved offline would be judged again on delivery. The signature field already refused that split: the hash is computed by the server and only by the server, because two canonicalisations drift and every signature taken offline then reads as stale (roadmap §32). A calculated field has the same constraint. The tablet may display a preview. The value that is stored is written by the server.
+
+A formula that can name «the last reading» or another asset is a second report engine inside the form. It needs history the device may not hold, and it changes when a later round arrives. That is not a field.
+
+## The closed set
+
+Phase 1 is display only. The formula is frozen into the form snapshot on first save, the same way the questions are. It names sibling number fields of the same header, or sibling number cells of the same line row — never another row, never another filing, never another asset. The operations are a closed list: sum, subtract, multiply, divide, min, max. Divide by zero and a missing sibling display as blank, they do not store a zero that later reads as a real measurement. The operator cannot edit the result.
+
+Phase 2 stores the result the server computed, stamped beside the answers, so a reprint does not depend on today's formula. A retune of the formula applies to a new filing. An unchanged resend keeps the stamped result, for the same reason an unchanged parameter reading keeps the band it was judged with.
+
+Phase 3, and only then, may bind that stamped number to a parameter key. Until it does, alarms and the asset chart cannot see it: they read a parameter of an asset, not an anonymous total. Binding it earlier would put an unreviewed formula into the alarm queue.
+
+## What would make it urgent
+
+An operator is adding the same two numbers by hand on every filing, and the mistake is a plant decision rather than a convenience. Until then the fields stay inputs.
+
+---
+
+<a id="form-alarms"></a>
+
+# 56. Alarms on ad-hoc forms — **not built**
+
+Asked as: can the alarm queue cover a form as well as a log sheet, and how do standard alarm systems treat that.
+
+**Nothing here is built.** Evaluation today reads log-sheet entries. A form filing, including an asset-parameter line, does not raise, keep or clear an alarm. The warning and danger colour on the form is the reading's own band. It is not an alarm.
+
+## What the standard already says, and what this system already does
+
+ISA-18.2 / IEC 62682, as [alarms.md](alarms.md) records it: an alarm is rationalised (a rule, not every breach), it is one condition rather than one reading (one live alarm per asset and parameter), and a person records a response. A form that files a vibration on the same pump is the next sample of that same condition. It is not a new kind of alarm and it does not get a second queue, a second state machine or a second webhook.
+
+A draft is not a sample: the operator has not stood behind it. A voided or unapproved filing is not a sample either: leaving it in the run would keep an alarm that the plant has withdrawn. A text note, a photo and a free column do not name an asset and a parameter, so they cannot alarm. A line that names both, on a submitted filing, is the sample.
+
+## The one change the existing evaluator needs
+
+A form is often one event. A rule that waits for several log-sheet breaches before it raises would miss a form that will never have a second row. The rule must be able to raise on one sample. Void and unapprove must take that sample back out of the run, the same way a corrected log-sheet reading is recomputed rather than incremented.
+
+Evaluation stays outside the submit transaction, as it does for a round. The state gate on a line has to see the sibling answers of that group first — that part is built, in `LineAnswerService` — because a gate that always resolves to OK would make a form alarm miss the reading it was written for.
+
+The row that a chart or an alarm would read is the projection already designed in [§53C](#cbm-measurements): asset, parameter key, numeric value, time, form id, filing id, and the band stamped on that row. A second table for form alarms would split the one condition the standard insists on.
+
+## What would make it urgent
+
+A supervisor has to open each defect filing to learn that a parameter already covered by an alarm rule went out of band. Until a form line is a sample of that same rule, the colour on the filing is the only signal, and it asks nobody to respond.

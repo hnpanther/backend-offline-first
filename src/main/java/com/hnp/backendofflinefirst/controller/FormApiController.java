@@ -133,11 +133,14 @@ public class FormApiController {
     @PreAuthorize("hasAuthority('POST:/api/forms/drafts')")
     public FormSubmitResult discardDraft(@RequestBody FormDraftDiscardRequest request) {
         FormSubmitResult result = formSubmissionService.discardDraft(
-                SecurityUtils.currentUserId(), request == null ? null : request.submissionId());
+                SecurityUtils.currentUserId(),
+                request == null ? null : request.submissionId(),
+                request == null ? null : request.localId());
         return localise(result);
     }
 
-    public record FormDraftDiscardRequest(Long submissionId) {
+    /** {@code localId} drops a draft whose save landed and whose answer never came back. */
+    public record FormDraftDiscardRequest(Long submissionId, String localId) {
     }
 
     @PostMapping("/forms/submit")

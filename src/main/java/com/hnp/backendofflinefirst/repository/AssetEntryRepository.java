@@ -431,6 +431,59 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
                                                 @Param("afterId") long afterId,
                                                 Pageable pageable);
 
+    /**
+     * Next explicit-template assets by id, for every template in the caller's units.
+     * {@code unrestricted} does not stop at a page of template rows.
+     */
+    @Query("""
+            SELECT a FROM AssetEntry a
+            WHERE a.active = true AND a.id > :afterId
+              AND EXISTS (
+                SELECT ta.assetId FROM LogSheetTemplateAsset ta, LogSheetTemplate t
+                WHERE ta.templateId = t.id AND ta.assetId = a.id
+                  AND t.assetSelectionMode = com.hnp.backendofflinefirst.domain.AssetSelectionMode.EXPLICIT
+                  AND (:unrestricted = TRUE OR t.operationalUnitId IN :unitIds)
+              )
+            ORDER BY a.id
+            """)
+    List<AssetEntry> pageActiveOnExplicitTemplatesAfter(@Param("unrestricted") boolean unrestricted,
+                                                        @Param("unitIds") Collection<Long> unitIds,
+                                                        @Param("afterId") long afterId,
+                                                        Pageable pageable);
+
+    @Query("""
+            SELECT a FROM AssetEntry a
+            WHERE a.active = true
+              AND EXISTS (
+                SELECT ta.assetId FROM LogSheetTemplateAsset ta, LogSheetTemplate t
+                WHERE ta.templateId = t.id AND ta.assetId = a.id
+                  AND t.assetSelectionMode = com.hnp.backendofflinefirst.domain.AssetSelectionMode.EXPLICIT
+                  AND (:unrestricted = TRUE OR t.operationalUnitId IN :unitIds)
+              )
+              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%'))
+                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%'))
+                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')))
+            ORDER BY a.assetCode, a.id
+            """)
+    List<AssetEntry> searchActiveOnExplicitTemplates(@Param("unrestricted") boolean unrestricted,
+                                                     @Param("unitIds") Collection<Long> unitIds,
+                                                     @Param("q") String q,
+                                                     Pageable pageable);
+
+    @Query("""
+            SELECT CASE WHEN COUNT(a) > 0 THEN true ELSE false END FROM AssetEntry a
+            WHERE a.id = :assetId AND a.active = true
+              AND EXISTS (
+                SELECT ta.assetId FROM LogSheetTemplateAsset ta, LogSheetTemplate t
+                WHERE ta.templateId = t.id AND ta.assetId = a.id
+                  AND t.assetSelectionMode = com.hnp.backendofflinefirst.domain.AssetSelectionMode.EXPLICIT
+                  AND (:unrestricted = TRUE OR t.operationalUnitId IN :unitIds)
+              )
+            """)
+    boolean existsActiveOnExplicitTemplates(@Param("unrestricted") boolean unrestricted,
+                                            @Param("unitIds") Collection<Long> unitIds,
+                                            @Param("assetId") Long assetId);
+
     @Query("""
             SELECT a FROM AssetEntry a
             WHERE a.id = :assetId AND a.active = true

@@ -30,6 +30,8 @@ An **alarm** is different in three ways, all taken from ISA-18.2 / IEC 62682:
 
 What it is not: a work order, a form, or a decision. Turning an alarm into follow-up work is a
 human act — a follow-up record, as a CMMS notification becomes a work order — and it is not built.
+A form filing does not raise an alarm today. Extending this same queue to a form line that
+names an asset and a parameter is designed and not built: [roadmap §56](roadmap.md#form-alarms).
 
 ---
 

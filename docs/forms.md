@@ -49,17 +49,27 @@ to the asset being read. The stored answer is an object (`assetId`, `code`, `lab
 
 `validation.assetCoverage` is `HIERARCHY`, `TEMPLATES` or `BOTH`. It governs online search,
 NFC/QR/barcode resolution and the offline directory together. Hierarchy is the caller's
-location tree. Templates are the active assets of templates in the caller's units, both the
-frozen explicit list and a scope walk. An empty unit set returns nothing. An unrestricted
-caller is not unit-scoped. Inactive equipment is excluded. The chip serial is not checked.
+location tree. Templates are the active assets of every template in the caller's units, both the
+frozen explicit list and a scope walk. The offline page is the next asset ids in id
+order across those templates. A scope template is not cut off before that sort, and a
+plant-wide caller is not limited to a first page of templates. Whether one asset belongs
+to a scope template is answered without loading that scope's equipment. A direct
+sub-class is included, the same rule generation already uses. An empty unit set returns
+nothing. An unrestricted caller is not unit-scoped. Inactive equipment is excluded. The
+chip serial is not checked.
 
 `assetIncludeDefinitions` travels only with an offline directory. It adds each class's
 parameters once, keyed by that class id, including fields inherited from a parent class.
-A choice keeps its options and which of them are a warning or a danger. A number keeps its
-warning and danger band. The tablet joins the chosen asset to its class. It does not wait for
-the site server: another network still looks online, and a search or a parameter list that
-waited on it would hide the copy already on the device. If the author did not include the
-definitions, the tablet says the parameter list is not on the device.
+An asset whose effective parameters differ from that class is listed separately in
+`assetDefinitions`, keyed by asset id. The two maps stay apart: an asset id and a class id
+are different sequences and can share a number. An older directory that stored a brief under
+the asset id in `definitions` is still read. A choice keeps its options and which of them
+are a warning or a danger. A number keeps its warning and danger band, including a state
+gate and an entry limit. The tablet uses the asset's own list when one was sent, and
+otherwise the class list. It does not wait for the site server: another network still looks
+online, and a search or a parameter list that waited on it would hide the copy already on
+the device. If the author did not include the definitions, the tablet says the parameter
+list is not on the device.
 
 Scan sources stay in `validation.scan.sources` (`NFC`, `QR`, `BARCODE`). They may be chosen
 for text, number, lookup, lookupmulti and asset. Text and number still store the raw
@@ -100,15 +110,26 @@ and a patrol observation list is a form.
   same group, and the server still refuses the save if one is repeated. The reading is
   the parameter itself, stored as `parameterValue`: the fill
   page shows that parameter's warning and danger band — the asset's own band when the
-  equipment re-bands the class — and colours a value outside it, and
-  a full submit requires the value. No author column is required. Extra columns (a note, a
-  photo) are optional. A group that already has one `followsParameter` column keeps that
-  column as the reading. An entry limit is refused; a warning or danger band is stored and
-  marked `parameterSeverity`. The saved form shows those rows as a table: parameter,
-  value, unit, the band and a warning or danger mark. A lookup, an asset or a file is
-  shown as its label or a count. A stored object is never printed as text. A number is entered as a number and
-  shows that band. A select or multiselect is entered from its options and shows which of
-  those options are a warning or a danger. An image, audio or video parameter is captured
+  equipment re-bands the class — and a full submit requires the value
+  («مقدار پارامتر لازم است.»). No author column is required. Extra columns (a note, a
+  photo) are optional and are not coloured. A free group is not coloured. A group that
+  already has one `followsParameter` column keeps that column as the reading. An entry
+  limit is refused on a draft and on a final submit, on the server and on the tablet while
+  the value is being typed. A warning or danger band is stored and marked
+  `parameterSeverity`, with the band text in `parameterBand`. A changed value is judged
+  against today's effective parameters, including the asset override, and the other answers
+  of the same group are the siblings a state gate reads: a gate on `state` sees the row
+  whose parameter is `state`. An unchanged value keeps the severity and band already
+  stamped, so a later retune does not re-judge a resend. The saved form shows those rows
+  as a table: parameter, value, unit, the band and the status word «هشدار» or «خطر».
+  The value text and that word use the same orange and red as a log-sheet reading, with a
+  right border on the value. When the catalogue is missing, the stored `parameterSeverity`
+  is still the colour. While editing, the outline and the helper carry that colour. A
+  dangerous reading that the server will accept is not an input error; only an entry-limit
+  refusal is. A lookup, an asset or a file is shown as its label or a count. A stored
+  object is never printed as text. A number is entered as a number and shows that band.
+  A select or multiselect is entered from its options and shows which of those options
+  are a warning or a danger. An image, audio or video parameter is captured
   with the same attachment control as a header file of that type. The reading is stored as
   attachment ids on the reading key, and the upload is accepted for that key once the row
   names the parameter's type. Until the header asset is chosen, the parameter,
@@ -128,10 +149,15 @@ the form). A file field asks for that save first, because an attachment needs an
 The author can لغو a draft on the tablet. That cancel deletes the author's draft on the server
 as well: the filing is removed, not submitted. The tablet marks the row for discard before anything else, so a
 save already in flight cannot leave a server draft and a later pass cannot send it as a
-final filing. Offline, a draft that was never sent is deleted at once. Online, the draft
-lane deletes a never-sent row after that in-flight save settles, and if the save created a
-server id it calls `POST /api/forms/drafts/discard` (the same authority as saving a draft)
-and removes the author's `DRAFT`, its files and its review history. A local final that
+final filing. The local row stays until the draft lane runs, including when the device
+looks offline: an in-flight save can still return a server id after the network drops, and
+deleting the row first would leave that draft on the server. The lane calls
+`POST /api/forms/drafts/discard` (the same authority as saving a draft). A known server id
+is sent as `submissionId`. A row that never received one is sent as `localId`, so a save
+that landed and whose answer was lost is still removed; not-found means nothing was stored
+and the tablet may then delete its copy. While that call cannot reach the server, the
+local row stays. Either way the author's `DRAFT`, its files and its review history go
+with a successful discard. A local final that
 has not yet reached the server is turned back into that discard. A filing the server
 already accepted stays submitted. The cancel is not upserted again while it is pending. The questions list shows
 «فقط آنلاین» or «آنلاین و آفلاین» for a lookup or asset field. Other types are not a
@@ -139,15 +165,25 @@ capture choice. Number fields use the class warning and danger ranges, and «ت�
 is a field type with its own window, the same editor the class fields use.
 
 The stored value is an ordered list of objects. `rowId` is minted by the client and kept,
-so a photo and a later edit name the same row. Empty rows are not stored. The group
-definition freezes with the field snapshot on the first save. An unchanged parameter key
-keeps the label already stamped, so a class rename does not rewrite history. A new key
-must exist on the current class. A parameter row with no resolved header asset is refused.
+so a photo and a later edit name the same row. A row that carries an answer and has no id
+is refused (`Line row needs an id:`), and a repeated id is refused. The server does not
+mint a fresh id on each save: that would orphan the photo already uploaded for the row.
+Empty rows are not stored. The group definition freezes with the field snapshot on the
+first save. An unchanged parameter key keeps the label already stamped, so a class rename
+does not rewrite history. A parameter that has left the class keeps the reading, the
+severity and the band already stored. A different value for that retired key is refused
+(`Asset parameter is no longer on this equipment:`): it cannot be re-checked, and dropping
+it would lose the only copy. A new key must exist on the current effective parameters of
+the asset. A parameter row with no resolved header asset is refused.
 
 A photo on a row is an attachment whose `field_key` is the group and whose
 `line_row_id` and `line_column_key` name the cell (V39). Header files and every log-sheet
 file leave both null. The per-cell count uses that pair. A late upload is accepted only
-when that row's cell already names the id.
+when that row's cell already names the id. Final submit with `requireUploadedMedia`
+requires every named id — a header file, an image column, and a parameter whose type is
+image, audio, video or signature — to exist on this filing in that same cell. A draft may
+name an id that has not been uploaded yet. An id that already exists on another filing, or
+on another cell of this one, is refused with the same message as a missing header file.
 
 Panel search of an asset column is the field's asset URL with `column`. Parameters of the
 bound asset are `GET /forms/{id}/line-parameters` before a draft and

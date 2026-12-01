@@ -1,15 +1,16 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
-import com.hnp.backendofflinefirst.domain.AttachmentKind;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.FormDataValidationSupport;
+import com.hnp.backendofflinefirst.domain.FormMediaReferences;
 import com.hnp.backendofflinefirst.domain.FormSubmissionActionType;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import com.hnp.backendofflinefirst.domain.SignatureValues;
 import com.hnp.backendofflinefirst.dto.FormDraftRequest;
 import com.hnp.backendofflinefirst.dto.FormSubmitRequest;
 import com.hnp.backendofflinefirst.dto.FormSubmitResult;
+import com.hnp.backendofflinefirst.entity.Attachment;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.FormDefinition;
 import com.hnp.backendofflinefirst.entity.FormSubmission;
@@ -91,32 +92,39 @@ public class FormSubmissionService {
 
     /**
      * The author drops their own draft. The row, its files and its review history go with it.
-     * A submitted filing is not a draft and is left alone.
+     * {@code submissionId} is the id the tablet already
+     * has. {@code localId} is the fallback when that save's answer was lost: the server may
+     * still hold the draft under the same author and key. A submitted filing is left alone.
      */
     @Transactional
-    public FormSubmitResult discardDraft(Long userId, Long submissionId) {
-        if (submissionId == null) {
+    public FormSubmitResult discardDraft(Long userId, Long submissionId, String localId) {
+        String key = blankToNull(localId);
+        if (submissionId == null && key == null) {
             return FormSubmitResult.fail(null, null, OUTCOME_VALIDATION_ERROR, "submissionId is required.");
         }
-        FormSubmission submission = submissionRepository.findById(submissionId).orElse(null);
+        FormSubmission submission = submissionId != null
+                ? submissionRepository.findById(submissionId).orElse(null)
+                : submissionRepository.findByReportedByUserIdAndLocalId(userId, key).orElse(null);
         if (submission == null) {
-            return FormSubmitResult.fail(submissionId, null, OUTCOME_NOT_FOUND, "Form submission not found: " + submissionId);
+            return FormSubmitResult.fail(submissionId, key, OUTCOME_NOT_FOUND,
+                    "Form submission not found: " + (submissionId != null ? submissionId : key));
         }
         try {
-            formAccessService.requireVisibleForUpdate(userId, submissionId);
+            formAccessService.requireVisibleForUpdate(userId, submission.getId());
             if (submission.getStatus() != FormSubmissionStatus.DRAFT) {
                 throw new IllegalStateException("Only a draft can be discarded.");
             }
             if (!Objects.equals(submission.getReportedByUserId(), userId)) {
                 throw new AccessDeniedException("Only the author may discard a draft form submission.");
             }
-            String localId = submission.getLocalId();
+            String storedKey = submission.getLocalId();
+            Long id = submission.getId();
             submissionRepository.delete(submission);
-            return FormSubmitResult.ok(submissionId, localId, OUTCOME_OK, "DISCARDED");
+            return FormSubmitResult.ok(id, storedKey, OUTCOME_OK, "DISCARDED");
         } catch (IllegalArgumentException | IllegalStateException ex) {
-            return FormSubmitResult.fail(submissionId, submission.getLocalId(), OUTCOME_VALIDATION_ERROR, ex.getMessage());
+            return FormSubmitResult.fail(submission.getId(), submission.getLocalId(), OUTCOME_VALIDATION_ERROR, ex.getMessage());
         } catch (AccessDeniedException ex) {
-            return FormSubmitResult.fail(submissionId, submission.getLocalId(), OUTCOME_DENIED, ex.getMessage());
+            return FormSubmitResult.fail(submission.getId(), submission.getLocalId(), OUTCOME_DENIED, ex.getMessage());
         }
     }
 
@@ -394,6 +402,7 @@ public class FormSubmissionService {
                 previous, defs, actorUserId, now);
         stamped = FormDataValidationSupport.answeredOnly(
                 lineAnswerService.stamp(stamped, previous, defs));
+        assertNamedMediaBelongs(submission, stamped);
         if (!Objects.equals(previous, stamped)
                 && FormDataValidationSupport.hasMeaningfulFormData(previous)) {
             revisionService.recordSupersededAnswers(submission, actorUserId, source, now);
@@ -475,24 +484,39 @@ public class FormSubmissionService {
     }
 
     private void assertMediaDelivered(FormSubmission submission, Map<String, Object> answers) {
-        var required = new HashMap<String, Map<String, AttachmentKind>>();
-        for (var field : submission.getFieldDefinitionsSnapshot()) {
-            var kind = AttachmentKind.forFieldDataType(field.getDataType());
-            if (kind == null) continue;
-            for (String id : AttachmentReferences.idsOf(answers.get(field.getKey()))) {
-                required.computeIfAbsent(field.getKey(), key -> new HashMap<>()).put(id, kind);
-            }
+        var required = mediaRefs(submission, answers);
+        if (required.isEmpty()) {
+            return;
         }
-        if (required.isEmpty()) return;
-        if (submission.getId() != null) {
-            for (var file : attachmentRepository.findByFormSubmissionIdOrderByUploadedAtAsc(submission.getId())) {
-                var ids = required.get(file.getFieldKey());
-                if (ids != null) ids.remove(file.getId(), file.getKind());
-            }
-        }
-        if (required.values().stream().anyMatch(ids -> !ids.isEmpty())) {
+        var files = submission.getId() == null
+                ? List.<Attachment>of()
+                : attachmentRepository.findByFormSubmissionIdOrderByUploadedAtAsc(submission.getId());
+        if (!FormMediaDelivery.allDelivered(submission.getId(), required, files)) {
             throw new IllegalArgumentException("Referenced form attachments have not been delivered.");
         }
+    }
+
+    /**
+     * A draft may name a file that is still uploading. A file that already exists must be
+     * this filing's own cell, so another form's id cannot be stored here.
+     */
+    private void assertNamedMediaBelongs(FormSubmission submission, Map<String, Object> answers) {
+        if (submission.getId() == null) {
+            return;
+        }
+        var required = mediaRefs(submission, answers);
+        if (required.isEmpty()) {
+            return;
+        }
+        var ids = required.stream().map(FormMediaReferences.Ref::id).distinct().toList();
+        if (!FormMediaDelivery.belongsWhenPresent(submission.getId(), required, attachmentRepository.findAllById(ids))) {
+            throw new IllegalArgumentException("Referenced form attachments have not been delivered.");
+        }
+    }
+
+    private static List<FormMediaReferences.Ref> mediaRefs(FormSubmission submission, Map<String, Object> answers) {
+        return FormMediaReferences.named(
+                FieldDefinitionSnapshot.toFieldDefinitions(submission.getFieldDefinitionsSnapshot()), answers);
     }
 
     private FormSubmission newDraft(Long userId, FormDefinition form, Long reporterUnitId,

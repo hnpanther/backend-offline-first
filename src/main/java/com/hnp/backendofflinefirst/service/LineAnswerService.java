@@ -15,10 +15,12 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Stamps every repeating group in a form answer. Header lookup and asset fields are
@@ -68,19 +70,61 @@ public class LineAnswerService {
             prior = List.of();
         }
         Catalogue catalogue = catalogue(group, formData, defs);
+        Map<String, Object> siblings = readingSiblings(group, incoming, formData, defs);
         List<Map<String, Object>> stored = new ArrayList<>();
-        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        Set<String> seen = new LinkedHashSet<>();
+        Set<String> rowIds = new LinkedHashSet<>();
         for (Map<String, Object> row : incoming) {
             if (row == null) {
                 continue;
             }
+            String rowId = text(row.get(LineGroups.ROW_ID));
+            if (rowId != null && !rowIds.add(rowId)) {
+                throw new IllegalArgumentException("Line row id is repeated: " + rowId);
+            }
             Map<String, Object> before = previousRow(prior, row.get(LineGroups.ROW_ID));
-            Map<String, Object> stamped = stampRow(group, row, before, catalogue, seen);
+            Map<String, Object> stamped = stampRow(group, row, before, catalogue, seen, siblings);
             if (stamped != null) {
                 stored.add(stamped);
             }
         }
         return List.copyOf(stored);
+    }
+
+    /**
+     * Answers a state gate can see: header fields, every parameter reading in this group,
+     * then column cells. A gate on {@code state} therefore sees the row whose parameter is
+     * {@code state}, which is how a log-sheet entry already judges «pump on».
+     */
+    private static Map<String, Object> readingSiblings(FieldDefinition group, List<Map<String, Object>> incoming,
+                                                      Map<String, Object> formData, List<FieldDefinition> defs) {
+        Map<String, Object> siblings = new LinkedHashMap<>();
+        if (formData != null && defs != null) {
+            for (FieldDefinition def : defs) {
+                if (def == null || def.getKey() == null || LineGroups.isLines(def.getDataType())) {
+                    continue;
+                }
+                if (formData.containsKey(def.getKey())) {
+                    siblings.put(def.getKey(), formData.get(def.getKey()));
+                }
+            }
+        }
+        String valueKey = LineGroups.valueKey(group.getValidation());
+        for (Map<String, Object> row : incoming) {
+            if (row == null) {
+                continue;
+            }
+            String parameter = text(row.get(LineGroups.PARAMETER_KEY));
+            if (parameter != null && valueKey != null && row.containsKey(valueKey)) {
+                siblings.put(parameter, row.get(valueKey));
+            }
+            for (Column column : LineGroups.columns(group.getValidation())) {
+                if (row.containsKey(column.key())) {
+                    siblings.put(column.key(), row.get(column.key()));
+                }
+            }
+        }
+        return siblings;
     }
 
     private Catalogue catalogue(FieldDefinition group, Map<String, Object> formData,
@@ -111,10 +155,16 @@ public class LineAnswerService {
 
     private Map<String, Object> stampRow(FieldDefinition group, Map<String, Object> row,
                                         Map<String, Object> previous, Catalogue catalogue,
-                                        java.util.Set<String> seen) {
+                                        Set<String> seen, Map<String, Object> siblings) {
         Map<String, Object> out = new LinkedHashMap<>();
         String rowId = text(row.get(LineGroups.ROW_ID));
-        out.put(LineGroups.ROW_ID, rowId == null ? UUID.randomUUID().toString() : rowId);
+        if (rowId == null) {
+            if (!rowCarriesAnswer(group, row)) {
+                return null;
+            }
+            throw new IllegalArgumentException("Line row needs an id: " + group.getKey());
+        }
+        out.put(LineGroups.ROW_ID, rowId);
         ClassParameter parameter = null;
         boolean kept = false;
         if (LineGroups.isAssetParameters(group.getValidation())) {
@@ -133,11 +183,10 @@ public class LineAnswerService {
                 throw new IllegalArgumentException("Asset parameter is repeated: " + key);
             }
             parameter = find(catalogue.parameters(), key);
-            if (parameter == null && previous != null && key.equals(text(previous.get(LineGroups.PARAMETER_KEY)))) {
-                out.put(LineGroups.PARAMETER_KEY, key);
-                copy(out, previous, LineGroups.PARAMETER_LABEL);
-                copy(out, previous, LineGroups.PARAMETER_UNIT);
-                copy(out, previous, LineGroups.PARAMETER_TYPE);
+            if (parameter == null && previous != null && key.equalsIgnoreCase(text(previous.get(LineGroups.PARAMETER_KEY)))) {
+                if (!keepRetiredReading(group, out, row, previous, key)) {
+                    throw new IllegalArgumentException("Asset parameter is no longer on this equipment: " + key);
+                }
                 kept = true;
             } else if (parameter == null) {
                 throw new IllegalArgumentException("Asset parameter is not on this equipment: " + key);
@@ -155,14 +204,17 @@ public class LineAnswerService {
         boolean implicit = valueKey != null && LineGroups.columns(group.getValidation()).stream()
                 .noneMatch(Column::followsParameter);
         if (implicit && parameter != null) {
-            if (storeReading(out, valueKey, row.get(valueKey), parameter)) {
+            if (storeReading(out, valueKey, row.get(valueKey), parameter, previous, siblings)) {
                 kept = true;
             }
         }
         for (Column column : LineGroups.columns(group.getValidation())) {
             Object cell = row.get(column.key());
+            if (column.followsParameter() && parameter == null && kept) {
+                continue;
+            }
             if (column.followsParameter() && parameter != null) {
-                if (storeReading(out, column.key(), cell, parameter)) {
+                if (storeReading(out, column.key(), cell, parameter, previous, siblings)) {
                     kept = true;
                 }
                 continue;
@@ -203,10 +255,71 @@ public class LineAnswerService {
     }
 
     /**
-     * Stores one parameter reading. An entry limit is refused. A warning or danger band is not:
-     * it is recorded on the row, the same way a log sheet keeps an out-of-range reading.
+     * The parameter has left the class. The reading already stamped stays, including its
+     * severity and band. A different value cannot be re-checked, so it is refused rather
+     * than dropped or stored unjudged.
      */
-    private static boolean storeReading(Map<String, Object> out, String key, Object cell, ClassParameter parameter) {
+    private static boolean keepRetiredReading(FieldDefinition group, Map<String, Object> out,
+                                              Map<String, Object> row, Map<String, Object> previous,
+                                              String key) {
+        out.put(LineGroups.PARAMETER_KEY, key);
+        copy(out, previous, LineGroups.PARAMETER_LABEL);
+        copy(out, previous, LineGroups.PARAMETER_UNIT);
+        copy(out, previous, LineGroups.PARAMETER_TYPE);
+        String valueKey = LineGroups.valueKey(group.getValidation());
+        if (valueKey == null) {
+            return true;
+        }
+        Object stored = previous.get(valueKey);
+        Object incoming = row.get(valueKey);
+        if (incoming != null && FormDataValidationSupport.isAnswered(incoming) && !sameReading(stored, incoming)) {
+            return false;
+        }
+        if (stored != null) {
+            out.put(valueKey, stored);
+        }
+        copy(out, previous, LineGroups.PARAMETER_SEVERITY);
+        copy(out, previous, LineGroups.PARAMETER_BAND);
+        return true;
+    }
+
+    private static boolean sameReading(Object left, Object right) {
+        if (Objects.equals(left, right)) {
+            return true;
+        }
+        if (left instanceof Number a && right instanceof Number b) {
+            return Double.compare(a.doubleValue(), b.doubleValue()) == 0;
+        }
+        return false;
+    }
+
+    private static boolean rowCarriesAnswer(FieldDefinition group, Map<String, Object> row) {
+        if (text(row.get(LineGroups.PARAMETER_KEY)) != null) {
+            return true;
+        }
+        return groupColumnsAnswered(group, row);
+    }
+
+    private static boolean unchangedReading(Map<String, Object> previous, ClassParameter parameter,
+                                           String key, Object cell) {
+        if (previous == null || parameter == null || parameter.key() == null) {
+            return false;
+        }
+        String storedKey = text(previous.get(LineGroups.PARAMETER_KEY));
+        return storedKey != null
+                && storedKey.equalsIgnoreCase(parameter.key())
+                && sameReading(previous.get(key), cell);
+    }
+
+    /**
+     * Stores one parameter reading. An unchanged value keeps the band it was judged with.
+     * A changed value is judged against today's effective band, with the other answers of
+     * this group as siblings so a state gate can see them. An entry limit is refused.
+     * A warning or danger band is recorded, the same way a log sheet keeps an out-of-range reading.
+     */
+    private static boolean storeReading(Map<String, Object> out, String key, Object cell,
+                                       ClassParameter parameter, Map<String, Object> previous,
+                                       Map<String, Object> siblings) {
         if (AttachmentKind.forFieldDataType(parameter.dataType()) != null) {
             var ids = AttachmentReferences.idsOf(cell);
             if (ids.isEmpty()) {
@@ -216,6 +329,12 @@ public class LineAnswerService {
         }
         if (!FormDataValidationSupport.isAnswered(cell)) {
             return false;
+        }
+        if (unchangedReading(previous, parameter, key, cell)) {
+            out.put(key, cell);
+            copy(out, previous, LineGroups.PARAMETER_SEVERITY);
+            copy(out, previous, LineGroups.PARAMETER_BAND);
+            return true;
         }
         var field = new FieldDefinition();
         field.setKey(key);
@@ -229,7 +348,7 @@ public class LineAnswerService {
         }
         out.put(key, cell);
         FieldValidationSeverity severity = FieldValidationSupport.evaluateValue(
-                field.getDataType(), cell, field.getValidation(), Map.of());
+                field.getDataType(), cell, field.getValidation(), siblings);
         if (severity != FieldValidationSeverity.OK) {
             out.put(LineGroups.PARAMETER_SEVERITY, severity.name());
         }
