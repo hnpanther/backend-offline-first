@@ -68,10 +68,14 @@ class ScopeTemplateDirectoryIntegrationTest extends AbstractPostgresIntegrationT
         scope(unit, locA, pump, "scope-a", now);
 
         Map<String, Object> coverage = Map.of("capture", "OFFLINE", "assetCoverage", "TEMPLATES");
+        // The shared test database already holds SCOPE templates from tests that commit.
+        // An unrestricted walk would page those lower ids first and never reach this unit.
+        // Both templates belong to this unit, so the order assertion stays inside it.
+        Set<Long> unitIds = Set.of(unit.getId());
         List<Long> seen = new ArrayList<>();
         long after = 0;
         for (int page = 0; page < 6; page++) {
-            var directory = assets.directory("asset", coverage, null, after, 1);
+            var directory = assets.directory("asset", coverage, unitIds, after, 1);
             if (directory.assets().isEmpty()) {
                 break;
             }
