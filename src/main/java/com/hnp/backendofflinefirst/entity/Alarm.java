@@ -115,6 +115,10 @@ public class Alarm {
     @Column(name = "last_value", length = 1000)
     private String lastValue;
 
+    /** Why the newest breaching reading breached. Null when that reading has no stored cause. */
+    @Column(name = "last_breach_cause", length = 40)
+    private String lastBreachCause;
+
     @Column(name = "returned_to_normal_at")
     private Long returnedToNormalAt;
 

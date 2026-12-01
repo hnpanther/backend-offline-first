@@ -111,7 +111,11 @@
                             <span th:text="${a.fieldLabel} ?: ${a.fieldKey}"></span>
                             <bdi class="text-muted small ms-1" th:if="${a.fieldUnit != null}" th:text="${a.fieldUnit}"></bdi>
                         </td>
-                        <td><strong><bdi th:text="${a.lastValue} ?: '—'"></bdi></strong></td>
+                        <td>
+                            <strong><bdi th:text="${a.lastValue} ?: '—'"></bdi></strong>
+                            <div class="small text-muted" th:if="${a.lastBreachCause != null}"
+                                 th:text="${@readingBreachCause.labelOf(a.lastBreachCause)}">علت</div>
+                        </td>
                         <td th:text="${a.occurrenceCount}"></td>
                         <!-- The id check comes first: SpEL throws on a null map index. -->
                         <td th:text="${a.operationalUnitId != null and unitById[a.operationalUnitId] != null}

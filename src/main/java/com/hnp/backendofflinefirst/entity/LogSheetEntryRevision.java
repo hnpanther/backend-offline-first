@@ -73,6 +73,11 @@ public class LogSheetEntryRevision {
     @Column(name = "breached_fields", columnDefinition = "jsonb")
     private List<String> breachedFields;
 
+    /** The replaced reading's causes, copied so a correction does not forget why it breached. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "breach_causes", columnDefinition = "jsonb")
+    private Map<String, String> breachCauses;
+
     /** How the replaced value was captured. */
     @Enumerated(EnumType.STRING)
     @Column(name = "entry_source")

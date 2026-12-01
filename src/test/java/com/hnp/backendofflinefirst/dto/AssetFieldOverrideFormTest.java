@@ -296,6 +296,26 @@ class AssetFieldOverrideFormTest {
                         List.of("open", "closed", "half"));
     }
 
+    @Test
+    @DisplayName("a blank rate clears the limit, and a missing box leaves the class's alone")
+    void theRateBoxHasTheSameThreeStatesAsABand() {
+        AssetFieldOverrideForm.Row cleared = row("ampere", null, null, null, null);
+        cleared.setRateMaxDelta("");
+        assertThat(nested(form(FieldSource.RANGES_ONLY, cleared).toOverrides(), "ampere"))
+                .containsEntry(FieldValidationSupport.KEY_RATE_OF_CHANGE, null);
+
+        AssetFieldOverrideForm.Row set = row("ampere", null, null, null, null);
+        set.setRateMaxDelta("10");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> rate = (Map<String, Object>) nested(
+                form(FieldSource.RANGES_ONLY, set).toOverrides(), "ampere")
+                .get(FieldValidationSupport.KEY_RATE_OF_CHANGE);
+        assertThat(rate).containsEntry("maxDelta", "10");
+
+        assertThat(form(FieldSource.RANGES_ONLY, row("ampere", null, null, null, null)).toOverrides())
+                .isEmpty();
+    }
+
     private static AssetFieldOverrideForm.Row row(String key, String wMin, String wMax,
                                                    String dMin, String dMax) {
         AssetFieldOverrideForm.Row row = new AssetFieldOverrideForm.Row();

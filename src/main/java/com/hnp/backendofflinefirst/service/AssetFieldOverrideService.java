@@ -93,6 +93,13 @@ public class AssetFieldOverrideService {
      */
     private static final String ENTRY_RANGE_KEY = FieldValidationSupport.KEY_ENTRY_RANGE;
 
+    /**
+     * The largest absolute change from the previous accepted sample. A threshold in the same
+     * sense as a band: one machine of a class may be allowed a wider jump. Allowed under
+     * {@code RANGES_ONLY}. An explicit null means this asset has no such limit.
+     */
+    private static final String RATE_KEY = FieldValidationSupport.KEY_RATE_OF_CHANGE;
+
     private static final Set<String> STRUCTURAL_KEYS =
             Set.of("label", "dataType", "unit", "required", "sortOrder", "fieldKey",
                    FieldValidationSupport.KEY_OPTIONS,
@@ -272,6 +279,7 @@ public class AssetFieldOverrideService {
                     || OPTION_SEVERITY_KEYS.contains(k)
                     || CONDITIONS_KEY.equals(k)
                     || ENTRY_RANGE_KEY.equals(k)
+                    || RATE_KEY.equals(k)
                     || (source.ownsFieldList() && STRUCTURAL_KEYS.contains(k));
             if (!allowed) {
                 throw new IllegalArgumentException(
@@ -280,6 +288,8 @@ public class AssetFieldOverrideService {
             if (RANGE_KEYS.contains(k) || ENTRY_RANGE_KEY.equals(k)) {
                 // null kept as null: «this machine has no such limit», a decision, not inheritance.
                 out.put(k, e.getValue() == null ? null : validRange(key, k, e.getValue()));
+            } else if (RATE_KEY.equals(k)) {
+                out.put(k, e.getValue());
             } else if (CONDITIONS_KEY.equals(k)) {
                 // Carried through as it arrived and validated below, once the field's type is
                 // known: whether a condition is even allowed depends on the type, and the type
@@ -336,6 +346,18 @@ public class AssetFieldOverrideService {
         // The same rule for an entry limit, and one more: on a whole-number field the bounds must
         // be whole themselves, or a limit like 2.2–2.8 leaves nothing that can be entered. The
         // class's own editor refuses the same thing (FieldValidationSupport.putEntryLimit).
+        if (out.containsKey(RATE_KEY)) {
+            Object rawRate = out.get(RATE_KEY);
+            if (rawRate == null) {
+                out.put(RATE_KEY, null);
+            } else {
+                if (dataType != null && !"number".equals(dataType)) {
+                    throw new IllegalArgumentException("Field '" + key + "' is " + dataType
+                            + "; a rate of change limit applies to numbers only.");
+                }
+                out.put(RATE_KEY, validRate(key, rawRate));
+            }
+        }
         if (out.get(ENTRY_RANGE_KEY) instanceof Map<?, ?> entryRange) {
             if (dataType != null && !"number".equals(dataType)) {
                 throw new IllegalArgumentException(
@@ -631,6 +653,16 @@ public class AssetFieldOverrideService {
         return out;
     }
 
+    /** {@code {maxDelta: positive number}}, or an explicit null already handled by the caller. */
+    private Map<String, Object> validRate(String fieldKey, Object raw) {
+        Object delta = raw instanceof Map<?, ?> map ? map.get("maxDelta") : raw;
+        Double value = toDouble(delta, fieldKey, "rate of change");
+        if (value == null || value <= 0) {
+            throw new IllegalArgumentException("Rate of change limit must be greater than zero.");
+        }
+        return Map.of("maxDelta", value);
+    }
+
     private Double toDouble(Object value, String fieldKey, String bandKey) {
         if (value == null) {
             return null;
@@ -798,7 +830,8 @@ public class AssetFieldOverrideService {
                 gateOperand(fd.getValidation()),
                 com.hnp.backendofflinefirst.domain.LookupValues.isLookupField(fd.getDataType()),
                 FieldValidationSupport.lookupList(fd.getValidation()),
-                FieldValidationSupport.lookupAcceptsUnlistedCode(fd.getValidation()));
+                FieldValidationSupport.lookupAcceptsUnlistedCode(fd.getValidation()),
+                rateText(fd));
     }
 
     /** One scalar out of the first condition's gate, or null when there is no readable gate. */
@@ -878,6 +911,17 @@ public class AssetFieldOverrideService {
      * <p>An absent bound must render as an empty input, never as 0 — "no upper limit" and "the
      * upper limit is zero" are opposite instructions to an operator.
      */
+    /** The rate box, blank when this asset has no limit. Same printing rule as {@link #bound}. */
+    private String rateText(FieldDefinition fd) {
+        Double value = FieldValidationSupport.rateMaxDelta(fd.getValidation());
+        if (value == null) {
+            return "";
+        }
+        return value == Math.rint(value) && !Double.isInfinite(value)
+                ? String.valueOf((long) (double) value)
+                : String.valueOf(value);
+    }
+
     private String bound(FieldDefinition fd, String bandKey, boolean min) {
         Double value = min
                 ? FieldValidationSupport.rangeMin(fd.getValidation(), bandKey)

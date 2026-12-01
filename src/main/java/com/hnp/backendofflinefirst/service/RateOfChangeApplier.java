@@ -1,14 +1,20 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.EntrySeverityEvaluator;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
+import com.hnp.backendofflinefirst.domain.ReadingBreachCause;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * A second pass after {@code EntrySeverityEvaluator}: a number that jumped further than its
@@ -42,6 +48,7 @@ public class RateOfChangeApplier {
                 jumped.add(def.getKey());
             }
         }
+        stampCauses(entry, defs, jumped);
         if (jumped.isEmpty()) {
             return;
         }
@@ -57,5 +64,24 @@ public class RateOfChangeApplier {
         breached.addAll(rest);
         entry.setBreachedFields(breached);
         entry.setMaxSeverity(FieldValidationSeverity.DANGER.name());
+    }
+
+    /**
+     * One cause per breached key, from the band judgement and the jump list. A clean parameter
+     * is left out. The band is read from the evaluator, not from {@code breached_fields}, because
+     * this method is also what rewrites that list.
+     */
+    private static void stampCauses(LogSheetEntry entry, List<FieldDefinition> defs, List<String> jumped) {
+        Map<String, FieldValidationSeverity> bands = EntrySeverityEvaluator.fieldSeverities(entry, defs, null);
+        Set<String> keys = new LinkedHashSet<>(bands.keySet());
+        keys.addAll(jumped);
+        Map<String, String> causes = new LinkedHashMap<>();
+        for (String key : keys) {
+            ReadingBreachCause cause = ReadingBreachCause.of(bands.get(key), jumped.contains(key));
+            if (cause != null) {
+                causes.put(key, cause.name());
+            }
+        }
+        entry.setBreachCauses(causes.isEmpty() ? null : causes);
     }
 }

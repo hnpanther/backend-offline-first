@@ -335,6 +335,7 @@ public class LineAnswerService {
             out.put(key, cell);
             copy(out, previous, LineGroups.PARAMETER_SEVERITY);
             copy(out, previous, LineGroups.PARAMETER_BAND);
+            copy(out, previous, LineGroups.PARAMETER_BREACH_CAUSE);
             return true;
         }
         var field = new FieldDefinition();
@@ -348,14 +349,17 @@ public class LineAnswerService {
             throw new IllegalArgumentException(issues.get(0).message());
         }
         out.put(key, cell);
-        FieldValidationSeverity severity = FieldValidationSupport.evaluateValue(
+        FieldValidationSeverity bandSeverity = FieldValidationSupport.evaluateValue(
                 field.getDataType(), cell, field.getValidation(), siblings);
         boolean jumped = parameterSampleHistory != null
                 && "number".equals(field.getDataType())
                 && FieldValidationSupport.exceedsRate(field.getValidation(), cell,
                 parameterSampleHistory.previousNumber(assetId, parameter.key(), Long.MAX_VALUE, null, null));
-        if (jumped) {
-            severity = FieldValidationSeverity.DANGER;
+        FieldValidationSeverity severity = jumped ? FieldValidationSeverity.DANGER : bandSeverity;
+        com.hnp.backendofflinefirst.domain.ReadingBreachCause cause =
+                com.hnp.backendofflinefirst.domain.ReadingBreachCause.of(bandSeverity, jumped);
+        if (cause != null) {
+            out.put(LineGroups.PARAMETER_BREACH_CAUSE, cause.name());
         }
         if (severity != FieldValidationSeverity.OK) {
             out.put(LineGroups.PARAMETER_SEVERITY, severity.name());

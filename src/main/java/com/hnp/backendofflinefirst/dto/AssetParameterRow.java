@@ -110,7 +110,12 @@ public record AssetParameterRow(
         /** The reference list this (custom) lookup draws from, or null. */
         String lookupList,
         /** Whether the picker offers «use this code» when search finds nothing. */
-        boolean lookupAcceptsUnlistedCode
+        boolean lookupAcceptsUnlistedCode,
+        /**
+         * The rate limit in force on this asset, blank when there is none. Resolved, like the
+         * bands: emptying the box is what clears it.
+         */
+        String rateMaxDelta
 ) {
 
     /** Whether this row's thresholds are gated at all — the editor opens the block only then. */

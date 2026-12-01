@@ -80,6 +80,8 @@ public class LogSheetEntryRevisionService {
         revision.setMaxSeverity(entry.getMaxSeverity());
         revision.setBreachedFields(entry.getBreachedFields() == null
                 ? null : List.copyOf(entry.getBreachedFields()));
+        revision.setBreachCauses(entry.getBreachCauses() == null
+                ? null : new LinkedHashMap<>(entry.getBreachCauses()));
         revision.setEntrySource(entry.getEntrySource());
         revision.setRecordedByUserId(entry.getFilledByUserId());
         // The device time of the replaced reading, falling back to when it was first recorded.

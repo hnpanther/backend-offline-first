@@ -121,10 +121,14 @@ and a patrol observation list is a form.
   of the same group are the siblings a state gate reads: a gate on `state` sees the row
   whose parameter is `state`.   An unchanged value keeps the severity and band already
   stamped, so a later retune does not re-judge a resend. A number parameter may also carry
-  `validation.rateOfChange.maxDelta` (حد تغییر نسبت به قرائت قبلی). Empty means only the band
+  `validation.rateOfChange.maxDelta` (حد تغییر نسبت به قرائت قبلی), including a limit set on that
+  asset rather than on its class. Empty means only the band
   applies. When a previous accepted sample of that asset and parameter exists and the absolute
   difference is greater than the limit, the row is stamped `DANGER` and the band text says
-  «تغییر نسبت به قرائت قبلی». No previous sample leaves the band as the only judgement.
+  «تغییر نسبت به قرائت قبلی». The row also stores `parameterBreachCause`: the band
+  (`BAND_WARNING` or `BAND_DANGER`), the rate (`RATE`), or both. No previous sample leaves the
+  band as the only judgement. The accepted sample copies that cause, and the alarm shows it
+  beside the value.
   On submit or restore, each answered class parameter (`number`, `select`, `multiselect`) becomes
   one active `form_parameter_readings` row and the existing alarm queue re-judges that pair.
   A draft does not. Void and reopen mark the row inactive and re-judge, so the sample leaves the

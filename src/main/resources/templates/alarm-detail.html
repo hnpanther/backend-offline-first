@@ -41,6 +41,8 @@
 
     <dl class="alarm-facts" aria-label="خلاصه آلارم">
         <div><dt>آخرین مقدار</dt><dd><strong class="alarm-latest-value"><bdi th:text="${alarm.lastValue} ?: '—'"></bdi></strong>
+            <div class="small text-muted" th:if="${alarm.lastBreachCause != null}"
+                 th:text="${@readingBreachCause.labelOf(alarm.lastBreachCause)}">علت</div>
             <bdi class="alarm-fact-unit" th:if="${alarm.fieldUnit != null}" th:text="${alarm.fieldUnit}"></bdi></dd></div>
         <div><dt>قرائت‌های تخطی</dt><dd th:text="${alarm.occurrenceCount}"></dd></div>
         <div><dt>اولویت پیگیری</dt><dd th:text="${alarm.priority.labelFa()}"></dd></div>
@@ -189,6 +191,8 @@
                         <td th:text="${e.eventType.labelFa()}"></td>
                         <td>
                             <bdi th:text="${e.valueText} ?: '—'"></bdi>
+                            <div class="small text-muted" th:if="${e.breachCause != null}"
+                                 th:text="${@readingBreachCause.labelOf(e.breachCause)}">علت</div>
                             <span class="badge ms-1" th:if="${e.severity != null and e.severity.name() != 'OK'}"
                                   th:classappend="${e.severity.name() == 'DANGER'} ? 'bg-danger' : 'bg-warning text-dark'"
                                   th:text="${e.severity.name() == 'DANGER'} ? 'خطر' : 'هشدار'"></span>

@@ -210,7 +210,9 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         Long rule = defaultRule("DANGER", 1);
         long at = day(2);
         Long submissionId = acceptedForm(at);
-        formParameterReadingRepository.save(sample(submissionId, at, true));
+        var reading = sample(submissionId, at, true);
+        reading.setBreachCause("BAND_DANGER");
+        formParameterReadingRepository.save(reading);
 
         alarmQueue.requestForm(submissionId, "COMPLETED");
         processor.drain();
@@ -220,6 +222,10 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(alarm.getFormSubmissionId()).isEqualTo(submissionId);
         assertThat(alarm.getLogSheetId()).isNull();
         assertThat(alarm.getOccurrenceCount()).isEqualTo(1);
+        assertThat(alarm.getLastBreachCause()).isEqualTo("BAND_DANGER");
+        assertThat(events(alarm)).contains(com.hnp.backendofflinefirst.domain.AlarmEventType.RAISED);
+        assertThat(eventRepository.findByAlarmIdOrderByOccurredAtAscIdAsc(alarm.getId()).get(0).getBreachCause())
+                .isEqualTo("BAND_DANGER");
 
         round(f.pumpA(), 3, 120);
         alarm = live(rule, f.pumpA());

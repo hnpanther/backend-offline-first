@@ -110,6 +110,7 @@
             <div class="parameter-guide" id="parameterGuide">
                 <span><i class="bi bi-exclamation-circle" aria-hidden="true"></i><strong>هشدار و خطر:</strong> برای ارزیابی شدت قرائت</span>
                 <span><i class="bi bi-shield-check" aria-hidden="true"></i><strong>حد ورود:</strong> مقدار بیرون از این حد ثبت نمی‌شود</span>
+                <span><i class="bi bi-arrow-left-right" aria-hidden="true"></i><strong>حد تغییر:</strong> خالی یعنی این دارایی حد تغییر ندارد. اختلاف بیش از این مقدار با قرائت قبلی، خطر ثبت می‌شود.</span>
             </div>
             <div class="parameter-search-bar" th:unless="${#lists.isEmpty(rows)}">
                 <label for="parameterSearch"><i class="bi bi-search me-1" aria-hidden="true"></i>پیدا کردن پارامتر</label>
@@ -134,6 +135,8 @@
                                    bound so often is: an 8-lamp and a 32-lamp panel of one class. */-->
                             <th class="text-center parameter-band-entry" colspan="2" scope="colgroup"
                                 title="مقدار بیرون از این حد اصلاً ثبت نمی‌شود — برای مقدار ناممکن، نه غیرعادی">حد ورود</th>
+                            <th class="text-center" scope="col"
+                                title="خالی یعنی این حد وجود ندارد. اگر قرائت قبلی نباشد، فقط بازهٔ هشدار و خطر ملاک است.">حد تغییر</th>
                             <th class="text-center full-only">وضعیت</th>
                         </tr>
                         <tr class="small text-muted">
@@ -141,6 +144,7 @@
                             <th class="text-center">از</th><th class="text-center">تا</th>
                             <th class="text-center">از</th><th class="text-center">تا</th>
                             <th class="text-center">از</th><th class="text-center">تا</th>
+                            <th class="text-center">نسبت به قبلی</th>
                             <!--/* Named, not blank: a bare checkbox column is read as "select",
                                    which is the opposite of what ticking it does here.
                                    «Disabled», not «removed», and the word matters: the same idea is
@@ -309,6 +313,9 @@
                                            th:attr="aria-label=${row.label + ' · حد ورود تا'}"
                                            th:step="${row.integerOnly ? '1' : 'any'}"
                                            th:name="'rows[' + ${it.index} + '].entryMax'" th:value="${row.entryMax}"></td>
+                                <td><input type="number" class="form-control form-control-sm band-input" min="0" step="any"
+                                           th:attr="aria-label=${row.label + ' · حد تغییر نسبت به قرائت قبلی'}"
+                                           th:name="'rows[' + ${it.index} + '].rateMaxDelta'" th:value="${row.rateMaxDelta}"></td>
                             </th:block>
                             <!--/*
                               A numeric band on anything but a number is refused server-side, so
@@ -316,7 +323,7 @@
                               For a choice field that is the severity of each option — the same
                               threshold idea, expressed in the only terms a vocabulary has.
                             */-->
-                            <td th:if="${!row.numeric and row.choice}" colspan="6">
+                            <td th:if="${!row.numeric and row.choice}" colspan="7">
                                 <!--/*
                                   Two different answers, because the fix is in two different
                                   places. A CLASS parameter's vocabulary lives on the class
@@ -405,7 +412,7 @@
                                     <input type="hidden" th:name="'rows[' + ${it.index} + '].choiceRow'" value="true">
                                 </div>
                             </td>
-                            <td th:if="${!row.numeric and !row.choice}" colspan="6" class="text-muted small">
+                            <td th:if="${!row.numeric and !row.choice}" colspan="7" class="text-muted small">
                                 این نوع پارامتر بازه یا شدت ندارد (<span th:text="${row.dataType}">نوع</span>).
                             </td>
 
@@ -427,10 +434,10 @@
                             </td>
                         </tr>
                         <tr id="parameterNoMatch" hidden>
-                            <td colspan="9" class="text-center text-muted py-4">پارامتری با این عبارت پیدا نشد. عبارت جستجو را تغییر دهید.</td>
+                            <td colspan="10" class="text-center text-muted py-4">پارامتری با این عبارت پیدا نشد. عبارت جستجو را تغییر دهید.</td>
                         </tr>
                         <tr th:if="${#lists.isEmpty(rows)}" class="parameter-empty-row">
-                            <td colspan="9" class="text-center text-muted py-4">
+                            <td colspan="10" class="text-center text-muted py-4">
                                 این کلاس هنوز هیچ پارامتری ندارد. اول از صفحهٔ کلاس‌ها پارامتر تعریف کنید.
                             </td>
                         </tr>
@@ -532,6 +539,7 @@
                 <td><input type="number" step="any" class="form-control form-control-sm band-input" data-field="dangerMax"></td>
                 <td><input type="number" step="any" class="form-control form-control-sm band-input" data-field="entryMin"></td>
                 <td><input type="number" step="any" class="form-control form-control-sm band-input" data-field="entryMax"></td>
+                <td><input type="number" min="0" step="any" class="form-control form-control-sm band-input" data-field="rateMaxDelta"></td>
                 <td class="text-center">
                     <button type="button" class="btn btn-sm btn-outline-danger remove-added" title="حذف این ردیف">
                         <i class="bi bi-trash" aria-hidden="true"></i>

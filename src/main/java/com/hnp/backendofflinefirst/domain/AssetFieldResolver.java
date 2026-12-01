@@ -61,7 +61,8 @@ public final class AssetFieldResolver {
             FieldValidationSupport.KEY_WARNING_OPTIONS,
             FieldValidationSupport.KEY_DANGER_OPTIONS,
             FieldValidationSupport.KEY_CONDITIONS,
-            FieldValidationSupport.KEY_ENTRY_RANGE);
+            FieldValidationSupport.KEY_ENTRY_RANGE,
+            FieldValidationSupport.KEY_RATE_OF_CHANGE);
 
     private AssetFieldResolver() {}
 

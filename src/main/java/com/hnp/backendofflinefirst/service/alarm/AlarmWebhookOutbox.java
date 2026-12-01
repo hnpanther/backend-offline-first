@@ -277,6 +277,9 @@ public class AlarmWebhookOutbox {
             row.put("readAt", iso(reading.readAt()));
             row.put("value", reading.value());
             row.put("severity", reading.severity() == null ? null : reading.severity().name());
+            if (reading.breachCause() != null) {
+                row.put("breachCause", reading.breachCause());
+            }
             out.add(row);
         }
         return out;

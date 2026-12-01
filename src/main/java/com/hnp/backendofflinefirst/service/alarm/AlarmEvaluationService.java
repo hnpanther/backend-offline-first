@@ -269,7 +269,7 @@ public class AlarmEvaluationService {
         alarm = alarmRepository.saveAndFlush(alarm);
 
         lifecycle.record(alarm, AlarmEventType.RAISED, null, newest.logSheetId(), newest.severity(),
-                newest.value(), run.size() + " قرائت پیاپی — " + rule.getName(), now);
+                newest.value(), run.size() + " قرائت پیاپی — " + rule.getName(), now, newest.breachCause());
         webhookOutbox.enqueue(alarm, AlarmWebhookOutbox.EVENT_RAISED, run, now);
         log.info("Alarm {} raised: rule {}, asset {}, field {}, {} x {}", alarm.getId(), rule.getId(),
                 assetId, definition.getId(), run.size(), alarm.getSeverity());
@@ -298,7 +298,7 @@ public class AlarmEvaluationService {
         if (fromTrigger != null && AlarmCondition.breaches(fromTrigger.severity(), trigger)
                 && breaching.size() > alarm.getOccurrenceCount()) {
             lifecycle.record(alarm, AlarmEventType.OCCURRED, null, fromTrigger.logSheetId(),
-                    fromTrigger.severity(), fromTrigger.value(), null, now);
+                    fromTrigger.severity(), fromTrigger.value(), null, now, fromTrigger.breachCause());
         }
 
         alarm.setOccurrenceCount(breaching.size());
@@ -318,7 +318,7 @@ public class AlarmEvaluationService {
                 alarm.setAckComment(null);
             }
             lifecycle.record(alarm, AlarmEventType.ESCALATED, null, newest.logSheetId(), worst,
-                    newest.value(), null, now);
+                    newest.value(), null, now, newest.breachCause());
             webhookOutbox.enqueue(alarm, AlarmWebhookOutbox.EVENT_ESCALATED, breaching, now);
         } else if (worst.ordinal() < alarm.getSeverity().ordinal()) {
             alarm.setSeverity(worst);
@@ -339,7 +339,7 @@ public class AlarmEvaluationService {
         } else if (alarm.getReturnedToNormalAt() != null) {
             alarm.setReturnedToNormalAt(null);
             lifecycle.record(alarm, AlarmEventType.REACTIVATED, null, newest.logSheetId(),
-                    newest.severity(), newest.value(), null, now);
+                    newest.severity(), newest.value(), null, now, newest.breachCause());
         }
 
         alarm.setUpdatedAt(now);
@@ -429,7 +429,7 @@ public class AlarmEvaluationService {
         alarm.setUpdatedAt(now);
         alarm = alarmRepository.saveAndFlush(alarm);
         lifecycle.record(alarm, AlarmEventType.RAISED, null, newest.logSheetId(), newest.severity(),
-                newest.value(), run.size() + " قرائت پیاپی — " + rule.getName(), now);
+                newest.value(), run.size() + " قرائت پیاپی — " + rule.getName(), now, newest.breachCause());
         webhookOutbox.enqueue(alarm, AlarmWebhookOutbox.EVENT_RAISED, run, now);
         log.info("Alarm {} raised from form {}: rule {}, asset {}, field {}", alarm.getId(),
                 sample.getFormSubmissionId(), rule.getId(), sample.getAssetId(), sample.getFieldDefinitionId());
@@ -443,6 +443,7 @@ public class AlarmEvaluationService {
             alarm.setLogSheetId(newest.logSheetId());
             alarm.setFormSubmissionId(null);
         }
+        alarm.setLastBreachCause(com.hnp.backendofflinefirst.domain.ReadingBreachCause.stored(newest.breachCause()));
     }
 
     private static FieldValidationSeverity severity(String stored) {

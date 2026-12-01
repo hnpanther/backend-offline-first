@@ -126,6 +126,29 @@ sample does nothing. A jump beyond the limit is stored as `DANGER` on that param
 already in force sees it. The limit is not a new alarm type. The startup backfill does not apply
 it: that would judge an old row against today's previous sample.
 
+The same number can be set on one asset, on the asset parameter page, when that asset uses custom
+ranges (`RANGES_ONLY`) or its own parameters (`FULL`). Empty there means this asset has no rate
+limit, including when the class has one. A parameter the asset adds can carry its own limit. The
+frozen round keeps the limit that was in force when the round was raised.
+
+Each accepted reading that breaches records why, and the alarm copies that reason onto the value
+it shows:
+
+| Code | What the panel says |
+|---|---|
+| `BAND_WARNING` | خارج از بازهٔ هشدار |
+| `BAND_DANGER` | خارج از بازهٔ خطر |
+| `RATE` | تغییر نسبت به قرائت قبلی |
+| `BAND_WARNING_AND_RATE` | خارج از بازهٔ هشدار و تغییر نسبت به قرائت قبلی |
+| `BAND_DANGER_AND_RATE` | خارج از بازهٔ خطر و تغییر نسبت به قرائت قبلی |
+
+The newest breaching reading's code is `alarms.last_breach_cause`. Each timeline row that is about
+a reading stores its own `alarm_events.breach_cause`. A reading stored before this stamp, and a
+normal reading, have no code: the panel shows the value and the severity badge and nothing else.
+A second reading of the same asset and parameter does not open a second alarm. Its cause is the
+next line on the same alarm. The webhook evidence row adds `breachCause` only when the reading has
+one.
+
 Each reading is one of three things:
 
 | Kind | Meaning |

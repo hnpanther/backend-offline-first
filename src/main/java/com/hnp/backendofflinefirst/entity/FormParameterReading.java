@@ -57,6 +57,13 @@ public class FormParameterReading {
     @Column(name = "severity", nullable = false, length = 20)
     private String severity;
 
+    /**
+     * Why this sample breached, when it did. Null on a clean sample and on a sample stored
+     * before the cause was stamped.
+     */
+    @Column(name = "breach_cause", length = 40)
+    private String breachCause;
+
     @Column(name = "read_at", nullable = false)
     private Long readAt;
 

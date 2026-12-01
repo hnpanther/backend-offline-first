@@ -4,6 +4,7 @@ import com.hnp.backendofflinefirst.domain.AlarmCloseReason;
 import com.hnp.backendofflinefirst.domain.AlarmEventType;
 import com.hnp.backendofflinefirst.domain.AlarmState;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
+import com.hnp.backendofflinefirst.domain.ReadingBreachCause;
 import com.hnp.backendofflinefirst.entity.Alarm;
 import com.hnp.backendofflinefirst.entity.AlarmEvent;
 import com.hnp.backendofflinefirst.repository.AlarmEventRepository;
@@ -29,6 +30,12 @@ public class AlarmLifecycle {
 
     public void record(Alarm alarm, AlarmEventType type, Long actorUserId, Long logSheetId,
                        FieldValidationSeverity severity, String value, String comment, long at) {
+        record(alarm, type, actorUserId, logSheetId, severity, value, comment, at, null);
+    }
+
+    public void record(Alarm alarm, AlarmEventType type, Long actorUserId, Long logSheetId,
+                       FieldValidationSeverity severity, String value, String comment, long at,
+                       String breachCause) {
         AlarmEvent event = new AlarmEvent();
         event.setAlarmId(alarm.getId());
         event.setEventType(type);
@@ -38,6 +45,7 @@ public class AlarmLifecycle {
         event.setSeverity(severity);
         event.setValueText(trim(value));
         event.setComment(trim(comment));
+        event.setBreachCause(ReadingBreachCause.stored(breachCause));
         eventRepository.save(event);
     }
 

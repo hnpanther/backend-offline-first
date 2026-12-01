@@ -47,6 +47,10 @@ public class AlarmEvent {
     @Column(name = "value_text", length = 1000)
     private String valueText;
 
+    /** Why this event's value breached. Null on a normal reading and on an action with no reading. */
+    @Column(name = "breach_cause", length = 40)
+    private String breachCause;
+
     @Column(name = "comment", length = 1000)
     private String comment;
 }

@@ -45,6 +45,12 @@ public class AssetFieldOverrideForm {
         private String entryMin;
         private String entryMax;
         /**
+         * The rate limit on this asset, one number. Null means the control was not on the page.
+         * Blank means this asset has no limit. A number is the largest absolute change from the
+         * previous accepted sample.
+         */
+        private String rateMaxDelta;
+        /**
          * FULL only: switch this field off for this asset.
          *
          * <p>Off, not gone. The row's bands and — for a parameter this asset added — its
@@ -172,6 +178,7 @@ public class AssetFieldOverrideForm {
             // for a numeric row, so null/null means «this row has no such control», and an
             // emptied pair is an explicit «no limit on this asset» rather than «inherit».
             putBand(value, FieldValidationSupport.KEY_ENTRY_RANGE, row.getEntryMin(), row.getEntryMax());
+            putRate(value, row.getRateMaxDelta());
             // Option severities ride beside the bands and under the same rule. An EMPTY list is
             // written, not skipped, when the row rendered a vocabulary: the form is the complete
             // statement of this asset's layer, so "the admin unticked everything" has to be
@@ -312,6 +319,26 @@ public class AssetFieldOverrideForm {
      * <p>This is safe only because the form arrives <em>pre-filled</em> from the class, so a
      * blank box is always something somebody emptied rather than something nobody filled.
      */
+    /**
+     * One rate limit, with the same three states as {@link #putBand}.
+     *
+     * <p>Null means the row never offered the box. Blank means the administrator cleared it, stored
+     * as an explicit null so this asset stops following the class's limit. A number is stored as
+     * {@code {maxDelta}} and checked by {@code AssetFieldOverrideService}.
+     */
+    private static void putRate(Map<String, Object> target, String raw) {
+        if (raw == null) {
+            return;
+        }
+        if (raw.isBlank()) {
+            target.put(FieldValidationSupport.KEY_RATE_OF_CHANGE, null);
+            return;
+        }
+        Map<String, Object> rate = new LinkedHashMap<>();
+        rate.put("maxDelta", raw.trim());
+        target.put(FieldValidationSupport.KEY_RATE_OF_CHANGE, rate);
+    }
+
     private static void putBand(Map<String, Object> target, String key, String min, String max) {
         if (min == null && max == null) {
             return;

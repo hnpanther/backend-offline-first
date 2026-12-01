@@ -293,6 +293,7 @@ class LineAnswerServiceTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> rows = (List<Map<String, Object>>) stamped.get("faults");
         assertThat(rows.get(0)).containsEntry("parameterSeverity", "DANGER");
+        assertThat(rows.get(0)).containsEntry("parameterBreachCause", "RATE");
         assertThat(rows.get(0).get("parameterBand").toString()).contains("تغییر نسبت به قرائت قبلی");
     }
 

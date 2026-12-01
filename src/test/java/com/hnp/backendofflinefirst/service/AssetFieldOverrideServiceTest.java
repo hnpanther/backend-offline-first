@@ -229,6 +229,51 @@ class AssetFieldOverrideServiceTest {
     }
 
     @Test
+    @DisplayName("RANGES_ONLY may set the rate limit, and a blank one clears the class limit")
+    void rangesOnlyMaySetAndClearTheRateLimit() {
+        AssetEntry saved = service.save(7L, FieldSource.RANGES_ONLY, Map.of("ampere",
+                Map.of(FieldValidationSupport.KEY_RATE_OF_CHANGE, Map.of("maxDelta", "12"))));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> rate = (Map<String, Object>)
+                ((Map<String, Object>) saved.getFieldOverrides().get("ampere"))
+                        .get(FieldValidationSupport.KEY_RATE_OF_CHANGE);
+        assertThat(rate).containsEntry("maxDelta", 12d);
+
+        Map<String, Object> cleared = new LinkedHashMap<>();
+        cleared.put(FieldValidationSupport.KEY_RATE_OF_CHANGE, null);
+        AssetEntry without = service.save(7L, FieldSource.RANGES_ONLY, Map.of("ampere", cleared));
+        assertThat((Map<String, Object>) without.getFieldOverrides().get("ampere"))
+                .containsEntry(FieldValidationSupport.KEY_RATE_OF_CHANGE, null);
+    }
+
+    @Test
+    void aRateLimitMustBeAPositiveNumberOnANumberField() {
+        assertThatThrownBy(() -> service.save(7L, FieldSource.RANGES_ONLY, Map.of("ampere",
+                Map.of(FieldValidationSupport.KEY_RATE_OF_CHANGE, Map.of("maxDelta", 0)))))
+                .hasMessageContaining("greater than zero");
+        assertThatThrownBy(() -> service.save(7L, FieldSource.RANGES_ONLY, Map.of("note",
+                Map.of(FieldValidationSupport.KEY_RATE_OF_CHANGE, Map.of("maxDelta", 5)))))
+                .hasMessageContaining("numbers only");
+    }
+
+    @Test
+    @DisplayName("a parameter this asset adds may carry its own rate limit")
+    void aCustomParameterMayCarryARateLimit() {
+        Map<String, Object> added = new LinkedHashMap<>();
+        added.put("label", "Vibration");
+        added.put("dataType", "number");
+        added.put(FieldValidationSupport.KEY_RATE_OF_CHANGE, Map.of("maxDelta", 3));
+
+        AssetEntry saved = service.save(7L, FieldSource.FULL, Map.of("vibration", added));
+        saved.setId(7L);
+        List<FieldDefinition> fields = service.effectiveFields(saved);
+        FieldDefinition vibration = fields.stream()
+                .filter(fd -> "vibration".equals(fd.getKey())).findFirst().orElseThrow();
+        assertThat(FieldValidationSupport.rateMaxDelta(vibration.getValidation())).isEqualTo(3d);
+    }
+
+    @Test
     @DisplayName("a band with neither bound is dropped — a half-filled form is not a rule")
     void dropsAnEmptyBand() {
         AssetEntry saved = service.save(7L, FieldSource.RANGES_ONLY,

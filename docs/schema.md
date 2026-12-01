@@ -64,8 +64,9 @@ each index exists.
 | V38 | `V38__template_parameter_selection.sql` | Stable source bindings, versioned equipment selection on templates and a frozen per-equipment dictionary on issued rounds. |
 | V39 | `V39__form_line_attachments.sql` | A photo on one row of a repeating form group. `attachments.line_row_id` and `attachments.line_column_key` are null for every header field and every log-sheet file. |
 | V40 | `V40__criticality_rate_of_change_and_form_alarm_samples.sql` | `asset_entries.criticality` (`CRITICAL` / `IMPORTANT` / `NORMAL`, or null). `alarms.form_submission_id`. `alarm_evaluation_requests.form_submission_id`, with `log_sheet_id` nullable and exactly one of the two set. `form_parameter_readings`: one accepted asset-parameter line, inactive after void or reopen. |
+| V41 | `V41__reading_breach_cause_and_asset_rate.sql` | Why a reading breached: `log_sheet_entries.breach_causes` and the same column on `log_sheet_entry_revisions`; `form_parameter_readings.breach_cause`; `alarms.last_breach_cause`; `alarm_events.breach_cause`. Codes are `BAND_WARNING`, `BAND_DANGER`, `RATE`, `BAND_WARNING_AND_RATE`, `BAND_DANGER_AND_RATE`. The asset rate limit is not a new column: it is `validation.rateOfChange` on the asset's own override. |
 
-**The next new change is `V41__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V42__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -1690,6 +1691,7 @@ CREATE TABLE log_sheet_entries (
     form_data         JSONB,
     max_severity      VARCHAR(10),
     breached_fields   JSONB,
+    breach_causes     JSONB,                                           -- V41: key -> why it breached, or null
     entry_source      VARCHAR(20),
     filled_by_user_id BIGINT REFERENCES users(id) ON DELETE RESTRICT,
     created_at        BIGINT,
@@ -1898,6 +1900,7 @@ CREATE TABLE log_sheet_entry_revisions (
     form_data             JSONB NOT NULL,
     max_severity          VARCHAR(10),
     breached_fields       JSONB,
+    breach_causes         JSONB,
     entry_source          VARCHAR(20),
     recorded_by_user_id   BIGINT REFERENCES users(id) ON DELETE RESTRICT,
     recorded_at           BIGINT,
@@ -2861,13 +2864,13 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | Table | Columns |
 |---|---|
 | `alarm_evaluation_requests` | `id`, `log_sheet_id`, `form_submission_id`, `reason`, `attempts`, `next_attempt_at`, `last_error`, `created_at` |
-| `alarm_events` | `id`, `alarm_id`, `event_type`, `occurred_at`, `actor_user_id`, `log_sheet_id`, `severity`, `value_text`, `comment` |
+| `alarm_events` | `id`, `alarm_id`, `event_type`, `occurred_at`, `actor_user_id`, `log_sheet_id`, `severity`, `value_text`, `breach_cause`, `comment` |
 | `alarm_rule_fields` | `alarm_rule_id`, `field_definition_id` |
 | `alarm_rules` | `id`, `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `window_days`, `priority`, `expected_action`, `active`, `created_by_user_id`, `updated_by_user_id`, `created_at`, `updated_at`, `scope`, `name` |
 | `alarm_webhook_deliveries` | `id`, `event_id`, `event_type`, `alarm_id`, `payload`, `state`, `attempts`, `next_attempt_at`, `last_attempt_at`, `last_status_code`, `last_error`, `delivered_at`, `created_at`, `endpoint_id`, `endpoint_name` |
 | `alarm_webhook_endpoint_rules` | `endpoint_id`, `alarm_rule_id` |
 | `alarm_webhook_endpoints` | `id`, `name`, `url`, `api_key`, `signing_secret`, `active`, `include_contact_details`, `event_types`, `rule_scope`, `created_at`, `created_by_user_id`, `updated_at` |
-| `alarms` | `id`, `alarm_rule_id`, `asset_id`, `field_definition_id`, `field_key`, `field_label`, `field_unit`, `asset_name`, `operational_unit_id`, `log_sheet_id`, `form_submission_id`, `state`, `severity`, `priority`, `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `expected_action`, `occurrence_count`, `condition_met_at`, `first_reading_at`, `last_reading_at`, `last_value`, `returned_to_normal_at`, `acknowledged_by_user_id`, `acknowledged_at`, `ack_comment`, `closed_by_user_id`, `closed_at`, `close_reason`, `close_comment`, `created_at`, `updated_at`, `version` |
+| `alarms` | `id`, `alarm_rule_id`, `asset_id`, `field_definition_id`, `field_key`, `field_label`, `field_unit`, `asset_name`, `operational_unit_id`, `log_sheet_id`, `form_submission_id`, `state`, `severity`, `priority`, `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `expected_action`, `occurrence_count`, `condition_met_at`, `first_reading_at`, `last_reading_at`, `last_value`, `last_breach_cause`, `returned_to_normal_at`, `acknowledged_by_user_id`, `acknowledged_at`, `ack_comment`, `closed_by_user_id`, `closed_at`, `close_reason`, `close_comment`, `created_at`, `updated_at`, `version` |
 | `api_key_categories` | `api_key_id`, `category_id` |
 | `api_key_usage` | `id`, `api_key_id`, `key_id`, `client_name`, `method`, `path`, `query_string`, `status_code`, `outcome`, `result_count`, `duration_ms`, `ip_address`, `user_agent`, `requested_at` |
 | `api_keys` | `id`, `client_name`, `description`, `key_id`, `secret_hash`, `prefix`, `active`, `created_at`, `created_by_user_id`, `expires_at`, `revoked_at`, `revoked_by`, `revoke_reason`, `last_used_at`, `scope_statuses` |
@@ -2887,7 +2890,7 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `form_definitions` | `id`, `code`, `title`, `description`, `active`, `created_at`, `updated_at`, `created_by_user_id` |
 | `form_fields` | `id`, `form_definition_id`, `field_key`, `label`, `data_type`, `unit`, `required`, `validation`, `sort_order`, `version`, `deleted`, `created_at`, `updated_at` |
 | `form_history_counters` | `reporter_id`, `position` |
-| `form_parameter_readings` | `id`, `form_submission_id`, `asset_id`, `asset_name`, `field_definition_id`, `field_key`, `field_label`, `field_unit`, `data_type`, `value_text`, `numeric_value`, `severity`, `read_at`, `operational_unit_id`, `active` |
+| `form_parameter_readings` | `id`, `form_submission_id`, `asset_id`, `asset_name`, `field_definition_id`, `field_key`, `field_label`, `field_unit`, `data_type`, `value_text`, `numeric_value`, `severity`, `breach_cause`, `read_at`, `operational_unit_id`, `active` |
 | `form_schema_versions` | `id`, `form_definition_id`, `fields`, `created_at` |
 | `form_submission_action_log` | `id`, `form_submission_id`, `action`, `source`, `actor_user_id`, `action_at`, `recorded_at`, `comment`, `client_action_id` |
 | `form_submission_revisions` | `id`, `form_submission_id`, `form_data`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `submission_status`, `attachment_snapshot` |
@@ -2898,8 +2901,8 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `locations` | `id`, `code`, `name`, `name_fa`, `parent_id`, `status`, `created_at`, `updated_at` |
 | `log_sheet_action_log` | `id`, `log_sheet_id`, `action`, `actor_user_id`, `from_user_id`, `to_user_id`, `source`, `action_at`, `recorded_at`, `client_action_id`, `comment` |
 | `log_sheet_categories` | `id`, `code`, `name`, `active`, `created_at`, `updated_at` |
-| `log_sheet_entries` | `id`, `log_sheet_id`, `asset_id`, `asset_name`, `nfc_tag_id`, `nfc_serial`, `sub_function_code`, `sub_function_tag`, `class_id`, `form_data`, `max_severity`, `breached_fields`, `entry_source`, `filled_by_user_id`, `created_at`, `updated_at` |
-| `log_sheet_entry_revisions` | `id`, `log_sheet_entry_id`, `log_sheet_id`, `asset_id`, `form_data`, `max_severity`, `breached_fields`, `entry_source`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `sheet_status`, `attachment_snapshot` |
+| `log_sheet_entries` | `id`, `log_sheet_id`, `asset_id`, `asset_name`, `nfc_tag_id`, `nfc_serial`, `sub_function_code`, `sub_function_tag`, `class_id`, `form_data`, `max_severity`, `breached_fields`, `breach_causes`, `entry_source`, `filled_by_user_id`, `created_at`, `updated_at` |
+| `log_sheet_entry_revisions` | `id`, `log_sheet_entry_id`, `log_sheet_id`, `asset_id`, `form_data`, `max_severity`, `breached_fields`, `breach_causes`, `entry_source`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `sheet_status`, `attachment_snapshot` |
 | `log_sheet_fields` | `id`, `template_id`, `log_sheet_id`, `field_key`, `label`, `data_type`, `unit`, `required`, `validation`, `sort_order`, `version`, `deleted`, `created_at`, `updated_at` |
 | `log_sheet_revisions` | `id`, `log_sheet_id`, `form_data`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `sheet_status` |
 | `log_sheet_template_assets` | `template_id`, `asset_id` |

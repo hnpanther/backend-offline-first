@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.service.alarm;
 import com.hnp.backendofflinefirst.domain.AlarmCondition.Reading;
 import com.hnp.backendofflinefirst.domain.EntrySeverityEvaluator;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
+import com.hnp.backendofflinefirst.domain.ReadingBreachCause;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.entity.FormParameterReading;
 import com.hnp.backendofflinefirst.entity.LogSheet;
@@ -72,15 +73,19 @@ public class AlarmReadingHistory {
             Long unitId = row[2] == null ? null : ((Number) row[2]).longValue();
             Object raw = entry.getFormData() == null ? null : entry.getFormData().get(key);
             FieldValidationSeverity severity = isAnswered(raw) ? severityOf(entry, key, sheets) : null;
+            String value = isAnswered(raw) ? valueText(raw) : null;
+            String cause = value == null || entry.getBreachCauses() == null
+                    ? null : ReadingBreachCause.stored(entry.getBreachCauses().get(key));
             out.add(new Reading(entry.getLogSheetId(), entry.getId(), completedAt, unitId,
-                    severity, isAnswered(raw) ? valueText(raw) : null));
+                    severity, value, null, cause));
         }
         List<Reading> merged = new ArrayList<>(out);
         for (FormParameterReading sample : formReadings.findActiveReadings(
                 assetId, key, afterExclusive, PageRequest.of(0, limit))) {
             FieldValidationSeverity severity = severityOf(sample.getSeverity());
             merged.add(new Reading(null, sample.getId(), sample.getReadAt(), sample.getOperationalUnitId(),
-                    severity, sample.getValueText(), sample.getFormSubmissionId()));
+                    severity, sample.getValueText(), sample.getFormSubmissionId(),
+                    ReadingBreachCause.stored(sample.getBreachCause())));
         }
         merged.sort((left, right) -> {
             int byTime = Long.compare(right.readAt(), left.readAt());

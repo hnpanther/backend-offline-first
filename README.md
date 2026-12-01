@@ -121,8 +121,8 @@ This project implements a periodic industrial inspection ("round") system where:
   an asset and a class parameter is the next sample of that same alarm; the detail links to the
   form when that filing is the newest reading. An asset may be marked حیاتی، مهم or عادی
   («اهمیت تجهیز»); the badge is only a label beside the equipment and on the alarm. A number
-  field may set «حد تغییر نسبت به قرائت قبلی»; a jump past the previous accepted reading is
-  stored as danger so the existing rule sees it. **Optionally, webhooks**
+  field, and the same box on an asset's own ranges or added parameter, may set «حد تغییر نسبت به قرائت قبلی»; a jump past the previous accepted reading is
+  stored as danger so the existing rule sees it. Each value on the alarm says whether it left the warning band, the danger band, the rate limit, or both. **Optionally, webhooks**
   («وب‌هوک‌های آلارم», `V21`): an administrator registers any number of receivers in the panel,
   each with its own address, `X-API-Key`, generated signing secret (`X-Webhook-Signature`, an
   HMAC of the timestamp and body), events, phone-number switch and **choice of alarms** — every

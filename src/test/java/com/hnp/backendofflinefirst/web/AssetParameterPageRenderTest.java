@@ -68,13 +68,14 @@ class AssetParameterPageRenderTest {
     @DisplayName("a non-numeric parameter offers no band inputs at all")
     void aTextFieldGetsNoBandInputs() {
         String html = render(List.of(new AssetParameterRow(
-                "note", "توضیح", null, "text", "", "", "", "", "", "", false, false, false, false, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false)), "RANGES_ONLY");
+                "note", "توضیح", null, "text", "", "", "", "", "", "", false, false, false, false, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false, "")), "RANGES_ONLY");
 
         assertThat(html)
                 .as("a text field has neither a range nor a vocabulary, and the cell says which")
                 .contains("این نوع پارامتر بازه یا شدت ندارد")
                 .doesNotContain("rows[0].warningMin")
-                .doesNotContain("rows[0].warningOptions");
+                .doesNotContain("rows[0].warningOptions")
+                .doesNotContain("rows[0].rateMaxDelta");
     }
 
     @Test
@@ -118,7 +119,7 @@ class AssetParameterPageRenderTest {
     @DisplayName("an added field is marked as the asset's own, not merely as re-banded")
     void anAddedFieldIsLabelledDistinctly() {
         String html = render(List.of(new AssetParameterRow(
-                "vibration", "لرزش", "mm/s", "number", "0", "7", "", "", "", "", false, true, true, true, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false)), "FULL");
+                "vibration", "لرزش", "mm/s", "number", "0", "7", "", "", "", "", false, true, true, true, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false, "")), "FULL");
 
         assertThat(html).contains("افزوده");
         assertThat(html).contains("rows[0].custom");
@@ -128,7 +129,7 @@ class AssetParameterPageRenderTest {
     @DisplayName("an added field posts its own definition back, or a save renames it to its key")
     void anAddedFieldRoundTripsItsDefinition() {
         String html = render(List.of(new AssetParameterRow(
-                "vibration", "لرزش", "mm/s", "number", "0", "7", "", "", "", "", false, true, true, true, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false)), "FULL");
+                "vibration", "لرزش", "mm/s", "number", "0", "7", "", "", "", "", false, true, true, true, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false, "")), "FULL");
 
         assertThat(html)
                 .as("this field exists nowhere but on the asset, so the form is its only source")
@@ -195,9 +196,9 @@ class AssetParameterPageRenderTest {
     void anAlreadyRemovedFieldRendersTicked() {
         String html = render(List.of(
                 new AssetParameterRow("ampere", "Ampere", "A", "number",
-                        "", "", "", "", "", "", false, true, false, false, true, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false),
+                        "", "", "", "", "", "", false, true, false, false, true, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false, ""),
                 new AssetParameterRow("note", "Note", null, "text",
-                        "", "", "", "", "", "", false, false, false, false, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false)), "FULL");
+                        "", "", "", "", "", "", false, false, false, false, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false, "")), "FULL");
 
         // Untickable means unrecoverable: without this the only way back is resetting the whole
         // asset to «از کلاس». It is also what makes the next save keep the removal.
@@ -210,9 +211,9 @@ class AssetParameterPageRenderTest {
     private static List<AssetParameterRow> rows() {
         return List.of(
                 new AssetParameterRow("Ampere", "Ampere", "A", "number",
-                        "18", "42", "12", "55", "", "", false, true, true, false, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false),
+                        "18", "42", "12", "55", "", "", false, true, true, false, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false, ""),
                 new AssetParameterRow("Pressure", "Pressure", "Bar", "number",
-                        "", "", "", "", "", "", false, true, false, false, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false));
+                        "", "", "", "", "", "", false, true, false, false, false, false, java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false, ""));
     }
 
     /**
@@ -420,7 +421,7 @@ class AssetParameterPageRenderTest {
     private static AssetParameterRow customChoiceRow(String key, java.util.List<String> options,
                                                      java.util.Map<String, String> severities) {
         return new AssetParameterRow(key, key, null, "select", "", "", "", "", "", "", false,
-                false, false, true, false, true, options, severities, null, null, "", false, null, false);
+                false, false, true, false, true, options, severities, null, null, "", false, null, false, "");
     }
 
     /** One hidden input's value, by name. */
@@ -450,7 +451,7 @@ class AssetParameterPageRenderTest {
     private static AssetParameterRow choiceRow(String key, java.util.List<String> options,
                                                java.util.Map<String, String> severities) {
         return new AssetParameterRow(key, key, null, "select", "", "", "", "", "", "", false,
-                false, false, false, false, true, options, severities, null, null, "", false, null, false);
+                false, false, false, false, true, options, severities, null, null, "", false, null, false, "");
     }
 
     /** The removal checkbox tag for one row, whitespace and attribute order aside. */
@@ -466,7 +467,7 @@ class AssetParameterPageRenderTest {
     void aGatableRowCarriesTheMarkerAndTheThreeInputs() {
         String html = render(List.of(new AssetParameterRow("ampere", "جریان", "A", "number",
                 "", "", "4.5", "", "", "", false, true, false, false, false, false,
-                java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false)), "RANGES_ONLY");
+                java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false, "")), "RANGES_ONLY");
 
         // Without the marker, a blank gate and a row that never rendered one arrive identically,
         // and reading the second as the first would strip the CLASS's gate off every parameter
@@ -475,7 +476,9 @@ class AssetParameterPageRenderTest {
                 .contains("rows[0].gateRow")
                 .contains("rows[0].conditionField")
                 .contains("rows[0].conditionOp")
-                .contains("rows[0].conditionOperand");
+                .contains("rows[0].conditionOperand")
+                .contains("rows[0].rateMaxDelta")
+                .contains("حد تغییر");
     }
 
     @Test
@@ -484,10 +487,10 @@ class AssetParameterPageRenderTest {
         String html = render(List.of(
                 new AssetParameterRow("ampere", "جریان", "A", "number",
                         "", "", "4.5", "", "", "", false, true, false, false, false, false,
-                        java.util.List.of(), java.util.Map.of(), "status", "in", "روشن", false, null, false),
+                        java.util.List.of(), java.util.Map.of(), "status", "in", "روشن", false, null, false, ""),
                 new AssetParameterRow("status", "وضعیت", null, "select",
                         "", "", "", "", "", "", false, false, false, false, false, true,
-                        java.util.List.of("روشن", "خاموش"), java.util.Map.of(), null, null, "", false, null, false)),
+                        java.util.List.of("روشن", "خاموش"), java.util.Map.of(), null, null, "", false, null, false, "")),
                 "RANGES_ONLY");
 
         String flat = html.replaceAll("\\s+", " ");
@@ -506,7 +509,7 @@ class AssetParameterPageRenderTest {
     void aTextRowOffersNoGate() {
         String html = render(List.of(new AssetParameterRow("note", "توضیح", null, "text",
                 "", "", "", "", "", "", false, false, false, false, false, false,
-                java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false)), "RANGES_ONLY");
+                java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false, "")), "RANGES_ONLY");
 
         assertThat(html).doesNotContain("rows[0].gateRow");
     }

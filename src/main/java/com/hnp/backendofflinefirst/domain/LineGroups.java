@@ -45,6 +45,8 @@ public final class LineGroups {
     public static final String PARAMETER_SEVERITY = "parameterSeverity";
     /** The band this reading was judged against, in the same words as a log sheet. */
     public static final String PARAMETER_BAND = "parameterBand";
+    /** Why the line breached: a {@link com.hnp.backendofflinefirst.domain.ReadingBreachCause} name. */
+    public static final String PARAMETER_BREACH_CAUSE = "parameterBreachCause";
     /** The reading, when the group does not name its own column for it. */
     public static final String VALUE = "parameterValue";
 
@@ -53,7 +55,7 @@ public final class LineGroups {
     private static final Pattern KEY = Pattern.compile("^[A-Za-z0-9_-]+$");
     private static final Set<String> RESERVED = Set.of(
             ROW_ID, PARAMETER_KEY, PARAMETER_LABEL, PARAMETER_UNIT, PARAMETER_TYPE,
-            PARAMETER_SEVERITY, PARAMETER_BAND, VALUE);
+            PARAMETER_SEVERITY, PARAMETER_BAND, PARAMETER_BREACH_CAUSE, VALUE);
     private static final Set<String> COLUMN_TYPES = Set.of(
             "text", "textarea", "number", "select", "checkbox",
             "lookup", "lookupmulti", "image", "asset");
@@ -404,7 +406,8 @@ public final class LineGroups {
             if (ROW_ID.equals(entry.getKey()) || PARAMETER_LABEL.equals(entry.getKey())
                     || PARAMETER_UNIT.equals(entry.getKey()) || PARAMETER_TYPE.equals(entry.getKey())
                     || PARAMETER_SEVERITY.equals(entry.getKey())
-                    || PARAMETER_BAND.equals(entry.getKey())) {
+                    || PARAMETER_BAND.equals(entry.getKey())
+                    || PARAMETER_BREACH_CAUSE.equals(entry.getKey())) {
                 continue;
             }
             if (FormDataValidationSupport.isAnswered(entry.getValue())) {

@@ -122,6 +122,8 @@ public class FormParameterReadingService {
                 sample.setValueText(valueText(value));
                 sample.setNumericValue("number".equals(parameter.dataType()) ? number(value) : null);
                 sample.setSeverity(severity(row.get(LineGroups.PARAMETER_SEVERITY)));
+                sample.setBreachCause(com.hnp.backendofflinefirst.domain.ReadingBreachCause.stored(
+                        text(row.get(LineGroups.PARAMETER_BREACH_CAUSE))));
                 sample.setReadAt(readAt);
                 sample.setOperationalUnitId(submission.getReporterUnitId());
                 sample.setActive(true);

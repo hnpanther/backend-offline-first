@@ -57,6 +57,14 @@ public class LogSheetEntry {
     @Column(name = "breached_fields", columnDefinition = "jsonb")
     private List<String> breachedFields;
 
+    /**
+     * Why each breached key breached: {@code BAND_WARNING}, {@code BAND_DANGER}, {@code RATE},
+     * or one of the two combined codes. Null when nothing breached or the row predates the stamp.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "breach_causes", columnDefinition = "jsonb")
+    private Map<String, String> breachCauses;
+
     /** Device time when entry form data was first saved (epoch millis). */
     @Column(name = "created_at")
     private Long createdAt;
