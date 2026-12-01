@@ -179,9 +179,11 @@ This project implements a periodic industrial inspection ("round") system where:
   state gate) that reading was judged against — the sheet's **frozen** copy via `fieldsByAsset`,
   never today's definition. No mark when the field has no thresholds. When the mark exists and
   an earlier accepted sample of that parameter exists, the popover also says `قرائت قبلی`.
-  Detail, revisions, read page and fill summary share `form-data-display`. The tablet keeps the
-  same previous reading behind a small info mark under the field, from the bundle. Steps 2–3
-  (per-field colour, void page) are still open. See [docs/log-sheets.md](docs/log-sheets.md#the-band-beside-each-reading-roadmap-50-step-1).
+  Detail, revisions, read page and fill summary share `form-data-display`. A warning value is
+  orange and a danger value is red, the same judgment as the sentence under it. The void page
+  shows the same mark and the same colour. The tablet's finished-round view colours the value and
+  opens the frozen band from the same small info mark that already shows the previous reading.
+  See [docs/log-sheets.md](docs/log-sheets.md#the-band-beside-each-reading-roadmap-50-step-1).
 - ✅ **Corrections keep what they replaced.** When a supervisor reopens a completed round and edits a reading — or a second operator redoes an asset — the previous value, its severity, who recorded it and when, are kept and shown under that asset as «مقادیر پیشین». Filling an empty field records nothing, so an ordinary round carries no history at all. **A photo or voice note the correction deleted is described rather than reported missing**: the revision keeps its kind, size, duration and who captured it when, so «یک یادداشت صوتی ۲۰ ثانیه‌ای حذف شد» instead of «فایل پیوست در دسترس نیست», which could not tell a deliberate deletion from storage having lost the file. The bytes are still gone. See [docs/schema.md](docs/schema.md#log_sheet_entry_revisions).
 - ✅ **Supervisor approval.** A completed round is *delivered*, not *accepted*: a supervisor reads it and marks it «تأییدشده». **Withdrawing an approval is the system administrator's alone by default** (V8), grantable onward from the Roles page. One door in and one door out — void, reopen and extend all refuse an approved sheet until its approval is withdrawn, so the history always records who signed off and who took it back. The approver may be the person who walked the round. A tablet that has been offline since before the approval cannot overwrite it. See [docs/log-sheets.md](docs/log-sheets.md#approval--the-review-step-after-completion).
 - ✅ **A log sheet can ask questions of its own.** Beside the readings taken per asset, a round

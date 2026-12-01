@@ -105,7 +105,8 @@
                         <i class="bi bi-dash-circle" aria-hidden="true"></i> ثبت نشده
                     </span>
                     <span th:if="${!row.hasLines() and !row.isEmpty() and (!row.hasAttachments() or formSubmissionId == null)}"
-                          class="form-data-filled"><bdi th:dir="${row.valueDir()}" th:text="${row.value}"></bdi></span>
+                          class="form-data-filled"
+                          th:classappend="${row.validationAlertClass == 'text-danger' ? 'is-danger' : (row.validationAlertClass == 'text-warning' ? 'is-warning' : '')}"><bdi th:dir="${row.valueDir()}" th:text="${row.value}"></bdi></span>
                     <span th:if="${!row.hasLines() and !row.isEmpty() and row.unit != null and !row.unit.isEmpty()}"
                           class="form-data-unit"><bdi th:text="${row.unit}"></bdi></span>
                     <div th:if="${row.validationMessage != null}"
@@ -234,7 +235,8 @@
                          (FormFieldRow.valueDir, see TextDirection); a null leaves the attribute off,
                          so a Latin-only value such as «OK» keeps the browser's default. */-->
                     <span th:if="${!row.hasLines() and !row.isEmpty() and (!row.hasAttachments() or logSheetId == null)}"
-                          class="form-data-filled"><bdi th:dir="${row.valueDir()}" th:text="${row.value}"></bdi></span>
+                          class="form-data-filled"
+                          th:classappend="${row.validationAlertClass == 'text-danger' ? 'is-danger' : (row.validationAlertClass == 'text-warning' ? 'is-warning' : '')}"><bdi th:dir="${row.valueDir()}" th:text="${row.value}"></bdi></span>
                     <span th:if="${!row.hasLines() and !row.isEmpty() and row.unit != null and !row.unit.isEmpty()}"
                           class="form-data-unit"><bdi th:text="${row.unit}"></bdi></span>
                     <div th:if="${row.validationMessage != null}"

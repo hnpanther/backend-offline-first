@@ -2182,6 +2182,14 @@ body.att-lightbox-open { overflow: hidden; }
 
 .form-data-table .form-data-filled { font-weight: 600; }
 
+/* The number itself, not only the sentence under it. Same two classes the row already
+   computed (text-warning / text-danger). More specific than the void table's ink colour,
+   which would otherwise keep a breached reading the same grey as a clean one. */
+.form-data-table .form-data-filled.is-warning,
+.void-field-table .form-data-filled.is-warning { color: #b45309; }
+.form-data-table .form-data-filled.is-danger,
+.void-field-table .form-data-filled.is-danger { color: #dc2626; }
+
 /* A saved repeating group. One row per parameter, not one sentence for the whole group. */
 .form-data-table .line-reading-caption {
     font-size: .75rem;
@@ -2253,7 +2261,8 @@ body.att-lightbox-open { overflow: hidden; }
 
 /* Band info mark (roadmap §50): beside the parameter label when BandSummary has lines.
    A link-styled button so hover and keyboard focus both open the Bootstrap popover. */
-.form-data-table .form-data-band-info {
+.form-data-table .form-data-band-info,
+.void-field-table .form-data-band-info {
     margin-inline-start: .2rem;
     line-height: 1;
     vertical-align: baseline;
@@ -2261,7 +2270,9 @@ body.att-lightbox-open { overflow: hidden; }
     text-decoration: none;
 }
 .form-data-table .form-data-band-info:hover,
-.form-data-table .form-data-band-info:focus-visible {
+.form-data-table .form-data-band-info:focus-visible,
+.void-field-table .form-data-band-info:hover,
+.void-field-table .form-data-band-info:focus-visible {
     color: var(--bs-primary, #0d6efd);
 }
 .form-data-band-popover .popover-body {

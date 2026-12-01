@@ -698,8 +698,17 @@ sheet-level snapshot) still resolve through `groupByAsset`; what they lack is th
 mark shows whatever definition the page resolved for them (class snapshot, or live class fields
 when even that is absent) — never inventing a historical band the sheet did not store.
 
-Step 2 (per-field colour from a render-time evaluation, and the void-submission page) and step 3
-(the tablet's read-only view) are still open.
+A breached value is coloured on the same row: orange for warning, red for danger. The colour is
+the render-time evaluation already printed under the value (`FieldValidationSupport.evaluateValue`
+against that frozen band), so the number and the sentence cannot disagree. An unanswered row is
+not coloured. A jump that is danger only because of the rate limit stays the ordinary colour here;
+that cause is on the alarm, and this cell judges the band.
+
+The void-submission page uses the same mark and the same colour. It still lists only the keys the
+refused payload carried. The tablet's read-only view of a finished round already colours the
+value; its info mark now also shows the frozen band, in the words the fill screen uses, and the
+previous reading when the bundle has one. While the round is still being filled, the band stays
+under the field and the mark stays the previous reading.
 
 That distinction matters because `form_data` deliberately holds a key only where there is a real
 answer (§3, *Who wins when two people have touched the same sheet*, rule 1). Rendering from those

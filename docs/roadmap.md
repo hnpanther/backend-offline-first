@@ -15,7 +15,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 step 1 is built** — the panel info mark; steps 2–3 remain. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm.)
 - **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -6979,7 +6979,7 @@ where their work is.
 
 ---
 
-# 50. Showing a parameter's band on a filled sheet — an info mark beside each reading — **step 1 built 2026-11-22; steps 2–3 open**
+# 50. Showing a parameter's band on a filled sheet — an info mark beside each reading — **built**
 
 *Asked on 2026-11-22: "the band set for each parameter of each asset is visible while the sheet is
 being filled, but once it is completed the panel no longer shows it. We want an info-like mark
@@ -6988,15 +6988,16 @@ that shows it when the user holds the pointer on it."*
 **Step 1 is built:** `BandSummary.of(FieldDefinition, formData)` (+ sibling defs for gate labels),
 the `bi-info-circle` Bootstrap popover on `fragments/form-data-display.html` (detail, revisions,
 read/summary via the shared fragment), and the docs in `log-sheets.md` / README. No migration.
-Behaviour: [docs/log-sheets.md](log-sheets.md) «The band beside each reading». **Still open:**
-step 2 (per-field colour + void page) and step 3 (PWA read-only view).
+Behaviour: [docs/log-sheets.md](log-sheets.md) «The band beside each reading». Step 2 colours the
+value from that same render-time evaluation and puts the mark on the void page. Step 3 shows the
+frozen band in the tablet's read-only info mark.
 
 ## What happens today
 
 | Fact | Where |
 |---|---|
 | While filling, both surfaces show the band and judge against it — the web dialog, and the tablet (`warningRange` / `dangerRange` in the PWA's `utils/fieldValidation.ts`) | fill dialog, PWA fill page |
-| After completion, `log-sheet-detail.html` shows each reading through `form-data-display :: tableAll` — label and value, **no band** | `fragments/form-data-display.html` (`rowsBody`) |
+| After completion, `log-sheet-detail.html` shows each reading through `form-data-display :: tableAll` — the info mark, and the value coloured when it breaches | `fragments/form-data-display.html` (`rowsBody`) |
 | The only trace of a breach is the asset-level badge «خطر» / «هشدار», whose `title` lists the breached **keys** — not the label, not the limits, and not which key is danger and which warning (`breached_fields` lists dangers first but does not record where they end) | `log-sheet-detail.html` |
 | **The band is already on the page's model.** `fieldsByAsset` is `LogSheetFieldDefinitionsService.groupByAsset(sheet, entries)`: the class schema with this asset's **frozen** delta applied (`AssetFieldResolver.applyFrozenDelta` over `log_sheets.field_overrides_snapshot`). Every `FieldDefinition` there carries its `validation` | `LogSheetWebController` (detail page and the read page) |
 | What a band can be: `warning` / `danger` (a range the value must stay **inside** — outside is the breach), `warningOptions` / `dangerOptions` for choices, `conditions` (a state gate — thresholds that apply only when another answer has a given value, §36), and `entryRange` (what may be typed at all — **not** a band, §40) | `FieldValidationSupport` |
@@ -7052,8 +7053,8 @@ before V9/V10 (no sheet-level snapshot) — and writes down what those show.
 | Step | What | Size | Status |
 |---|---|---|---|
 | 1 | `BandSummary` with tests (each band kind, one-sided limits, gates, legacy keys, no-band); the mark and popover on the detail, read and summary fragments; docs | about 1–1.5 days | **built 2026-11-22** |
-| 2 | Per-field colour from a render-time evaluation; the void page | about 1 day | open |
-| 3 | The PWA's read-only view | about 0.5–1 day | open |
+| 2 | Per-field colour from a render-time evaluation; the void page | about 1 day | **built** |
+| 3 | The PWA's read-only view | about 0.5–1 day | **built** |
 
 **Docs when built:** `log-sheets.md` («Reading a filled sheet in the panel» / «The band beside each
 reading»), the README, and the PWA's README for step 3. Live check still required (CLAUDE.md,

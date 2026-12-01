@@ -15,7 +15,20 @@
     <tbody>
     <tr th:each="f : ${fields}" th:classappend="${f.isEmpty()} ? 'form-data-row-empty' : ''"
         th:attr="data-param-state=${f.isEmpty()} ? 'empty' : 'filled'">
-        <th scope="row" th:text="${f.label}"></th>
+        <th scope="row">
+            <span th:text="${f.label}"></span>
+            <button th:if="${f.hasBandSummary()}"
+                    type="button"
+                    class="btn btn-link btn-sm p-0 align-baseline form-data-band-info"
+                    data-bs-toggle="popover"
+                    data-bs-trigger="hover focus"
+                    data-bs-placement="auto"
+                    data-bs-custom-class="form-data-band-popover"
+                    th:attr="data-bs-content=${f.bandSummary}"
+                    aria-label="محدوده و قرائت قبلی این پارامتر">
+                <i class="bi bi-info-circle" aria-hidden="true"></i>
+            </button>
+        </th>
         <td>
             <!-- Media the operator captured with this submission. Same web route as
                  the sheet detail page; the API chain is JWT-only and unusable here. -->
@@ -48,7 +61,8 @@
                  negative sign is not mirrored by the RTL page, and forced right-to-left
                  when the text holds a Persian letter so a note opening with an English
                  word does not flip the sentence. See TextDirection. */-->
-            <span th:if="${!f.hasAttachments() and !f.isEmpty()}" class="form-data-filled"><bdi
+            <span th:if="${!f.hasAttachments() and !f.isEmpty()}" class="form-data-filled"
+                  th:classappend="${f.validationAlertClass == 'text-danger' ? 'is-danger' : (f.validationAlertClass == 'text-warning' ? 'is-warning' : '')}"><bdi
                     th:dir="${f.valueDir()}" th:text="${f.value}"></bdi></span>
             <span th:if="${!f.isEmpty() and f.unit != null and !f.unit.isEmpty()}"
                   class="form-data-unit"><bdi th:text="${f.unit}"></bdi></span>
