@@ -15,6 +15,9 @@
     <div class="d-flex justify-content-between align-items-center mb-4 page-header enterprise-page-header">
         <h4 class="mb-0 fw-bold page-title"><i class="bi bi-boxes text-primary me-2"></i>کلاس‌های دارایی</h4>
         <div class="d-flex gap-2 enterprise-page-actions">
+            <button sec:authorize="hasAuthority('POST:/asset-classes/import')" class="btn btn-outline-success btn-sm" data-bs-toggle="modal" data-bs-target="#importModal">
+                <i class="bi bi-file-earmark-excel me-1"></i>ورود از اکسل
+            </button>
             <a sec:authorize="hasAuthority('GET:/asset-classes')" th:href="@{/asset-classes/export}" class="btn btn-outline-secondary btn-sm">
                 <i class="bi bi-download me-1"></i>خروجی اکسل
             </a>
@@ -133,6 +136,35 @@
                         <button type="submit" class="btn btn-primary">ذخیره تغییرات</button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="importModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-file-earmark-excel text-success me-2"></i>ورود از اکسل</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted small mb-1">ستون مورد نیاز (ردیف اول سرستون):</p>
+                    <p class="mb-2"><code>name</code></p>
+                    <p class="text-muted small mb-3">هر ردیف یک کلاس مستقل می‌سازد. نام اجباری و یکتا است و بزرگی و کوچکی حروف فرق نمی‌کند. کلاس والد از این فایل تنظیم نمی‌شود.</p>
+                    <a href="/asset-classes/import-template" class="btn btn-sm btn-outline-secondary mb-3">
+                        <i class="bi bi-download me-1"></i>دانلود فایل نمونه
+                    </a>
+                    <form th:action="@{/asset-classes/import}" method="post" enctype="multipart/form-data">
+                        <div class="mb-3">
+                            <label class="form-label">انتخاب فایل اکسل <span class="text-danger">*</span></label>
+                            <input type="file" name="file" class="form-control" accept=".xlsx" required>
+                        </div>
+                        <div class="d-flex justify-content-end gap-2">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">انصراف</button>
+                            <button type="submit" class="btn btn-success"><i class="bi bi-upload me-1"></i>ورود اطلاعات</button>
+                        </div>
+                    </form>
+                </div>
             </div>
         </div>
     </div>

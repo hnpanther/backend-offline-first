@@ -292,6 +292,15 @@ public final class ErrorTranslator {
         if (english.startsWith("Duplicate asset code:")) {
             return "کد دارایی تکراری است:" + english.substring("Duplicate asset code:".length());
         }
+        if (english.startsWith("Duplicate asset class name in file:")) {
+            return "نام کلاس در همین فایل تکراری است:" + english.substring("Duplicate asset class name in file:".length());
+        }
+        if (english.startsWith("Duplicate asset class name:")) {
+            return "نام کلاس دارایی تکراری است:" + english.substring("Duplicate asset class name:".length());
+        }
+        if (english.startsWith("Asset class name is too long.")) {
+            return "نام کلاس دارایی بیش از ۲۵۵ کاراکتر است.";
+        }
         if (english.startsWith("Duplicate NFC tag in file:")) {
             return "تگ NFC تکراری در همین فایل:" + english.substring("Duplicate NFC tag in file:".length());
         }

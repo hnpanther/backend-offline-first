@@ -3394,6 +3394,7 @@ Only types the current user may import (per existing `POST:.../import` permissio
 | Main functions | `/main-functions/import-template` |
 | Sub functions | `/sub-functions/import-template` |
 | Asset entries | `/asset-entries/import-template` |
+| Asset classes | `/asset-classes/import-template` (one column, `name`; each row is a top-level class) |
 | Users | `/users/import-template` |
 | Operational units | `/operational-units/import-template` |
 | Unit staff (supervisors/operators) | `/operational-units/import-staff-template` |

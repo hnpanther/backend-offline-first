@@ -8,17 +8,22 @@ import java.util.Set;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.repository.AssetClassRepository;
 import com.hnp.backendofflinefirst.repository.FieldDefinitionRepository;
+import com.hnp.backendofflinefirst.dto.ImportResult;
 import com.hnp.backendofflinefirst.service.ExcelExportService;
+import com.hnp.backendofflinefirst.service.ExcelImportService;
 import com.hnp.backendofflinefirst.service.MasterDataUniquenessValidator;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.ui.FaMessages;
+import com.hnp.backendofflinefirst.ui.ImportWebSupport;
 import com.hnp.backendofflinefirst.ui.WebListSupport;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -36,6 +41,7 @@ public class AssetClassWebController {
     private final com.hnp.backendofflinefirst.service.LookupListService lookupListService;
     private final FieldDefinitionRepository fieldDefinitionRepository;
     private final ExcelExportService excelExportService;
+    private final ExcelImportService excelImportService;
     private final MasterDataUniquenessValidator uniquenessValidator;
 
     @GetMapping
@@ -184,6 +190,31 @@ public class AssetClassWebController {
     @PreAuthorize("hasAuthority('GET:/asset-classes')")
     public void export(HttpServletResponse response) throws IOException {
         excelExportService.exportAssetClasses(response);
+    }
+
+    @PostMapping("/import")
+    @PreAuthorize("hasAuthority('POST:/asset-classes/import')")
+    public String importExcel(@RequestParam("file") MultipartFile file, RedirectAttributes ra) {
+        try {
+            ImportResult result = excelImportService.importAssetClasses(file);
+            ImportWebSupport.applyImportResult(result, ra);
+        } catch (Exception e) {
+            ImportWebSupport.applyFileError(e, ra);
+        }
+        return "redirect:/asset-classes";
+    }
+
+    @GetMapping("/import-template")
+    @PreAuthorize("hasAuthority('GET:/asset-classes/import-template')")
+    public void downloadTemplate(HttpServletResponse response) throws IOException {
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader("Content-Disposition", "attachment; filename=\"asset-classes-template.xlsx\"");
+        try (var wb = new XSSFWorkbook()) {
+            var sheet = wb.createSheet("asset-classes");
+            var header = sheet.createRow(0);
+            header.createCell(0).setCellValue("name");
+            wb.write(response.getOutputStream());
+        }
     }
 
     @GetMapping("/{classId}/fields")

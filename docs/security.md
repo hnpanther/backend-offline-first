@@ -118,8 +118,15 @@ future round, which is a decision of a different kind from relabelling one, and 
 with no row in `permissions` is an endpoint the Roles page cannot offer and an auditor cannot
 see.
 
-It is granted *derived from the existing `…/fields/{fieldId}/delete` grant* rather than to a
-list of role codes — whoever may already remove a parameter outright may take the safe route.
+**V43 adds the Excel import of class names.** `POST:/asset-classes/import` and
+`GET:/asset-classes/import-template` are granted *derived from* `POST:/asset-classes`, so a
+role that may already create a class — a duplicate included — may load the sheet. The sheet
+has one column, `name`, and every row is a top-level class. A name already in the catalogue
+is skipped; the rest of the file still loads.
+
+The field-state permission is granted *derived from the existing `…/fields/{fieldId}/delete` grant*
+rather than to a list of role codes — whoever may already remove a parameter outright may take
+the safe route.
 That is what makes a **duplicated role** inherit it: a copy of a role has a new `code`, so a
 hard-coded list would leave the copy able to delete a parameter and unable to disable one.
 Same rule as V4's progress permission; see [schema.md](schema.md) and

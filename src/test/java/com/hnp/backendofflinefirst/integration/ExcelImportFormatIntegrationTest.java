@@ -119,6 +119,46 @@ class ExcelImportFormatIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(locationRepository.findByCodeIgnoreCase("LOC-IMP-BAD-" + t)).isEmpty();
     }
 
+    // ---- asset classes: name ----
+
+    @Test
+    void assetClassImportCreatesATopLevelClassFromTheNameColumn() throws Exception {
+        long t = System.nanoTime();
+        String name = "Import class " + t;
+        ImportResult result = importService.importAssetClasses(sheetOf("asset-classes",
+                new String[]{"name"},
+                new String[]{name, "ignored extra column"},
+                new String[]{"  "},
+                new String[]{name}));
+
+        assertThat(result.getSuccessCount()).isEqualTo(1);
+        assertThat(result.getErrors()).hasSize(1);
+        assertThat(result.getErrors().getFirst().message()).contains("Duplicate asset class name in file");
+        AssetClass saved = assetClassRepository.findByNameIgnoreCase(name).orElseThrow();
+        assertThat(saved.getName()).isEqualTo(name);
+        assertThat(saved.getParentId()).isNull();
+    }
+
+    @Test
+    void assetClassImportSkipsANameThatAlreadyExists() throws Exception {
+        long t = System.nanoTime();
+        String name = "Existing class " + t;
+        AssetClass existing = new AssetClass();
+        existing.setName(name);
+        existing.setCreatedAt(System.currentTimeMillis());
+        existing.setUpdatedAt(System.currentTimeMillis());
+        assetClassRepository.saveAndFlush(existing);
+
+        ImportResult result = importService.importAssetClasses(sheetOf("asset-classes",
+                new String[]{"name"},
+                new String[]{name.toUpperCase(java.util.Locale.ROOT)}));
+
+        assertThat(result.getSuccessCount()).isZero();
+        assertThat(result.getErrors()).hasSize(1);
+        assertThat(result.getErrors().getFirst().message()).contains("Duplicate asset class name");
+        assertThat(assetClassRepository.findAll()).filteredOn(c -> c.getName().equalsIgnoreCase(name)).hasSize(1);
+    }
+
     // ---- sub-functions: code | name | nameFa | tag | parentSubFunctionCode | mainFunctionCode | systemCode | locationCode ----
 
     @Test

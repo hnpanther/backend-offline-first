@@ -66,8 +66,9 @@ each index exists.
 | V40 | `V40__criticality_rate_of_change_and_form_alarm_samples.sql` | `asset_entries.criticality` (`CRITICAL` / `IMPORTANT` / `NORMAL`, or null). `alarms.form_submission_id`. `alarm_evaluation_requests.form_submission_id`, with `log_sheet_id` nullable and exactly one of the two set. `form_parameter_readings`: one accepted asset-parameter line, inactive after void or reopen. |
 | V41 | `V41__reading_breach_cause_and_asset_rate.sql` | Why a reading breached: `log_sheet_entries.breach_causes` and the same column on `log_sheet_entry_revisions`; `form_parameter_readings.breach_cause`; `alarms.last_breach_cause`; `alarm_events.breach_cause`. Codes are `BAND_WARNING`, `BAND_DANGER`, `RATE`, `BAND_WARNING_AND_RATE`, `BAND_DANGER_AND_RATE`. The asset rate limit is not a new column: it is `validation.rateOfChange` on the asset's own override. |
 | V42 | `V42__alarm_rule_asset_exceptions.sql` | One asset of a ruled parameter may use a different consecutive count, and optionally a different clear-after. `alarm_rule_asset_exceptions` hangs on the rule that governs the parameter. `uq_alarm_rule_asset_exceptions_asset_field` is one row per asset and parameter. |
+| V43 | `V43__asset_class_excel_import.sql` | **Excel import of asset classes by name.** Two `master-data` permissions, `POST:/asset-classes/import` and `GET:/asset-classes/import-template`, granted *derived from* `POST:/asset-classes`. No table change — a row creates a top-level class from the single `name` column. |
 
-**The next new change is `V43__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V44__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to

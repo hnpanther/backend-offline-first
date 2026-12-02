@@ -1487,7 +1487,7 @@ The PWA's `docs/sync.md` says this number answers "what would be lost if this ta
 - Add a `reclaimed_at` column. A reclaimed row stops counting against the ceiling, but its file is kept for N days (say 7).
 - A reference arriving in that time restores it automatically.
 - `AttachmentSweepService` deletes it after the grace period.
-- This needs a migration, e.g. `V43__attachment_reclaim_quarantine.sql`.
+- This needs a migration, e.g. `V44__attachment_reclaim_quarantine.sql`.
 
 ## Security
 
@@ -1602,7 +1602,7 @@ The PWA's `docs/sync.md` says this number answers "what would be lost if this ta
 *Fix — a read model (target):*
 
 ```sql
--- V43__asset_parameter_latest.sql
+-- V44__asset_parameter_latest.sql
 CREATE TABLE asset_parameter_latest (
     asset_id     bigint  NOT NULL,
     field_key    text    NOT NULL,
@@ -1751,4 +1751,4 @@ Per CLAUDE.md, each fix lands with regression tests — failure, retry and older
 - **Backend:** `schema.md`, `log-sheets.md`, `performance.md`, `security.md`, AGENTS.md.
 - **PWA:** `docs/sync.md`, `docs/storage.md`, AGENTS.md.
 
-Test the offline path for real: disconnect the server, reopen stored work, reconnect and verify delivery. The next migration is `V43__*.sql`.
+Test the offline path for real: disconnect the server, reopen stored work, reconnect and verify delivery. The next migration is `V44__*.sql`.

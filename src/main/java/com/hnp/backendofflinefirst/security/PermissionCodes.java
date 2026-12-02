@@ -106,6 +106,8 @@ public final class PermissionCodes {
     // ── Asset classes ───────────────────────────────────────────────────────────
     public static final String GET_ASSET_CLASSES = code("GET", "/asset-classes");
     public static final String POST_ASSET_CLASSES = code("POST", "/asset-classes");
+    public static final String POST_ASSET_CLASSES_IMPORT = code("POST", "/asset-classes/import");
+    public static final String GET_ASSET_CLASSES_IMPORT_TEMPLATE = code("GET", "/asset-classes/import-template");
     public static final String POST_ASSET_CLASSES_ID = code("POST", "/asset-classes/{id}");
     public static final String POST_ASSET_CLASSES_DELETE = code("POST", "/asset-classes/{id}/delete");
     public static final String GET_ASSET_CLASS_FIELDS = code("GET", "/asset-classes/{classId}/fields");

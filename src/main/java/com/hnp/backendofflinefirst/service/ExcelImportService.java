@@ -56,6 +56,7 @@ public class ExcelImportService {
             case MAIN_FUNCTIONS -> importMainFunctions(file, listener);
             case SUB_FUNCTIONS -> importSubFunctions(file, listener);
             case ASSET_ENTRIES -> importAssetEntries(file, listener);
+            case ASSET_CLASSES -> importAssetClasses(file, listener);
             case USERS -> importUsers(file, listener);
             case OPERATIONAL_UNITS -> importOperationalUnits(file, listener);
             case UNIT_STAFF -> importUnitStaff(file, listener);
@@ -492,6 +493,70 @@ public class ExcelImportService {
                 // own executor with no security context. Null renders as «سیستم», not a wrong name.
                 activationHistoryService.recordCreated(
                         savedAsset.getId(), savedAsset.isActive(), SecurityUtils.currentUserId());
+                result.addSuccess();
+            }
+        }
+        stats.tickFinal();
+        finishImport(stats, result);
+        return result;
+    }
+
+    // ── Asset class ───────────────────────────────────────────────────────────
+    // Columns: name
+    // A class created here is always top-level. The sheet is how a catalogue of equipment
+    // kinds is loaded before the assets that name them; a parent class is still chosen
+    // afterwards on the class form, where the one-level rule can be explained.
+    public ImportResult importAssetClasses(MultipartFile file) throws IOException {
+        return importAssetClasses(file, null);
+    }
+
+    public ImportResult importAssetClasses(MultipartFile file, ImportProgressListener listener) throws IOException {
+        ImportStats stats = new ImportStats("asset-classes", file, listener);
+        ImportResult result = new ImportResult();
+        Set<String> seenInFile = new HashSet<>();
+        try (Workbook wb = new XSSFWorkbook(file.getInputStream())) {
+            Sheet sheet = requireSheetWithinLimit(wb);
+            stats.sheetRows = sheet.getLastRowNum();
+            businessEventLogger.importStarted(stats.entityType, stats.fileName, stats.fileSize, stats.sheetRows);
+            log.info("[IMPORT] ExcelImportService.importAssetClasses file={} sheetRows={} → AssetClassRepository.save",
+                    stats.fileName, stats.sheetRows);
+
+            for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+                Row row = sheet.getRow(i);
+                if (isBlankRow(row, 1)) {
+                    stats.blankSkipped++;
+                    continue;
+                }
+                stats.rowsRead++;
+                stats.tickProgress();
+
+                String name = cellStr(row, 0);
+                if (isEmpty(name)) {
+                    result.addError(i + 1, "asset class name is required.");
+                    continue;
+                }
+                name = name.trim();
+                if (name.length() > 255) {
+                    result.addError(i + 1, "Asset class name is too long.");
+                    continue;
+                }
+                if (!seenInFile.add(name.toLowerCase(Locale.ROOT))) {
+                    result.addError(i + 1, "Duplicate asset class name in file: " + name);
+                    continue;
+                }
+                try {
+                    uniquenessValidator.validateAssetClass(null, name);
+                } catch (IllegalArgumentException e) {
+                    result.addError(i + 1, e.getMessage());
+                    continue;
+                }
+
+                long now = System.currentTimeMillis();
+                AssetClass assetClass = new AssetClass();
+                assetClass.setName(name);
+                assetClass.setCreatedAt(now);
+                assetClass.setUpdatedAt(now);
+                assetClassRepository.save(assetClass);
                 result.addSuccess();
             }
         }
