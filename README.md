@@ -1844,6 +1844,7 @@ docker exec -i logsheet-db psql -U postgres -v ON_ERROR_STOP=1 \
 # 2. as offline_first_app — empty it. THE ROLE MATTERS, see below.
 docker exec -i logsheet-db psql -U offline_first_app -v ON_ERROR_STOP=1 -d offline_first_db \
     -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
+    # If need with postgres user: ALTER SCHEMA public OWNER TO offline_first_app;
 
 # 3. restore — either role; the dump carries its own ownership (see situation 2)
 docker exec -i logsheet-db pg_restore \
