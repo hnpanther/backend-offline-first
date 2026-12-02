@@ -1,5 +1,7 @@
 # Open issues — review of 2026-11-16
 
+**Current review:** [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
+
 A read-only review of this backend and its companion PWA
 (`H:\Project\offline-first-project\offline-first-pwa`) for **security, data loss, bugs and
 performance**, plus the production container images. The PWA's half is in that repository's
@@ -1141,6 +1143,8 @@ R-04 and R-05. Two performance entries get worse every month the system runs: R-
 
 ## Summary
 
+See the [verification record](#december-2-verification-and-repair-priorities) for the tested revisions, results and remaining site checks.
+
 | Id | Severity | Kind | Title | Related | Status |
 |---|---|---|---|---|---|
 | [R-01](#r-01) | High | Data loss | Purging a delivered round strands its unsent attachments forever | — | Open |
@@ -1164,6 +1168,13 @@ R-04 and R-05. Two performance entries get worse every month the system runs: R-
 | [R-19](#r-19) | Medium | Performance | Log-sheet detail page resolves labels one query per row | — | Open |
 | [R-20](#r-20) | Medium | Performance | The form-submission list sorts the whole table for a plant-wide viewer | roadmap §54 | Open |
 | [R-21](#r-21) | Low | Performance | Idle sync tick, NFC enrichment and Excel export | P-08 | Open |
+| [R-22](#r-22) | High | Data loss | Distinct round completions from the same actor receive a delivery receipt | R-02, B-03 | Confirmed by PostgreSQL tests; open |
+| [R-23](#r-23) | High | Integrity | Cancelling a reopened form deletes earlier final evidence | F-07, F-08 | Confirmed in service and schema; open |
+| [R-24](#r-24) | High | Data loss | Retention deletes a newly reopened filing from a stale snapshot | R-01, R-04 | Reproduced for forms; open |
+| [R-25](#r-25) | High impact on collision | Integrity | Replacing a form-line attachment ID leaves the answer pointing at the old ID | F-05, P-06 | Reproduced; open |
+| [R-26](#r-26) | High | Alarm correctness | A late form reading is judged against a later sample | R-18 | Confirmed in code; open |
+| [R-27](#r-27) | High | Historical integrity | Approval rebuilds samples from the current asset catalogue | R-18 | Confirmed in code; open |
+| [R-28](#r-28) | Medium | Privacy | An in-flight inbox pull can repopulate another session's cache | R-16 | Confirmed in code; device check pending; open |
 
 ## Data loss and sync
 
@@ -1185,33 +1196,13 @@ R-04 and R-05. Two performance entries get worse every month the system runs: R-
 
 The function's own comment (`cleanupLogSheets.ts:97-100`) promises the opposite: "the queue can finish delivering them long after the local sheet is gone".
 
-*Fix.* Both layers:
-1. **Purge rule.** A round may be deleted only when the server holds everything — the round **and** every attachment of it. Pass in the count of unsent attachments per round and re-check inside the delete's transaction:
+*Observed on December 2.* With one queued photo, the owner's upload queue went from one file to zero after retention removed the delivered round. The blob still existed in IndexedDB.
 
-   ```ts
-   const pendingBySheet = await countUnsentAttachmentsBySheet() // indexed read on status
-   for (const sheet of sheets) {
-     if (pendingBySheet.get(sheet.localId)) { survivors.push(sheet); continue }
-     if (!isEligibleForLocalPurge(sheet, now, windows)) { survivors.push(sheet); continue }
-     await db.transaction('rw', db.logSheets, db.attachments, async () => {
-       if (await hasUnsentAttachments(sheet.localId)) return // re-queued meanwhile
-       await db.logSheets.delete(sheet.localId)
-       await deleteSyncedAttachmentsForLogSheet(sheet.localId)
-     })
-   }
-   ```
+*Fix.* In one Dexie write transaction spanning rounds and attachments, read the current round by local ID, re-evaluate retention, and check its attachments by parent ID. Keep the parent if any upload, parked file or requested deletion still needs resolution. Delete acknowledged blobs and the parent together. Only remove the round from the returned survivor list if the transaction deleted it. See [R-24](#r-24).
 
-2. **The queue must not depend on the round row** (defence in depth). Every attachment row already carries `createdByUserId` and the server sheet id:
+For already orphaned files, recover delivery only with a known capture owner, a matching authenticated user, the original server destination and server-side authorization. Keep legacy rows with ambiguous ownership for recovery. Include these files in R-09.
 
-   ```ts
-   if (!sheet) {
-     return !!userId && attachment.createdByUserId === userId && !!attachment.logSheetServerId
-   }
-   ```
-
-3. Count unsent attachments in the backlog (R-09).
-
-*Verify.* A synced round with one `pending` attachment, purged with a 0 h window, must survive. With its row deleted by hand, the queue must still upload the file.
+*Verify.* Age a delivered round with one queued photo past the configured window. Disconnect, reopen the device, sign in as another operator and then return as the owner. Only the owner can finish the upload. A byte-for-byte server copy and its acknowledgement permit retention. Repeat with a queued deletion and a pre-upgrade orphan.
 
 ### R-02
 
@@ -1231,25 +1222,9 @@ The function's own comment (`cleanupLogSheets.ts:97-100`) promises the opposite:
 
 *Why.* "The local owner is the server assignee, so this completion is ours" is false when the completion came from the panel or another device. AGENTS.md #200 fixed only the case where the assignee is somebody else.
 
-*Fix.*
-- Decide "this device completed it" from the device's own evidence, not from ownership:
+*Fix.* Change the server receipt first ([R-22](#r-22)). In the PWA, preserve a dirty draft and its media in an owner-scoped archive before accepting a final bundle. Persist one action key for its delivery. A matching assignee alone supplies no evidence that the tablet's answers arrived. Retain the archive through retries until the server confirms the exact operation or durably keeps its conflicting payload. A response with `kept: false` leaves the work pending review on the device. Apply the receipt and retire only the matching archive in one transaction.
 
-  ```ts
-  const ownCompletion =
-    existing.status === 'submitted' && !!existing.clientActionId && existing.syncStatus !== 'failed'
-  const hasUndeliveredEdits = existing.status === 'draft' && sheetHasLocalWork(existing)
-
-  if (hasUndeliveredEdits || (!ownCompletion && sheetHasLocalWork(existing))) {
-    await archiveLocalWorkBeforeClear(existing) // counted as undelivered until the server keeps it
-  }
-  if (ownCompletion && preserveLocal) {
-    await removeArchivedLogSheet(serverId, sessionUserId)
-  }
-  ```
-
-- **Better than archiving alone: deliver it.** Send the edited draft through the ordinary submit path with a fresh `clientActionId`. The server already keeps a second completion as a void submission (V14) for the supervisor to review. Release the local copy once the answer is `SUPERSEDE` with `kept: true`.
-
-*Verify.* A draft with two readings, assignee X, server answering `SUBMITTED` with assignee X. Expect an archive, an undelivered count of 1, and after reconnecting a void submission on the server.
+*Verify.* Enter two readings offline. Complete the same sheet in the panel, once as the same user and once as a different user. Refresh the tablet, restart, reconnect and interrupt the first reply. The original final must stand, the distinct offline work must remain reviewable, and a retry must produce one retained conflict.
 
 ### R-03
 
@@ -1307,6 +1282,8 @@ The reload is PWA roadmap §8, still open, and §8 names only the asset form.
 2. The final is marked `DENIED`/`failed`, and the operator is told it was refused.
 3. With the unsynced purge on — or on a device that never received a policy, on the legacy seven-day window — **the only copy** of the filing is deleted and its attachments are orphaned.
 
+*Observed on December 2.* The final selector includes a failed `DENIED` row on its next pass (`isFormFinalOwnedByUser`). In the legacy-policy fixture an eight-day-old final was eligible for retry and the purge still removed it. The failure window uses the local submission time first, so a long offline interval can exhaust it before the first delivery attempt. A device with unsynced purge disabled retains the failed row.
+
 F-11 records the retention half as a decision. This entry adds the classification half: the refusal F-11 talks about can be a server restart. Rounds are protected by `isUndeliveredRound` (P-05); forms have no equivalent.
 
 *Fix.* One failure classification for every queue:
@@ -1325,7 +1302,7 @@ export function classifyDeliveryFailure(err: unknown): DeliveryFailure {
 ```
 
 - Treat 500 as transient, but keep an attempt count with exponential backoff (capped at, say, 15 min), and show the failure after N attempts. `clientActionId` makes the retry safe.
-- In `isEligibleForFormLocalPurge`, never purge a final the server has no record of: `serverStatus` empty or `DRAFT`, and `lastSubmitOutcome !== 'DUPLICATE'`. This is the form equivalent of `isUndeliveredRound`.
+- Require a server receipt for this final action and its expected server filing before retention. A draft ID or an HTTP error supplies no such receipt. Leave older unacknowledged rows and their media available to their owner. Re-check the current row in the delete transaction (R-24).
 
 *Verify.* A 503 on a form final leaves it `pending`. A 403 with a 0 h window does not purge it, because the server holds nothing.
 
@@ -1347,8 +1324,7 @@ export function classifyDeliveryFailure(err: unknown): DeliveryFailure {
        for (int attempt = 1; ; attempt++) {
            try {
                return perItemTransaction().execute(status -> submitOne(dto));
-           } catch (TransientDataAccessException | CannotCreateTransactionException
-                    | ObjectOptimisticLockingFailureException e) {
+           } catch (TransientDataAccessException | CannotCreateTransactionException e) {
                if (attempt >= 3) return retryLater(dto, e);
                sleepQuietly(100L * attempt * attempt + ThreadLocalRandom.current().nextLong(50));
            } catch (RuntimeException e) {
@@ -1358,7 +1334,7 @@ export function classifyDeliveryFailure(err: unknown): DeliveryFailure {
    }
    ```
 
-   `TransientDataAccessException` covers `CannotAcquireLockException`, `PessimisticLockingFailureException`, `QueryTimeoutException` and `RecoverableDataAccessException`. Spring's default translator maps PostgreSQL serialisation failures (`40001`) and deadlocks (`40P01`) into this family.
+   `TransientDataAccessException` covers `CannotAcquireLockException`, `PessimisticLockingFailureException`, `QueryTimeoutException` and optimistic locking failures. Spring's default translator maps PostgreSQL serialisation failures (`40001`) and deadlocks (`40P01`) into this family.
 2. **A new outcome, `RETRY`.** The PWA keeps the row `pending`. Also teach the PWA that an unknown outcome is transient, so a future outcome can never cost work.
    - **Compatibility:** an older tablet does not know `RETRY`. Until every tablet is updated, the server can answer the whole request 503 instead, which the current PWA already treats as transient. Choose by an `X-App-Version` header.
 3. Apply the same to `saveProgressOneIsolated` and to the form final submit.
@@ -1495,7 +1471,7 @@ The PWA's `docs/sync.md` says this number answers "what would be lost if this ta
 
 **The readiness check compares the database password with the wrong default.**
 
-*Where.* `ProductionReadinessRunner.java:148` compares with `"postgres"`, but the shipped default is `offline_first_app` (`application.properties:5`). **The check can never fire.**
+*Where.* `ProductionReadinessRunner.java:148` compares with `"postgres"`, but the shipped default is `offline_first_app` (`application.properties:5`). The warning fires for the literal `postgres` but misses the shipped fallback.
 
 *What else is still true.* B-07 is recorded as "won't fix in code". Its premise was that a deployer reads a warning, and this one cannot appear. Every other shipped default still only warns:
 - `app.auth.ldap.trust-self-signed=true` (`:126`) — any LAN host can pose as the domain controller and receive users' AD passwords.
@@ -1548,9 +1524,9 @@ The PWA's `docs/sync.md` says this number answers "what would be lost if this ta
 
 *Where.* `LogSheetScheduler`, `AttachmentSweepService`, `AuditRetentionService`, `AlarmQueue` and `AlarmWebhookDispatcher` are plain `@Scheduled` methods.
 
-*What.* Correct for one instance (roadmap §19). A second instance for HA would duplicate generation and run purges concurrently.
+*What.* The deployment and jobs guides already require one application per database. Scheduled generation uses a compare-and-set on the template cursor and rolls back a losing generation transaction. Webhook delivery claims rows in the database. Some other jobs coordinate only inside their own JVM. Multiple instances remain an unsupported topology. See [deployment](deployment.md) and [jobs](jobs.md).
 
-*Fix.* Before any second instance: ShedLock with `JdbcTemplateLockProvider` on the same PostgreSQL, or `pg_try_advisory_lock` at the top of each job. Until then, `deployment.md` should state "exactly one instance" explicitly.
+*Fix and verify.* Keep a single active writer for the current deployment. If HA is introduced, inventory each job's transaction boundary and external side effects. Add a database lease or advisory lock where ownership is only process-local. Exercise two workers, lease expiry and worker death between claim and commit. Verify one generated occurrence, one durable claim per due item and safe resumption of maintenance work.
 
 ### Checked and correct
 
@@ -1569,7 +1545,7 @@ The PWA's `docs/sync.md` says this number answers "what would be lost if this ta
 *Where.*
 - `useInboxSync()` is mounted in three places: `src/components/layout/AppLayout.tsx:25`, `src/pages/LogSheetListPage.tsx:113` and `src/pages/LogSheetFillPage.tsx:503`. Each copy has an effect (`src/hooks/useInboxSync.ts:147-151`) that runs a full pull on mount and whenever `serverReachable` changes.
 - `serverReachable` flips on any request success or failure (`src/services/api/client.ts:217/250/255`). A flaky link starts two overlapping pulls with no single-flight.
-- Every pull ends with `pullAssetDirectories()` (`src/services/forms/formAssetDirectory.ts:17-44`), which re-downloads the whole directory of every offline asset field, with no revision, ETag or `since`. At about 1,500 assets that is 15 sequential requests per field. On the server each page first rebuilds the caller's whole fillable-form catalogue (`FormApiController.java:78`, `getFillable`).
+- Every pull ends with `pullAssetDirectories()` (`src/services/forms/formAssetDirectory.ts:17-44`), which re-downloads the whole directory of every offline asset field, with no revision, ETag or `since`. At about 1,500 assets that is 15 sequential requests per field. On the server each page enumerates the caller's fillable forms and builds the requested form's catalogue (`FormApiController.java:78`, `getFillable`).
 - **Silent truncation:** `MAX_PAGES = 30` × `DIRECTORY_LIMIT = 100`. Assets beyond 3,000 are dropped without a warning and cannot be found offline. **This is a correctness bug as well.**
 
 *Fix.*
@@ -1585,8 +1561,8 @@ The PWA's `docs/sync.md` says this number answers "what would be lost if this ta
 3. **Conditional or incremental fetch.**
    - The directory endpoint returns a `revision` (the newest `updated_at` of the assets and the caller's scope), or `ETag` + `If-None-Match` → `304`. The client stores it and downloads only when it changed.
    - Better still is an incremental `since=<revision>` with tombstones, the same shape the lookup lists use (V23).
-4. **No silent truncation.** The server returns `total` and `truncated`; the client pages to the end or warns.
-5. **Server.** Compute `getFillable` on the first page only, or cache it for a few seconds keyed by user and permission version.
+4. **Complete paging.** Follow the existing `hasMore` and `nextAfterId` to completion. Stage pages under one revision, reject a stalled cursor, and publish the revision only when complete. An interrupted or capacity-limited download must remain visibly partial. A total count is optional.
+5. **Server.** Keep form and field authorization on every page. Replace repeated catalogue construction with a targeted scope check in the owning service. Include user, field filters and permission/scope changes in any revision or cache key.
 
 ### R-17
 
@@ -1595,7 +1571,7 @@ The PWA's `docs/sync.md` says this number answers "what would be lost if this ta
 *Where.* `LogSheetBundleService.java:83,152-164` → `ParameterSampleHistory.displayByAsset` → `LogSheetEntryRepository.findRecentAcceptedAnswers` (`:443-481`).
 
 *What.*
-- `rn <= 30` is applied only after **every** entry of every asset has been joined to `log_sheets`, checked with `jsonb_typeof` and numbered.
+- PostgreSQL can stop numbering at 30 per asset, but the join and input sort still covered all 54,050 eligible rows in the December 2 fixture. Only 1,410 rows reached JSON expansion.
 - The query has no `max_severity IS NOT NULL`, so the partial index `idx_log_sheet_entries_asset_read` (V1, line 1329) cannot be used — the V1 comment warns about exactly this, because unfilled entries are the majority.
 - About 230 rows per asset per year. One 47-asset bundle reads about 54k rows of jsonb after five years — per assigned round, per pull, multiplied by R-16.
 
@@ -1625,7 +1601,7 @@ CREATE TABLE asset_parameter_latest (
   ```
 
 - **Read** with `WHERE asset_id = ANY(:ids)` on the primary key: O(assets × parameters).
-- **Semantics.** Today's query means "newest within the last 30 rounds"; the table means "newest ever". If the 30-round window is intended, add a `round_seq` column and filter on read.
+- **Semantics.** Keep the existing 30-eligible-round window, exclusive observation time and current-sheet exclusion. Use the latest-value shortcut only when it can answer those predicates. Otherwise use bounded, indexed per-asset history ordered by `(completed_at DESC, sheet_id DESC)`, then expand the selected JSON. Preserve the merge with active form samples. Verify parity on sparse fields, a backdated sheet and the 31st round before switching readers.
 - **Withdrawal or void.** Recompute from history the rows whose `log_sheet_id` is that round. This path is rare.
 
 *Fix — quicker, no new table:*
@@ -1645,7 +1621,7 @@ CREATE TABLE asset_parameter_latest (
 
 *What.*
 - `ORDER BY s.completed_at` sorts on the joined table, so all of the asset's entries are read.
-- The lookup runs for every entry × every rate-limited field, on every submit and every progress push, whether or not the value changed. A submit resends all 47 entries.
+- The log-sheet evaluator issues a history lookup for each numeric definition with a rate limit on each entry it evaluates. A final can resend every entry. The form-line path preserves an unchanged stamped reading, but a newly evaluated numeric cell can query history even without a configured limit.
 - In `LineAnswerService`, `previousNumber(...)` is evaluated before `exceedsRate`, even when `rateMaxDelta` is null.
 - Roadmap §57 calls it "one indexed row"; it is per-asset, but not one indexed row.
 
@@ -1736,8 +1712,8 @@ These principles close the root causes above, not only the symptoms:
 **First month:**
 - R-06, R-07, R-08.
 - R-09 (the backlog contract).
-- R-17 and R-18 (`asset_parameter_latest` in `V43`).
-- R-19 and R-20 (the index in `V43`/`V44`).
+- R-17 and R-18 (measure the query changes and preserve the time window before choosing a read model).
+- R-19 and R-20 (batch labels and add the measured listing index in a new migration).
 - R-13.
 
 **Later:**
@@ -1751,4 +1727,88 @@ Per CLAUDE.md, each fix lands with regression tests — failure, retry and older
 - **Backend:** `schema.md`, `log-sheets.md`, `performance.md`, `security.md`, AGENTS.md.
 - **PWA:** `docs/sync.md`, `docs/storage.md`, AGENTS.md.
 
-Test the offline path for real: disconnect the server, reopen stored work, reconnect and verify delivery. The next migration is `V44__*.sql`.
+Test the offline path by disconnecting the server, reopening stored work and reconnecting to verify delivery. V43 already belongs to asset-class Excel import. Allocate the next unused migration version when implementing each schema change.
+
+## December 2 verification and repair priorities
+
+The review used backend `18018f2` and PWA `5112054`. Two Maven runs passed 106 selected backend tests, including PostgreSQL 16 Testcontainers tests. The selected PWA suites passed 531 tests and skipped 14 cases requiring live bundle fixtures. Passing tests include one that explicitly expects a distinct reading to receive `DUPLICATE` (R-22).
+
+**Earlier issue families.** The V25 late-work paths retain qualifying late readings. Forms have row locking, expected versions, durable final receipts and paged owner history. Keep those protections when fixing the remaining paths. P-02's live-queue fix still leaves archived work in R-08. F-05's top-level media recovery leaves nested media in R-25. F-11's configurable failed-form retention can discard retryable work in R-04. The [form checkpoints](#current-form-release-checklist) and [PWA issue register](../../offline-first-pwa/docs/issue.md) record the scope of the earlier changes.
+
+Four additional checks exercised the shipping PWA functions with synthetic rows in an in-memory IndexedDB implementation. The results were a queued photo stranded after parent retention (R-01), a retryable final removed under legacy retention (R-04), a reopened draft deleted using an older snapshot (R-24), and a replaced blob whose form-line answer still referenced the old ID (R-25). R-17 was measured separately on PostgreSQL. The other conclusions below follow from the code. Production data, effective TLS and CA custody, site retention settings, off-host backups and a physical tablet were outside this run. Check the installed policy and perform a paired [restore drill](backup.md#restore) to establish site recoverability.
+
+**Repair order.** First bind receipts to the actual work (R-22 with R-02), protect prior finals during discard (R-23), and make retention atomic across work and media (R-24 with R-01 and R-04). Then correct alarm chronology and sample preservation (R-26 and R-27), finish nested media recovery (R-25), and isolate session changes during pull (R-28). Exercise interrupted offline input (R-03) and catalogue completeness (R-16) before wider tablet rollout. All fixes below are proposed.
+
+### R-22
+
+**Distinct completions from the same user receive the same delivery acknowledgement.** High. In both the already-completed branch and the concurrent-loser branch, matching the completing user yields `DUPLICATE` even for a different action key and different readings. The existing PostgreSQL test submits 10 and 20 under separate keys. Only one value survives as the accepted answer. The tablet takes the other response as proof of delivery and clears its edit markers. The early replay lookup also filters by actor without binding the result to the requested sheet. [Submission service](../src/main/java/com/hnp/backendofflinefirst/service/LogSheetService.java) · [Action lookup](../src/main/java/com/hnp/backendofflinefirst/service/LogSheetActionLogger.java) · [Concurrent submit test](../src/test/java/com/hnp/backendofflinefirst/integration/LogSheetConcurrentSubmitFormDataRaceIntegrationTest.java)
+
+**Fix.** Load the recorded actor, sheet, action kind and delivery outcome for the key. Verify the target and the completion operation before acknowledging a replay. Bind new receipts to a stable fingerprint of the submitted answers and evidence references. Persist the receipt in the same transaction as the accepted final or retained conflict. Use the same resolver after a lost concurrent update. A distinct authorized completion on a closed round should run through the existing scoped, bounded void-submission path and return its actual `SUPERSEDED` and `kept` result. Leave the accepted round intact. For historical receipts without a fingerprint, use the stored operation and target where identifiable. Preserve ambiguous payloads for review. Keep an unacknowledged archive on the tablet while any ambiguity remains.
+
+**Acceptance.** Extend the 10/20 test for both arrival orders and a concurrent submit. Inspect the accepted row, retained alternative and both receipts. Replay after a lost reply. Check a reused key on another sheet, a changed payload on the same key and the existing cap on retained conflicts. A refusal with `kept: false` must leave the local copy recoverable.
+
+### R-23
+
+**Discarding a reopened form deletes earlier final evidence.** High. Reopening snapshots the submitted answers and changes the row to `DRAFT`. Author discard then deletes the entire filing. Foreign-key cascades remove review actions, revisions and attachment rows. A queued offline discard also carries no expected server version, so it can delete a draft another authorized editor has since updated. [Form submission service](../src/main/java/com/hnp/backendofflinefirst/service/FormSubmissionService.java) · [Review actions](../src/main/resources/db/migration/V30__form_submission_review_and_panel_fill.sql) · [Revisions](../src/main/resources/db/migration/V31__form_submission_reopen_and_revisions.sql)
+
+**Fix.** In the owning service, take the same target lock used by draft edits. For a first-save/discard race addressed by local ID, serialize on the same author/local-ID delivery key. Check author, draft state, prior final or reopen history and expected version under that lock. Permit physical discard only for a never-finalized draft. For a reopened filing, retain the server draft and all earlier evidence; provide an explicit abandon-local-edits result that reloads the surviving server revision. Carry the last observed version in queued discards. For an unknown server version after a lost first-save reply, match the acknowledged draft action or fetch and reconcile before deleting. Older ambiguous cancellations must return a recoverable conflict. Retain the pending discard on retryable errors.
+
+**Acceptance.** Discard a never-submitted draft twice, including after a lost first response. Then submit with a photo, reopen, cancel offline and allow a panel edit before reconnecting. Assert the newer answers, original revision, submit receipt and downloadable photo survive. Test an older device without the version and verify that a different author cannot discard the filing.
+
+### R-24
+
+**Retention can delete a filing reopened after the purge scan.** High. In the IndexedDB check, a delivered form aged past retention was selected, then became a pending draft with a new reading. Passing the earlier snapshot to the purge removed the current draft. Round cleanup uses the same scan-then-delete pattern. [Form cleanup](../../offline-first-pwa/src/services/sync/cleanupFormSubmissions.ts) · [Round cleanup](../../offline-first-pwa/src/services/sync/cleanupLogSheets.ts)
+
+**Fix.** Use the outer scan only to select candidate keys. In one bounded Dexie write transaction per candidate, load the current parent and compare its version or edit markers, status, receipt and retention anchor. Re-evaluate the current policy and check the indexed dependent uploads and deletion requests. Remove only eligible acknowledged data. Return the actual transaction result to the backlog calculation. If required evidence is absent on older rows, retain them. An interrupted transaction must leave both parent and dependants recoverable.
+
+**Acceptance.** Interleave the scan with a reopen, an edit, a pending attachment and a queued deletion. Run from two tabs. Each new operation must survive. An unchanged, fully acknowledged parent may age out with its acknowledged blobs. Inject a transaction failure and repeat after restart.
+
+### R-25
+
+**An attachment ID collision leaves a repeating form row pointing to the old ID.** High impact when the collision occurs. The reader traverses attachment cells inside `lines[]`. The form remint writer handles a top-level object with `ids`. The IndexedDB check found the new blob, no local blob under the old ID, and the old reference still in the answer. A subsequent final can therefore fail media verification. [Reference reader](../../offline-first-pwa/src/services/storage/attachments.ts) · [Remint transaction](../../offline-first-pwa/src/services/sync/attachmentIdTaken.ts)
+
+**Fix.** Implement shape-preserving reference replacement for current top-level fields, typed media cells in repeating rows and supported legacy arrays. Resolve the parent field and row/cell from its saved form schema. Preserve row IDs, unrelated cells, signature metadata and other media IDs. Within the same transaction, reread the current form, verify the expected old reference, store the replacement and blob, mark the edit for delivery, and retire the old key. If the reference cannot be reconciled, keep the bytes available for operator recovery. Re-read the answer before final delivery.
+
+**Acceptance.** Force one collision for an image in a repeating row containing two media IDs and another row with unrelated values. Restart between remint and upload. Verify the new ID is in the correct cell, the other ID and row survive, and final submission retrieves the original bytes. Repeat for audio/video, a simple field, legacy shape and a concurrent edit.
+
+### R-26
+
+**An offline form reading can be compared with a later observation.** High for alarm correctness. The form-line rate check passes `Long.MAX_VALUE` as its history boundary. A 09:00 sample received at 11:00 can therefore be compared with a 10:00 reading. The log-sheet path already accepts an exclusive time boundary. [Line evaluation](../src/main/java/com/hnp/backendofflinefirst/service/LineAnswerService.java) · [Sample history](../src/main/java/com/hnp/backendofflinefirst/service/ParameterSampleHistory.java)
+
+**Fix.** Resolve one effective observation time in the submission service, using the filing's recorded time, a documented fallback for older records and the server clock tolerance for future timestamps. Pass that time and the current submission ID through answer stamping to the history selector. Select the most recent accepted numeric sample strictly before that instant across forms and sheets, excluding the filing itself. Preserve the effective time on the sample and skip history I/O when no rate limit applies. Preserve the frozen assessment when the existing reading is unchanged.
+
+**Acceptance.** Deliver an 08:00 baseline, a 10:00 sample and then the 09:00 offline reading. Choose values giving different alarm results against the two possible predecessors. Assert the 08:00 comparison, stored cause and observation time. Exercise a replay, an equal-time sample, missing legacy time and a future device clock.
+
+### R-27
+
+**Approval can remove an accepted parameter sample from history.** High. Approve and unapprove call the same sample replacement used when answers are finalized. That method deletes the filing's samples and recollects them from today's asset catalogue. Retiring a parameter between submit and approval can leave a visible historical answer with no corresponding sample for reports or alarms. [Review transitions](../src/main/java/com/hnp/backendofflinefirst/service/FormSubmissionService.java) · [Sample collection](../src/main/java/com/hnp/backendofflinefirst/service/FormParameterReadingService.java)
+
+**Fix.** Build a sample when its answers become final. Keep its recorded parameter identity, value, unit, severity and timestamp on transitions between accepted statuses. Void or reopen should deactivate the relevant accepted samples and schedule re-evaluation for their original asset/parameter pairs. Restoring an unchanged final should reactivate its frozen samples. A revised final can replace the active set using its own accepted answers; include removed pairs in the re-evaluation. Make these writes and the alarm queue change atomic and idempotent. Repair historic gaps only where retained evidence identifies the parameter unambiguously.
+
+**Acceptance.** Submit a reading, retire or rename its catalogue parameter, then approve and unapprove. Assert the same sample identity, metadata and report value. Void and restore it and verify visibility and alarm state. Reopen, change the answer and finalize again. Verify only the intended sample is active after retry.
+
+### R-28
+
+**An in-flight pull can restore the old operator's inbox after a session change.** Medium. Logout clears the shared `inboxSnapshot` key, but a pull finishing later can write that key and update the displayed inbox after the next operator signs in. This conclusion comes from the control flow. [Inbox refresh](../../offline-first-pwa/src/hooks/useInboxSync.ts) · [Snapshot storage](../../offline-first-pwa/src/services/storage/inboxCache.ts) · [Session-checked form history](../../offline-first-pwa/src/services/sync/formHistorySync.ts)
+
+**Fix.** Capture the authenticated account, server identity and a local session generation at pull start. Invalidate the generation and abort requests on logout or server/account change. Key the snapshot by server and user. Verify the generation inside the transaction that commits the snapshot, and again before publishing the result to the active UI. Apply the same guard to session-dependent catalogue writes in that pull. Discard the old unscoped cache key on upgrade while preserving operator-owned outbound work.
+
+**Acceptance.** Delay operator A's pull, sign out, sign in as B and then release A's response. B must see only B's assignments, including after offline restart. Repeat with logout and login as A while the old request is pending, and with a switch between site servers.
+
+### Checks for the existing R-01 through R-21 entries
+
+| Issues | Technical decision and release check |
+|---|---|
+| R-01, R-02, R-04 | Apply the receipt and transaction rules in R-22 and R-24. Test a lost first reply, same-user conflicting payloads and an eight-day offline final under both legacy and current retention policies. |
+| R-03 | Persist unfinished input in an owner-scoped recovery draft independently of formal submission. Include the ad-hoc form routes in the dirty-editor guard. Exercise activation of a waiting service worker and session lock during editing, then reopen with the network disconnected. |
+| R-05 | Classify transient transaction failures after rollback. Retry with the same action key in a fresh transaction. Older clients need an HTTP response they already retry until they support the per-item retry outcome. Verify that other committed batch items replay safely. |
+| R-06, R-07 | Patch the current entry by identity inside Dexie. Apply an acknowledgement only to the sent action/version and clear only the markers it covered. Delay NFC enrichment, progress and final responses while another entry is edited or the completion is reverted. |
+| R-08, R-09 | Include late archived completions in outbound selection. Count live and archived work, forms, attachments and NFC reports, without double-counting mirrored actions. Report count, age of report and unknown state separately. Before a wipe, verify the panel shows a queued photo even when no live round is pending. |
+| R-10, R-11 | Split a repeatedly timed-out multi-item chunk, bound retries and surface a stalled single item. Quarantine reclaimed files at the server with a bounded grace period, retaining current/revision/void references. Test slow delivery and the arrival of a valid reference after the bytes. |
+| R-12, R-13 | Test readiness with both the shipped datasource fallback and a changed secret. Use the site's longest offline shift to configure a session ceiling; lock without destroying queued work. Test offline expiry, reauthentication and delivery as the original owner. |
+| R-14, R-15 | For enabled webhooks restrict destinations and enforce network egress policy; preserve TLS hostname verification if binding to a vetted address. Single-instance deployment is already documented. Verify leases and job recovery before enabling another writer. |
+| R-16 | Coalesce inbox pulls, page each field directory to completion and atomically publish a complete revision for that user and scope. On interruption retain the previous complete revision or show partial availability. Test equipment 3,001 offline and count HTTP requests across a connectivity flap. |
+| R-17 | On PostgreSQL 16 with 47 assets and 1,150 synthetic accepted rounds, the repository query sorted **54,050 rows**, used **4,824 kB** of temporary sort space and took **68 ms** in one run. This measures the query alone. Compare plans on sparse and mature history. Preserve the latest eligible 30 rounds per asset and the exclusion of the current sheet. A latest-ever cache alone changes the answer. |
+| R-18 | Check the rate limit before querying form history, batch lookups that share a time boundary and retain the history fallback for backdated readings. Test R-26 alongside query counts for an unchanged answer, an unconfigured limit and a late submission. |
+| R-19, R-20 | Batch label lookups for the detail view. Use a lightweight list projection and deterministic ordering by update time and ID. Check plans separately for unrestricted and unit-scoped users before indexing. Compare query counts, deep pages and scope boundaries. Site latency was not measured. |
+| R-21 | Update backlog counts on indexed queue changes, bulk-read only referenced NFC assets, and stream large Excel exports with bounded database pages and workbook memory. Measure idle IndexedDB reads and peak heap during a maximum-size export. |
