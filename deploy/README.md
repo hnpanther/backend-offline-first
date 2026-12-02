@@ -357,9 +357,11 @@ Error: in 18+, these Docker images are configured to store database data in a
          /var/lib/postgresql/data (unused mount/volume)
 ```
 
-**The image is the official `postgres:18.7-trixie`** unless `DB_IMAGE` in the `.env` beside the
-compose file names another. Keep it that way unless an audit demands otherwise — § "The derived
-PostgreSQL image" below is that alternative, what it changes, and what it costs.
+**The image is the official `postgres:18.7-trixie` pinned by digest**
+(`sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328`, the registry index
+confirmed on 2026-12-02, server package `18.7-1.pgdg13+5`) unless `DB_IMAGE` in the `.env`
+beside the compose file names another. Keep it that way unless an audit demands otherwise —
+§ "The derived PostgreSQL image" below is that alternative, what it changes, and what it costs.
 
 Every server setting is a `-c` flag in the compose file with a comment saying why, tuned for a
 dedicated database host of **4 vCPU and 16 GB**: `shared_buffers=4GB`, `effective_cache_size=9GB`,
@@ -429,8 +431,8 @@ For either database image follow the [backup and restore guide](../docs/backup.m
 
 ## The derived PostgreSQL image — optional, and only for an audit
 
-**Use the official image.** `deploy/postgres/docker-compose.yml` runs `postgres:18.7-trixie`
-exactly as published unless told otherwise, and that is the recommendation: it is the image
+**Use the official image.** `deploy/postgres/docker-compose.yml` runs one pinned digest of
+`postgres:18.7-trixie` unless told otherwise, and that is the recommendation: it is the image
 PostgreSQL's packagers and the Docker Official Images team test, patch and rebuild, and the one
 every PostgreSQL runbook — this one included — assumes. Build the derived image in
 `deploy/postgres/image/` only when something you cannot otherwise satisfy demands it. In practice
@@ -610,9 +612,9 @@ mvn -o clean package
 docker build -f deploy/Dockerfile -t logsheet-backend:1.0.3 --build-arg APP_VERSION=1.0.3 .
 docker save logsheet-backend:1.0.3 | gzip > logsheet-backend-1.0.3.tar.gz
 
-# the database image: the OFFICIAL one, saved exactly as published …
-docker pull postgres:18.7-trixie
-docker save postgres:18.7-trixie | gzip > postgres-18.7-trixie.tar.gz
+# the database image: the OFFICIAL one, at the digest named in docker-compose.yml …
+docker pull postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+docker save postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 | gzip > postgres-18.7-trixie.tar.gz
 # … or, only if an audit requires it, the derived one (§ "The derived PostgreSQL image")
 docker build -t logsheet-postgres:18.7-trixie deploy/postgres/image
 docker save logsheet-postgres:18.7-trixie | gzip > logsheet-postgres-18.7-trixie.tar.gz
@@ -836,9 +838,10 @@ sudo docker compose logs -f app
 Keep the previous image locally. If the database remains compatible, select its tag in `.env` and recreate the application container. If the old release requires its earlier schema, use [paired recovery](../docs/backup.md#restore) before allowing writes.
 
 **The database image** follows the same rule, on its own host. A minor version (18.7 → 18.8) is a
-new tag — `DB_IMAGE` in `.env`, or the default in the compose file — `docker load`, then
-`docker compose up -d`; the volume is opened as it is. For the derived image, rebuild it with
-`--build-arg PG_TAG=18.8-trixie` first. Read the release notes' migration section either way: a
+new tag and a new digest — replace the default in the compose file and `ARG PG_TAG` in
+`deploy/postgres/image/Dockerfile` together — then `docker load` and `docker compose up -d`; the
+volume is opened as it is. For the derived image, rebuild it with `--build-arg PG_TAG=18.8-trixie`
+first. Read the release notes' migration section either way: a
 minor release occasionally asks for one step after the upgrade, such as a `REINDEX`. A **major**
 version is not a tag change — § "Major version upgrade".
 

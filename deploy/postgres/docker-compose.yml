@@ -42,12 +42,15 @@ services:
     #
     #   DB_IMAGE=logsheet-postgres:18.7-trixie
     #
-    # Pinned to the exact minor and Debian release, never `postgres:latest` or `postgres:18`: the
-    # tag is the answer to "which version is in production". A minor upgrade (18.7 -> 18.8) is
-    # this tag and a restart. A MAJOR one (18 -> 19) is not — the 19 image looks for its cluster
-    # in /var/lib/postgresql/19/docker, finds it empty and initialises a NEW, EMPTY database
-    # beside the real one (deploy/README.md § "Major version upgrade").
-    image: ${DB_IMAGE:-postgres:18.7-trixie}
+    # Pinned to the exact minor, Debian release and image digest, never `postgres:latest` or
+    # `postgres:18`. The digest is the registry index of postgres:18.7-trixie confirmed on
+    # 2026-12-02 (server package 18.7-1.pgdg13+5). Docker resolves the digest and ignores the
+    # tag, so a later rebuild of the same tag does not move production. Keep it identical to
+    # ARG PG_TAG in image/Dockerfile. A minor upgrade (18.7 -> 18.8) replaces this whole
+    # reference, then a restart. A MAJOR one (18 -> 19) is not — the 19 image looks for its
+    # cluster in /var/lib/postgresql/19/docker, finds it empty and initialises a NEW, EMPTY
+    # database beside the real one (deploy/README.md § "Major version upgrade").
+    image: ${DB_IMAGE:-postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328}
     container_name: logsheet-db
     restart: unless-stopped
 

@@ -2,10 +2,11 @@
 #
 # OPTIONAL — a thin layer over the official PostgreSQL image, for when an audit requires it.
 #
-# PREFER THE OFFICIAL IMAGE. deploy/postgres/docker-compose.yml runs postgres:<tag> exactly as
-# published, which is the image PostgreSQL's packagers and the Docker Official Images team test,
-# patch and rebuild — and the one every PostgreSQL runbook assumes. Build this only when something
-# you cannot otherwise satisfy demands it; in practice, a security review that the official image
+# PREFER THE OFFICIAL IMAGE. deploy/postgres/docker-compose.yml runs one pinned digest of
+# postgres:18.7-trixie, which is the image PostgreSQL's packagers and the Docker Official Images
+# team test, patch and rebuild — and the one every PostgreSQL runbook assumes. Build this only
+# when something you cannot otherwise satisfy demands it; in practice, a security review that the
+# official image
 # cannot pass as it stands:
 #
 #   CIS Docker Benchmark 4.1   the official image declares no USER (it starts as root and drops
@@ -34,8 +35,13 @@
 # A MINOR upgrade (18.7 -> 18.8) is a rebuild, `--build-arg PG_TAG=18.8-trixie` and a new tag; the
 # data volume is opened as it is. A MAJOR upgrade (18 -> 19) is not a rebuild — see
 # logsheet-entrypoint.sh and deploy/README.md § "Major version upgrade".
+#
+# The digest is the registry index of postgres:18.7-trixie confirmed on 2026-12-02. Docker
+# resolves it and ignores the tag. Keep it identical to the default image in
+# deploy/postgres/docker-compose.yml. A base that arrived by `docker load` on a Docker that
+# dropped the registry digest must pass the tag alone: --build-arg PG_TAG=18.7-trixie
 
-ARG PG_TAG=18.7-trixie
+ARG PG_TAG=18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 FROM postgres:${PG_TAG}
 
 ARG PG_TAG
