@@ -223,22 +223,6 @@ public class LogSheetService {
     }
 
     private LogSheetSubmitResult submitOne(LogSheetDto dto) {
-        // Issue B-03. A replayed key is answered with what it was recorded as, never simply
-        // "seen before". A key recorded on a COMPLETE is a delivery: DUPLICATE, as always. A key
-        // recorded on a SUPERSEDE was a refusal the server KEPT — answering that one DUPLICATE
-        // told the tablet "delivered" about a round the server had refused, and the device then
-        // cleared its markers on the strength of it. So a void's replay is judged again from the
-        // sheet's current state, and voidSubmission recognises the key and writes nothing twice.
-        // Scoped to the caller: a key somebody else recorded is not this person's replay.
-        Optional<LogSheetActionType> replay =
-                actionLogger.replayedAs(dto.getClientActionId(), SecurityUtils.currentUserId());
-        if (replay.isPresent() && replay.get() != LogSheetActionType.SUPERSEDE) {
-            return new LogSheetSubmitResult(dto.getLocalId(), dto.getServerId(), null, "DUPLICATE");
-        }
-        // The key stays on the SUPERSEDE row it was first recorded on; a completion reached on a
-        // re-judged replay must not try to record it again (client_action_id is unique).
-        boolean replayOfKeptVoid = replay.isPresent();
-
         Long serverId = dto.getServerId() != null ? dto.getServerId() : dto.getId();
         if (serverId == null) {
             return new LogSheetSubmitResult(dto.getLocalId(), null,
@@ -250,6 +234,17 @@ public class LogSheetService {
         }
 
         Long currentUserId = SecurityUtils.currentUserId();
+        String fingerprint = VoidPayloadFingerprint.of(entriesToPayload(dto.getEntries()), dto.getSheetFormData());
+        var receipt = actionLogger.receipt(dto.getClientActionId()).orElse(null);
+        if (receipt != null && (!Objects.equals(receipt.getActorUserId(), currentUserId)
+                || !Objects.equals(receipt.getLogSheetId(), serverId))) {
+            return new LogSheetSubmitResult(dto.getLocalId(), serverId, "Delivery key already used.", "ERROR");
+        }
+        boolean samePayload = receipt != null && fingerprint != null && fingerprint.equals(receipt.getPayloadHash());
+        if (samePayload && receipt.getAction() == LogSheetActionType.COMPLETE && !dto.isEvidenceOnly()) {
+            return new LogSheetSubmitResult(dto.getLocalId(), serverId, null, "DUPLICATE");
+        }
+        boolean replayOfKeptVoid = receipt != null;
         long now = System.currentTimeMillis();
         // Issue B-17: the deadline is judged on the tablet's clock, so a clock running fast could
         // make on-time work late and a stored completion time lie in the future. A time beyond the
@@ -264,6 +259,9 @@ public class LogSheetService {
                     dto.getClientClockOffsetMs());
         }
 
+        if (dto.isEvidenceOnly() || (receipt != null && (!samePayload || receipt.getAction() != LogSheetActionType.SUPERSEDE))) {
+            return voidSubmission(sheet, dto, currentUserId, completedAt, now, "Conflicting offline evidence.");
+        }
         String unknownKey = sheet.getEntrySchema() != null && hasClaimOn(sheet, currentUserId)
                 ? unknownIssuedKey(sheet, dto.getEntries()) : null;
         if (unknownKey != null) return new LogSheetSubmitResult(dto.getLocalId(), serverId, unknownKey, "VALIDATION_ERROR");
@@ -273,11 +271,9 @@ public class LogSheetService {
         // back from a week offline must be told "somebody already completed this" rather than
         // falling through to the deadline branch and being told its clock was wrong.
         if (sheet.getStatus() != null && sheet.getStatus().isCompleted()) {
-            if (currentUserId != null && currentUserId.equals(sheet.getCompletedByUserId())) {
-                return new LogSheetSubmitResult(dto.getLocalId(), serverId, null, "DUPLICATE");
-            }
             return voidSubmission(sheet, dto, currentUserId, completedAt, now,
-                    "This log sheet was already completed by someone else.");
+                    Objects.equals(currentUserId, sheet.getCompletedByUserId()) ? "This log sheet is already completed."
+                            : "This log sheet was already completed by someone else.");
         }
 
         // A submission from someone who is not the current assignee is voided
@@ -333,7 +329,7 @@ public class LogSheetService {
         if (!tryApplyCompletion(sheet, currentUserId, completedAt,
                 notInTheFuture(firstNonNull(dto.getSubmittedAt(), completedAt), now),
                 now, dto.getOperatorName(), dto.getSyncStatus(), ActionSource.MOBILE,
-                replayOfKeptVoid ? null : dto.getClientActionId(),
+                dto.getClientActionId(), fingerprint, replayOfKeptVoid,
                 SecurityUtils.isUnitScopedOnly())) {
             return resolveFailedCompletion(sheet, dto, currentUserId, completedAt, now);
         }
@@ -988,7 +984,7 @@ public class LogSheetService {
         // Claim SUBMITTED first so a losing concurrent complete cannot flush entry formData.
         // Whoever cannot complete an unassigned sheet must still be the assignee at UPDATE time
         // (takeover/reassign race).
-        if (!tryApplyCompletion(sheet, SecurityUtils.currentUserId(), now, now, now, null, null, ActionSource.WEB, null,
+        if (!tryApplyCompletion(sheet, SecurityUtils.currentUserId(), now, now, now, null, null, ActionSource.WEB, null, null, false,
                 !SecurityUtils.hasCapability(Capabilities.LOGSHEET_COMPLETE_WEB_ANY))) {
             throw new IllegalStateException("This log sheet cannot be completed.");
         }
@@ -1073,7 +1069,7 @@ public class LogSheetService {
      */
     private boolean tryApplyCompletion(LogSheet sheet, Long actorUserId, long completedAt, long submittedAt,
                                        long syncedAt, String operatorName, String syncStatus,
-                                       ActionSource source, String clientActionId,
+                                       ActionSource source, String clientActionId, String fingerprint, boolean previouslyKept,
                                        boolean requireCurrentAssignee) {
         Long expectedAssigneeUserId = null;
         if (requireCurrentAssignee) {
@@ -1096,8 +1092,12 @@ public class LogSheetService {
         if (updated == 0) {
             return false;
         }
-        actionLogger.record(sheet.getId(), LogSheetActionType.COMPLETE, source,
-                actorUserId, null, null, completedAt, clientActionId);
+        var completion = actionLogger.record(sheet.getId(), LogSheetActionType.COMPLETE, source,
+                actorUserId, null, null, completedAt, previouslyKept ? null : clientActionId);
+        if (completion != null) {
+            completion.setPayloadHash(fingerprint);
+            if (previouslyKept) completion.setAcceptedReplayKey(clientActionId);
+        }
         actionLogger.record(sheet.getId(), LogSheetActionType.SUBMIT, source,
                 actorUserId, null, null, syncedAt, null);
         businessEventLogger.logSheetCompleted(sheet.getId(), actorUserId,
@@ -1109,11 +1109,16 @@ public class LogSheetService {
                                                          Long currentUserId, long completedAt, long now) {
         LogSheet fresh = logSheetRepository.findById(sheet.getId()).orElse(sheet);
         if (fresh.getStatus() != null && fresh.getStatus().isCompleted()) {
-            if (currentUserId != null && currentUserId.equals(fresh.getCompletedByUserId())) {
-                return new LogSheetSubmitResult(dto.getLocalId(), sheet.getId(), null, "DUPLICATE");
+            String hash = VoidPayloadFingerprint.of(entriesToPayload(dto.getEntries()), dto.getSheetFormData());
+            if (hash != null && actionLogger.receipt(dto.getClientActionId())
+                    .filter(r -> r.getAction() == LogSheetActionType.COMPLETE && hash.equals(r.getPayloadHash())
+                            && Objects.equals(r.getActorUserId(), currentUserId)
+                            && Objects.equals(r.getLogSheetId(), fresh.getId())).isPresent()) {
+                return new LogSheetSubmitResult(dto.getLocalId(), fresh.getId(), null, "DUPLICATE");
             }
             return voidSubmission(fresh, dto, currentUserId, completedAt, now,
-                    "This log sheet was already completed by someone else.");
+                    Objects.equals(currentUserId, fresh.getCompletedByUserId()) ? "This log sheet is already completed."
+                            : "This log sheet was already completed by someone else.");
         }
         // Checked before the assignee-mismatch fallback below: cancellation doesn't change the
         // assignee, so without this a cancelled sheet would otherwise fall through to the
@@ -1209,13 +1214,6 @@ public class LogSheetService {
         if (!hasClaimOn(sheet, userId)) {
             return new LogSheetSubmitResult(dto.getLocalId(), sheet.getId(), SHEET_NOT_FOUND, "ERROR");
         }
-        // Issue B-03: the same submission arriving again (its response was lost on a weak link).
-        // It was kept the first time; recording its key twice would violate client_action_id's
-        // unique constraint and turn a safe retry into an ERROR.
-        if (actionLogger.replayedAs(dto.getClientActionId(), userId)
-                .filter(action -> action == LogSheetActionType.SUPERSEDE).isPresent()) {
-            return keptResult(dto, sheet, reason, outcome);
-        }
         // Issue B-04 §3: a payload naming equipment the round does not have is refused, not kept
         // for a supervisor to read.
         String foreign = foreignAssetMessage(dto.getEntries(), sheet.getId());
@@ -1265,8 +1263,9 @@ public class LogSheetService {
 
         // A key some other action already carries (anybody's) is not recorded again.
         String key = actionLogger.keyTaken(dto.getClientActionId()) ? null : dto.getClientActionId();
-        actionLogger.record(sheet.getId(), LogSheetActionType.SUPERSEDE, ActionSource.MOBILE,
+        var refusal = actionLogger.record(sheet.getId(), LogSheetActionType.SUPERSEDE, ActionSource.MOBILE,
                 userId, null, null, completedAt, key);
+        if (refusal != null) refusal.setPayloadHash(fingerprint);
         return keptResult(dto, sheet, reason, outcome);
     }
 
@@ -1853,6 +1852,8 @@ public class LogSheetService {
             Map<String, Object> m = new HashMap<>();
             m.put("assetId", e.getAssetId());
             m.put("assetName", e.getAssetName());
+            if (e.getEntrySource() != null) m.put("entrySource", e.getEntrySource());
+            if (e.getManualEntry() != null) m.put("manualEntry", e.getManualEntry());
             m.put("formData", e.getFormData());
             m.put("createdAt", e.getCreatedAt());
             m.put("updatedAt", e.getUpdatedAt());

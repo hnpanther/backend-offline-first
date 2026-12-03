@@ -13,6 +13,8 @@ import java.util.List;
 @Data
 @Builder
 public class LogSheetBundleDto {
+    public boolean isEvidenceOnlySupported() { return true; }
+
     private LogSheet sheet;
     private List<LogSheetEntryDto> entries;
     private LogSheetContextDto context;

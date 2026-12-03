@@ -217,9 +217,10 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
         pastDeadline(f);
         long walkedAt = System.currentTimeMillis();
 
-        JsonNode first = submit(f, f.token(), "replay-late", walkedAt, entry(f.asset1(), Map.of("temp", 1)));
+        String entries = entry(f.asset1(), Map.of("temp", 1));
+        JsonNode first = submit(f, f.token(), "replay-late", walkedAt, entries);
         // The response was lost on a weak link; the tablet sends the same item again.
-        JsonNode second = submit(f, f.token(), "replay-late", walkedAt, entry(f.asset1(), Map.of("temp", 1)));
+        JsonNode second = submit(f, f.token(), "replay-late", walkedAt, entries);
 
         assertThat(first.get("outcome").asText()).isEqualTo("EXPIRED");
         assertThat(second.get("outcome").asText()).isEqualTo("EXPIRED");
@@ -238,10 +239,11 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
         sheet.setCompletedByUserId(adminId());
         logSheetRepository.saveAndFlush(sheet);
 
+        String entries = entry(f.asset1(), Map.of("temp", 2));
         JsonNode first = submit(f, f.token(), "replay-sup", System.currentTimeMillis(),
-                entry(f.asset1(), Map.of("temp", 2)));
+                entries);
         JsonNode second = submit(f, f.token(), "replay-sup", System.currentTimeMillis(),
-                entry(f.asset1(), Map.of("temp", 2)));
+                entries);
 
         assertThat(first.get("outcome").asText()).isEqualTo("SUPERSEDED");
         // Before V25 this was DUPLICATE, and the tablet marked a refused round delivered.
@@ -255,9 +257,10 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
         Fixture f = seed();
         long walkedAt = System.currentTimeMillis();
 
-        assertThat(submit(f, f.token(), "replay-ok", walkedAt, entry(f.asset1(), Map.of("temp", 3)))
+        String entries = entry(f.asset1(), Map.of("temp", 3));
+        assertThat(submit(f, f.token(), "replay-ok", walkedAt, entries)
                 .get("outcome").asText()).isEqualTo("SUBMITTED");
-        JsonNode again = submit(f, f.token(), "replay-ok", walkedAt, entry(f.asset1(), Map.of("temp", 3)));
+        JsonNode again = submit(f, f.token(), "replay-ok", walkedAt, entries);
 
         assertThat(again.get("outcome").asText()).isEqualTo("DUPLICATE");
         assertThat(voidRepository.findByLogSheetId(f.sheetId())).isEmpty();
@@ -755,6 +758,27 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private List<LogSheetActionType> actions(Fixture f) {
         return actionRows(f).stream().map(LogSheetActionLog::getAction).toList();
+    }
+
+    @Test
+    void evidenceOnlyCannotFinalizeAnOpenRoundAndRepeatedDeliveryKeepsOneCopy() throws Exception {
+        Fixture f = seed();
+        var originalStatus = logSheetRepository.findById(f.sheetId()).orElseThrow().getStatus();
+        String body = """
+                {"logSheets":[{"serverId":%d,"localId":"offline","clientActionId":"evidence-%d",
+                  "evidenceOnly":true,"entries":[%s]}]}
+                """.formatted(f.sheetId(), f.sheetId(), entry(f.asset1(), Map.of("temp", 77)));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var response = mockMvc.perform(post("/api/log-sheets/batch")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token()).content(body))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            JsonNode result = objectMapper.readTree(response.getContentAsString()).get(0);
+            assertThat(result.get("outcome").asText()).isEqualTo("SUPERSEDED");
+            assertThat(result.get("kept").asBoolean()).isTrue();
+        }
+        assertThat(voidRepository.findByLogSheetId(f.sheetId())).hasSize(1);
+        assertThat(logSheetRepository.findById(f.sheetId()).orElseThrow().getStatus()).isEqualTo(originalStatus);
     }
 
     private JsonNode submit(Fixture f, String token, String key, long completedAt, String entriesJson)

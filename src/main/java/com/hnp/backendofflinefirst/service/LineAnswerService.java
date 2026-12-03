@@ -39,6 +39,11 @@ public class LineAnswerService {
 
     public Map<String, Object> stamp(Map<String, Object> formData, Map<String, Object> previous,
                                      List<FieldDefinition> defs) {
+        return stamp(formData, previous, defs, System.currentTimeMillis(), null);
+    }
+
+    public Map<String, Object> stamp(Map<String, Object> formData, Map<String, Object> previous,
+                                     List<FieldDefinition> defs, long observedAt, Long submissionId) {
         if (formData == null || formData.isEmpty() || defs == null || defs.isEmpty()) {
             return formData;
         }
@@ -51,13 +56,13 @@ public class LineAnswerService {
                 continue;
             }
             out.put(def.getKey(), rows(def, formData.get(def.getKey()),
-                    previous == null ? null : previous.get(def.getKey()), formData, defs));
+                    previous == null ? null : previous.get(def.getKey()), formData, defs, observedAt, submissionId));
         }
         return out;
     }
 
     private List<Map<String, Object>> rows(FieldDefinition group, Object raw, Object previousRaw,
-                                           Map<String, Object> formData, List<FieldDefinition> defs) {
+                                           Map<String, Object> formData, List<FieldDefinition> defs, long observedAt, Long submissionId) {
         List<Map<String, Object>> incoming = LineGroups.parseRows(raw);
         if (incoming == null) {
             throw new IllegalArgumentException("Line group value must be a list of rows: " + group.getKey());
@@ -84,7 +89,7 @@ public class LineAnswerService {
                 throw new IllegalArgumentException("Line row id is repeated: " + rowId);
             }
             Map<String, Object> before = previousRow(prior, row.get(LineGroups.ROW_ID));
-            Map<String, Object> stamped = stampRow(group, row, before, catalogue, seen, siblings);
+            Map<String, Object> stamped = stampRow(group, row, before, catalogue, seen, siblings, observedAt, submissionId);
             if (stamped != null) {
                 stored.add(stamped);
             }
@@ -156,7 +161,7 @@ public class LineAnswerService {
 
     private Map<String, Object> stampRow(FieldDefinition group, Map<String, Object> row,
                                         Map<String, Object> previous, Catalogue catalogue,
-                                        Set<String> seen, Map<String, Object> siblings) {
+                                        Set<String> seen, Map<String, Object> siblings, long observedAt, Long submissionId) {
         Map<String, Object> out = new LinkedHashMap<>();
         String rowId = text(row.get(LineGroups.ROW_ID));
         if (rowId == null) {
@@ -205,7 +210,7 @@ public class LineAnswerService {
         boolean implicit = valueKey != null && LineGroups.columns(group.getValidation()).stream()
                 .noneMatch(Column::followsParameter);
         if (implicit && parameter != null) {
-            if (storeReading(out, valueKey, row.get(valueKey), parameter, previous, siblings, catalogue.assetId())) {
+            if (storeReading(out, valueKey, row.get(valueKey), parameter, previous, siblings, catalogue.assetId(), observedAt, submissionId)) {
                 kept = true;
             }
         }
@@ -215,7 +220,7 @@ public class LineAnswerService {
                 continue;
             }
             if (column.followsParameter() && parameter != null) {
-                if (storeReading(out, column.key(), cell, parameter, previous, siblings, catalogue.assetId())) {
+                if (storeReading(out, column.key(), cell, parameter, previous, siblings, catalogue.assetId(), observedAt, submissionId)) {
                     kept = true;
                 }
                 continue;
@@ -320,7 +325,7 @@ public class LineAnswerService {
      */
     private boolean storeReading(Map<String, Object> out, String key, Object cell,
                                  ClassParameter parameter, Map<String, Object> previous,
-                                 Map<String, Object> siblings, Long assetId) {
+                                 Map<String, Object> siblings, Long assetId, long observedAt, Long submissionId) {
         if (AttachmentKind.forFieldDataType(parameter.dataType()) != null) {
             var ids = AttachmentReferences.idsOf(cell);
             if (ids.isEmpty()) {
@@ -353,8 +358,9 @@ public class LineAnswerService {
                 field.getDataType(), cell, field.getValidation(), siblings);
         boolean jumped = parameterSampleHistory != null
                 && "number".equals(field.getDataType())
+                && FieldValidationSupport.rateMaxDelta(field.getValidation()) != null
                 && FieldValidationSupport.exceedsRate(field.getValidation(), cell,
-                parameterSampleHistory.previousNumber(assetId, parameter.key(), Long.MAX_VALUE, null, null));
+                parameterSampleHistory.previousNumber(assetId, parameter.key(), observedAt, null, submissionId));
         FieldValidationSeverity severity = jumped ? FieldValidationSeverity.DANGER : bandSeverity;
         com.hnp.backendofflinefirst.domain.ReadingBreachCause cause =
                 com.hnp.backendofflinefirst.domain.ReadingBreachCause.of(bandSeverity, jumped);

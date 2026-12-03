@@ -12,6 +12,7 @@ import java.util.Optional;
 
 public interface LogSheetActionLogRepository extends JpaRepository<LogSheetActionLog, Long> {
     List<LogSheetActionLog> findByLogSheetIdOrderByActionAtAsc(Long logSheetId);
+    Optional<LogSheetActionLog> findFirstByAcceptedReplayKey(String key);
     boolean existsByClientActionId(String clientActionId);
     boolean existsByActorUserId(Long actorUserId);
     boolean existsByFromUserId(Long fromUserId);

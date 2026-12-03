@@ -239,6 +239,9 @@ public final class ErrorTranslator {
         if (english.startsWith("Only the author may discard a draft form submission.")) {
             return "فقط نویسنده می‌تواند پیش‌نویس را لغو کند.";
         }
+        if (english.equals("The draft has changed or has review history.")) return "پیش‌نویس تغییر کرده یا سابقهٔ بررسی دارد.";
+        if (english.equals("Delivery key already used.")) return "شناسهٔ ارسال قبلاً استفاده شده است.";
+        if (english.equals("Conflicting offline evidence.")) return "اطلاعات آفلاین با نسخهٔ سرور تفاوت دارد.";
         if (english.startsWith("Only a draft can be discarded.")) {
             return "فقط پیش‌نویس را می‌توان لغو کرد.";
         }

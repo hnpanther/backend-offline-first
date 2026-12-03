@@ -171,6 +171,8 @@ public class LogSheetViewHelper {
     public String voidReasonLabel(String reason) {
         if (reason == null || reason.isBlank()) return "—";
         return switch (reason.trim()) {
+            case "Conflicting offline evidence." -> "اطلاعات آفلاین با نسخهٔ سرور تفاوت دارد.";
+            case "This log sheet is already completed." -> "این لاگ‌شیت قبلاً تکمیل شده است.";
             case "This log sheet was already completed by someone else." ->
                     "این لاگ‌شیت را پیش‌تر شخص دیگری تکمیل کرده بود.";
             case "This log sheet is no longer assigned to you." ->

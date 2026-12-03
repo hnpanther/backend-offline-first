@@ -73,6 +73,13 @@ public class FormSubmissionService {
     @Value("${app.sync.batch-max-items:500}")
     private int batchMaxItems;
 
+    @Value("${app.sync.device-clock-future-tolerance-ms:300000}")
+    private long futureToleranceMs = 300000;
+
+    private long observationTime(Long deviceTime, long now) {
+        return deviceTime == null || deviceTime <= 0 || deviceTime > now + futureToleranceMs ? now : deviceTime;
+    }
+
     @Transactional(readOnly = true)
     public FormSubmission require(Long id) {
         return submissionRepository.findById(id)
@@ -98,11 +105,12 @@ public class FormSubmissionService {
      * still hold the draft under the same author and key. A submitted filing is left alone.
      */
     @Transactional
-    public FormSubmitResult discardDraft(Long userId, Long submissionId, String localId) {
+    public FormSubmitResult discardDraft(Long userId, Long submissionId, String localId, Long expectedUpdatedAt, String draftClientActionId) {
         String key = blankToNull(localId);
         if (submissionId == null && key == null) {
             return FormSubmitResult.fail(null, null, OUTCOME_VALIDATION_ERROR, "submissionId is required.");
         }
+        if (key != null) submissionRepository.lockDeliveryKey(LOCAL_DELIVERY_LOCK, userId + "/" + key);
         FormSubmission submission = submissionId != null
                 ? submissionRepository.findById(submissionId).orElse(null)
                 : submissionRepository.findByReportedByUserIdAndLocalId(userId, key).orElse(null);
@@ -117,6 +125,14 @@ public class FormSubmissionService {
             }
             if (!Objects.equals(submission.getReportedByUserId(), userId)) {
                 throw new AccessDeniedException("Only the author may discard a draft form submission.");
+            }
+            boolean matchesVersion = expectedUpdatedAt != null
+                    ? Objects.equals(expectedUpdatedAt, submission.getUpdatedAt())
+                    : blankToNull(draftClientActionId) != null
+                    && Objects.equals(draftClientActionId, submission.getDraftClientActionId());
+            if (!matchesVersion || actionLogger.wasReopened(submission.getId())) {
+                return FormSubmitResult.fail(submission.getId(), submission.getLocalId(), OUTCOME_CONFLICT,
+                        "The draft has changed or has review history.");
             }
             String storedKey = submission.getLocalId();
             Long id = submission.getId();
@@ -259,7 +275,11 @@ public class FormSubmissionService {
         submission.setUpdatedAt(now);
         FormSubmission saved = submissionRepository.save(submission);
         actionLogger.record(id, action, source, actor, reason);
-        syncFormSamples(saved);
+        if (action == FormSubmissionActionType.UNVOID) {
+            formParameterReadings.restore(saved.getId());
+        } else if (action == FormSubmissionActionType.VOID || action == FormSubmissionActionType.REOPEN) {
+            syncFormSamples(saved);
+        }
         return saved;
     }
 
@@ -308,7 +328,7 @@ public class FormSubmissionService {
             throw new IllegalArgumentException(partial);
         }
         long now = nextUpdate(submission);
-        applyAnswers(submission, incoming, userId, source, now);
+        applyAnswers(submission, incoming, userId, source, now, observationTime(request.getDeviceTimeAt(), now));
         submission.setReporterUnitId(reporterUnitId);
         submission.setSubjectUnitId(subjectUnitId);
         submission.setDraftClientActionId(blankToNull(request.getClientActionId()));
@@ -377,7 +397,9 @@ public class FormSubmissionService {
         if (request.isRequireUploadedMedia()) assertMediaDelivered(submission, incoming);
 
         long now = nextUpdate(submission);
-        applyAnswers(submission, incoming, userId, source, now);
+        long observedAt = observationTime(request.getDeviceTimeAt() != null
+                ? request.getDeviceTimeAt() : submission.getDeviceTimeAt(), now);
+        applyAnswers(submission, incoming, userId, source, now, observedAt);
         // Do not dirty a managed entity until validation and answer stamping have succeeded.
         submission.setReporterUnitId(filingUnitId);
         submission.setSubjectUnitId(filingUnitId);
@@ -386,9 +408,7 @@ public class FormSubmissionService {
         submission.setSubmittedAt(now);
         submission.setUpdatedAt(now);
         submission.setSyncedAt(now);
-        submission.setDeviceTimeAt(request.getDeviceTimeAt() != null
-                ? request.getDeviceTimeAt()
-                : submission.getDeviceTimeAt());
+        submission.setDeviceTimeAt(observedAt);
         FormSubmission saved = submissionRepository.save(submission);
         actionLogger.record(saved.getId(), FormSubmissionActionType.SUBMIT, source, userId, null, clientActionId);
         syncFormSamples(saved);
@@ -400,7 +420,7 @@ public class FormSubmissionService {
      * actually changes (a first fill writes none).
      */
     private void applyAnswers(FormSubmission submission, Map<String, Object> incoming,
-                              Long actorUserId, ActionSource source, long now) {
+                              Long actorUserId, ActionSource source, long now, long observedAt) {
         List<FieldDefinition> defs = formFieldService.resolveForSubmission(submission);
         Map<String, Object> previous = submission.getFormData();
         Map<String, Object> storable = formFieldService.storable(submission, new HashMap<>(incoming));
@@ -410,7 +430,7 @@ public class FormSubmissionService {
                         previous, defs),
                 previous, defs, actorUserId, now);
         stamped = FormDataValidationSupport.answeredOnly(
-                lineAnswerService.stamp(stamped, previous, defs));
+                lineAnswerService.stamp(stamped, previous, defs, observedAt, submission.getId()));
         assertNamedMediaBelongs(submission, stamped);
         if (!Objects.equals(previous, stamped)
                 && FormDataValidationSupport.hasMeaningfulFormData(previous)) {

@@ -298,7 +298,7 @@ class LogSheetApprovalIntegrationTest extends AbstractPostgresIntegrationTest {
         JsonNode result = submitFromDevice(f, 777);
 
         // The operator IS the completer here — seed() completes as the operator.
-        assertThat(result.get("outcome").asText()).isEqualTo("DUPLICATE");
+        assertThat(result.get("outcome").asText()).isEqualTo("SUPERSEDED");
         assertThat(entry(f).getFormData()).containsEntry("temp", "42");
     }
 

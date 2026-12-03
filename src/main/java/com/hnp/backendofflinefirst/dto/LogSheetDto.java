@@ -40,6 +40,7 @@ public class LogSheetDto {
 
     // Offline completion: device-recorded time the operator finished the sheet,
     // and an idempotency key so a replayed sync is not applied twice.
+    private boolean evidenceOnly;
     private Long completedAt;
     private String clientActionId;
 

@@ -285,6 +285,26 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(closed.getCloseReason()).isEqualTo(AlarmCloseReason.RETURNED_TO_NORMAL);
     }
 
+    @Autowired com.hnp.backendofflinefirst.service.FormSubmissionService formReviews;
+
+    @Test
+    void reviewPreservesTheOriginalParameterEvenWithoutACurrentFormLine() {
+        asAdmin();
+        long at = day(2);
+        Long filing = acceptedForm(at);
+        Long actor = f.supervisor().getId();
+        Long sampleId = formParameterReadingRepository.save(sample(filing, at, true)).getId();
+        formReviews.approve(filing, actor, ActionSource.WEB, null);
+        formReviews.unapprove(filing, actor, ActionSource.WEB, null);
+        assertThat(formParameterReadingRepository.findById(sampleId)).isPresent();
+        formReviews.voidSubmitted(filing, actor, ActionSource.WEB, null);
+        assertThat(formParameterReadingRepository.findById(sampleId).orElseThrow().isActive()).isFalse();
+        formReviews.restoreVoided(filing, actor, ActionSource.WEB, null);
+        var restored = formParameterReadingRepository.findById(sampleId).orElseThrow();
+        assertThat(restored.isActive()).isTrue();
+        assertThat(restored.getReadAt()).isEqualTo(at);
+    }
+
     @Test
     void aFormSampleUsesTheAssetException() {
         Long rule = rule(f.tempField(), "DANGER", 3, 1, null);

@@ -22,6 +22,8 @@ class FormDraftDiscardServiceTest {
     private FormSubmissionRepository repository;
     @Mock
     private FormAccessService access;
+    @Mock
+    private FormSubmissionActionLogger history;
     @InjectMocks
     private FormSubmissionService service;
 
@@ -29,13 +31,14 @@ class FormDraftDiscardServiceTest {
     void aLostSaveIsDiscardedByTheTabletsLocalId() {
         FormSubmission draft = new FormSubmission();
         draft.setId(44L);
+        draft.setDraftClientActionId("save");
         draft.setLocalId("local-1");
         draft.setStatus(FormSubmissionStatus.DRAFT);
         draft.setReportedByUserId(7L);
         when(repository.findByReportedByUserIdAndLocalId(7L, "local-1")).thenReturn(Optional.of(draft));
         when(access.requireVisibleForUpdate(7L, 44L)).thenReturn(draft);
 
-        var result = service.discardDraft(7L, null, "local-1");
+        var result = service.discardDraft(7L, null, "local-1", null, "save");
 
         assertThat(result.getOutcome()).isEqualTo(FormSubmissionService.OUTCOME_OK);
         assertThat(result.getSubmissionId()).isEqualTo(44L);
@@ -43,10 +46,25 @@ class FormDraftDiscardServiceTest {
     }
 
     @Test
+    void reopenedAndStaleDraftsRemainAvailable() {
+        FormSubmission draft = new FormSubmission();
+        draft.setId(44L);
+        draft.setUpdatedAt(21L);
+        draft.setReportedByUserId(7L);
+        draft.setStatus(FormSubmissionStatus.DRAFT);
+        when(repository.findById(44L)).thenReturn(Optional.of(draft));
+        when(access.requireVisibleForUpdate(7L, 44L)).thenReturn(draft);
+        assertThat(service.discardDraft(7L, 44L, null, 20L, null).getOutcome()).isEqualTo("CONFLICT");
+        when(history.wasReopened(44L)).thenReturn(true);
+        assertThat(service.discardDraft(7L, 44L, null, 21L, null).getOutcome()).isEqualTo("CONFLICT");
+        org.mockito.Mockito.verify(repository, org.mockito.Mockito.never()).delete(draft);
+    }
+
+    @Test
     void aLocalIdThatWasNeverStoredIsNotFound() {
         when(repository.findByReportedByUserIdAndLocalId(7L, "missing")).thenReturn(Optional.empty());
 
-        var result = service.discardDraft(7L, null, "missing");
+        var result = service.discardDraft(7L, null, "missing", null, null);
 
         assertThat(result.getOutcome()).isEqualTo(FormSubmissionService.OUTCOME_NOT_FOUND);
     }

@@ -24,6 +24,10 @@ public interface FormParameterReadingRepository extends JpaRepository<FormParame
             """)
     int deactivateBySubmissionId(@Param("submissionId") Long submissionId);
 
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE FormParameterReading r SET r.active = true WHERE r.formSubmissionId = :submissionId AND r.active = false AND r.superseded = false")
+    int activateBySubmissionId(@Param("submissionId") Long submissionId);
+
     @Query("""
             SELECT r FROM FormParameterReading r
              WHERE r.assetId = :assetId

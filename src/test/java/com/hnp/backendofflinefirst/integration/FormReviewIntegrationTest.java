@@ -137,6 +137,18 @@ class FormReviewIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    void versionedDiscardOfReopenedFilingRetainsItsEarlierFinalAndRevision() {
+        Long id = submitForUnit(adminUserId, unitA.getId(), "original");
+        FormSubmission reopened = formSubmissionService.reopen(id, supervisorA.getId(), ActionSource.WEB, "correction");
+        var result = formSubmissionService.discardDraft(adminUserId, id, null, reopened.getUpdatedAt(), null);
+        assertThat(result.getOutcome()).isEqualTo("CONFLICT");
+        assertThat(submissionRepository.findById(id).orElseThrow().getFormData()).containsEntry("note", "original");
+        assertThat(revisions.findByFormSubmissionIdOrderByIdAsc(id)).isNotEmpty();
+    }
+
+    @Autowired com.hnp.backendofflinefirst.repository.FormSubmissionRevisionRepository revisions;
+
+    @Test
     void lastAnswerSaverSurvivesReviewAndRemainsDistinctFromReporter() {
         Long id = submitForUnit(adminUserId, unitA.getId(), "original");
         formSubmissionService.reopen(id, supervisorA.getId(), ActionSource.WEB, null);

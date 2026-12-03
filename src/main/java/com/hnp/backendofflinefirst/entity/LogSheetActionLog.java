@@ -46,6 +46,12 @@ public class LogSheetActionLog {
     @Column(name = "client_action_id", unique = true)
     private String clientActionId;
 
+    @Column(name = "payload_hash", length = 64)
+    private String payloadHash;
+
+    @Column(name = "accepted_replay_key")
+    private String acceptedReplayKey;
+
     /**
      * Optional free-text reason the actor gave for this action ("why", not "what").
      * Always optional — the action succeeds with this left null. Currently supplied by

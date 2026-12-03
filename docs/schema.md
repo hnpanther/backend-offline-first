@@ -67,8 +67,9 @@ each index exists.
 | V41 | `V41__reading_breach_cause_and_asset_rate.sql` | Why a reading breached: `log_sheet_entries.breach_causes` and the same column on `log_sheet_entry_revisions`; `form_parameter_readings.breach_cause`; `alarms.last_breach_cause`; `alarm_events.breach_cause`. Codes are `BAND_WARNING`, `BAND_DANGER`, `RATE`, `BAND_WARNING_AND_RATE`, `BAND_DANGER_AND_RATE`. The asset rate limit is not a new column: it is `validation.rateOfChange` on the asset's own override. |
 | V42 | `V42__alarm_rule_asset_exceptions.sql` | One asset of a ruled parameter may use a different consecutive count, and optionally a different clear-after. `alarm_rule_asset_exceptions` hangs on the rule that governs the parameter. `uq_alarm_rule_asset_exceptions_asset_field` is one row per asset and parameter. |
 | V43 | `V43__asset_class_excel_import.sql` | **Excel import of asset classes by name.** Two `master-data` permissions, `POST:/asset-classes/import` and `GET:/asset-classes/import-template`, granted *derived from* `POST:/asset-classes`. No table change — a row creates a top-level class from the single `name` column. |
+| V44 | `V44__log_sheet_delivery_fingerprint.sql` | Adds round delivery fingerprints, promoted replay keys and the superseded marker for retired form parameter samples. |
 
-**The next new change is `V44__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V45__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -2010,6 +2011,8 @@ CREATE TABLE log_sheet_action_log (
     action_at        BIGINT NOT NULL,
     recorded_at      BIGINT NOT NULL,
     client_action_id VARCHAR(255),
+    payload_hash VARCHAR(64),
+    accepted_replay_key VARCHAR(255),
     comment          VARCHAR(1000),
     CONSTRAINT uk_lsal_client_action_id UNIQUE (client_action_id)
 );
@@ -2910,7 +2913,7 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `form_definitions` | `id`, `code`, `title`, `description`, `active`, `created_at`, `updated_at`, `created_by_user_id` |
 | `form_fields` | `id`, `form_definition_id`, `field_key`, `label`, `data_type`, `unit`, `required`, `validation`, `sort_order`, `version`, `deleted`, `created_at`, `updated_at` |
 | `form_history_counters` | `reporter_id`, `position` |
-| `form_parameter_readings` | `id`, `form_submission_id`, `asset_id`, `asset_name`, `field_definition_id`, `field_key`, `field_label`, `field_unit`, `data_type`, `value_text`, `numeric_value`, `severity`, `breach_cause`, `read_at`, `operational_unit_id`, `active` |
+| `form_parameter_readings` | `id`, `form_submission_id`, `asset_id`, `asset_name`, `field_definition_id`, `field_key`, `field_label`, `field_unit`, `data_type`, `value_text`, `numeric_value`, `severity`, `breach_cause`, `read_at`, `operational_unit_id`, `active`, `superseded` |
 | `form_schema_versions` | `id`, `form_definition_id`, `fields`, `created_at` |
 | `form_submission_action_log` | `id`, `form_submission_id`, `action`, `source`, `actor_user_id`, `action_at`, `recorded_at`, `comment`, `client_action_id` |
 | `form_submission_revisions` | `id`, `form_submission_id`, `form_data`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `submission_status`, `attachment_snapshot` |
@@ -2919,7 +2922,7 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `import_jobs` | `id`, `job_uuid`, `entity_type`, `status`, `file_name`, `file_path`, `file_size`, `total_rows`, `processed_rows`, `success_count`, `error_count`, `submitted_by_user_id`, `error_message`, `created_at`, `started_at`, `completed_at`, `heartbeat_at` |
 | `location_units` | `location_id`, `unit_id` |
 | `locations` | `id`, `code`, `name`, `name_fa`, `parent_id`, `status`, `created_at`, `updated_at` |
-| `log_sheet_action_log` | `id`, `log_sheet_id`, `action`, `actor_user_id`, `from_user_id`, `to_user_id`, `source`, `action_at`, `recorded_at`, `client_action_id`, `comment` |
+| `log_sheet_action_log` | `id`, `log_sheet_id`, `action`, `actor_user_id`, `from_user_id`, `to_user_id`, `source`, `action_at`, `recorded_at`, `client_action_id`, `payload_hash`, `accepted_replay_key`, `comment` |
 | `log_sheet_categories` | `id`, `code`, `name`, `active`, `created_at`, `updated_at` |
 | `log_sheet_entries` | `id`, `log_sheet_id`, `asset_id`, `asset_name`, `nfc_tag_id`, `nfc_serial`, `sub_function_code`, `sub_function_tag`, `class_id`, `form_data`, `max_severity`, `breached_fields`, `breach_causes`, `entry_source`, `filled_by_user_id`, `created_at`, `updated_at` |
 | `log_sheet_entry_revisions` | `id`, `log_sheet_entry_id`, `log_sheet_id`, `asset_id`, `form_data`, `max_severity`, `breached_fields`, `breach_causes`, `entry_source`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `sheet_status`, `attachment_snapshot` |
@@ -2978,3 +2981,9 @@ CREATE UNIQUE INDEX ux_form_submit_receipt ON public.form_submission_action_log 
 ```
 
 To inspect a deployment, compare its successful Flyway version with this inventory, then run `\d+ public.log_sheets` (substitute the table name) in psql for exact types, defaults, constraints, triggers and indexes.
+
+### V44 delivery receipts and form sample retention
+
+Mobile completion and supersession actions store the canonical SHA-256 digest of the submitted entries and round answers. Historical and panel actions can have a null digest. A completion promoted from a kept refusal stores its original key in `accepted_replay_key` under a partial unique index. The earlier refusal stays in the audit trail.
+
+`form_parameter_readings.superseded` defaults to false. An inactive pair removed by a revised final remains available to the alarm worker. Restoring a void reactivates only samples from the current revision.

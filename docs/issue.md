@@ -1147,13 +1147,13 @@ See the [verification record](#december-2-verification-and-repair-priorities) fo
 
 | Id | Severity | Kind | Title | Related | Status |
 |---|---|---|---|---|---|
-| [R-01](#r-01) | High | Data loss | Purging a delivered round strands its unsent attachments forever | — | Open |
-| [R-02](#r-02) | High | Data loss | A round completed in the panel absorbs the same assignee's undelivered offline readings | AGENTS.md #200 | Open |
+| [R-01](#r-01) | High | Data loss | Purging a delivered round strands its unsent attachments forever | — | Implemented on the working branches; see verification notes below |
+| [R-02](#r-02) | High | Data loss | A round completed in the panel absorbs the same assignee's undelivered offline readings | AGENTS.md #200 | Implemented on the working branches; see verification notes below |
 | [R-03](#r-03) | High | Data loss | A deploy reloads every tablet mid-form; the session lock does not protect form routes | PWA roadmap §8 | Open |
-| [R-04](#r-04) | High | Data loss | A form final answered 5xx or 401 is marked `DENIED` and may be purged | F-11 | Open |
+| [R-04](#r-04) | High | Data loss | A form final answered 5xx or 401 is marked `DENIED` and may be purged | F-11 | Implemented on the working branches; see verification notes below |
 | [R-05](#r-05) | High–Medium | Sync | A transient database failure turns a completed round into a permanent `ERROR` | — | Open |
-| [R-06](#r-06) | Medium | Data loss | The fill page writes the whole `entries` array from stale data | — | Open |
-| [R-07](#r-07) | Medium | Data loss | A submit result is applied from the snapshot taken when the pass began | — | Open |
+| [R-06](#r-06) | Medium | Data loss | The fill page writes the whole `entries` array from stale data | — | Implemented on the working branches; see verification notes below |
+| [R-07](#r-07) | Medium | Data loss | A submit result is applied from the snapshot taken when the pass began | — | Implemented on the working branches; see verification notes below |
 | [R-08](#r-08) | Medium | Sync | An archived completion finished after its deadline is never sent | P-02 | Open |
 | [R-09](#r-09) | Medium | Data loss | The undelivered count shown before a wipe omits most of what the wipe destroys | — | Open |
 | [R-10](#r-10) | Low | Sync | A large submit chunk can time out on every pass, silently | — | Open |
@@ -1168,12 +1168,12 @@ See the [verification record](#december-2-verification-and-repair-priorities) fo
 | [R-19](#r-19) | Medium | Performance | Log-sheet detail page resolves labels one query per row | — | Open |
 | [R-20](#r-20) | Medium | Performance | The form-submission list sorts the whole table for a plant-wide viewer | roadmap §54 | Open |
 | [R-21](#r-21) | Low | Performance | Idle sync tick, NFC enrichment and Excel export | P-08 | Open |
-| [R-22](#r-22) | High | Data loss | Distinct round completions from the same actor receive a delivery receipt | R-02, B-03 | Confirmed by PostgreSQL tests; open |
-| [R-23](#r-23) | High | Integrity | Cancelling a reopened form deletes earlier final evidence | F-07, F-08 | Confirmed in service and schema; open |
-| [R-24](#r-24) | High | Data loss | Retention deletes a newly reopened filing from a stale snapshot | R-01, R-04 | Reproduced for forms; open |
+| [R-22](#r-22) | High | Data loss | Distinct round completions from the same actor receive a delivery receipt | R-02, B-03 | Implemented on the working branches; see verification notes below |
+| [R-23](#r-23) | High | Integrity | Cancelling a reopened form deletes earlier final evidence | F-07, F-08 | Implemented on the working branches; see verification notes below |
+| [R-24](#r-24) | High | Data loss | Retention deletes a newly reopened filing from a stale snapshot | R-01, R-04 | Implemented on the working branches; see verification notes below |
 | [R-25](#r-25) | High impact on collision | Integrity | Replacing a form-line attachment ID leaves the answer pointing at the old ID | F-05, P-06 | Reproduced; open |
-| [R-26](#r-26) | High | Alarm correctness | A late form reading is judged against a later sample | R-18 | Confirmed in code; open |
-| [R-27](#r-27) | High | Historical integrity | Approval rebuilds samples from the current asset catalogue | R-18 | Confirmed in code; open |
+| [R-26](#r-26) | High | Alarm correctness | A late form reading is judged against a later sample | R-18 | Implemented on the working branches; see verification notes below |
+| [R-27](#r-27) | High | Historical integrity | Approval rebuilds samples from the current asset catalogue | R-18 | Implemented on the working branches; see verification notes below |
 | [R-28](#r-28) | Medium | Privacy | An in-flight inbox pull can repopulate another session's cache | R-16 | Confirmed in code; device check pending; open |
 
 ## Data loss and sync
@@ -1812,3 +1812,24 @@ Four additional checks exercised the shipping PWA functions with synthetic rows 
 | R-18 | Check the rate limit before querying form history, batch lookups that share a time boundary and retain the history fallback for backdated readings. Test R-26 alongside query counts for an unchanged answer, an unconfigured limit and a late submission. |
 | R-19, R-20 | Batch label lookups for the detail view. Use a lightweight list projection and deterministic ordering by update time and ID. Check plans separately for unrestricted and unit-scoped users before indexing. Compare query counts, deep pages and scope boundaries. Site latency was not measured. |
 | R-21 | Update backlog counts on indexed queue changes, bulk-read only referenced NFC assets, and stream large Excel exports with bounded database pages and workbook memory. Measure idle IndexedDB reads and peak heap during a maximum-size export. |
+
+
+### Priority-one implementation and verification
+
+| Rank | Issue | Behavior on the working branches |
+| --- | --- | --- |
+| 1 | R-22 | V44 binds the accepted receipt to the round, actor, action and fingerprint. Distinct authorized readings go to bounded conflict storage. |
+| 2 | R-23 | Author discard locks the draft, checks its version or last draft action, and preserves reopened filings. A client conflict retains the device copy for review. |
+| 3 | R-24 | IndexedDB retention checks the current row, current policy and linked files inside the deletion transaction. |
+| 4 | R-01 | Unacknowledged files pin their parent. A legacy orphan with an explicit capturing user and server round ID can upload under that user. |
+| 5 | R-04 | Temporary final delivery failures retain the action key. A failed form has no delivery receipt and survives every retention policy. |
+| 6 | R-02 | A dirty draft for the completing operator remains on the tablet. A capable server receives it through an evidence-only submission with a stable action key. |
+| 7 | R-26 | Rate lookup uses effective observation time, excludes the filing and skips unconfigured limits. |
+| 8 | R-27 | Approval preserves samples. Void and restore toggle current sample visibility. Revised finals keep removed pairs available to the alarm evaluator. |
+| 9 | R-06 | Entry saves and NFC enrichment patch current IndexedDB values. Progress replies clear only matching edit markers. |
+| 10 | R-07 | Delayed submit outcomes check the live or archived action before updating it. |
+
+The tests use disposable PostgreSQL and IndexedDB fixtures. Historical data already removed by a previous release cannot be reconstructed by this migration. On an older server the updated tablet retains a dirty round until evidence-only delivery becomes available.
+
+Verification on the working branches included 3,115 passing Maven tests with PostgreSQL Testcontainers and 1,689 passing Vitest cases across 126 files. The fourteen capture-dependent cases used responses from the Spring bundle endpoint before reassignment, while held by another operator, after return and after a progress edit. The restore fixture issued both the reading and photo keys to the asset. A production PWA build also passed a headless Chrome check with a local test endpoint. With the endpoint unavailable, the service worker reopened a persisted round. After reconnection the receiver observed the original action ID and reading, and IndexedDB recorded delivery. The browser contacted only loopback addresses.
+After adding explicit coverage for evidence-only retries on an open round and versioned discard after reopening a filing, both affected PostgreSQL integration suites passed all 37 cases.

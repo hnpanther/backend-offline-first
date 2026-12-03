@@ -282,13 +282,13 @@ class LineAnswerServiceTest {
         when(assetFieldQueryService.parametersOf(equipment)).thenReturn(List.of(new ClassParameter(
                 "pressure", "فشار", "number", "bar",
                 Map.of("rateOfChange", Map.of("maxDelta", 5)))));
-        when(parameterSampleHistory.previousNumber(eq(7L), eq("pressure"), anyLong(), any(), any()))
+        when(parameterSampleHistory.previousNumber(7L, "pressure", 1234L, null, 88L))
                 .thenReturn(10.0);
 
         Map<String, Object> stamped = service.stamp(Map.of(
                 "pump", Map.of("assetId", 7),
                 "faults", List.of(Map.of("rowId", "r1", "parameterKey", "pressure", "parameterValue", 20))),
-                null, List.of(pump, group));
+                null, List.of(pump, group), 1234L, 88L);
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> rows = (List<Map<String, Object>>) stamped.get("faults");

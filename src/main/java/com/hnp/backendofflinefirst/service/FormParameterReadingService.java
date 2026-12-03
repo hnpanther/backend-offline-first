@@ -54,9 +54,26 @@ public class FormParameterReadingService {
         alarmQueue.requestForm(submission.getId(), counts ? "COMPLETED" : "VOIDED");
     }
 
+    @Transactional
+    public void restore(Long submissionId) {
+        readings.activateBySubmissionId(submissionId);
+        alarmQueue.requestForm(submissionId, "COMPLETED");
+    }
+
     private void replace(FormSubmission submission) {
-        readings.deleteByFormSubmissionId(submission.getId());
         List<FormParameterReading> rows = collect(submission);
+        record Pair(Long asset, Long field) {}
+        var replaced = new java.util.HashSet<Pair>();
+        for (var row : rows) replaced.add(new Pair(row.getAssetId(), row.getFieldDefinitionId()));
+        for (var previous : readings.findByFormSubmissionId(submission.getId())) {
+            if (replaced.contains(new Pair(previous.getAssetId(), previous.getFieldDefinitionId()))) {
+                readings.delete(previous);
+            } else {
+                // Keep the retired pair addressable by the deferred alarm evaluation.
+                previous.setActive(false);
+                previous.setSuperseded(true);
+            }
+        }
         if (!rows.isEmpty()) {
             readings.saveAll(rows);
         }

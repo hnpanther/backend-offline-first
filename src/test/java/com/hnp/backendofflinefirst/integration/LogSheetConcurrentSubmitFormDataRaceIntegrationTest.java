@@ -60,6 +60,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class LogSheetConcurrentSubmitFormDataRaceIntegrationTest extends AbstractPostgresIntegrationTest {
 
+    @Autowired com.hnp.backendofflinefirst.repository.LogSheetVoidSubmissionRepository conflicts;
     @Autowired LogSheetService logSheetService;
     @Autowired LogSheetRepository logSheetRepository;
     @Autowired LogSheetEntryRepository logSheetEntryRepository;
@@ -122,7 +123,7 @@ class LogSheetConcurrentSubmitFormDataRaceIntegrationTest extends AbstractPostgr
         }
 
         assertThat(List.of(outcomeA.get(), outcomeB.get()))
-                .containsExactlyInAnyOrder("SUBMITTED", "DUPLICATE");
+                .containsExactlyInAnyOrder("SUBMITTED", "SUPERSEDED");
 
         LogSheet sheet = logSheetRepository.findById(fixture.sheetId()).orElseThrow();
         assertThat(sheet.getStatus()).isEqualTo(LogSheetStatus.SUBMITTED);
@@ -134,6 +135,8 @@ class LogSheetConcurrentSubmitFormDataRaceIntegrationTest extends AbstractPostgr
 
         assertThat(entry.getFormData()).containsEntry("temp", expectedTemp);
         assertThat(entry.getFormData()).doesNotContainEntry("temp", loserTemp);
+        assertThat(conflicts.findByLogSheetId(fixture.sheetId())).singleElement().satisfies(kept ->
+                assertThat(kept.getPayload().getFirst().get("formData")).isEqualTo(Map.of("temp", loserTemp)));
     }
 
     @Test
@@ -146,8 +149,10 @@ class LogSheetConcurrentSubmitFormDataRaceIntegrationTest extends AbstractPostgr
         try {
             assertThat(submitWithTemp(fixture, completedAt, 10, "winner").getOutcome())
                     .isEqualTo("SUBMITTED");
+            assertThat(submitWithTemp(fixture, completedAt, 10, "winner").getOutcome()).isEqualTo("DUPLICATE");
+            assertThat(submitWithTemp(fixture, completedAt, 20, "winner").getOutcome()).isEqualTo("SUPERSEDED");
             assertThat(submitWithTemp(fixture, completedAt + 1, 20, "loser").getOutcome())
-                    .isEqualTo("DUPLICATE");
+                    .isEqualTo("SUPERSEDED");
         } finally {
             SecurityContextHolder.clearContext();
         }

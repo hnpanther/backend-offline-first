@@ -748,6 +748,10 @@ that work in the normal database upgrade window. Existing APKs retain the legacy
 response while devices are updated. Conflict detection on draft saves uses the version
 sent by the updated panel or PWA. See [forms.md](forms.md) for rolling-upgrade behavior.
 
+## Round delivery and draft cancellation upgrade (V44)
+
+Deploy the backend first and let Flyway apply V44. Then distribute the PWA or APK. An updated tablet keeps dirty round evidence locally while connected to an older server. Older clients that omit the version and draft action receive a conflict on discard. Update the device and review the current server draft before retrying.
+
 ## Related
 
 - [PWA deployment — nginx, certificates, tablets](../../offline-first-pwa/docs/deployment.md)

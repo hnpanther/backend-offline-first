@@ -58,17 +58,10 @@ public class LogSheetActionLogger {
         return repository.save(log);
     }
 
-    /**
-     * The action a replayed idempotency key was first recorded on — only when the same person
-     * recorded it. Issue B-03: "does this key exist" is not the question; a key recorded on a
-     * {@code SUPERSEDE} (the submission was refused and kept) must not be answered
-     * {@code DUPLICATE} (delivered), and a key presented by somebody else is not their replay.
-     */
-    public Optional<LogSheetActionType> replayedAs(String clientActionId, Long actorUserId) {
-        if (clientActionId == null) return Optional.empty();
-        return repository.findFirstByClientActionId(clientActionId)
-                .filter(row -> actorUserId != null && actorUserId.equals(row.getActorUserId()))
-                .map(LogSheetActionLog::getAction);
+    public Optional<LogSheetActionLog> receipt(String clientActionId) {
+        return clientActionId == null ? Optional.empty() : repository.findFirstByClientActionId(clientActionId)
+                .map(row -> row.getAction() == LogSheetActionType.SUPERSEDE
+                        ? repository.findFirstByAcceptedReplayKey(clientActionId).orElse(row) : row);
     }
 
     /** Whether any action row already carries this key, whoever recorded it. */

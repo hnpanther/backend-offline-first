@@ -83,7 +83,7 @@ Concretely:
   `flyway_schema_history`'s answer, not this file's** — check there before treating any of them
   as still editable, and when in doubt treat it as closed. That includes the developer's own local
   database: V17 was written, run locally and then needed changing, which is why V18 exists rather
-  than an edit (AGENTS.md #191). **The next *new* change is `V44__*.sql`.** (V43 adds the name-only Excel import of asset classes. V42 lets one asset of a ruled parameter use a different consecutive count. V41 records why a reading breached and lets an asset set its own rate limit. V40 adds asset criticality, the rate-of-change limit and form-line alarm samples.) Folding several development migrations into one is only for files nothing has
+  than an edit (AGENTS.md #191). **The next *new* change is `V45__*.sql`.** (V44 binds round delivery receipts and preserves retired form sample pairs. V43 adds the name-only Excel import of asset classes. V42 lets one asset of a ruled parameter use a different consecutive count. V41 records why a reading breached and lets an asset set its own rate limit. V40 adds asset criticality, the rate-of-change limit and form-line alarm samples.) Folding several development migrations into one is only for files nothing has
   run yet — an operational database should advance by one version, not three, for changes it
   has never seen — and consolidating an already-applied one means a hand repair of
   `flyway_schema_history`; the procedure, and the `target/classes` step everyone forgets, is

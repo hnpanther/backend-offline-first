@@ -1614,7 +1614,7 @@ SELECT has_database_privilege('offline_app','offline_first_db','CONNECT') AS can
 #### The three situations you will actually be in
 
 The original three runbooks were exercised on PostgreSQL 18.4 with a 2 MB custom-format dump.
-The current branch includes migrations through V43. The following examples use the datasource
+The current branch includes migrations through V44. The following examples use the datasource
 role `offline_first_app`. Substitute the site's actual owner and set a unique site password
 where the examples show `StrongPassword`. Use the separate migration owner and runtime grants
 from Option B if the installation uses split roles.
@@ -1898,7 +1898,7 @@ files together. Keep tablet queues for reconciliation.
 
 | | Create role | Transfer ownership | Empty schema | Restore | Start app |
 |---|---|---|---|---|---|
-| **1. Clean, no backup** | `postgres` | `postgres` | — | — | Flyway builds through V43 |
+| **1. Clean, no backup** | `postgres` | `postgres` | — | — | Flyway builds through V44 |
 | **2. Clean + backup** | `postgres` | `postgres` | — (already empty) | either role | applies what is newer |
 | **3. Existing DB + backup** | (already done) | (verify) | **`offline_first_app`** for in-place replacement | either role | applies what is newer |
 

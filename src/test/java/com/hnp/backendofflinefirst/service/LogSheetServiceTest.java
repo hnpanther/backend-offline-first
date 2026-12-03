@@ -148,8 +148,11 @@ class LogSheetServiceTest {
         third.setClientActionId("replay-3");
 
         // Issue B-03: a replay is answered with what its key was recorded on — a COMPLETE here.
-        when(actionLogger.replayedAs(eq("replay-1"), any())).thenReturn(Optional.of(LogSheetActionType.COMPLETE));
-        when(actionLogger.replayedAs(eq("replay-3"), any())).thenReturn(Optional.of(LogSheetActionType.COMPLETE));
+        authenticateOperator(100L);
+        first.setServerId(1L);
+        third.setServerId(1L);
+        mockCompletionReceipt("replay-1");
+        mockCompletionReceipt("replay-3");
         when(logSheetRepository.findById(77L)).thenThrow(new IllegalStateException("connection reset"));
 
         List<LogSheetSubmitResult> results =
@@ -163,6 +166,16 @@ class LogSheetServiceTest {
         // the operator which round is stuck.
         assertThat(results.get(1).getServerId()).isEqualTo(77L);
         assertThat(results.get(1).getError()).isNotNull();
+    }
+
+    private void mockCompletionReceipt(String key) {
+        var row = new com.hnp.backendofflinefirst.entity.LogSheetActionLog();
+        row.setLogSheetId(1L);
+        row.setActorUserId(100L);
+        row.setAction(LogSheetActionType.COMPLETE);
+        row.setPayloadHash(VoidPayloadFingerprint.of(List.of(), null));
+        when(logSheetRepository.findById(1L)).thenReturn(Optional.of(assignedSheet(100L, 123L)));
+        when(actionLogger.receipt(key)).thenReturn(Optional.of(row));
     }
 
     @AfterEach
@@ -428,8 +441,7 @@ class LogSheetServiceTest {
     @Test
     void replayedOfflineSubmitIsIdempotent() {
         authenticateOperator(100L);
-        when(actionLogger.replayedAs(eq("client-action-1"), eq(100L)))
-                .thenReturn(Optional.of(LogSheetActionType.COMPLETE));
+        mockCompletionReceipt("client-action-1");
 
         LogSheetDto dto = new LogSheetDto();
         dto.setServerId(1L);
@@ -653,7 +665,7 @@ class LogSheetServiceTest {
 
         List<LogSheetSubmitResult> results = logSheetService.submitBatch(List.of(dto));
 
-        assertThat(results.get(0).getOutcome()).isEqualTo("DUPLICATE");
+        assertThat(results.get(0).getOutcome()).isEqualTo("SUPERSEDED");
         verify(logSheetEntryRepository, never()).save(any());
     }
 

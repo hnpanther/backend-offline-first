@@ -135,12 +135,14 @@ public class FormApiController {
         FormSubmitResult result = formSubmissionService.discardDraft(
                 SecurityUtils.currentUserId(),
                 request == null ? null : request.submissionId(),
-                request == null ? null : request.localId());
+                request == null ? null : request.localId(),
+                request == null ? null : request.expectedUpdatedAt(),
+                request == null ? null : request.draftClientActionId());
         return localise(result);
     }
 
     /** {@code localId} drops a draft whose save landed and whose answer never came back. */
-    public record FormDraftDiscardRequest(Long submissionId, String localId) {
+    public record FormDraftDiscardRequest(Long submissionId, String localId, Long expectedUpdatedAt, String draftClientActionId) {
     }
 
     @PostMapping("/forms/submit")
