@@ -7083,8 +7083,8 @@ pictures, like a catalogue, that can later be viewed in the PWA when needed."*
 | Fact | Where |
 |---|---|
 | `asset_entries.description` is a plain `VARCHAR(500)` — one short line, no formatting, no pictures | [schema.md](schema.md) `asset_entries` |
-| **A picture has nowhere to live.** `attachments.log_sheet_id` is `NOT NULL` (ON DELETE CASCADE): every file belongs to a round, and its whole lifecycle — the per-field ceiling, adoption, the orphan sweep, the void rules — is a round's. The same blocker §13 and §38 name | `attachments` |
-| The tablet knows an asset only through a round's bundle; there is no asset browser on the device, and the admin-only `NfcInspectPage` is online-only | PWA |
+| Each evidence attachment belongs to exactly one log sheet or form submission. Neither owner represents an equipment manual. | [schema.md](schema.md), V29 ownership constraint |
+| Round bundles and scoped form directories can identify equipment. A published, versioned asset document needs its own authorized retrieval route. | PWA and mobile API |
 | A pattern for data the tablet fetches beside a round, with a lease and eviction, already exists — reference lists (`requiredLookups`, V23) | §31 |
 
 ## The decisions
@@ -7109,8 +7109,7 @@ pictures, like a catalogue, that can later be viewed in the PWA when needed."*
 - **`asset_catalog`** — one row per asset: `asset_id` (FK, unique), `body` (text, bounded — about
   4,000 characters), `updated_by_user_id`, `updated_at`, `revision` (an SQL increment, as lookup
   lists do).
-- **`asset_catalog_media`** — `id` (UUID), `asset_id` (FK, RESTRICT), `kind` (`IMAGE`; `PDF` only
-  if asked), `caption`, `sort_order`, `storage_key`, `mime_type`, `size_bytes`, `sha256`,
+- **`asset_catalog_media`** — `id` (UUID), `asset_id` (FK, RESTRICT), `kind` (`IMAGE` or `PDF`), `caption`, `sort_order`, `storage_key`, `mime_type`, `size_bytes`, `sha256`,
   `created_by_user_id`, `created_at`. Bytes in the existing storage root under their own prefix,
   through `AttachmentStorageService`'s path guard and MIME detection, with their own size and
   count limits (settings, like `attachmentLimits`).
@@ -7121,19 +7120,11 @@ pictures, like a catalogue, that can later be viewed in the PWA when needed."*
 
 ## On the tablet
 
-- **The text rides in the round's bundle** — one additive field per entry (`catalog: {body,
-  revision, media:[{id, caption, size}]}`), so it is available offline from the moment the round
-  is downloaded, at the cost of a bounded number of bytes per asset. An older tablet ignores the
-  field.
-- **Pictures are fetched on demand** when online (`GET /api/assets/{id}/catalog/media/{mediaId}`,
-  granted only for an asset on an open round assigned to the caller — the lookup-list rule), and
-  cached in a new Dexie store in a **new `version(n)` block** with a size cap and least-recently-
-  used eviction. An optional «دریافت برای استفاده‌ی آفلاین» on a round prefetches its pictures before
-  the operator walks out of coverage.
-- **Not personal data**, so — unlike reference lists — it need not be cleared at sign-out; it is
-  still deleted by wipe on revoke (V28) like everything else.
-- **UI:** an «اطلاعات تجهیز» button on each asset card of the fill page and after a scan, opening
-  the text and a gallery; «این تصویر هنوز دریافت نشده» rather than an empty frame when offline.
+- Add an **Equipment information** action to an assigned round entry and to a successful NFC/QR equipment scan. Resolve the canonical asset ID through the existing scan flow. Preserve the current entry and unsaved answers when the document viewer closes. For standalone scans, offer a dedicated catalogue-read permission and check current equipment visibility. For a round, additionally allow a scoped grant for that exact issued entry while the operator can access the round. Recheck this relation for direct media IDs, Range requests and cached opens. A tag and a plant-wide form-picker result are identifiers only.
+- Include at most a short summary, availability flag and catalogue revision per asset in the bundle. Fetch a paginated metadata manifest on demand and stream the selected file. A manifest entry carries document ID, language, type, title, revision, size, SHA-256, effective date and publication or withdrawal status. Keep large PDF bytes out of the inbox, bundle, JSON, service worker precache and application logs. Reuse backend §58E storage operations for local or S3 bytes behind the same authenticated route.
+- In the panel, upload into staging with configured size/count/type limits. Verify file signatures and content, use a locally operated scanner where available, publish immutable versions and audit publisher, supersession and withdrawal. Keep the previous published version readable during failed replacement. Put document history and its referenced bytes under explicit retention. Extend backup manifests and restore checks to this new owner before enabling uploads. PDF upload belongs to the catalogue service; preserve the existing MIME restrictions for operator evidence.
+- Ship the PDF viewer and worker with the application, with scripting and external actions disabled. Offer **Download for offline use** per document or round, showing size and free capacity. Cache by site, account, asset, document and immutable version in a new versioned Dexie store. Download to a temporary key, verify length/digest and atomically publish. Enforce a per-device byte budget and evict reference files independently from drafts, photos and queued readings. On sign-out or lease expiry remove access and purge the private reference cache. On reconnect apply revocations and discard withdrawn versions. Show the version and last verification time offline. A document designated current-online-only requires a fresh authorized response.
+- Pilot with a pump's nameplate, a multilingual PDF and a maintenance note. Test a valid and unknown scan, replacement at the same position, a guessed media ID in another unit, account switching, partial/corrupt downloads, low disk space, a large PDF on a tablet, offline reopen, withdrawal on reconnect and backup restoration of current and retained versions. Measure bundle size, first-page latency and peak memory with the intended file limits before setting production defaults.
 
 ## In the panel
 
@@ -7145,7 +7136,7 @@ catalogue in a side panel.
 
 | Step | What | Size |
 |---|---|---|
-| 1 | Migration (`V29` or the next free number), entities, permissions; the panel tab with text, pictures and history; docs | about 2–3 days |
+| 1 | Next free Flyway migration, entities, permissions, panel editing for text, pictures and PDF revisions, and documentation | about 2–3 days |
 | 2 | The bundle field and the media endpoint with its grant; `integration-api.md` untouched unless asked | about 1 day |
 | 3 | The PWA viewer, the cache store and its eviction, the offline prefetch | about 2–3 days |
 | 4 | Optional: Excel import of the text by `asset_code`; class-level or position-level entries | about 1–2 days |
@@ -7155,8 +7146,7 @@ PWA's README, `AGENTS.md`, `docs/storage.md` and `docs/sync.md`.
 
 ## Still open
 
-- Is a PDF datasheet needed, or are pictures and text enough? (A PDF on a tablet needs a viewer
-  and is usually large.)
+- PDF datasheets are in scope. Agree maximum sizes, offline budgets and which document classes require live verification with the pilot unit.
 - Who maintains the catalogue — maintenance engineering, the unit, or anyone with master-data
   rights? Does an edit need review?
 - Should a picture taken during a round be promotable into the catalogue by a supervisor? Useful,
@@ -8128,7 +8118,7 @@ These are proposed changes. The field examples start with ad-hoc forms, includin
 
 ## F. Future design task — backup while the application container stays running
 
-Write a separate implementation and operations plan for a consistent PostgreSQL-and-files backup while the application container remains running. The current supported [backup procedure](backup.md) stops the application and leaves PostgreSQL running. The future plan must cover native and Docker installations, local and S3 attachment modes, guide/import roots, uploads and deletes that overlap the database snapshot, object retention/versioning and an independently restorable manifest. Compare a short write barrier with snapshot/version-based capture. Set explicit recovery-point and recovery-time objectives and validate them by restoring onto a clean installation during a concurrent-write drill. Publish replacement commands only after that drill.
+For the current local-file Docker deployment, [backup cases 3 and 4](backup.md#case-docker-native) describe snapshot verification while the application serves requests. Validate the procedure at the site with a paired restore. A future plan still needs native zero-downtime capture, version-aware S3 retention, snapshot-based alternatives for high deletion rates, recovery-time targets and the new catalogue media owner in §51.
 
 **Delivery order.** Hints are an independent small release. Ship the shared versioned layout contract before instruction blocks; ship validated operands and arithmetic fixtures before calculated previews or persisted stamps. Pilot plant-wide search on one authorized form against the 200,000-asset dataset. The storage adapter, verified migration and later online-backup design are separate infrastructure releases.
 
@@ -8187,3 +8177,24 @@ Ship in three increments: (1) inventory, manual specifications, custody and audi
 - Reinstall after an offline shift, replace the key, then receive a delayed version report from the old installation. The replacement's version remains unchanged; the former binding, build and enrolment outcomes remain visible to the authorized custodian.
 - Run an old cached PWA after a newer deployment, then activate the update, disconnect, reopen and reconnect. Verify the panel moves from old to new only on authenticated confirmation. Duplicate reports, downgrades, manual corrections and missing Android metadata must all remain distinguishable.
 - Retry link/import after a rollback and after a lost response. Verify unique active bindings, no duplicate timeline entries, correct ordering for equal timestamps, and unchanged legacy login/approval/revoke/wipe behavior.
+
+
+# 60. Verify an issued form by number (proposed)
+
+**First use case.** An HSE manager files a work permit against a site, unit, task, applicant and optionally equipment. A designated approver issues it. A field operator enters its printed number or scans its QR and sees whether it is currently valid for that work. The existence of a draft, submitted form or historical approval alone cannot authorize work. The site's permit owner defines the approval and operational conditions before rollout.
+
+| Type of inquiry | Answer the verifier needs | Proposed policy |
+|---|---|---|
+| Work permit or temporary access permit | Issued, in force, in scope, within its time window and still current at the point of use | Live check against the site server. On timeout, show **unable to verify**. |
+| Inspection or calibration certificate | Equipment identity, approved revision, next expiry and replacement or withdrawal | Live for operational clearance. An explicitly permitted cached copy may show historical evidence with its verification time. |
+| Maintenance request receipt | Number received, filing time and current processing status | Use a receipt-only profile. A receipt never displays the permit authorization verdict. |
+
+**Data model and ownership.** Add an opt-in verification profile per form definition with versioned field mappings for subject, site/unit, equipment, validity window and a minimal display whitelist. Pin the profile and source submission revision at issuance. Add an issuance table with an immutable display number, normalized lookup key, submission and revision FK, issuer/approval reference, validity interval, status, timestamps, optimistic version and optional superseding issuance. Enforce a unique indexed key within the chosen site and numbering series. Mint the number on the server in the approval transaction using a sequence and unique constraint. An idempotent replay returns the original number. Preserve old numbers for history and import existing permits only through an explicit reconciliation with their issuer.
+
+**Lifecycle.** Extend the owning form service so approve/issue, suspend, revoke, void and reopen update eligibility and append an audit event atomically. Reopening invalidates the issued revision immediately. An amendment issues a new linked revision after approval. Preserve the old number's withdrawn or superseded verdict. At lookup evaluate server time with inclusive start and exclusive end, current status and the requested unit/work/asset context. Never depend on a scheduler having run to notice expiry. Keep generic forms on their existing lifecycle.
+
+**API, permissions and privacy.** Proposed authenticated `POST /api/form-verifications` accepts a bounded exact number or QR reference plus the work context. Normalize Persian/Arabic digits and documented separators identically at issue and lookup. Reject ambiguous input. Use the unique index and enforce site/unit and verifier permissions in the service, including on administrative detail routes. Add separate Flyway-seeded authorities for issue, revoke and verify. Verify-only users receive a minimal DTO with verdict, matched scope, validity window, revision and server check time. An unknown or unauthorized number returns the same neutral result. Rate-limit verification and audit actor, permitted reference, time and result without raw QR tokens or form contents in request logs. Return `Cache-Control: no-store`. An opaque random QR reference may supplement a human-readable number. Possession alone grants no access.
+
+**Point-of-use behavior.** The manager sees the printable number only after server acknowledgement. The operator compares task, equipment, unit and validity to the work in front of them. Disconnection, stale screen or verification failure clears any previous positive result and allows a retry. If starting work is also recorded in the application, revalidate under lock and record the issuance version and time in the same transaction as that action. A lookup displayed minutes ago cannot close a revoke/start race. The site server can operate entirely inside the plant network.
+
+**Delivery and tests.** First agree policy, numbering, who may approve and what a verifier may see. Then ship schema and service, panel issuance/revocation, mobile exact lookup and audit reporting. Pilot one permit type before enabling certificate or receipt profiles. Exercise draft and unapproved submissions, future and boundary-time expiry, unit/equipment mismatch, unauthorized and unknown numbers, duplicate approvals, old QR after reissue, simultaneous revoke/start, network loss after a positive lookup, account switching and retry after a lost reply. Verify unchanged offline drafts and indexed exact-number plans on representative history.
