@@ -178,6 +178,15 @@ class LogSheetServiceTest {
         when(actionLogger.receipt(key)).thenReturn(Optional.of(row));
     }
 
+    @Test
+    void classifiesWrappedConnectionAndSerializationFailuresWithoutRetryingIntegrityErrors() {
+        for (String state : List.of("08006", "40001", "40P01", "55P03")) {
+            assertThat(LogSheetService.isRetryableStorageFailure(
+                    new RuntimeException(new java.sql.SQLException("temporary", state)))).isTrue();
+        }
+        assertThat(LogSheetService.isRetryableStorageFailure(new java.sql.SQLException("unique", "23505"))).isFalse();
+    }
+
     @AfterEach
     void clearContext() {
         SecurityContextHolder.clearContext();

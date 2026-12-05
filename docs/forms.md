@@ -347,3 +347,7 @@ Open drafts, conflicts, pending or syncing finals, and validation refusals await
 `POST /api/forms/drafts/discard` checks the filing author and locks the draft. Send the last observed `expectedUpdatedAt`, or the matching `draftClientActionId` when the first save response was lost. Stale and unversioned requests return `CONFLICT`. A reopened filing retains its prior submission, attachments and review history even when the version matches.
 
 For a numeric line with a rate limit, the baseline is the last accepted reading strictly before the observation, excluding the current filing. Missing, invalid or excessively future observation times use the server time. Approval and withdrawal of approval retain the sample IDs, values and original units. Void or reopen deactivates the samples. Restoring a void reactivates the frozen revision. A revised final schedules evaluation for its new pairs and the pairs removed from the previous revision.
+
+### Recovering mobile input
+
+The mobile editor keeps a local recovery copy keyed by site, operator and form identity and schema. Reopening the same editable form offline restores its inputs. Saving or submitting follows the normal validation and delivery flow. An update to the installed web app waits for the last open tab to close. The timer-based offline session lock defers interruption while an operator is filling a form.

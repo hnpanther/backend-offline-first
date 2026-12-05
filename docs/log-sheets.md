@@ -2057,3 +2057,7 @@ in a migration, or nobody but a superuser can reach it.
 V44 binds a mobile receipt to its actor, round, action and submitted evidence. An exact accepted retry returns `DUPLICATE`. Distinct readings for a completed round follow the scoped conflict path, even for the completing user. The response indicates whether the server kept the alternative. An ambiguous pre-V44 receipt also follows the conflict path.
 
 Bundles advertise `evidenceOnlySupported`. When the same operator edited a draft offline and the panel completed the round, the tablet can send the local readings with `evidenceOnly: true`. The server can retain these for review even if the round reopened during delivery. They cannot complete the reopened round. Install the backend before enabling the updated tablet app.
+
+### Delivery after a database interruption or device handover
+
+A tablet opts into per-item retry with `?itemRetry=true`. Older clients receive HTTP 503 when a batch contains a transient item. For an opted-in tablet, a transient database failure in one batch item returns `RETRY_LATER`. The tablet retains the completion and action ID, retries after 30 seconds, and doubles the delay up to 15 minutes. This applies to live and archived completions. The original operator can send an archived completion past its deadline. The server applies the usual completion-time and void-retention rules and the archive records the definitive answer.

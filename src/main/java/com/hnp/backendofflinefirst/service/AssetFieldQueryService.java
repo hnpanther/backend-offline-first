@@ -46,6 +46,8 @@ public class AssetFieldQueryService {
     private final FieldDefinitionRepository fieldDefinitionRepository;
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
 
+    public String directoryRevision() { return assetEntryRepository.directoryRevision(); }
+
     public record AssetHit(long assetId, String code, String label, String tag,
                            Long classId, Long positionId) {}
 

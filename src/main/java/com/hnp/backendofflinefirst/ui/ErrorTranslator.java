@@ -843,6 +843,7 @@ public final class ErrorTranslator {
             case "No audit purge is running." -> "عملیات پاکسازی در حال اجرا نیست.";
             case "Log sheet server id was not provided." -> "شناسه سروری لاگ‌شیت ارسال نشده است.";
             case "Log sheet not found on server." -> "لاگ‌شیت روی سرور یافت نشد.";
+            case "Confirm the latest device inventory count." -> "مجموع موارد آخرین گزارش دستگاه را برای تأیید پاک‌سازی وارد کنید.";
             case "Invalid backlog report." -> "گزارش راندهای ارسال‌نشده‌ی دستگاه نامعتبر است.";
             case "This NFC fault report could not be processed." ->
                     "این گزارش خرابی NFC روی سرور ثبت نشد؛ بقیه‌ی گزارش‌ها ثبت شدند.";

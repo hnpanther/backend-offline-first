@@ -85,6 +85,9 @@ public class ApiSession {
     @Column(name = "backlog_reported_at")
     private Long backlogReportedAt;
 
+    @Column(name = "wipe_inventory", length = 512)
+    private String wipeInventory;
+
     public boolean isRevoked() {
         return revokedAt != null;
     }

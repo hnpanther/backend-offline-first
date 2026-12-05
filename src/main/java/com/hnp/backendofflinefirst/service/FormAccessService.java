@@ -64,6 +64,16 @@ public class FormAccessService {
         return formDefinitionService.findActiveFillableForSubjectUnits(subjectUnitCandidates(userId));
     }
 
+    /** Checks a single form without publishing a schema or building a field catalogue. */
+    @Transactional(readOnly = true)
+    public void requireFillableForm(Long userId, Long formId) {
+        var links = formDefinitionService.unitIds(formId);
+        if (links.isEmpty() || !formRepository.existsByIdAndActiveTrue(formId)
+                || (SecurityUtils.isUnitScopedOnly() && java.util.Collections.disjoint(links, subjectUnitCandidates(userId)))) {
+            throw new AccessDeniedException("Form is not available for filling.");
+        }
+    }
+
     /**
      * Active forms for sidebar navigation. Navigation only — never a security boundary.
      * Filtered to forms that have at least one subject-unit link intersecting the caller's

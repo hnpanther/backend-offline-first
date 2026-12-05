@@ -881,3 +881,7 @@ lists approaching the 10,000-row cap. Then either:
 | A lookup-list import's apply time, and why it is still synchronous | §4h above |
 | Asset-count ceiling per log sheet, and why the scheduler only warns | [AGENTS.md](../AGENTS.md) gotcha #89 |
 | PWA install payload, and the two changes that halve it | PWA `docs/deployment.md` |
+
+### Offline form equipment refresh
+
+The first request for each cached offline equipment field or line column sends its `knownRevision`. An indexed field lookup and a single-form filing-unit check avoid building a form catalogue for every page. The server reads the directory token within the same repeatable-read transaction as the page. A matching first page returns `unchanged` and the token. Otherwise the tablet follows the asset-ID cursor through the last page. A failed page, changed revision or stalled cursor leaves the previous complete field cache intact. Older servers cause a complete refresh. The token conservatively invalidates across fields when any tracked source changes. A changed field still requires memory proportional to its directory during download.

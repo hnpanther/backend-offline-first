@@ -44,6 +44,7 @@ class ScopeTemplateDirectoryIntegrationTest extends AbstractPostgresIntegrationT
 
     @Test
     void aLaterTemplatesLowerIdIsNotSkippedAndAWholeScopeIsNotRequiredToRecogniseOneAsset() {
+        String previousRevision = assets.directoryRevision();
         long now = System.currentTimeMillis();
         OperationalUnit unit = unit("OU-SCOPE", now);
         AssetClass pump = assetClass("ScopePump", now);
@@ -83,6 +84,7 @@ class ScopeTemplateDirectoryIntegrationTest extends AbstractPostgresIntegrationT
             after = directory.nextAfterId();
         }
 
+        assertThat(assets.directoryRevision()).isNotBlank().isNotEqualTo(previousRevision);
         assertThat(seen).containsExactly(first.getId(), middle.getId(), last.getId());
         assertThat(seen).doesNotContain(outsider.getId(), stopped.getId());
         assertThat(assets.covers("asset", coverage, null, middle)).isTrue();

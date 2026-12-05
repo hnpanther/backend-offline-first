@@ -34,6 +34,12 @@ public class FormFieldService {
     private final MasterDataUniquenessValidator uniquenessValidator;
 
     @Transactional(readOnly = true)
+    public FormField requireActiveField(Long formId, String key) {
+        return fieldRepository.findByFormDefinitionIdAndKeyAndDeletedFalse(formId, key)
+                .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException("Form is not available for filling."));
+    }
+
+    @Transactional(readOnly = true)
     public List<FormField> listForForm(Long formId) {
         formDefinitionService.require(formId);
         return fieldRepository.findByFormDefinitionIdOrderByOrderAscIdAsc(formId);

@@ -41,8 +41,19 @@ public class SyncBacklogController {
     @Data
     public static class BacklogReport {
         private Integer undeliveredCount;
+        private Inventory inventory;
         /** Device time the oldest of those rounds was last worked on; null when there are none. */
         private Long oldestUndeliveredAt;
+    }
+
+    public record Inventory(Integer rounds, Integer archives, Integer forms, Integer nfc, Integer files, Integer editors) {
+        String displayCounts() {
+            for (Integer count : new Integer[]{rounds, archives, forms, nfc, files, editors}) {
+                if (count == null || count < 0 || count > MAX_REPORTED_COUNT)
+                    throw new IllegalArgumentException("Invalid backlog report.");
+            }
+            return rounds + " / " + archives + " / " + forms + " / " + nfc + " / " + files + " / " + editors;
+        }
     }
 
     @PostMapping("/backlog")
@@ -67,7 +78,7 @@ public class SyncBacklogController {
         }
         Long oldest = body.getUndeliveredCount() == 0 ? null : body.getOldestUndeliveredAt();
         apiSessionRepository.recordBacklog(jti, SecurityUtils.currentUserId(),
-                body.getUndeliveredCount(), oldest, System.currentTimeMillis());
+                body.getUndeliveredCount(), oldest, body.getInventory() == null ? null : body.getInventory().displayCounts(), System.currentTimeMillis());
         return ResponseEntity.noContent().build();
     }
 }

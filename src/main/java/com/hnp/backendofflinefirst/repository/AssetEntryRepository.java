@@ -13,6 +13,9 @@ import java.util.List;
 import java.util.Optional;
 
 public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
+    @Query(value = "SELECT md5(string_agg(CAST(revision AS text), ',' ORDER BY source_table)) FROM asset_directory_revision", nativeQuery = true)
+    String directoryRevision();
+
 
     @Query("""
             SELECT a FROM AssetEntry a

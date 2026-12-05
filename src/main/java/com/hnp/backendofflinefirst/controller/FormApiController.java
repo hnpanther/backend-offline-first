@@ -69,14 +69,17 @@ public class FormApiController {
      */
     @GetMapping("/forms/{id}/fields/{key}/assets")
     @PreAuthorize("hasAuthority('GET:/api/forms/{id}')")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Object assetField(@PathVariable Long id,
                              @PathVariable String key,
                              @RequestParam(required = false) String q,
                              @RequestParam(required = false) String column,
                              @RequestParam(defaultValue = "0") long afterId,
+                             @RequestParam(required = false) String knownRevision,
                              @RequestParam(required = false) Integer limit) {
-        getFillable(id);
-        FormField field = liveField(id, key);
+        formAccessService.requireFillableForm(SecurityUtils.currentUserId(), id);
+        FormField field = formFieldService.requireActiveField(id, key);
         var target = com.hnp.backendofflinefirst.domain.LineGroups.searchTarget(
                 field.getDataType(), field.getValidation(), column);
         if (target == null) {
@@ -87,8 +90,13 @@ public class FormApiController {
             return assetFieldQueryService.search(target.dataType(), target.validation(), units, q,
                     limit == null ? AssetFieldQueryService.SEARCH_LIMIT : limit);
         }
-        return assetFieldQueryService.directory(target.dataType(), target.validation(), units, afterId,
+        String revision = SecurityUtils.currentUserId() + "/" + assetFieldQueryService.directoryRevision();
+        if (afterId == 0 && revision.equals(knownRevision)) return java.util.Map.of("unchanged", true, "revision", revision);
+        var page = assetFieldQueryService.directory(target.dataType(), target.validation(), units, afterId,
                 limit == null ? AssetFieldQueryService.DIRECTORY_LIMIT : limit);
+        return java.util.Map.of("assets", page.assets(), "definitions", page.definitions(),
+                "assetDefinitions", page.assetDefinitions(), "hasMore", page.hasMore(),
+                "nextAfterId", page.nextAfterId(), "revision", revision);
     }
 
     /** Parameters of the asset named by an asset-parameter line group. */
@@ -97,10 +105,10 @@ public class FormApiController {
     public List<AssetFieldQueryService.ClassParameter> parameters(@PathVariable Long id,
                                                                  @PathVariable String key,
                                                                  @RequestParam Long assetId) {
-        getFillable(id);
-        FormField group = liveField(id, key);
+        formAccessService.requireFillableForm(SecurityUtils.currentUserId(), id);
+        FormField group = formFieldService.requireActiveField(id, key);
         String assetKey = com.hnp.backendofflinefirst.domain.LineGroups.assetFieldKey(group.getValidation());
-        FormField asset = assetKey == null ? null : liveField(id, assetKey);
+        FormField asset = assetKey == null ? null : formFieldService.requireActiveField(id, assetKey);
         if (asset == null || !com.hnp.backendofflinefirst.domain.LineGroups.isAssetParameters(group.getValidation())) {
             return List.of();
         }
@@ -111,13 +119,6 @@ public class FormApiController {
             return List.of();
         }
         return assetFieldQueryService.parametersOf(resolved);
-    }
-
-    private FormField liveField(Long formId, String key) {
-        return formFieldService.listForForm(formId).stream()
-                .filter(candidate -> key.equals(candidate.getKey()) && !candidate.isDeleted())
-                .findFirst()
-                .orElseThrow(() -> new AccessDeniedException("Form is not available for filling."));
     }
 
     @PostMapping("/forms/drafts")

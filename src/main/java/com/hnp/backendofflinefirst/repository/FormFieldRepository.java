@@ -16,6 +16,8 @@ public interface FormFieldRepository extends JpaRepository<FormField, Long> {
 
     List<FormField> findByFormDefinitionIdAndDeletedFalseOrderByOrderAscIdAsc(Long formDefinitionId);
 
+    Optional<FormField> findByFormDefinitionIdAndKeyAndDeletedFalse(Long formDefinitionId, String key);
+
     Optional<FormField> findByIdAndFormDefinitionId(Long id, Long formDefinitionId);
 
     boolean existsByFormDefinitionIdAndKeyIgnoreCase(Long formDefinitionId, String key);

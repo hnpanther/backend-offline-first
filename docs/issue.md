@@ -1149,20 +1149,20 @@ See the [verification record](#december-2-verification-and-repair-priorities) fo
 |---|---|---|---|---|---|
 | [R-01](#r-01) | High | Data loss | Purging a delivered round strands its unsent attachments forever | — | Implemented on the working branches; see verification notes below |
 | [R-02](#r-02) | High | Data loss | A round completed in the panel absorbs the same assignee's undelivered offline readings | AGENTS.md #200 | Implemented on the working branches; see verification notes below |
-| [R-03](#r-03) | High | Data loss | A deploy reloads every tablet mid-form; the session lock does not protect form routes | PWA roadmap §8 | Open |
+| [R-03](#r-03) | High | Data loss | A deploy reloads every tablet mid-form; the session lock does not protect form routes | PWA roadmap §8 | Implemented (see delivery notes below) |
 | [R-04](#r-04) | High | Data loss | A form final answered 5xx or 401 is marked `DENIED` and may be purged | F-11 | Implemented on the working branches; see verification notes below |
-| [R-05](#r-05) | High–Medium | Sync | A transient database failure turns a completed round into a permanent `ERROR` | — | Open |
+| [R-05](#r-05) | High–Medium | Sync | A transient database failure turns a completed round into a permanent `ERROR` | — | Implemented (see delivery notes below) |
 | [R-06](#r-06) | Medium | Data loss | The fill page writes the whole `entries` array from stale data | — | Implemented on the working branches; see verification notes below |
 | [R-07](#r-07) | Medium | Data loss | A submit result is applied from the snapshot taken when the pass began | — | Implemented on the working branches; see verification notes below |
-| [R-08](#r-08) | Medium | Sync | An archived completion finished after its deadline is never sent | P-02 | Open |
-| [R-09](#r-09) | Medium | Data loss | The undelivered count shown before a wipe omits most of what the wipe destroys | — | Open |
+| [R-08](#r-08) | Medium | Sync | An archived completion finished after its deadline is never sent | P-02 | Implemented (see delivery notes below) |
+| [R-09](#r-09) | Medium | Data loss | The undelivered count shown before a wipe omits most of what the wipe destroys | — | Implemented (see delivery notes below) |
 | [R-10](#r-10) | Low | Sync | A large submit chunk can time out on every pass, silently | — | Open |
 | [R-11](#r-11) | Low–Medium | Data loss | The attachment ceiling hard-deletes an "unreferenced" file | B-05 | Open |
 | [R-12](#r-12) | Medium | Security | The readiness check compares the database password with the wrong default | B-07 | Open |
 | [R-13](#r-13) | Medium | Security | The offline-session ceiling ships switched off | P-09 | Open |
 | [R-14](#r-14) | Low | Security | Webhook DNS check and connection resolve separately | — | Open |
 | [R-15](#r-15) | Low | Architecture | Scheduled jobs have no cross-instance lock | roadmap §19 | Open |
-| [R-16](#r-16) | High | Performance | The inbox is pulled several times over, and every pull re-downloads every asset directory | roadmap §3 | Open |
+| [R-16](#r-16) | High | Performance | The inbox is pulled several times over, and every pull re-downloads every asset directory | roadmap §3 | Implemented (see delivery notes below) |
 | [R-17](#r-17) | High | Performance | The previous-readings query in every bundle reads each asset's whole history | — | Open |
 | [R-18](#r-18) | Medium–High | Performance | Rate-of-change lookups re-read asset history on every write | roadmap §57 | Open |
 | [R-19](#r-19) | Medium | Performance | Log-sheet detail page resolves labels one query per row | — | Open |
@@ -1174,7 +1174,7 @@ See the [verification record](#december-2-verification-and-repair-priorities) fo
 | [R-25](#r-25) | High impact on collision | Integrity | Replacing a form-line attachment ID leaves the answer pointing at the old ID | F-05, P-06 | Reproduced; open |
 | [R-26](#r-26) | High | Alarm correctness | A late form reading is judged against a later sample | R-18 | Implemented on the working branches; see verification notes below |
 | [R-27](#r-27) | High | Historical integrity | Approval rebuilds samples from the current asset catalogue | R-18 | Implemented on the working branches; see verification notes below |
-| [R-28](#r-28) | Medium | Privacy | An in-flight inbox pull can repopulate another session's cache | R-16 | Confirmed in code; device check pending; open |
+| [R-28](#r-28) | Medium | Privacy | An in-flight inbox pull can repopulate another session's cache | R-16 | Implemented (see delivery notes below) |
 
 ## Data loss and sync
 
@@ -1833,3 +1833,16 @@ The tests use disposable PostgreSQL and IndexedDB fixtures. Historical data alre
 
 Verification on the working branches included 3,115 passing Maven tests with PostgreSQL Testcontainers and 1,689 passing Vitest cases across 126 files. The fourteen capture-dependent cases used responses from the Spring bundle endpoint before reassignment, while held by another operator, after return and after a progress edit. The restore fixture issued both the reading and photo keys to the asset. A production PWA build also passed a headless Chrome check with a local test endpoint. With the endpoint unavailable, the service worker reopened a persisted round. After reconnection the receiver observed the original action ID and reading, and IndexedDB recorded delivery. The browser contacted only loopback addresses.
 After adding explicit coverage for evidence-only retries on an open round and versioned discard after reopening a filing, both affected PostgreSQL integration suites passed all 37 cases.
+
+### Delivery notes for priorities 12–17
+
+| Priority | Issue | Implemented behavior and regression coverage |
+|---|---|---|
+| 12 | R-03 | The worker waits for open clients. Both ad-hoc form routes are protected from periodic session interruptions. The tablet recovers in-progress form, asset and round-question input locally. |
+| 13 | R-28 | Inbox and catalogue writes verify the captured site, JWT and user in the write transaction. Cached inbox reads require a matching site, owner, session expiry and local login generation. Race tests switch user, token and site while the response is pending. |
+| 14 | R-16 | One automatic inbox hook coalesces concurrent refreshes. Web Locks coordinate supported browser tabs. Directory refresh validates a revision and follows the cursor to completion. Tests cover equipment 3,001, unchanged data and interrupted replacement. |
+| 15 | R-05 | A transient database item returns RETRY_LATER. Both outbound round queues preserve the action ID and back off. Older clients receive HTTP 503 for a retryable batch. Tests exercise retry followed by an acknowledgement. |
+| 16 | R-09 | The latest complete pre-wipe report has six device-wide counts. A positive last-reported total requires typed confirmation on both wipe paths. Regression cases include a pending photo with zero live rounds, a legacy report following a full report, and a mismatched confirmation. |
+| 17 | R-08 | Archived completions remain eligible after their deadline until the server returns an outcome. The archived retry test covers expiry and terminal retention. |
+
+**Verification on 2026-12-05.** All 3,120 backend tests passed with PostgreSQL, and all 1,697 tablet tests passed with the saved server bundle fixtures enabled. The production web build succeeded. In a clean Edge profile with external HTTPS blocked, the built app recovered an unsaved ad-hoc answer and an asset reading after offline reload. Installing a waiting worker preserved the open editor. Reconnecting delivered the queued reading and its original action ID to the local test endpoint. Physical Android tablet acceptance and a 200,000-asset load test remain outside this run.

@@ -518,8 +518,16 @@ class DeviceWipeIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(html).contains(">7<");
         assertThat(html).contains(holder.getUsername());
 
+        assertThat(html).contains("name=\"confirmedCount\"");
+        mockMvc.perform(post("/devices/{id}/revoke", deviceId).param("wipe", "true")
+                        .param("confirmedCount", "6").with(csrf())).andExpect(status().is3xxRedirection());
+        assertThat(device(deviceId).getStatus()).isEqualTo(DeviceStatus.APPROVED);
+
         // And the list shows the same number for that device.
         assertThat(page("/devices")).contains(">7<");
+        mockMvc.perform(post("/devices/{id}/revoke", deviceId).param("wipe", "true")
+                        .param("confirmedCount", "7").with(csrf())).andExpect(status().is3xxRedirection());
+        assertThat(device(deviceId).getWipeRequestedAt()).isNotNull();
     }
 
     @Test

@@ -13,6 +13,8 @@ import java.util.Optional;
 
 public interface FormDefinitionRepository extends JpaRepository<FormDefinition, Long> {
 
+    boolean existsByIdAndActiveTrue(Long id);
+
     Optional<FormDefinition> findByCodeIgnoreCase(String code);
 
     boolean existsByCodeIgnoreCase(String code);

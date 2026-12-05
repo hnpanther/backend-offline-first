@@ -11,7 +11,7 @@ public class LogSheetSubmitResult {
     private String error;
     /**
      * Outcome for the client: SUBMITTED | DUPLICATE | SUPERSEDED | CANCELLED | EXPIRED |
-     * VALIDATION_ERROR | ERROR.
+     * VALIDATION_ERROR | RETRY_LATER | ERROR.
      */
     private String outcome;
     /**

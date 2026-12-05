@@ -191,8 +191,22 @@ public class LogSheetService {
             businessEventLogger.error("SYNC_SUBMIT_ITEM", "localId=" + dto.getLocalId(), e);
             return new LogSheetSubmitResult(dto.getLocalId(),
                     dto.getServerId() != null ? dto.getServerId() : dto.getId(),
-                    "This log sheet could not be processed.", "ERROR");
+                    "This log sheet could not be processed.", isRetryableStorageFailure(e) ? "RETRY_LATER" : "ERROR");
         }
+    }
+
+    static boolean isRetryableStorageFailure(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof org.springframework.dao.TransientDataAccessException
+                    || cause instanceof org.springframework.jdbc.CannotGetJdbcConnectionException
+                    || cause instanceof java.sql.SQLTransientException) return true;
+            if (cause instanceof java.sql.SQLException sql && sql.getSQLState() != null) {
+                String state = sql.getSQLState();
+                if (state.startsWith("08") || state.startsWith("40") || state.equals("55P03")
+                        || state.equals("57P01") || state.equals("57P02") || state.equals("57P03")) return true;
+            }
+        }
+        return false;
     }
 
     /** One item, committed or rolled back on its own, for the progress queue. */

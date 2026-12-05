@@ -394,6 +394,11 @@ public class DeviceEnrollmentService {
      */
     @Transactional
     public RevokeResult revoke(Long deviceId, Long actorUserId, long now, boolean wipe) {
+        return revoke(deviceId, actorUserId, now, wipe, null);
+    }
+
+    @Transactional
+    public RevokeResult revoke(Long deviceId, Long actorUserId, long now, boolean wipe, Integer confirmedCount) {
         Device device = deviceRepository.findByIdForUpdate(deviceId)
                 .orElseThrow(() -> new IllegalArgumentException("دستگاه پیدا نشد."));
         if (device.getStatus() == DeviceStatus.REVOKED) {
@@ -402,6 +407,7 @@ public class DeviceEnrollmentService {
         if (wipe && device.getStatus() != DeviceStatus.APPROVED) {
             throw new IllegalStateException("پاک‌سازی فقط برای دستگاهی است که پیش‌تر تأیید شده بوده است.");
         }
+        if (wipe) apiSessionService.verifyWipeCount(deviceId, confirmedCount);
         DeviceRevokeReason reason = device.getStatus() == DeviceStatus.PENDING
                 ? DeviceRevokeReason.REJECTED
                 : DeviceRevokeReason.ADMIN;
@@ -434,6 +440,11 @@ public class DeviceEnrollmentService {
      */
     @Transactional
     public void orderWipe(Long deviceId, Long actorUserId, long now) {
+        orderWipe(deviceId, actorUserId, now, null);
+    }
+
+    @Transactional
+    public void orderWipe(Long deviceId, Long actorUserId, long now, Integer confirmedCount) {
         Device device = deviceRepository.findByIdForUpdate(deviceId)
                 .orElseThrow(() -> new IllegalArgumentException("دستگاه پیدا نشد."));
         if (device.getStatus() != DeviceStatus.REVOKED) {
@@ -448,6 +459,7 @@ public class DeviceEnrollmentService {
         if (device.hasWipeOrder()) {
             throw new IllegalStateException("برای این دستگاه پیش‌تر دستور پاک‌سازی ثبت شده است.");
         }
+        apiSessionService.verifyWipeCount(deviceId, confirmedCount);
         device.setWipeRequestedAt(now);
         device.setWipeRequestedBy(actorUserId);
         deviceRepository.save(device);

@@ -422,3 +422,7 @@ Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table
 | Numeric history and alarm state | `AssetParameterReportService` and `LogSheetEntryRepository` read the history; `AlarmEvaluationService` and `AlarmLifecycle` own alarm state and evidence. | Compare stored answers and times against the chart, including zero, a correction and a void. |
 
 Use service unit tests for pure rules and PostgreSQL integration tests for locking, grants, migrations and JSONB queries. Verify rendered panel changes under the deployment CSP with local assets. See [performance measurements](performance.md) for reproducible timings.
+
+### Mobile delivery boundaries
+
+Form access and active field lookup stay in `FormAccessService` and `FormFieldService`. The directory endpoint reads current access, field settings and directory revision within one repeatable-read transaction. On the tablet, a pull captures its site, user and session before issuing requests and verifies them inside each cache write transaction. Editor recovery is private local state. Formal saves feed the existing delivery queues. The device wipe inventory reports counts across both kinds of work.

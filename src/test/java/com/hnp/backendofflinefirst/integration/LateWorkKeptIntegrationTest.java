@@ -566,6 +566,15 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(session.getUndeliveredOldestAt()).isEqualTo(oldest);
         assertThat(session.getBacklogReportedAt()).isPositive();
 
+        mockMvc.perform(post("/api/sync/backlog")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token())
+                        .content("""
+                                {"undeliveredCount":0,"inventory":{"rounds":0,"archives":1,"forms":2,"nfc":0,"files":3,"editors":1}}
+                                """))
+                .andExpect(status().isNoContent());
+        assertThat(sessionOf(f.token()).getWipeInventory()).isEqualTo("0 / 1 / 2 / 0 / 3 / 1");
+
         // Zero clears the oldest stamp, whatever the body says.
         mockMvc.perform(post("/api/sync/backlog")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -573,6 +582,7 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
                         .content("{\"undeliveredCount\":0,\"oldestUndeliveredAt\":" + oldest + "}"))
                 .andExpect(status().isNoContent());
         ApiSession cleared = sessionOf(f.token());
+        assertThat(cleared.getWipeInventory()).isNull();
         assertThat(cleared.getUndeliveredCount()).isZero();
         assertThat(cleared.getUndeliveredOldestAt()).isNull();
     }

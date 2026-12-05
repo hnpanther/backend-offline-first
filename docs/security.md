@@ -2048,3 +2048,7 @@ rule is checked again on replay. An old receipt cannot authorize a new final aft
 ### Template parameter and fill variants
 
 `POST /log-sheet-templates/{id}/parameter-rules` and its `/preview` variant reuse the template update authority and service-level management scope. The editor endpoint for a large fill page reuses `GET:/log-sheets/{id}/fill` with the same sheet and completion checks as opening the full page. Mobile client schema negotiation is additional to the normal user and unit checks.
+
+### Reading the inventory before a device wipe
+
+The revoke page shows the time of the latest report from the device and counts for live rounds, archived rounds, forms, NFC reports, files and editor recovery records across its users. A mirrored submission with the same action ID counts once. Counts contain no answers, filenames or user details. Older clients report only undelivered rounds. The device can accumulate more work after reporting, particularly while offline. Review the timestamp and inventory before confirming the wipe. A positive last-reported total must be typed on the wipe form. The server checks it again when ordering the wipe, including for an already revoked device.

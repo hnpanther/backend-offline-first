@@ -43,6 +43,10 @@
                 <dt class="col-sm-4">راندهای ارسال‌نشده روی تبلت</dt>
                 <dd class="col-sm-8" id="deviceBacklog">
                     <th:block th:if="${backlog != null}">
+                        <p>آخرین شمارش ثبت‌شده از دستگاه است. پس از این گزارش ممکن است کار جدیدی ذخیره شده باشد.</p>
+                        <p th:if="${backlog.wipeInventory != null}">راند / آرشیو / فرم / گزارش NFC / فایل / ویرایش ذخیره‌نشده:
+                            <bdi dir="ltr" th:text="${backlog.wipeInventory}"></bdi></p>
+                        <p th:if="${backlog.wipeInventory == null}">موجودی کامل دستگاه گزارش نشده است.</p>
                         <strong th:text="${backlog.undeliveredCount}"
                                 th:classappend="${backlog.undeliveredCount != null and backlog.undeliveredCount > 0} ? ' text-danger' : ''">0</strong>
                         راند
@@ -112,6 +116,10 @@
                 <form th:action="@{/devices/{id}/revoke(id=${device.id})}" method="post" class="d-inline"
                       data-confirm="مجوز این دستگاه لغو و دستور پاک‌سازی ثبت شود؟ کارهای ارسال‌نشدهٔ تبلت برای همیشه از بین می‌روند.">
                     <input type="hidden" name="wipe" value="true">
+                    <label class="d-block mb-2" th:if="${backlog != null and backlog.wipeCount > 0}">
+                        برای تأیید پاک‌سازی، تعداد موارد آخرین گزارش (<bdi th:text="${backlog.wipeCount}"></bdi>) را وارد کنید.
+                        <input class="form-control" name="confirmedCount" type="number" min="1" required>
+                    </label>
                     <button type="submit" class="btn btn-danger" id="revokeAndWipe">
                         <i class="bi bi-trash3 me-1" aria-hidden="true"></i>لغو مجوز و پاک‌سازی تبلت
                     </button>
@@ -138,7 +146,11 @@
                     </div>
                     <form th:action="@{/devices/{id}/wipe(id=${device.id})}" method="post"
                           data-confirm="دستور پاک‌سازی برای این تبلت ثبت شود؟ کارهای ارسال‌نشدهٔ آن برای همیشه از بین می‌روند.">
-                        <button type="submit" class="btn btn-danger" id="orderWipe">
+                        <label class="d-block mb-2" th:if="${backlog != null and backlog.wipeCount > 0}">
+                        برای تأیید پاک‌سازی، تعداد موارد آخرین گزارش (<bdi th:text="${backlog.wipeCount}"></bdi>) را وارد کنید.
+                        <input class="form-control" name="confirmedCount" type="number" min="1" required>
+                    </label>
+                    <button type="submit" class="btn btn-danger" id="orderWipe">
                             <i class="bi bi-trash3 me-1" aria-hidden="true"></i>دستور پاک‌سازی تبلت
                         </button>
                     </form>

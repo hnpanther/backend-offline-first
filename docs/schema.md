@@ -68,8 +68,10 @@ each index exists.
 | V42 | `V42__alarm_rule_asset_exceptions.sql` | One asset of a ruled parameter may use a different consecutive count, and optionally a different clear-after. `alarm_rule_asset_exceptions` hangs on the rule that governs the parameter. `uq_alarm_rule_asset_exceptions_asset_field` is one row per asset and parameter. |
 | V43 | `V43__asset_class_excel_import.sql` | **Excel import of asset classes by name.** Two `master-data` permissions, `POST:/asset-classes/import` and `GET:/asset-classes/import-template`, granted *derived from* `POST:/asset-classes`. No table change — a row creates a top-level class from the single `name` column. |
 | V44 | `V44__log_sheet_delivery_fingerprint.sql` | Adds round delivery fingerprints, promoted replay keys and the superseded marker for retired form parameter samples. |
+| V45 | `V45__device_wipe_inventory.sql` | Adds nullable `api_sessions.wipe_inventory` (varchar(512)) for the latest six device-reported counts. |
+| V46 | `V46__offline_asset_directory_revision.sql` | Adds `asset_directory_revision(source_table text PRIMARY KEY, revision uuid NOT NULL)`. Statement triggers rotate the affected source token in the writing transaction. |
 
-**The next new change is `V45__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V47__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to

@@ -758,3 +758,7 @@ Deploy the backend first and let Flyway apply V44. Then distribute the PWA or AP
 - [README § Before production](../README.md#before-production--the-settings-that-must-not-stay-as-they-ship)
 - [README § Production sizing](../README.md#production-sizing-jvm-heap-connection-pool-http-threads)
 - [docs/jobs.md § Production readiness check](jobs.md#production-readiness-check)
+
+### Coordinating mobile delivery changes with V45 and V46
+
+Deploy the matching mobile and backend releases in the same maintenance window. An older tablet gets HTTP 503 for a batch containing a transient item and can replay the batch using its original action IDs. An older backend provides full directory pages and the legacy backlog display. Save current work before upgrading from a tablet build that still activates its worker immediately. Subsequent web updates activate once all app tabs close.

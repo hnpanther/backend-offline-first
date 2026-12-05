@@ -58,6 +58,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 }, mergeMode = TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS)
 class FormSubmissionIntegrationTest extends AbstractPostgresIntegrationTest {
 
+    @Autowired com.hnp.backendofflinefirst.controller.FormApiController mobileForms;
     @Autowired FormDefinitionService formDefinitionService;
     @Autowired FormFieldService formFieldService;
     @Autowired com.hnp.backendofflinefirst.service.FormSchemaService schemas;
@@ -84,6 +85,20 @@ class FormSubmissionIntegrationTest extends AbstractPostgresIntegrationTest {
         formFieldService.create(form.getId(), "note", "توضیح", "text", null, true, Map.of(), 10);
         formFieldService.create(form.getId(), "severity", "شدت", "select", null, false,
                 Map.of("options", List.of("کم", "زیاد")), 20);
+    }
+
+    @Test
+    void anOfflineDirectoryRevalidatesOnlyAfterCheckingTheActiveField() {
+        var field = formFieldService.create(form.getId(), "pump", "Equipment", "asset", null, false,
+                Map.of("capture", "OFFLINE", "assetCoverage", "HIERARCHY"), 30);
+        var first = (Map<?, ?>) mobileForms.assetField(form.getId(), "pump", null, null, 0, null, 1);
+        String revision = (String) first.get("revision");
+        assertThat(revision).isNotBlank();
+        assertThat(mobileForms.assetField(form.getId(), "pump", null, null, 0, revision, 1))
+                .isEqualTo(Map.of("revision", revision, "unchanged", true));
+        formFieldService.setDeleted(form.getId(), field.getId(), true);
+        assertThatThrownBy(() -> mobileForms.assetField(form.getId(), "pump", null, null, 0, revision, 1))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
     }
 
     @Test

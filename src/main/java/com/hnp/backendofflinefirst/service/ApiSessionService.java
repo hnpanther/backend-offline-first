@@ -51,6 +51,14 @@ public class ApiSessionService {
     private final ApiSessionRepository apiSessionRepository;
     private final DeviceRepository deviceRepository;
 
+    public void verifyWipeCount(Long deviceId, Integer confirmation) {
+        var report = apiSessionRepository.latestBacklogForDevices(List.of(deviceId)).stream().findFirst();
+        int expected = report.map(ApiSessionRepository.DeviceBacklogRow::getWipeCount).orElse(0);
+        if (expected > 0 && !Integer.valueOf(expected).equals(confirmation)) {
+            throw new IllegalArgumentException("Confirm the latest device inventory count.");
+        }
+    }
+
     /**
      * Records a freshly issued token and closes any other session the user still holds.
      *

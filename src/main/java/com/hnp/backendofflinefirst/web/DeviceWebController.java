@@ -148,6 +148,7 @@ public class DeviceWebController {
     @PreAuthorize("hasAuthority('POST:/devices/{id}/revoke')")
     public String revoke(@PathVariable Long id,
                          @RequestParam(defaultValue = "false") boolean wipe,
+                         @RequestParam(required = false) Integer confirmedCount,
                          RedirectAttributes ra) {
         if (wipe && !SecurityUtils.hasPermission(PERMISSION_WIPE)) {
             ra.addFlashAttribute("errorMessage", "شما مجوز دستور پاک‌سازی دستگاه را ندارید؛ دستگاه لغو نشد.");
@@ -155,7 +156,7 @@ public class DeviceWebController {
         }
         try {
             DeviceEnrollmentService.RevokeResult result = deviceEnrollmentService.revoke(
-                    id, SecurityUtils.currentUserId(), System.currentTimeMillis(), wipe);
+                    id, SecurityUtils.currentUserId(), System.currentTimeMillis(), wipe, confirmedCount);
             boolean enrollmentEnabled = appSettingsService.isDeviceEnrollmentEnabled();
             ra.addFlashAttribute("successMessage", result.reason() == DeviceRevokeReason.REJECTED
                     ? FaMessages.deviceRequestRejected()
@@ -171,9 +172,9 @@ public class DeviceWebController {
     /** Orders an already-revoked tablet to delete what the app holds (V28). */
     @PostMapping("/{id}/wipe")
     @PreAuthorize("hasAuthority('POST:/devices/{id}/wipe')")
-    public String orderWipe(@PathVariable Long id, RedirectAttributes ra) {
+    public String orderWipe(@PathVariable Long id, @RequestParam(required = false) Integer confirmedCount, RedirectAttributes ra) {
         try {
-            deviceEnrollmentService.orderWipe(id, SecurityUtils.currentUserId(), System.currentTimeMillis());
+            deviceEnrollmentService.orderWipe(id, SecurityUtils.currentUserId(), System.currentTimeMillis(), confirmedCount);
             ra.addFlashAttribute("successMessage", FaMessages.deviceWipeOrdered());
         } catch (IllegalArgumentException | IllegalStateException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));

@@ -20,6 +20,7 @@ import com.hnp.backendofflinefirst.service.LogSheetBundleService;
 import com.hnp.backendofflinefirst.service.LogSheetService;
 import com.hnp.backendofflinefirst.ui.ApiResponseSupport;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -120,9 +121,15 @@ public class LogSheetController {
 
     @PostMapping("/batch")
     @PreAuthorize("hasAuthority('POST:/api/log-sheets/batch')")
-    public List<LogSheetSubmitResult> submitBatch(@RequestBody LogSheetBatchRequest request) {
-        return ApiResponseSupport.localizeLogSheetSubmitResults(
-                logSheetService.submitBatch(request.getLogSheets()));
+    public ResponseEntity<List<LogSheetSubmitResult>> submitBatch(
+            @RequestBody LogSheetBatchRequest request,
+            @RequestParam(defaultValue = "false") boolean itemRetry) {
+        var results = logSheetService.submitBatch(request.getLogSheets());
+        // Older tablets understand HTTP 503 and can safely replay already committed items.
+        if (!itemRetry && results.stream().anyMatch(item -> "RETRY_LATER".equals(item.getOutcome()))) {
+            return ResponseEntity.status(503).build();
+        }
+        return ResponseEntity.ok(ApiResponseSupport.localizeLogSheetSubmitResults(results));
     }
 
     /**
