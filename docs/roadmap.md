@@ -8118,7 +8118,7 @@ These are proposed changes. The field examples start with ad-hoc forms, includin
 
 ## F. Future design task — backup while the application container stays running
 
-For the current local-file Docker deployment, [backup cases 3 and 4](backup.md#case-docker-native) describe snapshot verification while the application serves requests. Validate the procedure at the site with a paired restore. A future plan still needs native zero-downtime capture, version-aware S3 retention, snapshot-based alternatives for high deletion rates, recovery-time targets and the new catalogue media owner in §51.
+For the current local-file Docker deployment, [backup cases 3 and 4](backup.md#case-docker-native) describe live tar capture with a coordinated quiet interval and restore-time verification. Validate the procedure at the site with a paired restore. A future plan still needs native zero-downtime capture, version-aware S3 retention, snapshot-based alternatives for high deletion rates, recovery-time targets and the new catalogue media owner in §51.
 
 **Delivery order.** Hints are an independent small release. Ship the shared versioned layout contract before instruction blocks; ship validated operands and arithmetic fixtures before calculated previews or persisted stamps. Pilot plant-wide search on one authorized form against the 200,000-asset dataset. The storage adapter, verified migration and later online-backup design are separate infrastructure releases.
 

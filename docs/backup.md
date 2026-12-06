@@ -1,6 +1,6 @@
 # LogSheet backup and restore
 
-One backup is one directory. Its recovery point is the database snapshot. It holds the three file archives needed for that recovery point. Restore them together. A dump without the files, or files without that dump, is not a recovery set.
+One backup is one directory. The dump supplies the database snapshot. Four tar archives carry attachments, imports, template guides and application logs. Optional deployment files belong to the same set. Restore them together. A dump without the files, or files without that dump, is not a recovery set.
 
 PostgreSQL keeps the readings, forms, and the keys that name each file. The application host keeps the file bytes. Work that is still only on a tablet is not in the backup.
 
@@ -23,10 +23,10 @@ Install **one** case. Use one schedule per installation.
 
 These rules apply to every case:
 
-- For cases 1–2, stop the native service before copying and restart it on failure. For cases 3–4, capture the running container using the snapshot checks below.
+- For cases 1–2, stop the native service before copying and restart it on failure. For cases 3–4, stream tar archives from the running container.
 - Leave PostgreSQL running. Copying the PostgreSQL data directory, or the database container's volume, is not a consistent backup.
 - Write the dump with `pg_dump -Fc` and `--file`. On Windows PowerShell 5.1, do not send the dump through the pipeline. That corrupts it.
-- Archive three directories: attachments, imports, and template guides. Include template guides even when the directory is empty. Let a running import finish first.
+- Archive the configured attachments, imports, template guides and Logback directories. Include template guides even when the directory is empty. Let a running import finish first.
 - Write into a `.partial` directory. Rename it only after `pg_restore --list`, `tar -tf`, and the checksum file succeed.
 - The client tools (`pg_dump`, `pg_restore`, `psql`, `createdb`) must be the same major version as the server.
 - On two machines, open the database port only to the application host, and set `pg_hba.conf` to that host. The Compose file in this repository does not turn on database TLS. If you add TLS, the client needs `PGSSLMODE=verify-full` and `PGSSLROOTCERT`.
@@ -35,7 +35,7 @@ These rules apply to every case:
 
 ## 2. Prepare once
 
-Read the paths from the **running** service. A relative path is resolved from that service's working directory. For a Docker application, confirm the three mounts:
+Read the paths from the **running** service. A relative path is resolved from that service's working directory. For a Docker application, confirm the four mounts:
 
 ```bash
 docker inspect --format '{{json .Mounts}}' logsheet-app
@@ -83,9 +83,46 @@ Put the password in a libpq password file. One line is `hostname:port:database:u
 
 Point `PGPASSFILE` at that file. Keep a second line for the drill database if its host or name differs.
 
-The backup disk is outside the application data directories. The job account needs read access to the three directories and write access to the destination. Native-service jobs also control the service. Docker jobs need access to the existing container through the Docker daemon. On Linux, root is the example. On Windows, the task account needs **Log on as a batch job**, control of the WinSW service or the Docker daemon, and read access to the source directories. A scheduled task does not see a drive letter that you mapped in an interactive session. Use a local disk or a UNC path.
+The backup disk is outside the application data directories. The job account needs read access to the four directories and write access to the destination. Native-service jobs also control the service. Docker jobs need access to the existing container through the Docker daemon. On Linux, root is the example. On Windows, the task account needs **Log on as a batch job**, control of the WinSW service or the Docker daemon, and read access to the source directories. A scheduled task does not see a drive letter that you mapped in an interactive session. Use a local disk or a UNC path.
 
 For cases 1–2, agree the outage with the shift lead and stop other writers. This application is the only writer of this database.
+
+### Job settings shared by all four cases
+
+Install the [Linux job](../deploy/backup/recovery-backup.sh) as `/usr/local/sbin/logsheet-recovery-backup` (mode `0750`), or copy the [Windows job](../deploy/backup/recovery-backup.ps1) to `D:\MyApp\scripts\recovery-backup.ps1`. Copy the [shared configuration template](../deploy/backup/logsheet-recovery.env) to `/etc/logsheet-recovery.env` on Linux or `D:\MyApp\secrets\logsheet-recovery.env` on Windows. Edit the protected installed copy. Start with the full template, then set the topology and paths shown for the chosen case. Use one literal `KEY=value` per line, whole-line comments, and single quotes around paths containing spaces. The job uses tar and PostgreSQL client tools. AWS CLI v2 is needed only for S3 upload.
+
+| Setting in `logsheet-recovery.env` (Linux and Windows) | Behavior |
+|---|---|
+| `LOG_DIR` | Required Logback directory, including rotated logs. Use `/logs` for the shipped container or the effective `app.log.path` on a native service (default `ProdLog` relative to its working directory). |
+| `INCLUDE_COMPOSE=1` + `COMPOSE_FILE` | Copy the chosen **host** Compose file as `compose.yaml`. Default off. |
+| `INCLUDE_ENV=1` + `APP_ENV_FILE` | Copy the chosen **host** application env file as `application.env`. Default off. A missing selected file fails the job. |
+| `RETENTION_DAYS` | Default 7. Expire completed local sets older than this many 24-hour periods by the UTC timestamp in the set name. Use 0 to disable local and remote pruning. |
+| `S3_ENABLED=1` | Upload the completed local set as one tar object. Default off. Allow temporary disk space for another copy. |
+| `S3_PRUNE=1` | Independently enable remote expiry with the same period after a successful upload. Default off. |
+| `S3_BUCKET`, `S3_PREFIX`, `S3_ENDPOINT_URL` | Existing private bucket, dedicated site prefix, and optional HTTPS endpoint for an on-premises S3 service. Omit the endpoint for Amazon S3. Use letters, digits, underscores or hyphens per prefix component. |
+
+**Credentials.** Configure the CLI profile as the scheduled OS account (for example `aws configure --profile logsheet-backup`), or use a workload role. Set `AWS_PROFILE` for a named profile and `AWS_DEFAULT_REGION` whenever upload is enabled. For a private CA set `AWS_CA_BUNDLE` to its PEM file. If the site provides an access-key pair, set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (and `AWS_SESSION_TOKEN` for temporary credentials) in the protected installed recovery env. Keep that file separate from `APP_ENV_FILE` and never include recovery credentials in the archive. Restrict local ACLs and use encrypted local and bucket storage. The env file may carry passwords, and logs may identify operators. Grant object write and multipart permissions within the job prefix. Remote pruning also needs prefix-limited listing and object deletion. Use read credentials for restore drills. [AWS CLI upload](https://docs.aws.amazon.com/cli/latest/reference/s3/cp.html) · [Object listing](https://docs.aws.amazon.com/cli/latest/reference/s3api/list-objects-v2.html)
+
+To enable both configuration files, S3 upload and remote pruning, set these values in the installed `logsheet-recovery.env`:
+
+```ini
+INCLUDE_COMPOSE=1
+COMPOSE_FILE=/srv/logsheet/deploy/docker-compose.yml
+INCLUDE_ENV=1
+APP_ENV_FILE=/srv/logsheet/deploy/app.env
+RETENTION_DAYS=7
+S3_ENABLED=1
+S3_PRUNE=1
+S3_BUCKET=plant-recovery
+S3_PREFIX=logsheet/site-a
+S3_ENDPOINT_URL=https://objects.site.example
+AWS_DEFAULT_REGION=us-east-1
+AWS_PROFILE=logsheet-backup
+```
+
+On Windows set the same keys in `D:\MyApp\secrets\logsheet-recovery.env`. Use host paths such as `D:\MyApp\deploy\docker-compose.yml` and `D:\MyApp\deploy\app.env`. The Docker data paths remain Linux paths inside the container.
+
+To run manually on Linux: `sudo /usr/local/sbin/logsheet-recovery-backup --config /etc/logsheet-recovery.env`. The systemd units below load that file with `EnvironmentFile`.
 
 <a id="linux"></a>
 <a id="case-native-native"></a>
@@ -100,9 +137,12 @@ Confirm the disk with `findmnt /backup` and `df -h /backup`.
 
 ```ini
 APP_UNIT=logsheet.service
+APP_CONTAINER=
 ATTACH_DIR=/opt/logsheet/data/attachments
 IMPORT_DIR=/opt/logsheet/data/imports
 GUIDE_DIR=/opt/logsheet/data/template-guides
+LOG_DIR=/opt/logsheet/ProdLog
+RETENTION_DAYS=7
 DEST=/backup/logsheet
 PGHOST=127.0.0.1
 PGPORT=5432
@@ -111,44 +151,7 @@ PGUSER=logsheet_backup
 PGPASSFILE=/etc/logsheet-backup.pgpass
 ```
 
-`/usr/local/sbin/logsheet-recovery-backup`, owner root, mode `0750`:
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
-: "${DEST:?}" "${PGDATABASE:?}" "${PGHOST:?}" "${PGUSER:?}" "${PGPASSFILE:?}"
-: "${APP_UNIT:?}" "${ATTACH_DIR:?}" "${IMPORT_DIR:?}" "${GUIDE_DIR:?}"
-install -d -m 0700 "$DEST"
-exec 9>"$DEST/.backup.lock"
-flock -n 9 || { echo "Another backup is running" >&2; exit 1; }
-run=$(mktemp -d --suffix=.partial "$DEST/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
-pg_dump --version
-psql -X -w -At -v ON_ERROR_STOP=1 -c 'SELECT current_database(), current_user, version()' > "$run/source.txt"
-systemctl is-active --quiet "$APP_UNIT"
-for dir in "$ATTACH_DIR" "$IMPORT_DIR" "$GUIDE_DIR"; do
-  test -d "$dir"
-done
-start_app() { systemctl start "$APP_UNIT"; }
-trap 'start_app || { echo "Application restart failed" >&2; exit 1; }' EXIT
-systemctl stop "$APP_UNIT"
-pg_dump -w -Fc --file="$run/db.dump" --dbname="$PGDATABASE"
-tar -cf "$run/attachments.tar" -C "$ATTACH_DIR" .
-tar -cf "$run/imports.tar" -C "$IMPORT_DIR" .
-tar -cf "$run/template-guides.tar" -C "$GUIDE_DIR" .
-start_app
-trap - EXIT
-(
-  cd "$run"
-  pg_restore --list db.dump >/dev/null
-  tar -tf attachments.tar >/dev/null
-  tar -tf imports.tar >/dev/null
-  tar -tf template-guides.tar >/dev/null
-  sha256sum db.dump attachments.tar imports.tar template-guides.tar source.txt > SHA256SUMS
-)
-mv -T -- "$run" "${run%.partial}"
-echo "Completed: ${run%.partial}"
-```
+From the repository root, run `sudo install -m 0750 deploy/backup/recovery-backup.sh /usr/local/sbin/logsheet-recovery-backup`. The environment file selects this topology.
 
 `/etc/systemd/system/logsheet-recovery-backup.service`:
 
@@ -197,61 +200,18 @@ The clock is the host's local time. `Persistent=true` runs a missed night job af
 
 <a id="windows"></a>
 
-Windows, same case. WinSW service `BackendOfflineFirst`. Save the script as `D:\MyApp\scripts\backup-logsheet.ps1`. Password file `D:\MyApp\secrets\pgpass.conf`.
+Windows: set these path and topology values in the same recovery environment file.
 
-```powershell
-$ErrorActionPreference = 'Stop'
-$serviceName = 'BackendOfflineFirst'
-$pg = 'C:\Program Files\PostgreSQL\18\bin'
-$dest = 'E:\Backup\logsheet'
-$paths = [ordered]@{
-    'attachments' = 'D:\MyApp\backend-offline-first\data\attachments'
-    'imports' = 'D:\MyApp\backend-offline-first\data\imports'
-    'template-guides' = 'D:\MyApp\backend-offline-first\data\template-guides'
-}
-$env:PGHOST = '127.0.0.1'
-$env:PGPORT = '5432'
-$env:PGDATABASE = 'offline_first_db'
-$env:PGUSER = 'logsheet_backup'
-$env:PGPASSFILE = 'D:\MyApp\secrets\pgpass.conf'
-
-function Run([string]$exe, [string[]]$arguments) {
-    & $exe @arguments
-    if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)" }
-}
-
-if (!(Test-Path -LiteralPath $dest -PathType Container)) { throw 'Backup destination missing' }
-$lock = [IO.File]::Open((Join-Path $dest '.backup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-try {
-    $id = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '-' + [guid]::NewGuid().ToString('N')
-    $run = Join-Path $dest "$id.partial"
-    $null = New-Item -ItemType Directory -Path $run
-    $source = Run "$pg\psql.exe" @('-X','-w','-At','-v','ON_ERROR_STOP=1','-c',
-        'SELECT current_database(), current_user, version()')
-    $source | Set-Content -LiteralPath "$run\source.txt" -Encoding UTF8
-    if ((Get-Service $serviceName).Status -ne 'Running') { throw 'App service is not running' }
-    foreach ($dir in $paths.Values) {
-        if (!(Test-Path -LiteralPath $dir -PathType Container)) { throw "Missing source $dir" }
-    }
-    try {
-        Stop-Service -Name $serviceName
-        (Get-Service $serviceName).WaitForStatus('Stopped', [timespan]::FromMinutes(2))
-        Run "$pg\pg_dump.exe" @('-w','-Fc',"--file=$run\db.dump","--dbname=$env:PGDATABASE")
-        foreach ($name in $paths.Keys) {
-            Run 'tar.exe' @('-cf',"$run\$name.tar",'-C',$paths[$name],'.')
-        }
-    } finally {
-        Start-Service -Name $serviceName
-    }
-    Run "$pg\pg_restore.exe" @('--list',"$run\db.dump") | Out-Null
-    foreach ($name in $paths.Keys) { Run 'tar.exe' @('-tf',"$run\$name.tar") | Out-Null }
-    $hashes = foreach ($file in 'db.dump','attachments.tar','imports.tar','template-guides.tar','source.txt') {
-        (Get-FileHash -Algorithm SHA256 -LiteralPath "$run\$file").Hash.ToLowerInvariant() + '  ' + $file
-    }
-    [IO.File]::WriteAllText("$run\SHA256SUMS", ($hashes -join "`n") + "`n", [Text.Encoding]::ASCII)
-    Rename-Item -LiteralPath $run -NewName $id
-    Write-Output "Completed: $dest\$id"
-} finally { $lock.Dispose() }
+```ini
+APP_UNIT=BackendOfflineFirst
+APP_CONTAINER=
+ATTACH_DIR=D:\MyApp\backend-offline-first\data\attachments
+IMPORT_DIR=D:\MyApp\backend-offline-first\data\imports
+GUIDE_DIR=D:\MyApp\backend-offline-first\data\template-guides
+LOG_DIR=D:\MyApp\backend-offline-first\ProdLog
+DEST=E:\Backup\logsheet
+PGPASSFILE=D:\MyApp\secrets\pgpass.conf
+PG_BIN='C:\Program Files\PostgreSQL\18\bin'
 ```
 
 Register it once: **Create Task**, the backup account, **Run whether user is logged on or not**.
@@ -259,7 +219,7 @@ Register it once: **Create Task**, the backup account, **Run whether user is log
 | Tab | Setting |
 |---|---|
 | Triggers | Daily at the agreed time, for example 01:00. |
-| Actions | Program `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`. Arguments `-NoProfile -NonInteractive -File "D:\MyApp\scripts\backup-logsheet.ps1"`. Start in `D:\MyApp\scripts`. |
+| Actions | Program `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`. Arguments `-NoProfile -NonInteractive -File "D:\MyApp\scripts\recovery-backup.ps1" -ConfigFile "D:\MyApp\secrets\logsheet-recovery.env"`. Start in `D:\MyApp\scripts`. |
 | Settings | **Do not start a new instance**. Allow longer than a measured run. Catch-up after a missed run only if a daytime outage is acceptable. |
 
 Run the task once under that account. `LastTaskResult` is `0`, the directory name has no `.partial`, and the application answers again. On failure, read History and Microsoft-Windows-TaskScheduler/Operational.
@@ -274,9 +234,12 @@ The application is still a service on the host. The database container stays up.
 
 ```ini
 APP_UNIT=logsheet.service
+APP_CONTAINER=
 ATTACH_DIR=/opt/logsheet/data/attachments
 IMPORT_DIR=/opt/logsheet/data/imports
 GUIDE_DIR=/opt/logsheet/data/template-guides
+LOG_DIR=/opt/logsheet/ProdLog
+RETENTION_DAYS=7
 DEST=/backup/logsheet
 PGHOST=127.0.0.1
 PGPORT=5432
@@ -285,44 +248,7 @@ PGUSER=logsheet_backup
 PGPASSFILE=/etc/logsheet-backup.pgpass
 ```
 
-`/usr/local/sbin/logsheet-recovery-backup`, owner root, mode `0750`:
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
-: "${DEST:?}" "${PGDATABASE:?}" "${PGHOST:?}" "${PGUSER:?}" "${PGPASSFILE:?}"
-: "${APP_UNIT:?}" "${ATTACH_DIR:?}" "${IMPORT_DIR:?}" "${GUIDE_DIR:?}"
-install -d -m 0700 "$DEST"
-exec 9>"$DEST/.backup.lock"
-flock -n 9 || { echo "Another backup is running" >&2; exit 1; }
-run=$(mktemp -d --suffix=.partial "$DEST/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
-pg_dump --version
-psql -X -w -At -v ON_ERROR_STOP=1 -c 'SELECT current_database(), current_user, version()' > "$run/source.txt"
-systemctl is-active --quiet "$APP_UNIT"
-for dir in "$ATTACH_DIR" "$IMPORT_DIR" "$GUIDE_DIR"; do
-  test -d "$dir"
-done
-start_app() { systemctl start "$APP_UNIT"; }
-trap 'start_app || { echo "Application restart failed" >&2; exit 1; }' EXIT
-systemctl stop "$APP_UNIT"
-pg_dump -w -Fc --file="$run/db.dump" --dbname="$PGDATABASE"
-tar -cf "$run/attachments.tar" -C "$ATTACH_DIR" .
-tar -cf "$run/imports.tar" -C "$IMPORT_DIR" .
-tar -cf "$run/template-guides.tar" -C "$GUIDE_DIR" .
-start_app
-trap - EXIT
-(
-  cd "$run"
-  pg_restore --list db.dump >/dev/null
-  tar -tf attachments.tar >/dev/null
-  tar -tf imports.tar >/dev/null
-  tar -tf template-guides.tar >/dev/null
-  sha256sum db.dump attachments.tar imports.tar template-guides.tar source.txt > SHA256SUMS
-)
-mv -T -- "$run" "${run%.partial}"
-echo "Completed: ${run%.partial}"
-```
+From the repository root, run `sudo install -m 0750 deploy/backup/recovery-backup.sh /usr/local/sbin/logsheet-recovery-backup`. The environment file selects this topology.
 
 `/etc/systemd/system/logsheet-recovery-backup.service`:
 
@@ -365,61 +291,18 @@ sudo systemctl enable --now logsheet-recovery-backup.timer
 systemctl list-timers logsheet-recovery-backup.timer
 ```
 
-Windows, `D:\MyApp\scripts\backup-logsheet.ps1`. The database container is not a Windows service. `pg_dump` uses the published port.
+Windows: set these path and topology values in the same recovery environment file.
 
-```powershell
-$ErrorActionPreference = 'Stop'
-$serviceName = 'BackendOfflineFirst'
-$pg = 'C:\Program Files\PostgreSQL\18\bin'
-$dest = 'E:\Backup\logsheet'
-$paths = [ordered]@{
-    'attachments' = 'D:\MyApp\backend-offline-first\data\attachments'
-    'imports' = 'D:\MyApp\backend-offline-first\data\imports'
-    'template-guides' = 'D:\MyApp\backend-offline-first\data\template-guides'
-}
-$env:PGHOST = '127.0.0.1'
-$env:PGPORT = '5432'
-$env:PGDATABASE = 'offline_first_db'
-$env:PGUSER = 'logsheet_backup'
-$env:PGPASSFILE = 'D:\MyApp\secrets\pgpass.conf'
-
-function Run([string]$exe, [string[]]$arguments) {
-    & $exe @arguments
-    if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)" }
-}
-
-if (!(Test-Path -LiteralPath $dest -PathType Container)) { throw 'Backup destination missing' }
-$lock = [IO.File]::Open((Join-Path $dest '.backup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-try {
-    $id = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '-' + [guid]::NewGuid().ToString('N')
-    $run = Join-Path $dest "$id.partial"
-    $null = New-Item -ItemType Directory -Path $run
-    $source = Run "$pg\psql.exe" @('-X','-w','-At','-v','ON_ERROR_STOP=1','-c',
-        'SELECT current_database(), current_user, version()')
-    $source | Set-Content -LiteralPath "$run\source.txt" -Encoding UTF8
-    if ((Get-Service $serviceName).Status -ne 'Running') { throw 'App service is not running' }
-    foreach ($dir in $paths.Values) {
-        if (!(Test-Path -LiteralPath $dir -PathType Container)) { throw "Missing source $dir" }
-    }
-    try {
-        Stop-Service -Name $serviceName
-        (Get-Service $serviceName).WaitForStatus('Stopped', [timespan]::FromMinutes(2))
-        Run "$pg\pg_dump.exe" @('-w','-Fc',"--file=$run\db.dump","--dbname=$env:PGDATABASE")
-        foreach ($name in $paths.Keys) {
-            Run 'tar.exe' @('-cf',"$run\$name.tar",'-C',$paths[$name],'.')
-        }
-    } finally {
-        Start-Service -Name $serviceName
-    }
-    Run "$pg\pg_restore.exe" @('--list',"$run\db.dump") | Out-Null
-    foreach ($name in $paths.Keys) { Run 'tar.exe' @('-tf',"$run\$name.tar") | Out-Null }
-    $hashes = foreach ($file in 'db.dump','attachments.tar','imports.tar','template-guides.tar','source.txt') {
-        (Get-FileHash -Algorithm SHA256 -LiteralPath "$run\$file").Hash.ToLowerInvariant() + '  ' + $file
-    }
-    [IO.File]::WriteAllText("$run\SHA256SUMS", ($hashes -join "`n") + "`n", [Text.Encoding]::ASCII)
-    Rename-Item -LiteralPath $run -NewName $id
-    Write-Output "Completed: $dest\$id"
-} finally { $lock.Dispose() }
+```ini
+APP_UNIT=BackendOfflineFirst
+APP_CONTAINER=
+ATTACH_DIR=D:\MyApp\backend-offline-first\data\attachments
+IMPORT_DIR=D:\MyApp\backend-offline-first\data\imports
+GUIDE_DIR=D:\MyApp\backend-offline-first\data\template-guides
+LOG_DIR=D:\MyApp\backend-offline-first\ProdLog
+DEST=E:\Backup\logsheet
+PGPASSFILE=D:\MyApp\secrets\pgpass.conf
+PG_BIN='C:\Program Files\PostgreSQL\18\bin'
 ```
 
 Register the task with the same settings as [case 1](#case-native-native).
@@ -428,13 +311,9 @@ Register the task with the same settings as [case 1](#case-native-native).
 
 ## 5. Case 3 — Docker application, native PostgreSQL
 
-The application container is `logsheet-app`. The three paths below are paths **inside** that container. They must appear in `docker inspect` as mount destinations. PostgreSQL is a normal service, on this machine or another. `pg_dump` runs on the host, not inside the application container.
+The four source paths are mount destinations inside the running app container. The host runs `pg_dump` and then streams each selected directory with `docker exec … tar -cf -`. This works for bind mounts and named volumes. Windows PowerShell copies binary stdout directly to disk.
 
-**Install the shared capture helper once for cases 3–4.** Copy [capture-live-files.py](../deploy/backup/capture-live-files.py) to `/usr/local/sbin/capture-live-files.py` on Linux or `D:\MyApp\scripts\capture-live-files.py` on Windows. Supply Python 3.11+ from the installation media, Docker CLI access, a readable `tar` in the running app image and matching PostgreSQL host tools. The helper uses only the Python standard library.
-
-The dump fixes the recovery point. The helper reads the attachment and template-guide keys, lengths and SHA-256 values **from that exact dump** using `pg_restore`. It streams files from the existing app with `docker exec`, includes the referenced keys and verifies the archived bytes. A later upload stays outside this recovery point. A concurrent deletion, missing digest on a legacy row, unreadable file, changed content or failed command leaves the set partial. Retry a new snapshot for a race; investigate persistent missing bytes or hashes before relying on online backups. Keep the last verified off-host set throughout. The helper requires the standard custom dump with COPY table data generated by these commands.
-
-An import pending or running in the dump makes the job fail. Let it finish and retry with a fresh dump. Terminal import records can legitimately have no source spreadsheet. The imports archive preserves regular staging files observed during the copy; a file uploaded after the snapshot has no corresponding queued job in the restored database. Keep the drill isolated. Before enabling the timer, restore a set during a representative upload/delete workload, check an attachment and guide by digest, verify the application stayed live, and measure the extra disk I/O.
+**Consistency on a live site.** A tar walk and the database dump have separate observation times. A concurrent deletion can leave a referenced file missing even if tar succeeds. Later uploads can add extra files. For a consistent recovery point, arrange a quiet window covering the dump and file capture: finish imports and prevent uploads, deletions, sweeps and configuration changes. The app container can stay running. Verify stored lengths and hashes against a restored dump in section 7. Logs represent the capture interval and may rotate or grow. A failing tar leaves a partial set.
 
 `/etc/logsheet-recovery.env`:
 
@@ -443,6 +322,8 @@ APP_CONTAINER=logsheet-app
 ATTACH_DIR=/data/attachments
 IMPORT_DIR=/data/imports
 GUIDE_DIR=/data/template-guides
+LOG_DIR=/logs
+RETENTION_DAYS=7
 DEST=/backup/logsheet
 PGHOST=127.0.0.1
 PGPORT=5432
@@ -451,38 +332,7 @@ PGUSER=logsheet_backup
 PGPASSFILE=/etc/logsheet-backup.pgpass
 ```
 
-`/usr/local/sbin/logsheet-recovery-backup`:
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
-: "${DEST:?}" "${PGDATABASE:?}" "${PGHOST:?}" "${PGUSER:?}" "${PGPASSFILE:?}"
-: "${APP_CONTAINER:?}" "${ATTACH_DIR:?}" "${IMPORT_DIR:?}" "${GUIDE_DIR:?}"
-install -d -m 0700 "$DEST"
-exec 9>"$DEST/.backup.lock"
-flock -n 9 || { echo "Another backup is running" >&2; exit 1; }
-run=$(mktemp -d --suffix=.partial "$DEST/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
-pg_dump --version
-psql -X -w -At -v ON_ERROR_STOP=1 -c 'SELECT current_database(), current_user, version()' > "$run/source.txt"
-test "$(docker inspect -f '{{.State.Status}}' "$APP_CONTAINER")" = running
-mounts=$(docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$APP_CONTAINER")
-for dir in "$ATTACH_DIR" "$IMPORT_DIR" "$GUIDE_DIR"; do
-  grep -Fxq -- "$dir" <<< "$mounts"
-done
-pg_dump -w -Fc --file="$run/db.dump" --dbname="$PGDATABASE"
-python3 /usr/local/sbin/capture-live-files.py pg_restore "$run" "$APP_CONTAINER" "$ATTACH_DIR" "$IMPORT_DIR" "$GUIDE_DIR"
-(
-  cd "$run"
-  pg_restore --list db.dump >/dev/null
-  tar -tf attachments.tar >/dev/null
-  tar -tf imports.tar >/dev/null
-  tar -tf template-guides.tar >/dev/null
-  sha256sum db.dump attachments.tar imports.tar template-guides.tar source.txt > SHA256SUMS
-)
-mv -T -- "$run" "${run%.partial}"
-echo "Completed: ${run%.partial}"
-```
+From the repository root, run `sudo install -m 0750 deploy/backup/recovery-backup.sh /usr/local/sbin/logsheet-recovery-backup`. The environment file selects this topology.
 
 The job opens binary tar streams from the existing container. It uses neither an auxiliary image nor a container restart.
 
@@ -529,55 +379,18 @@ systemctl list-timers logsheet-recovery-backup.timer
 
 The host job account writes the destination directly.
 
-Windows, `D:\MyApp\scripts\backup-logsheet.ps1`:
+Windows: set these path and topology values in the same recovery environment file.
 
-```powershell
-$ErrorActionPreference = 'Stop'
-$container = 'logsheet-app'
-$pg = 'C:\Program Files\PostgreSQL\18\bin'
-$dest = 'E:\Backup\logsheet'
-$paths = [ordered]@{
-    'attachments' = '/data/attachments'
-    'imports' = '/data/imports'
-    'template-guides' = '/data/template-guides'
-}
-$env:PGHOST = '127.0.0.1'
-$env:PGPORT = '5432'
-$env:PGDATABASE = 'offline_first_db'
-$env:PGUSER = 'logsheet_backup'
-$env:PGPASSFILE = 'D:\MyApp\secrets\pgpass.conf'
-
-function Run([string]$exe, [string[]]$arguments) {
-    & $exe @arguments
-    if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)" }
-}
-
-if (!(Test-Path -LiteralPath $dest -PathType Container)) { throw 'Backup destination missing' }
-$lock = [IO.File]::Open((Join-Path $dest '.backup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-try {
-    $id = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '-' + [guid]::NewGuid().ToString('N')
-    $run = Join-Path $dest "$id.partial"
-    $null = New-Item -ItemType Directory -Path $run
-    $source = Run "$pg\psql.exe" @('-X','-w','-At','-v','ON_ERROR_STOP=1','-c',
-        'SELECT current_database(), current_user, version()')
-    $source | Set-Content -LiteralPath "$run\source.txt" -Encoding UTF8
-    $info = (Run 'docker.exe' @('inspect',$container) | Out-String | ConvertFrom-Json)[0]
-    if ($info.State.Status -ne 'running') { throw 'App container is not running' }
-    foreach ($dir in $paths.Values) {
-        if ($info.Mounts.Destination -cnotcontains $dir) { throw "Missing mount $dir" }
-    }
-    Run "$pg\pg_dump.exe" @('-w','-Fc',"--file=$run\db.dump","--dbname=$env:PGDATABASE")
-    Run 'python.exe' @('D:\MyApp\scripts\capture-live-files.py',"$pg\pg_restore.exe",$run,$container,
-        $paths['attachments'],$paths['imports'],$paths['template-guides'])
-    Run "$pg\pg_restore.exe" @('--list',"$run\db.dump") | Out-Null
-    foreach ($name in $paths.Keys) { Run 'tar.exe' @('-tf',"$run\$name.tar") | Out-Null }
-    $hashes = foreach ($file in 'db.dump','attachments.tar','imports.tar','template-guides.tar','source.txt') {
-        (Get-FileHash -Algorithm SHA256 -LiteralPath "$run\$file").Hash.ToLowerInvariant() + '  ' + $file
-    }
-    [IO.File]::WriteAllText("$run\SHA256SUMS", ($hashes -join "`n") + "`n", [Text.Encoding]::ASCII)
-    Rename-Item -LiteralPath $run -NewName $id
-    Write-Output "Completed: $dest\$id"
-} finally { $lock.Dispose() }
+```ini
+APP_UNIT=
+APP_CONTAINER=logsheet-app
+ATTACH_DIR=/data/attachments
+IMPORT_DIR=/data/imports
+GUIDE_DIR=/data/template-guides
+LOG_DIR=/logs
+DEST=E:\Backup\logsheet
+PGPASSFILE=D:\MyApp\secrets\pgpass.conf
+PG_BIN='C:\Program Files\PostgreSQL\18\bin'
 ```
 
 Schedule it with the same task settings as [case 1](#case-native-native). If Docker runs in a Linux VM, run the Linux files of this case inside that VM. For Docker Desktop the Windows job account reads the container through the Docker CLI.
@@ -586,7 +399,7 @@ Schedule it with the same task settings as [case 1](#case-native-native). If Doc
 
 ## 6. Case 4 — Docker application, PostgreSQL in Docker
 
-Keep both existing containers running. Install the same host helper described in case 3. `pg_dump` uses the published database port. If that container is on another machine, `PGHOST` is its private name.
+Keep both existing containers running. Use the same tar capture and consistency precautions as case 3. `pg_dump` uses the published database port. If that container is on another machine, `PGHOST` is its private name.
 
 `/etc/logsheet-recovery.env`, owner root, mode `0600`:
 
@@ -595,6 +408,8 @@ APP_CONTAINER=logsheet-app
 ATTACH_DIR=/data/attachments
 IMPORT_DIR=/data/imports
 GUIDE_DIR=/data/template-guides
+LOG_DIR=/logs
+RETENTION_DAYS=7
 DEST=/backup/logsheet
 PGHOST=127.0.0.1
 PGPORT=5432
@@ -603,38 +418,7 @@ PGUSER=logsheet_backup
 PGPASSFILE=/etc/logsheet-backup.pgpass
 ```
 
-`/usr/local/sbin/logsheet-recovery-backup`, owner root, mode `0750`:
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-umask 077
-: "${DEST:?}" "${PGDATABASE:?}" "${PGHOST:?}" "${PGUSER:?}" "${PGPASSFILE:?}"
-: "${APP_CONTAINER:?}" "${ATTACH_DIR:?}" "${IMPORT_DIR:?}" "${GUIDE_DIR:?}"
-install -d -m 0700 "$DEST"
-exec 9>"$DEST/.backup.lock"
-flock -n 9 || { echo "Another backup is running" >&2; exit 1; }
-run=$(mktemp -d --suffix=.partial "$DEST/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")
-pg_dump --version
-psql -X -w -At -v ON_ERROR_STOP=1 -c 'SELECT current_database(), current_user, version()' > "$run/source.txt"
-test "$(docker inspect -f '{{.State.Status}}' "$APP_CONTAINER")" = running
-mounts=$(docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$APP_CONTAINER")
-for dir in "$ATTACH_DIR" "$IMPORT_DIR" "$GUIDE_DIR"; do
-  grep -Fxq -- "$dir" <<< "$mounts"
-done
-pg_dump -w -Fc --file="$run/db.dump" --dbname="$PGDATABASE"
-python3 /usr/local/sbin/capture-live-files.py pg_restore "$run" "$APP_CONTAINER" "$ATTACH_DIR" "$IMPORT_DIR" "$GUIDE_DIR"
-(
-  cd "$run"
-  pg_restore --list db.dump >/dev/null
-  tar -tf attachments.tar >/dev/null
-  tar -tf imports.tar >/dev/null
-  tar -tf template-guides.tar >/dev/null
-  sha256sum db.dump attachments.tar imports.tar template-guides.tar source.txt > SHA256SUMS
-)
-mv -T -- "$run" "${run%.partial}"
-echo "Completed: ${run%.partial}"
-```
+From the repository root, run `sudo install -m 0750 deploy/backup/recovery-backup.sh /usr/local/sbin/logsheet-recovery-backup`. The environment file selects this topology.
 
 `/etc/systemd/system/logsheet-recovery-backup.service`:
 
@@ -677,60 +461,23 @@ sudo systemctl enable --now logsheet-recovery-backup.timer
 systemctl list-timers logsheet-recovery-backup.timer
 ```
 
-Windows, `D:\MyApp\scripts\backup-logsheet.ps1`:
+Windows: set these path and topology values in the same recovery environment file.
 
-```powershell
-$ErrorActionPreference = 'Stop'
-$container = 'logsheet-app'
-$pg = 'C:\Program Files\PostgreSQL\18\bin'
-$dest = 'E:\Backup\logsheet'
-$paths = [ordered]@{
-    'attachments' = '/data/attachments'
-    'imports' = '/data/imports'
-    'template-guides' = '/data/template-guides'
-}
-$env:PGHOST = '127.0.0.1'
-$env:PGPORT = '5432'
-$env:PGDATABASE = 'offline_first_db'
-$env:PGUSER = 'logsheet_backup'
-$env:PGPASSFILE = 'D:\MyApp\secrets\pgpass.conf'
-
-function Run([string]$exe, [string[]]$arguments) {
-    & $exe @arguments
-    if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)" }
-}
-
-if (!(Test-Path -LiteralPath $dest -PathType Container)) { throw 'Backup destination missing' }
-$lock = [IO.File]::Open((Join-Path $dest '.backup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-try {
-    $id = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '-' + [guid]::NewGuid().ToString('N')
-    $run = Join-Path $dest "$id.partial"
-    $null = New-Item -ItemType Directory -Path $run
-    $source = Run "$pg\psql.exe" @('-X','-w','-At','-v','ON_ERROR_STOP=1','-c',
-        'SELECT current_database(), current_user, version()')
-    $source | Set-Content -LiteralPath "$run\source.txt" -Encoding UTF8
-    $info = (Run 'docker.exe' @('inspect',$container) | Out-String | ConvertFrom-Json)[0]
-    if ($info.State.Status -ne 'running') { throw 'App container is not running' }
-    foreach ($dir in $paths.Values) {
-        if ($info.Mounts.Destination -cnotcontains $dir) { throw "Missing mount $dir" }
-    }
-    Run "$pg\pg_dump.exe" @('-w','-Fc',"--file=$run\db.dump","--dbname=$env:PGDATABASE")
-    Run 'python.exe' @('D:\MyApp\scripts\capture-live-files.py',"$pg\pg_restore.exe",$run,$container,
-        $paths['attachments'],$paths['imports'],$paths['template-guides'])
-    Run "$pg\pg_restore.exe" @('--list',"$run\db.dump") | Out-Null
-    foreach ($name in $paths.Keys) { Run 'tar.exe' @('-tf',"$run\$name.tar") | Out-Null }
-    $hashes = foreach ($file in 'db.dump','attachments.tar','imports.tar','template-guides.tar','source.txt') {
-        (Get-FileHash -Algorithm SHA256 -LiteralPath "$run\$file").Hash.ToLowerInvariant() + '  ' + $file
-    }
-    [IO.File]::WriteAllText("$run\SHA256SUMS", ($hashes -join "`n") + "`n", [Text.Encoding]::ASCII)
-    Rename-Item -LiteralPath $run -NewName $id
-    Write-Output "Completed: $dest\$id"
-} finally { $lock.Dispose() }
+```ini
+APP_UNIT=
+APP_CONTAINER=logsheet-app
+ATTACH_DIR=/data/attachments
+IMPORT_DIR=/data/imports
+GUIDE_DIR=/data/template-guides
+LOG_DIR=/logs
+DEST=E:\Backup\logsheet
+PGPASSFILE=D:\MyApp\secrets\pgpass.conf
+PG_BIN='C:\Program Files\PostgreSQL\18\bin'
 ```
 
 Schedule it with the same task settings as [case 1](#case-native-native).
 
-If the DBA supplies a custom dump from the existing database container, copy that exact dump into a fresh private partial directory. Run the same host helper against it, then run all the archive, checksum and publication checks above. An older dump is more likely to reference a file that has since been deleted. A verification failure requires a fresh set. The host still needs the matching `pg_restore` client.
+If the DBA supplies the dump separately, coordinate its snapshot with the same file-preservation window. Verify the paired set in an isolated restore.
 
 <a id="restore"></a>
 
@@ -745,13 +492,21 @@ db.dump
 attachments.tar
 imports.tar
 template-guides.tar
+logs.tar
 source.txt
+compose.yaml       (when selected)
+application.env    (when selected)
 SHA256SUMS
 ```
+
+For S3 recovery, download the exact object with the same region/profile/endpoint (for example `aws --profile logsheet-backup --endpoint-url https://objects.site.example s3 cp s3://plant-recovery/logsheet/site-a/SET-ID.tar recovery.tar`). Extract that outer tar into an empty private directory, then verify its manifest. For a known older set created before log archival, omit `logs.tar` from both verification lists. Review recovered Compose and env files in staging and restore their original names and permissions. Adjust drill endpoints and mounts before use.
 
 **1. Check the set.** Use the newest complete copy from before the incident. On Linux, in that directory:
 
 ```bash
+for file in db.dump attachments.tar imports.tar template-guides.tar logs.tar source.txt; do
+  awk -v file="$file" '$2 == file {found++} END {exit found != 1}' SHA256SUMS || exit 1
+done
 sha256sum --check SHA256SUMS
 ```
 
@@ -759,7 +514,10 @@ Every line must say OK. On Windows:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$expected = @('db.dump','attachments.tar','imports.tar','template-guides.tar','source.txt')
+$expected = @('db.dump','attachments.tar','imports.tar','template-guides.tar','logs.tar','source.txt')
+foreach ($optional in 'compose.yaml','application.env') {
+    if (Test-Path -LiteralPath $optional -PathType Leaf) { $expected += $optional }
+}
 $rows = @(Get-Content -LiteralPath SHA256SUMS)
 if ($rows.Count -ne $expected.Count) { throw 'Incomplete manifest' }
 for ($i = 0; $i -lt $expected.Count; $i++) {
@@ -832,6 +590,8 @@ foreach ($name in 'attachments','imports','template-guides') {
 }
 ```
 
+To inspect historical logs, extract `logs.tar` into a separate restricted directory. Start the restored app with a fresh writable log directory.
+
 Give the WinSW account Modify on `D:\Recovery\drill-data`. Point `APP_ATTACHMENTS_STORAGE_DIR`, `APP_IMPORT_STORAGE_PATH`, and `APP_TEMPLATE_GUIDES_STORAGE_DIR` at the three new directories.
 
 For Docker bind mounts, unpack on the host and map those host paths to `/data/attachments`, `/data/imports`, and `/data/template-guides`. The image user is `10001:10001`. It must read the restored files and create new ones.
@@ -876,11 +636,9 @@ After a drill of case 3 or case 4 succeeds, disable that older timer so the two 
 
 ## 9. After the job
 
-A good run has a directory whose name does not end in `.partial`, five payload files, `SHA256SUMS`, and an application that is up. Leave a `.partial` directory for diagnosis. Power loss can leave one behind. The next run uses a new name.
+A completed local set has a generated UTC name, the payloads and `SHA256SUMS`. A failed upload keeps the new local set and skips expiry. To retry it, tar that exact completed directory and upload it to its original `s3://BUCKET/PREFIX/SET-ID.tar` key. Alert on job failure and on the age of the last completed off-host upload.
 
-Copy a finished directory off the machine with a different account. Check the checksums there. Keep one copy that is not overwritten by the next run, and keep its key somewhere else.
-
-An example rotation is seven daily copies, four weekly, and twelve monthly. Count only directories that passed the checks. Delete an older copy only when a checked off-host copy remains.
+Local retention defaults to seven days. Remote expiry is separately opt-in. Both use a strict UTC cutoff and preserve the current set. Local cleanup skips partial sets, links and directories containing unexpected items. Remote cleanup lists direct children of the dedicated prefix and deletes only matching set objects. Separate installations need separate prefixes. On versioned buckets ordinary deletion creates a delete marker. Set a bucket lifecycle rule if noncurrent versions also need to expire. Object Lock and provider policy may extend retention. Keep a separately protected, drill-tested recovery copy. [S3 version deletion](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeletingObjectVersions.html)
 
 Drill once a month and before an upgrade. Restore into an empty target, read as the application role, open a file, and start the application. The time that takes is the recovery time. A nightly job can lose up to a day of work. That gap is the recovery point. Two failed nights make it longer.
 

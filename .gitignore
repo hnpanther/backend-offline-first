@@ -41,6 +41,7 @@ ProdLog/
 ### Environment & secrets ###
 .env
 *.env
+!deploy/backup/logsheet-recovery.env
 application-local.properties
 application-local.yml
 application-*.properties
