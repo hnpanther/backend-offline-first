@@ -28,7 +28,7 @@ class RateOfChangeApplierTest {
 
     @Test
     void aJumpInsideTheBandIsDangerBecauseOfTheRateAlone() {
-        when(history.previousNumber(eq(7L), eq("ampere"), anyLong(), any(), any())).thenReturn(90.0);
+        when(history.previousNumbers(eq(7L), eq(java.util.Set.of("ampere")), anyLong(), any(), any())).thenReturn(Map.of("ampere", 90.0));
         LogSheetEntry entry = judged(70, 80.0, 100.0, 10.0);
         applier.apply(entry, List.of(field(80.0, 100.0, 10.0)), 1_000L);
 
@@ -38,7 +38,7 @@ class RateOfChangeApplierTest {
 
     @Test
     void aWarningThatAlsoJumpedNamesBoth() {
-        when(history.previousNumber(eq(7L), eq("ampere"), anyLong(), any(), any())).thenReturn(50.0);
+        when(history.previousNumbers(eq(7L), eq(java.util.Set.of("ampere")), anyLong(), any(), any())).thenReturn(Map.of("ampere", 50.0));
         LogSheetEntry entry = judged(90, 80.0, 100.0, 10.0);
         applier.apply(entry, List.of(field(80.0, 100.0, 10.0)), 1_000L);
 
@@ -49,7 +49,7 @@ class RateOfChangeApplierTest {
 
     @Test
     void aBandBreachWithNoJumpKeepsTheBandCause() {
-        when(history.previousNumber(eq(7L), eq("ampere"), anyLong(), any(), any())).thenReturn(85.0);
+        when(history.previousNumbers(eq(7L), eq(java.util.Set.of("ampere")), anyLong(), any(), any())).thenReturn(Map.of("ampere", 85.0));
         LogSheetEntry entry = judged(90, 80.0, 100.0, 10.0);
         applier.apply(entry, List.of(field(80.0, 100.0, 10.0)), 1_000L);
 

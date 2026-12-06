@@ -426,3 +426,7 @@ Use service unit tests for pure rules and PostgreSQL integration tests for locki
 ### Mobile delivery boundaries
 
 Form access and active field lookup stay in `FormAccessService` and `FormFieldService`. The directory endpoint reads current access, field settings and directory revision within one repeatable-read transaction. On the tablet, a pull captures its site, user and session before issuing requests and verifies them inside each cache write transaction. Editor recovery is private local state. Formal saves feed the existing delivery queues. The device wipe inventory reports counts across both kinds of work.
+
+### Round media and accepted reading history
+
+The attachment service owns field-capacity decisions and reference checks. Its sweep rechecks displaced files before deleting expired, unreferenced evidence. PostgreSQL maintains the accepted completion time on entries within the lifecycle transaction. Bundles and rate comparisons use the same time projection with different history windows. The tablet owns transport deadlines, batch splits and unacknowledged work. [Sweep operations](jobs.md) · [History queries](performance.md)

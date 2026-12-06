@@ -35,16 +35,19 @@ public class RateOfChangeApplier {
             return;
         }
         List<String> jumped = new ArrayList<>();
+        Map<String, FieldDefinition> configured = new LinkedHashMap<>();
         for (FieldDefinition def : defs) {
-            if (def == null || def.getKey() == null || !"number".equals(def.getDataType())) {
-                continue;
+            if (def != null && def.getKey() != null && "number".equals(def.getDataType())
+                    && entry.getFormData().get(def.getKey()) != null
+                    && FieldValidationSupport.rateMaxDelta(def.getValidation()) != null) {
+                configured.put(def.getKey(), def);
             }
-            if (FieldValidationSupport.rateMaxDelta(def.getValidation()) == null) {
-                continue;
-            }
-            Double previous = history.previousNumber(
-                    entry.getAssetId(), def.getKey(), beforeExclusive, entry.getId(), null);
-            if (FieldValidationSupport.exceedsRate(def.getValidation(), entry.getFormData().get(def.getKey()), previous)) {
+        }
+        Map<String, Double> previous = configured.isEmpty() ? Map.of() : history.previousNumbers(
+                entry.getAssetId(), configured.keySet(), beforeExclusive, entry.getId(), null);
+        for (FieldDefinition def : configured.values()) {
+            if (FieldValidationSupport.exceedsRate(def.getValidation(), entry.getFormData().get(def.getKey()),
+                    previous.get(def.getKey()))) {
                 jumped.add(def.getKey());
             }
         }

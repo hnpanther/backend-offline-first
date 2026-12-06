@@ -885,3 +885,9 @@ lists approaching the 10,000-row cap. Then either:
 ### Offline form equipment refresh
 
 The first request for each cached offline equipment field or line column sends its `knownRevision`. An indexed field lookup and a single-form filing-unit check avoid building a form catalogue for every page. The server reads the directory token within the same repeatable-read transaction as the page. A matching first page returns `unchanged` and the token. Otherwise the tablet follows the asset-ID cursor through the last page. A failed page, changed revision or stalled cursor leaves the previous complete field cache intact. Older servers cause a complete refresh. The token conservatively invalidates across fields when any tracked source changes. A changed field still requires memory proportional to its directory during download.
+
+### Reading accepted history (R-17, R-18)
+
+Round bundles seek eligible entries per requested asset, in descending completion-time and sheet-ID order. They exclude the current sheet and apply the strict time cutoff before limiting to 30. Only then do they expand JSON. A rate check can need an older sparse key, so it has its own indexed latest-before lookup without the display window. Each round entry or group of form lines sends its configured numeric keys together. Unchanged form cells retain their prior evaluation. Sheet and form samples keep their original time and eligibility rules. The regression fixture exercises 47 assets and 1,150 accepted sheets (54,050 entries) and checks the index scan's actual rows per loop in PostgreSQL EXPLAIN ANALYZE.
+
+In one PostgreSQL 16 fixture run, the bitmap plan read 1,150 index entries per asset and took 42.954 ms. With the V48 statistics, the ordered index scan read 30 entries on each of its 47 loops and the query took 3.239 ms. These are query-only fixture measurements. Use the execution plan and site data when setting bundle latency budgets.

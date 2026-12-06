@@ -70,8 +70,10 @@ each index exists.
 | V44 | `V44__log_sheet_delivery_fingerprint.sql` | Adds round delivery fingerprints, promoted replay keys and the superseded marker for retired form parameter samples. |
 | V45 | `V45__device_wipe_inventory.sql` | Adds nullable `api_sessions.wipe_inventory` (varchar(512)) for the latest six device-reported counts. |
 | V46 | `V46__offline_asset_directory_revision.sql` | Adds `asset_directory_revision(source_table text PRIMARY KEY, revision uuid NOT NULL)`. Statement triggers rotate the affected source token in the writing transaction. |
+| V47 | `V47__accepted_entry_history_and_attachment_quarantine.sql` | Accepted entry history projection and attachment quarantine |
+| V48 | `V48__accepted_history_planner_statistics.sql` | Planner statistics for accepted answer history |
 
-**The next new change is `V47__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V49__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -2989,3 +2991,9 @@ To inspect a deployment, compare its successful Flyway version with this invento
 Mobile completion and supersession actions store the canonical SHA-256 digest of the submitted entries and round answers. Historical and panel actions can have a null digest. A completion promoted from a kept refusal stores its original key in `accepted_replay_key` under a partial unique index. The earlier refusal stays in the audit trail.
 
 `form_parameter_readings.superseded` defaults to false. An inactive pair removed by a revised final remains available to the alarm worker. Restoring a void reactivates only samples from the current revision.
+
+### Accepted entry history and displaced attachments (V47–V48)
+
+The nullable bigint `log_sheet_entries.accepted_at` mirrors the parent completion time for SUBMITTED and APPROVED sheets. V47 backfills existing entries. PostgreSQL triggers synchronize new entries, moves and changes in the parent's effective acceptance time in the same transaction. The partial index `idx_entries_accepted_history` orders nonempty object answers by asset, descending acceptance time and descending sheet ID. V48 collects expression statistics on the JSON type to give the planner a measured selectivity for that predicate.
+
+The nullable bigint `attachments.reclaimed_at` records the time of displacement in epoch milliseconds. Existing attachments start with NULL. The partial index `idx_attachments_reclaimed` orders marked rows by time and ID for bounded sweep selection. The original storage key stays valid throughout quarantine.

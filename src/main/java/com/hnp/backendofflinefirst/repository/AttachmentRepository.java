@@ -29,6 +29,14 @@ public interface AttachmentRepository extends JpaRepository<Attachment, String> 
 
     List<Attachment> findByLogSheetIdAndAssetIdAndFieldKey(Long logSheetId, Long assetId, String fieldKey);
 
+    interface QuarantineCandidate {
+        String getId();
+        Long getLogSheetId();
+    }
+
+    @Query("SELECT a.id AS id, a.logSheetId AS logSheetId FROM Attachment a WHERE a.reclaimedAt <= :cutoff ORDER BY a.reclaimedAt, a.id")
+    List<QuarantineCandidate> expiredQuarantine(@Param("cutoff") long cutoff, Pageable page);
+
     boolean existsByIdAndFormSubmissionIdAndFieldKey(String id, Long formSubmissionId, String fieldKey);
 
     List<Attachment> findByFormSubmissionIdAndFieldKey(Long formSubmissionId, String fieldKey);

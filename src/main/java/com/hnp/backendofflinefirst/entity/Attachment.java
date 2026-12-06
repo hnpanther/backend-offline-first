@@ -100,6 +100,10 @@ public class Attachment {
     @Column(name = "uploaded_at", nullable = false)
     private Long uploadedAt;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "reclaimed_at")
+    private Long reclaimedAt;
+
     @Column(name = "created_by_user_id")
     private Long createdByUserId;
 

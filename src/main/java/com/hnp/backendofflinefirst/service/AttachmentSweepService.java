@@ -62,6 +62,10 @@ public class AttachmentSweepService {
 
     private final AttachmentRepository attachmentRepository;
     private final AttachmentStorageService storageService;
+    private final AttachmentService attachmentService;
+
+    @Value("${app.attachments.reclaim-grace-days:7}")
+    private int reclaimGraceDays;
     private final BusinessEventLogger businessEventLogger;
 
     @Value("${app.attachments.sweep.grace-hours:24}")
@@ -206,6 +210,11 @@ public class AttachmentSweepService {
         AttachmentSweepProgress current = progress.get();
         Counters counters = new Counters();
         try {
+            long cutoff = System.currentTimeMillis() - java.time.Duration.ofDays(Math.max(1, reclaimGraceDays)).toMillis();
+            for (var candidate : attachmentRepository.expiredQuarantine(cutoff, PageRequest.of(0, LOOKUP_BATCH))) {
+                if (current.getCancelRequested().get()) break;
+                attachmentService.reviewExpiredAttachment(candidate.getLogSheetId(), candidate.getId(), cutoff);
+            }
             scan(counters, true, current);
             counters.missingRows = countRowsWithMissingFiles();
 

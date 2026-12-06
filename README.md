@@ -3421,21 +3421,11 @@ double-submitted form harmless.
 Note that the **data-quality report** counts `status = OPEN` reports as its NFC-health queue, so
 marking a report reviewed removes it from that queue — that is the point of the field.
 
-#### Attachment ceilings count evidence, not rows
+#### Attachment ceilings and delayed references
 
-`attachments.max_images_per_field` / `max_audios_per_field` / `max_videos_per_field` bound how
-much evidence one field may carry. What is counted is what the reading **references** — a row the
-entry's `form_data` no longer points at is a leftover from a capture that was replaced, and when
-the ceiling is otherwise reached the oldest leftover is deleted to make room.
+Each log-sheet field has an active upload allowance per media kind. When it fills, the server may move the oldest unreferenced file into a bounded reserve and accept the replacement. A one-clip field can temporarily store one active clip and one displaced clip. If both allowances are full, another upload receives a retryable conflict. The displaced file and its metadata remain available under normal access controls, including for a late reference from an offline tablet.
 
-**Why that matters on a ceiling of one.** Before this, an operator who re-recorded a clip whose
-server-side delete never landed had the field full forever: the replacement was refused on every
-sync pass with `409`, and there was nothing they could delete, because their device no longer knew
-the first file existed. The total for a field still never exceeds the configured maximum — a
-replacement replaces.
-
-Never reclaimed: anything a **revision** references (the «مقادیر پیشین» panel) or a **void
-submission** references (a refused payload kept for a supervisor to read).
+The default grace period is seven days from displacement. During sweep the server checks the current reading, revisions and void submissions under owner locks. A referenced file stays. For an installation with longer disconnected shifts, set `app.attachments.reclaim-grace-days` to cover the expected delivery delay and monitor storage. [Sweep behavior](docs/jobs.md)
 
 `DELETE /api/attachments/{id}` is **idempotent** — deleting something already gone returns `204`.
 The tablet queues a deletion for anything it *might* have uploaded, including a file whose upload

@@ -1059,3 +1059,7 @@ The same boundary applies to `POST /api/log-sheets/progress`.
 ### Invalid equipment selections on a scheduled occurrence
 
 Generation validates the complete set of currently active scoped assets before persisting a sheet. An invalid filtered occurrence logs the template, occurrence and selection error, and advances the normal schedule cursor. No partial round is issued. Manual generation returns the configuration error to its caller.
+
+### Rechecking displaced round attachments
+
+At the beginning of a manual or scheduled attachment sweep, the worker selects up to 500 expired quarantine markers, oldest first. Each candidate gets its own transaction. The worker locks its round and, for asset media, its entry. A current, revision or void reference clears the marker. An expired, still-unreferenced candidate loses its row and the worker removes its bytes after commit. Backups include the bytes while the row exists. Further candidates wait for the next sweep. The grace setting is `app.attachments.reclaim-grace-days` (default 7, effective minimum 1). A disabled scheduled sweep requires a manual run to release reserve slots.

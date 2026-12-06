@@ -414,25 +414,28 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
      * {@code excludeEntryId} of {@code -1} excludes nothing. One indexed lookup, not a scan of the plant.
      */
     @Query(value = """
-            SELECT e.form_data ->> CAST(:key AS text) AS value_text,
-                   s.completed_at AS read_at
-              FROM log_sheet_entries e
-              JOIN log_sheets s ON s.id = e.log_sheet_id
-             WHERE e.asset_id = :assetId
-               AND s.status IN ('SUBMITTED', 'APPROVED')
-               AND s.completed_at IS NOT NULL
-               AND s.completed_at < :before
-               AND e.id <> :excludeEntryId
-               AND e.form_data IS NOT NULL
-               AND jsonb_exists(e.form_data, CAST(:key AS text))
-               AND btrim(e.form_data ->> CAST(:key AS text)) <> ''
-             ORDER BY s.completed_at DESC, s.id DESC
-             LIMIT 1
+            SELECT k.key, sheet.value_text, sheet.read_at, f.value_text, f.numeric_value, f.read_at
+              FROM unnest(CAST(:keys AS text[])) k(key)
+              LEFT JOIN LATERAL (
+                  SELECT e.form_data ->> k.key AS value_text, e.accepted_at AS read_at
+                    FROM log_sheet_entries e
+                   WHERE e.asset_id = :assetId AND e.accepted_at < :before
+                     AND e.id <> :excludeEntryId AND jsonb_typeof(e.form_data) = 'object'
+                     AND e.form_data <> CAST('{}' AS jsonb) AND btrim(e.form_data ->> k.key) <> ''
+                   ORDER BY e.accepted_at DESC, e.log_sheet_id DESC LIMIT 1
+              ) sheet ON true
+              LEFT JOIN LATERAL (
+                  SELECT r.value_text, r.numeric_value, r.read_at FROM form_parameter_readings r
+                   WHERE r.asset_id = :assetId AND lower(r.field_key) = lower(k.key)
+                     AND r.active AND r.read_at < :before AND r.form_submission_id <> :excludeSubmissionId
+                   ORDER BY r.read_at DESC, r.id DESC LIMIT 1
+              ) f ON true
             """, nativeQuery = true)
-    List<Object[]> findPreviousAcceptedNumber(@Param("assetId") Long assetId,
-                                              @Param("key") String key,
+    List<Object[]> findPreviousAcceptedNumbers(@Param("assetId") Long assetId,
+                                              @Param("keys") String[] keys,
                                               @Param("before") long before,
-                                              @Param("excludeEntryId") long excludeEntryId);
+                                              @Param("excludeEntryId") long excludeEntryId,
+                                              @Param("excludeSubmissionId") long excludeSubmissionId);
 
     /**
      * The newest simple answer of each parameter on each of these assets, taken from the last
@@ -442,20 +445,17 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
      */
     @Query(value = """
             WITH recent AS (
-                SELECT e.asset_id, e.form_data, s.completed_at, s.id AS sheet_id,
-                       row_number() OVER (
-                           PARTITION BY e.asset_id
-                           ORDER BY s.completed_at DESC, s.id DESC
-                       ) AS rn
-                  FROM log_sheet_entries e
-                  JOIN log_sheets s ON s.id = e.log_sheet_id
-                 WHERE e.asset_id IN (:assetIds)
-                   AND s.status IN ('SUBMITTED', 'APPROVED')
-                   AND s.completed_at IS NOT NULL
-                   AND s.completed_at < :before
-                   AND s.id <> :excludeSheetId
-                   AND jsonb_typeof(e.form_data) = 'object'
-                   AND e.form_data <> CAST('{}' AS jsonb)
+                SELECT ids.asset_id, recent_entry.*
+                  FROM unnest(CAST(:assetIds AS bigint[])) ids(asset_id)
+                  CROSS JOIN LATERAL (
+                      SELECT e.form_data, e.accepted_at AS completed_at, e.log_sheet_id AS sheet_id
+                        FROM log_sheet_entries e
+                       WHERE e.asset_id = ids.asset_id AND e.accepted_at < :before
+                         AND e.log_sheet_id <> :excludeSheetId
+                         AND jsonb_typeof(e.form_data) = 'object'
+                         AND e.form_data <> CAST('{}' AS jsonb)
+                       ORDER BY e.accepted_at DESC, e.log_sheet_id DESC LIMIT 30
+                  ) recent_entry
             )
             SELECT picked.asset_id, picked.field_key, picked.value_text, picked.read_at
               FROM (
@@ -469,14 +469,13 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
                        ) AS pick
                   FROM recent r
                   CROSS JOIN LATERAL jsonb_each_text(r.form_data) kv
-                 WHERE r.rn <= 30
-                   AND kv.value IS NOT NULL
+                 WHERE kv.value IS NOT NULL
                    AND btrim(kv.value) <> ''
                    AND kv.value <> 'null'
               ) picked
              WHERE picked.pick = 1
             """, nativeQuery = true)
-    List<Object[]> findRecentAcceptedAnswers(@Param("assetIds") Collection<Long> assetIds,
+    List<Object[]> findRecentAcceptedAnswers(@Param("assetIds") Long[] assetIds,
                                              @Param("before") long before,
                                              @Param("excludeSheetId") long excludeSheetId);
 }

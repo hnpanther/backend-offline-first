@@ -1156,15 +1156,15 @@ See the [verification record](#december-2-verification-and-repair-priorities) fo
 | [R-07](#r-07) | Medium | Data loss | A submit result is applied from the snapshot taken when the pass began | — | Implemented on the working branches; see verification notes below |
 | [R-08](#r-08) | Medium | Sync | An archived completion finished after its deadline is never sent | P-02 | Implemented (see delivery notes below) |
 | [R-09](#r-09) | Medium | Data loss | The undelivered count shown before a wipe omits most of what the wipe destroys | — | Implemented (see delivery notes below) |
-| [R-10](#r-10) | Low | Sync | A large submit chunk can time out on every pass, silently | — | Open |
-| [R-11](#r-11) | Low–Medium | Data loss | The attachment ceiling hard-deletes an "unreferenced" file | B-05 | Open |
+| [R-10](#r-10) | Low | Sync | A large submit chunk can time out on every pass, silently | — | Implemented on working branches (round two) |
+| [R-11](#r-11) | Low–Medium | Data loss | The attachment ceiling hard-deletes an "unreferenced" file | B-05 | Implemented on working branches (round two) |
 | [R-12](#r-12) | Medium | Security | The readiness check compares the database password with the wrong default | B-07 | Open |
 | [R-13](#r-13) | Medium | Security | The offline-session ceiling ships switched off | P-09 | Open |
 | [R-14](#r-14) | Low | Security | Webhook DNS check and connection resolve separately | — | Open |
 | [R-15](#r-15) | Low | Architecture | Scheduled jobs have no cross-instance lock | roadmap §19 | Open |
 | [R-16](#r-16) | High | Performance | The inbox is pulled several times over, and every pull re-downloads every asset directory | roadmap §3 | Implemented (see delivery notes below) |
-| [R-17](#r-17) | High | Performance | The previous-readings query in every bundle reads each asset's whole history | — | Open |
-| [R-18](#r-18) | Medium–High | Performance | Rate-of-change lookups re-read asset history on every write | roadmap §57 | Open |
+| [R-17](#r-17) | High | Performance | The previous-readings query in every bundle reads each asset's whole history | — | Implemented on working branches (round two) |
+| [R-18](#r-18) | Medium–High | Performance | Rate-of-change lookups re-read asset history on every write | roadmap §57 | Implemented on working branches (round two) |
 | [R-19](#r-19) | Medium | Performance | Log-sheet detail page resolves labels one query per row | — | Open |
 | [R-20](#r-20) | Medium | Performance | The form-submission list sorts the whole table for a plant-wide viewer | roadmap §54 | Open |
 | [R-21](#r-21) | Low | Performance | Idle sync tick, NFC enrichment and Excel export | P-08 | Open |
@@ -1846,3 +1846,16 @@ After adding explicit coverage for evidence-only retries on an open round and ve
 | 17 | R-08 | Archived completions remain eligible after their deadline until the server returns an outcome. The archived retry test covers expiry and terminal retention. |
 
 **Verification on 2026-12-05.** All 3,120 backend tests passed with PostgreSQL, and all 1,697 tablet tests passed with the saved server bundle fixtures enabled. The production web build succeeded. In a clean Edge profile with external HTTPS blocked, the built app recovered an unsaved ad-hoc answer and an asset reading after offline reload. Installing a waiting worker preserved the open editor. Reconnecting delivered the queued reading and its original action ID to the local test endpoint. Physical Android tablet acceptance and a 200,000-asset load test remain outside this run.
+
+### Round two delivery
+
+| Priority | Issue | Implemented behavior |
+|---|---|---|
+| 18 | R-11 | Displaced media retains its row and bytes through a bounded grace period. Exhausting the reserve returns a retryable conflict. The sweep rechecks live and historical references before deletion. |
+| 21 | R-17 | The accepted-entry index supports 30 ordered rows per requested asset before JSON expansion. Parent state transitions update the projection. |
+| 22 | R-18 | Batch previous-number queries group configured numeric fields by entry or form group and observation time. The comparison merges active form samples and accepted rounds with the existing tie and exclusion rules. |
+| 23 | R-10 | Round and NFC transport budgets scale with body size. Timed-out groups split with stable IDs, retain slow singletons and bound attempts per pass. Repeated stalls use the operator warning. |
+
+Device acceptance used a clean headless Edge profile with external HTTPS blocked. With the site offline, the production service worker reopened stored work and kept a final with its original action ID. After reconnection the local receiver observed the queued reading and action ID. Physical Android acceptance remains outstanding because no device was connected.
+
+Verification on 2026-12-06: the complete backend suite passed all 3,121 tests on PostgreSQL, and all 1,699 Vitest cases passed with the recorded bundle fixtures enabled. The production web build and the ten backup-helper tests passed. After extending protection for legacy scalar revision IDs, all 121 affected attachment integration cases passed again.

@@ -141,6 +141,7 @@ public class AttachmentService {
      * overload above from anything reading a request: by the time this is called the memory has
      * already been spent, and the size check below can only decide whether to keep it.
      */
+    @Transactional
     public Attachment upload(String attachmentId,
                              Long logSheetId,
                              Long assetId,
@@ -167,6 +168,7 @@ public class AttachmentService {
         // Looked up as sent first: a row written before ids were canonicalised may be in upper
         // case, and it must still resolve to an idempotent hit rather than a second insert that
         // would collide on the storage key.
+        logSheetRepository.lockById(logSheetId);
         Optional<Attachment> existing = attachmentRepository.findById(attachmentId);
         if (existing.isEmpty() && !canonicalId.equals(attachmentId)) {
             existing = attachmentRepository.findById(canonicalId);
@@ -391,99 +393,51 @@ public class AttachmentService {
      * Only the same kind counts: an audio note must not consume a photo slot on a field that
      * somehow accepts both.
      *
-     * <h2>The dead end this exists to end</h2>
-     *
-     * <p>The ceiling used to count every row for the triple, whatever it was for. An operator on
-     * a one-video field recorded a clip, it uploaded, they re-recorded — and the device's
-     * server-side delete of the first one never landed (see the PWA's {@code removeAttachment}).
-     * The server then held one video that <b>nothing referenced</b>, the field was full forever,
-     * and the replacement was refused on every sync pass for the rest of the round: {@code 409},
-     * retryable by design, retried eleven times in the log and unable to ever succeed. There was
-     * no way out from the tablet, because the operator cannot delete a file the device has
-     * forgotten.
-     *
-     * <p>So a row this entry's {@code form_data} does not point at is not evidence — it is a
-     * leftover from a capture that was replaced — and when the ceiling is otherwise reached the
-     * <b>oldest such leftover is deleted to make room</b>. The total for a field never exceeds
-     * the configured maximum, so a hand-rolled client gains nothing: it can replace, not
-     * accumulate.
-     *
-     * <h2>What is never reclaimed</h2>
-     *
-     * <p>Anything some reading points at: this entry's current {@code form_data}, any of its
-     * <b>revisions</b> (a superseded photo is what «مقادیر پیشین» shows a reviewer), and any
-     * <b>void submission</b> on the sheet (a refused payload is kept precisely so a supervisor
-     * can look at what arrived). If every row for the field is spoken for, the upload is refused
-     * exactly as before — the field really is full.
-     *
-     * <p>What is bounded is <b>rows</b>, not ids the reading mentions. A reference with no row
-     * is ambiguous — a capture still queued on a device, or a pointer left behind by a delete —
-     * and counting it would turn the second case into a fresh dead end. The total stays bounded
-     * anyway, because a queued capture is judged by this same rule the moment its bytes land.
-     *
-     * <p>The reference normally arrives <em>before</em> the bytes: the id is minted on the device
-     * at capture time and written into {@code form_data} immediately, while the progress push
-     * runs earlier in the sync pass than the attachment queue. So on the shipping client an
-     * upload's own reference is already here when it lands, and an unreferenced row really is a
-     * leftover rather than a sibling still on its way.
+     * References and bytes can arrive in either order. Preserve displaced bytes in a
+     * bounded reserve of one additional field allowance until the sweep rechecks the owner.
      */
     private void enforceCount(MediaOwner owner, String fieldKey, AttachmentKind kind, int max) {
-        List<Attachment> forField = attachmentsFor(owner, fieldKey).stream()
-                .filter(a -> a.getKind() == kind)
-                .toList();
+        List<Attachment> rows = attachmentsFor(owner, fieldKey).stream()
+                .filter(a -> a.getKind() == kind).toList();
+        if (rows.size() < max) return;
 
-        Set<String> referenced = referencedIds(owner, fieldKey);
-
-        // Rows are what is bounded — not ids the reading mentions.
-        //
-        // A reference with no row is ambiguous: it is either a capture still queued on a device
-        // or a leftover pointer to something already deleted, and nothing here can tell those
-        // apart. Counting it would make the second case a fresh dead end — a supervisor deleting
-        // a photo in the panel would wedge the field until somebody rewrote `form_data`. Not
-        // counting it costs nothing, because the total is still bounded: the moment that queued
-        // capture's bytes arrive it becomes a row and is judged by exactly this rule. That path
-        // is self-healing, too — an unreferenced row admitted while a referenced one was in
-        // flight is a leftover by the time the referenced one lands, so it is the row reclaimed.
-        //
-        // `+ 1` is this upload: reaching here means its id has no row, because an id that does
-        // returned on the idempotent path far above.
-        long eventual = forField.size() + 1;
-        if (eventual <= max) {
-            return;
+        Set<String> protectedIds = protectedAttachmentIds(owner, fieldKey);
+        List<Attachment> active = new ArrayList<>();
+        for (Attachment row : rows) {
+            if (protectedIds.contains(storedId(row.getId()))) row.setReclaimedAt(null);
+            if (row.getReclaimedAt() == null) active.add(row);
         }
-
-        Set<String> protectedIds = protectedAttachmentIds(owner, referenced);
-        List<Attachment> leftovers = forField.stream()
-                .filter(a -> !protectedIds.contains(a.getId()))
-                .sorted(Comparator.comparing(
-                        Attachment::getUploadedAt, Comparator.nullsFirst(Long::compareTo)))
-                .toList();
-
-        // Only as many as the ceiling actually requires, oldest first. Reclaiming every leftover
-        // whenever one exists would be tidier and wrong: on a three-photo field a sibling whose
-        // reference has not been pushed yet looks exactly like a leftover, and there is no
-        // reason to touch it while there is room for both.
-        long needed = eventual - max;
-        if (leftovers.size() < needed) {
-            // IllegalStateException → 409, not IllegalArgumentException → 400, and the
-            // difference is load-bearing for the mobile client. Every other refusal in this
-            // method is about the payload: the same bytes will be refused forever, so the
-            // upload queue parks the file and stops retrying. This one is about *state* — the
-            // field is full right now — and it stops being true the moment a slot frees. A
-            // client that cannot tell them apart either retries a doomed file forever or
-            // permanently buries one that would succeed on the next pass.
+        int needed = active.size() + 1 - max;
+        if (needed <= 0) return;
+        List<Attachment> candidates = active.stream()
+                .filter(a -> !protectedIds.contains(storedId(a.getId())))
+                .sorted(Comparator.comparing(Attachment::getUploadedAt).thenComparing(Attachment::getId))
+                .limit(needed).toList();
+        if (candidates.size() < needed || rows.size() + 1L > 2L * max) {
             throw new IllegalStateException(
                     "تعداد پیوست این فیلد به حد مجاز رسیده است (حداکثر " + max + ").");
         }
+        long now = System.currentTimeMillis();
+        candidates.forEach(row -> row.setReclaimedAt(now));
+    }
 
-        for (int i = 0; i < needed; i++) {
-            Attachment leftover = leftovers.get(i);
-            log.info("[ATTACHMENT] reclaiming unreferenced {} on sheet={} asset={} field={} id={}",
-                    kind, owner.logSheetId(),
-                    owner.isSheetLevel() ? "(sheet form)" : owner.assetId(),
-                    fieldKey, leftover.getId());
-            attachmentRepository.delete(leftover);
-            deleteFileAfterCommit(leftover.getStorageKey());
+    /** Recheck inside the same owner locks used for uploads and reference edits. */
+    @Transactional
+    public void reviewExpiredAttachment(Long sheetId, String id, long cutoff) {
+        LogSheet sheet = logSheetRepository.lockById(sheetId).orElse(null);
+        Attachment row = attachmentRepository.findById(id).orElse(null);
+        if (sheet == null || row == null || !sheetId.equals(row.getLogSheetId()) || !row.isLive()
+                || row.getReclaimedAt() == null || row.getReclaimedAt() > cutoff) return;
+        LogSheetEntry entry = row.getAssetId() == null ? null : logSheetEntryRepository
+                .lockByLogSheetIdAndAssetId(sheetId, row.getAssetId()).orElseThrow();
+        MediaOwner owner = new MediaOwner(sheetId, row.getAssetId(), entry,
+                entry == null ? sheet.getSheetFormData() : entry.getFormData(), List.of());
+        Set<String> protectedIds = protectedAttachmentIds(owner, row.getFieldKey());
+        if (protectedIds.contains(storedId(id))) {
+            row.setReclaimedAt(null);
+        } else {
+            attachmentRepository.delete(row);
+            deleteFileAfterCommit(row.getStorageKey());
         }
     }
 
@@ -520,17 +474,17 @@ public class AttachmentService {
      * {@code form_data}, its revisions (the «مقادیر پیشین» panel), and the sheet's void
      * submissions (a refused payload, kept so a supervisor can see what arrived).
      */
-    private Set<String> protectedAttachmentIds(MediaOwner owner, Set<String> referenced) {
-        Set<String> out = new LinkedHashSet<>(referenced);
+    private Set<String> protectedAttachmentIds(MediaOwner owner, String fieldKey) {
+        Set<String> out = new LinkedHashSet<>(referencedIds(owner, fieldKey));
         if (owner.isSheetLevel()) {
             // The round-level history, which is this owner's own: a correction's superseded
             // answers may still name a photo, and reclaiming it would leave the history
             // pointing at a file that no longer exists.
             sheetRevisionRepository.findByLogSheetIdOrderByIdAsc(owner.logSheetId())
-                    .forEach(rev -> collectIds(rev.getFormData(), out));
+                    .forEach(rev -> collectIds(rev.getFormData(), fieldKey, out));
         } else {
             revisionRepository.findByLogSheetEntryIdOrderByIdAsc(owner.entry().getId())
-                    .forEach(rev -> collectIds(rev.getFormData(), out));
+                    .forEach(rev -> collectIds(rev.getFormData(), fieldKey, out));
         }
         // Void submissions are per sheet either way: a refused payload is kept so a supervisor
         // can see what arrived, and it may name media of either owner — the per-asset readings in
@@ -540,9 +494,9 @@ public class AttachmentService {
         voidSubmissionRepository.findByLogSheetId(owner.logSheetId())
                 .forEach(sub -> {
                     if (sub.getPayload() != null) {
-                        sub.getPayload().forEach(row -> collectIds(row, out));
+                        sub.getPayload().forEach(row -> collectIds(row, fieldKey, out));
                     }
-                    collectIds(sub.getSheetFormData(), out);
+                    collectIds(sub.getSheetFormData(), fieldKey, out);
                 });
         return out;
     }
@@ -581,19 +535,26 @@ public class AttachmentService {
                         owner.logSheetId(), owner.assetId(), fieldKey);
     }
 
+    // Historical identifiers are compared in memory only. New upload filenames require a UUID.
+    private static String storedId(String value) {
+        return value.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
     /** Every attachment id anywhere in one form-data-shaped map, canonicalised. */
-    private static void collectIds(Map<String, Object> data, Set<String> into) {
+    private static void collectIds(Map<String, Object> data, String fieldKey, Set<String> into) {
         if (data == null) return;
+        // Legacy snapshots may store a single ID directly in the known media field.
+        AttachmentReferences.idsOf(data.get(fieldKey)).forEach(id -> into.add(storedId(id)));
         AttachmentReferences.extract(data).values()
                 .forEach(ids -> ids.forEach(id -> {
-                    if (id != null && !id.isBlank()) into.add(AttachmentIds.canonicalise(id));
+                    if (id != null && !id.isBlank()) into.add(storedId(id));
                 }));
         // A void submission payload is one whole entry, so its readings sit under `formData`.
         Object nested = data.get("formData");
         if (nested instanceof Map<?, ?> map) {
             Map<String, Object> typed = new LinkedHashMap<>();
             map.forEach((k, v) -> typed.put(String.valueOf(k), v));
-            collectIds(typed, into);
+            collectIds(typed, fieldKey, into);
         }
     }
 
@@ -609,7 +570,7 @@ public class AttachmentService {
         Set<String> out = new LinkedHashSet<>();
         for (String id : ids) {
             if (id != null && !id.isBlank()) {
-                out.add(AttachmentIds.canonicalise(id));
+                out.add(storedId(id));
             }
         }
         return out;
@@ -1176,7 +1137,7 @@ public class AttachmentService {
         List<Attachment> forField = new ArrayList<>((assetId == null
                 ? attachmentRepository.findByLogSheetIdAndFieldKeyAndAssetIdIsNull(sheet.getId(), fieldKey)
                 : attachmentRepository.findByLogSheetIdAndAssetIdAndFieldKey(sheet.getId(), assetId, fieldKey))
-                .stream().filter(Attachment::isLive).toList());
+                .stream().filter(Attachment::isLive).filter(a -> a.getReclaimedAt() == null).toList());
         // Oldest first, so the order the operator sees is the order they captured in — and the id
         // as a tie-break, because `uploaded_at` is a millisecond and two captures share one freely.
         // Without it the order of a tied pair would follow however the rows came back, the

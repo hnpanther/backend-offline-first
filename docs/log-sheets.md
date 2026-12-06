@@ -2061,3 +2061,7 @@ Bundles advertise `evidenceOnlySupported`. When the same operator edited a draft
 ### Delivery after a database interruption or device handover
 
 A tablet opts into per-item retry with `?itemRetry=true`. Older clients receive HTTP 503 when a batch contains a transient item. For an opted-in tablet, a transient database failure in one batch item returns `RETRY_LATER`. The tablet retains the completion and action ID, retries after 30 seconds, and doubles the delay up to 15 minutes. This applies to live and archived completions. The original operator can send an archived completion past its deadline. The server applies the usual completion-time and void-retention rules and the archive records the definitive answer.
+
+### Delayed media and previous values
+
+A displaced upload remains readable with the owning sheet's existing access rules while its reference is in transit. The web fill page excludes displaced uploads from automatic adoption. A later reference can still name the original ID. See [attachment sweep](jobs.md) for grace, capacity and cleanup. Previous-value display uses the latest 30 eligible answered entries per asset, excluding the open round. Rate alarms use all eligible earlier history for the specific parameter, including backdated observations.

@@ -282,8 +282,8 @@ class LineAnswerServiceTest {
         when(assetFieldQueryService.parametersOf(equipment)).thenReturn(List.of(new ClassParameter(
                 "pressure", "فشار", "number", "bar",
                 Map.of("rateOfChange", Map.of("maxDelta", 5)))));
-        when(parameterSampleHistory.previousNumber(7L, "pressure", 1234L, null, 88L))
-                .thenReturn(10.0);
+        when(parameterSampleHistory.previousNumbers(7L, java.util.Set.of("pressure"), 1234L, null, 88L))
+                .thenReturn(Map.of("pressure", 10.0));
 
         Map<String, Object> stamped = service.stamp(Map.of(
                 "pump", Map.of("assetId", 7),

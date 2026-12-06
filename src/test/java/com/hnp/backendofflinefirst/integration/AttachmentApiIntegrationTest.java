@@ -98,6 +98,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 @Transactional
 class AttachmentApiIntegrationTest extends AbstractPostgresIntegrationTest {
 
+    @Autowired com.hnp.backendofflinefirst.service.AttachmentService attachmentService;
     @Autowired WebApplicationContext context;
     @Autowired ObjectMapper objectMapper;
     @Autowired UserRepository userRepository;
@@ -783,6 +784,7 @@ class AttachmentApiIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(status().isOk());
 
         assertThat(attachmentRepository.findByLogSheetIdOrderByUploadedAtAsc(f.sheetId()))
+                .filteredOn(a -> a.getReclaimedAt() == null)
                 .extracting(Attachment::getId)
                 .containsExactly(captured);
     }
@@ -858,11 +860,20 @@ class AttachmentApiIntegrationTest extends AbstractPostgresIntegrationTest {
         mockMvc.perform(upload(f, replacement, "pump_clip", webmAudio(64), f.assetId()))
                 .andExpect(status().isOk());
 
-        // Replaced, not added: the ceiling still holds, so a hand-rolled client gains nothing.
+        // Only the replacement occupies the active clip slot. The displaced bytes remain recoverable.
         assertThat(attachmentRepository.findByLogSheetIdOrderByUploadedAtAsc(f.sheetId()))
+                .filteredOn(a -> a.getReclaimedAt() == null)
                 .extracting(Attachment::getId)
                 .containsExactly(replacement);
-        assertThat(attachmentRepository.findById(orphaned)).isEmpty();
+        Attachment displaced = attachmentRepository.findById(orphaned).orElseThrow();
+        assertThat(displaced.getReclaimedAt()).isNotNull();
+        assertThat(storageService.exists(displaced.getStorageKey())).isTrue();
+        attachmentService.reviewExpiredAttachment(f.sheetId(), orphaned, displaced.getReclaimedAt() - 1);
+        assertThat(displaced.getReclaimedAt()).isNotNull();
+        reference(f, "pump_clip", List.of(orphaned));
+        attachmentService.reviewExpiredAttachment(f.sheetId(), orphaned, displaced.getReclaimedAt());
+        assertThat(displaced.getReclaimedAt()).isNull();
+        assertThat(storageService.exists(displaced.getStorageKey())).isTrue();
     }
 
     /**
@@ -891,23 +902,25 @@ class AttachmentApiIntegrationTest extends AbstractPostgresIntegrationTest {
 
     /**
      * The reclaim is bounded by the ceiling, so an unreferenced upload can never accumulate.
-     * Three uploads at a ceiling of one leave one row, not three.
+     * With one active slot and one reserve slot, a third upload waits for cleanup.
      */
     @Test
-    void repeatedUnreferencedUploadsReplaceRatherThanAccumulate() throws Exception {
+    void aFullReserveRefusesAnotherUploadUntilAnExpiredFileIsRemoved() throws Exception {
         Fixture f = seed();
         setLimits(1, 1, 1, 120, 120);
 
-        String last = null;
-        for (int i = 0; i < 3; i++) {
-            last = UUID.randomUUID().toString();
-            mockMvc.perform(upload(f, last, "pump_photo", png(64), f.assetId()))
-                    .andExpect(status().isOk());
+        String first = UUID.randomUUID().toString();
+        String second = UUID.randomUUID().toString();
+        String third = UUID.randomUUID().toString();
+        for (String id : List.of(first, second)) {
+            mockMvc.perform(upload(f, id, "pump_photo", png(64), f.assetId())).andExpect(status().isOk());
         }
-
-        assertThat(attachmentRepository.findByLogSheetIdOrderByUploadedAtAsc(f.sheetId()))
-                .extracting(Attachment::getId)
-                .containsExactly(last);
+        mockMvc.perform(upload(f, third, "pump_photo", png(64), f.assetId())).andExpect(status().isConflict());
+        assertThat(attachmentRepository.findById(second)).isPresent();
+        Attachment displaced = attachmentRepository.findById(first).orElseThrow();
+        attachmentService.reviewExpiredAttachment(f.sheetId(), first, displaced.getReclaimedAt());
+        assertThat(attachmentRepository.findById(first)).isEmpty();
+        mockMvc.perform(upload(f, third, "pump_photo", png(64), f.assetId())).andExpect(status().isOk());
     }
 
     /**
@@ -1357,7 +1370,8 @@ class AttachmentApiIntegrationTest extends AbstractPostgresIntegrationTest {
         revision.setLogSheetEntryId(entry.getId());
         revision.setLogSheetId(f.sheetId());
         revision.setAssetId(f.assetId());
-        revision.setFormData(Map.of(fieldKey, Map.of("type", "attachment", "ids", List.of(attachmentId))));
+        // Older snapshots used a bare ID. An unrelated multiple-choice answer also contains strings.
+        revision.setFormData(Map.of(fieldKey, attachmentId.toUpperCase(java.util.Locale.ROOT), "choices", List.of("normal")));
         revision.setSupersededAt(System.currentTimeMillis());
         revisionRepository.saveAndFlush(revision);
     }

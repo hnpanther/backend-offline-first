@@ -762,3 +762,7 @@ Deploy the backend first and let Flyway apply V44. Then distribute the PWA or AP
 ### Coordinating mobile delivery changes with V45 and V46
 
 Deploy the matching mobile and backend releases in the same maintenance window. An older tablet gets HTTP 503 for a batch containing a transient item and can replay the batch using its original action IDs. An older backend provides full directory pages and the legacy backlog display. Save current work before upgrading from a tablet build that still activates its worker immediately. Subsequent web updates activate once all app tabs close.
+
+### Upgrading the history index
+
+Allow an upgrade window and sufficient database and WAL disk space for V47 to update accepted entries and build the history index on existing rounds. V48 analyzes entry statistics. Rehearse migration duration against a restored copy of site history. Review the attachment quarantine grace alongside the site's longest offline shift and storage budget.

@@ -46,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Transactional
 class PreviousReadingIntegrationTest extends AbstractPostgresIntegrationTest {
 
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired ParameterSampleHistory history;
     @Autowired DateUtils dateUtils;
     @Autowired AssetHierarchyService hierarchyService;
@@ -100,6 +101,50 @@ class PreviousReadingIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(shown).doesNotContainKey("ancient");
         assertThat(shown).doesNotContainKey("photo");
         assertThat(shown.get("temp")).doesNotContain("999").doesNotContain("888").doesNotContain("77");
+        var keys = List.of("temp", "amp", "missing");
+        assertThat(history.previousNumbers(asset.getId(), keys, 30_000L, null, filing.getId()))
+                .containsEntry("temp", 29.0).containsEntry("amp", 11.0).doesNotContainKey("missing");
+        current.setStatus(LogSheetStatus.VOIDED);
+        logSheetRepository.saveAndFlush(current);
+        assertThat(history.previousNumbers(asset.getId(), keys, Long.MAX_VALUE, null, null))
+                .containsEntry("temp", 40.0);
+        current.setStatus(LogSheetStatus.APPROVED);
+        current.setCompletedAt(80_000L);
+        logSheetRepository.saveAndFlush(current);
+        assertThat(history.previousNumbers(asset.getId(), keys, Long.MAX_VALUE, null, null))
+                .containsEntry("temp", 999.0);
+
+    }
+
+    @Test
+    void matureHistoryUsesThePerAssetIndexBeforeExpandingAnswers() throws Exception {
+        long now = System.currentTimeMillis();
+        OperationalUnit unit = unit("PERF-UNIT", now);
+        AssetClass pump = assetClass("PERF-PUMP", now);
+        MainFunction main = main(location(unit, "PERF-LOC", now), "PERF-MAIN", now);
+        List<Long> assets = new java.util.ArrayList<>();
+        for (int i = 0; i < 47; i++) {
+            assets.add(asset("PERF-" + i, pump.getId(), sub(main, "PERF-SF-" + i, now), now).getId());
+        }
+        String ids = assets.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+        jdbc.update("""
+                INSERT INTO log_sheets(status, completed_at, template_name)
+                SELECT 'SUBMITTED', n, 'history-plan-fixture' FROM generate_series(1,1150) n
+                """);
+        jdbc.update("""
+                INSERT INTO log_sheet_entries(log_sheet_id,asset_id,form_data)
+                SELECT s.id,a.id,jsonb_build_object('temp',s.completed_at)
+                FROM log_sheets s CROSS JOIN asset_entries a
+                WHERE s.template_name='history-plan-fixture' AND a.id IN (""" + ids + ")");
+        jdbc.execute("ANALYZE log_sheet_entries");
+        String query = LogSheetEntryRepository.class
+                .getMethod("findRecentAcceptedAnswers", Long[].class, long.class, long.class)
+                .getAnnotation(org.springframework.data.jpa.repository.Query.class).value()
+                .replace(":assetIds", "ARRAY[" + ids + "]").replace(":before", "2000").replace(":excludeSheetId", "-1");
+        String plan = String.join("\n", jdbc.queryForList("EXPLAIN (ANALYZE, BUFFERS) " + query, String.class));
+        assertThat(plan).containsPattern("Index Scan using idx_entries_accepted_history[^\n]*rows=30 loops=47");
+        System.out.println(plan);
+        assertThat(history.displayByAsset(assets, 2000, null)).hasSize(47);
     }
 
     private LogSheet sheet(OperationalUnit unit, AssetEntry asset, long completedAt,

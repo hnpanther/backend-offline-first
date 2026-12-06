@@ -39,25 +39,25 @@ public class ParameterSampleHistory {
      *                        {@link Long#MAX_VALUE} means the newest other sample
      * @param excludeEntryId the entry being written, so a resubmit is not its own previous
      * @param excludeSubmissionId the filing being written, for the same reason
-     * @return null when there is no earlier numeric sample
      */
-    public Double previousNumber(Long assetId, String key, long beforeExclusive,
-                                 Long excludeEntryId, Long excludeSubmissionId) {
-        if (assetId == null || key == null || key.isBlank()) {
-            return null;
+    public Map<String, Double> previousNumbers(Long assetId, Collection<String> keys, long beforeExclusive,
+                                               Long excludeEntryId, Long excludeSubmissionId) {
+        if (assetId == null || keys.isEmpty()) return Map.of();
+        Map<String, Double> numbers = new LinkedHashMap<>();
+        for (Object[] row : entryRepository.findPreviousAcceptedNumbers(assetId, keys.toArray(String[]::new),
+                beforeExclusive, excludeEntryId == null ? -1L : excludeEntryId,
+                excludeSubmissionId == null ? -1L : excludeSubmissionId)) {
+            Sample sheet = sample(row[1], row[2]);
+            Sample form = sample(row[4] == null ? row[3] : row[4], row[5]);
+            Sample chosen = later(sheet, form);
+            if (chosen != null) numbers.put((String) row[0], chosen.number());
         }
-        Sample sheet = sheetSample(entryRepository.findPreviousAcceptedNumber(
-                assetId, key, beforeExclusive, excludeEntryId == null ? -1L : excludeEntryId));
-        Sample form = formSample(formReadings.findPreviousNumber(
-                assetId, key, beforeExclusive,
-                excludeSubmissionId == null ? -1L : excludeSubmissionId));
-        Sample chosen = later(sheet, form);
-        return chosen == null ? null : chosen.number;
+        return numbers;
     }
 
     /**
      * The previous accepted reading of every simple parameter on these assets, formatted for
-     * display: the value, then the Jalali time. The same sample {@link #previousNumber} uses —
+     * display: the value, then the Jalali time. The same sample {@link #previousNumbers} uses —
      * a finished round or an active form-line sample, and the later of the two wins.
      *
      * <p>The round side is the last thirty finished rounds of each asset. A parameter not
@@ -79,7 +79,7 @@ public class ParameterSampleHistory {
         }
         long excluded = excludeSheetId == null ? -1L : excludeSheetId;
         Map<Long, Map<String, Held>> held = new LinkedHashMap<>();
-        for (Object[] row : entryRepository.findRecentAcceptedAnswers(ids, beforeExclusive, excluded)) {
+        for (Object[] row : entryRepository.findRecentAcceptedAnswers(ids.toArray(Long[]::new), beforeExclusive, excluded)) {
             accept(held, longOf(row, 0), textOf(row, 1), shown(textOf(row, 2), null), longOf(row, 3));
         }
         for (Object[] row : formReadings.findLatestActiveForAssets(ids, beforeExclusive)) {
@@ -227,30 +227,9 @@ public class ParameterSampleHistory {
 
     private record Held(String text, long readAt) {}
 
-    /** Sheet row: value text, completed-at. */
-    private static Sample sheetSample(List<Object[]> rows) {
-        if (rows == null || rows.isEmpty() || rows.get(0) == null || rows.get(0).length < 2) {
-            return null;
-        }
-        Object[] row = rows.get(0);
-        Double number = parse(row[0]);
-        if (number == null || !(row[1] instanceof Number at)) {
-            return null;
-        }
-        return new Sample(number, at.longValue());
-    }
-
-    /** Form row: value text, numeric value, read-at. The numeric column wins when it is set. */
-    private static Sample formSample(List<Object[]> rows) {
-        if (rows == null || rows.isEmpty() || rows.get(0) == null || rows.get(0).length < 3) {
-            return null;
-        }
-        Object[] row = rows.get(0);
-        Double number = row[1] instanceof Number numeric ? finite(numeric.doubleValue()) : parse(row[0]);
-        if (number == null || !(row[2] instanceof Number at)) {
-            return null;
-        }
-        return new Sample(number, at.longValue());
+    private static Sample sample(Object value, Object at) {
+        Double number = parse(value);
+        return number != null && at instanceof Number time ? new Sample(number, time.longValue()) : null;
     }
 
     private static Sample later(Sample left, Sample right) {

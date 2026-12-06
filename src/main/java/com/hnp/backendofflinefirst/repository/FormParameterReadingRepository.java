@@ -42,26 +42,6 @@ public interface FormParameterReadingRepository extends JpaRepository<FormParame
                                                   org.springframework.data.domain.Pageable pageable);
 
     /**
-     * The newest active numeric sample of this asset and parameter strictly before {@code before}.
-     * {@code excludeSubmissionId} of {@code -1} excludes nothing.
-     */
-    @Query(value = """
-            SELECT r.value_text, r.numeric_value, r.read_at
-              FROM form_parameter_readings r
-             WHERE r.asset_id = :assetId
-               AND lower(r.field_key) = lower(CAST(:key AS text))
-               AND r.active = true
-               AND r.read_at < :before
-               AND r.form_submission_id <> :excludeSubmissionId
-             ORDER BY r.read_at DESC, r.id DESC
-             LIMIT 1
-            """, nativeQuery = true)
-    List<Object[]> findPreviousNumber(@Param("assetId") Long assetId,
-                                      @Param("key") String key,
-                                      @Param("before") long before,
-                                      @Param("excludeSubmissionId") long excludeSubmissionId);
-
-    /**
      * The newest active sample of every parameter on these assets, one row per asset and key.
      * The partial index {@code idx_form_parameter_readings_asset_key} serves this.
      */

@@ -79,6 +79,7 @@ public class LineAnswerService {
         Map<String, Object> siblings = readingSiblings(group, incoming, formData, defs);
         List<Map<String, Object>> stored = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
+        Map<String, Double> previousNumbers = previousNumbers(group, incoming, prior, catalogue, observedAt, submissionId);
         Set<String> rowIds = new LinkedHashSet<>();
         for (Map<String, Object> row : incoming) {
             if (row == null) {
@@ -89,7 +90,7 @@ public class LineAnswerService {
                 throw new IllegalArgumentException("Line row id is repeated: " + rowId);
             }
             Map<String, Object> before = previousRow(prior, row.get(LineGroups.ROW_ID));
-            Map<String, Object> stamped = stampRow(group, row, before, catalogue, seen, siblings, observedAt, submissionId);
+            Map<String, Object> stamped = stampRow(group, row, before, catalogue, seen, siblings, previousNumbers);
             if (stamped != null) {
                 stored.add(stamped);
             }
@@ -159,9 +160,36 @@ public class LineAnswerService {
         return new Catalogue(asset.getId(), assetFieldQueryService.parametersOf(asset), true);
     }
 
+    private Map<String, Double> previousNumbers(FieldDefinition group, List<Map<String, Object>> incoming,
+                                                 List<Map<String, Object>> prior, Catalogue catalogue,
+                                                 long observedAt, Long submissionId) {
+        if (parameterSampleHistory == null || catalogue.assetId() == null) return Map.of();
+        List<String> columns = LineGroups.columns(group.getValidation()).stream()
+                .filter(Column::followsParameter).map(Column::key).toList();
+        String implicit = LineGroups.valueKey(group.getValidation());
+        if (columns.isEmpty() && implicit != null) columns = List.of(implicit);
+        Set<String> changed = new LinkedHashSet<>();
+        for (var row : incoming) {
+            if (row == null) continue;
+            String key = text(row.get(LineGroups.PARAMETER_KEY));
+            ClassParameter parameter = key == null ? null : find(catalogue.parameters(), key);
+            if (parameter == null || !"number".equals(parameter.dataType())
+                    || FieldValidationSupport.rateMaxDelta(parameter.validation()) == null) continue;
+            var previous = previousRow(prior, row.get(LineGroups.ROW_ID));
+            for (String column : columns) {
+                Object value = row.get(column);
+                if (FormDataValidationSupport.isAnswered(value) && !unchangedReading(previous, parameter, column, value)) {
+                    changed.add(parameter.key());
+                }
+            }
+        }
+        return changed.isEmpty() ? Map.of() : parameterSampleHistory.previousNumbers(
+                catalogue.assetId(), changed, observedAt, null, submissionId);
+    }
+
     private Map<String, Object> stampRow(FieldDefinition group, Map<String, Object> row,
                                         Map<String, Object> previous, Catalogue catalogue,
-                                        Set<String> seen, Map<String, Object> siblings, long observedAt, Long submissionId) {
+                                        Set<String> seen, Map<String, Object> siblings, Map<String, Double> previousNumbers) {
         Map<String, Object> out = new LinkedHashMap<>();
         String rowId = text(row.get(LineGroups.ROW_ID));
         if (rowId == null) {
@@ -210,7 +238,7 @@ public class LineAnswerService {
         boolean implicit = valueKey != null && LineGroups.columns(group.getValidation()).stream()
                 .noneMatch(Column::followsParameter);
         if (implicit && parameter != null) {
-            if (storeReading(out, valueKey, row.get(valueKey), parameter, previous, siblings, catalogue.assetId(), observedAt, submissionId)) {
+            if (storeReading(out, valueKey, row.get(valueKey), parameter, previous, siblings, previousNumbers)) {
                 kept = true;
             }
         }
@@ -220,7 +248,7 @@ public class LineAnswerService {
                 continue;
             }
             if (column.followsParameter() && parameter != null) {
-                if (storeReading(out, column.key(), cell, parameter, previous, siblings, catalogue.assetId(), observedAt, submissionId)) {
+                if (storeReading(out, column.key(), cell, parameter, previous, siblings, previousNumbers)) {
                     kept = true;
                 }
                 continue;
@@ -325,7 +353,7 @@ public class LineAnswerService {
      */
     private boolean storeReading(Map<String, Object> out, String key, Object cell,
                                  ClassParameter parameter, Map<String, Object> previous,
-                                 Map<String, Object> siblings, Long assetId, long observedAt, Long submissionId) {
+                                 Map<String, Object> siblings, Map<String, Double> previousNumbers) {
         if (AttachmentKind.forFieldDataType(parameter.dataType()) != null) {
             var ids = AttachmentReferences.idsOf(cell);
             if (ids.isEmpty()) {
@@ -360,7 +388,7 @@ public class LineAnswerService {
                 && "number".equals(field.getDataType())
                 && FieldValidationSupport.rateMaxDelta(field.getValidation()) != null
                 && FieldValidationSupport.exceedsRate(field.getValidation(), cell,
-                parameterSampleHistory.previousNumber(assetId, parameter.key(), observedAt, null, submissionId));
+                previousNumbers.get(parameter.key()));
         FieldValidationSeverity severity = jumped ? FieldValidationSeverity.DANGER : bandSeverity;
         com.hnp.backendofflinefirst.domain.ReadingBreachCause cause =
                 com.hnp.backendofflinefirst.domain.ReadingBreachCause.of(bandSeverity, jumped);

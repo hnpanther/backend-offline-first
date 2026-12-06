@@ -61,7 +61,7 @@ class ScheduledLongJobsOffSchedulerThreadTest {
             return null;
         }).when(storage).forEachStoredFile(any());
         AttachmentSweepService service =
-                new AttachmentSweepService(repository, storage, mock(BusinessEventLogger.class));
+                new AttachmentSweepService(repository, storage, mock(AttachmentService.class), mock(BusinessEventLogger.class));
         ReflectionTestUtils.setField(service, "scheduledSweepEnabled", true);
         ReflectionTestUtils.setField(service, "graceHours", 24);
         return service;
