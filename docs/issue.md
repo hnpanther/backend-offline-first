@@ -1,6 +1,6 @@
 # Open issues — review of 2026-11-16
 
-**Current review:** [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
+**Current review:** [December 6 review of the working branches](#december-6-review-of-the-working-branches) (R-29 to R-32), following [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
 
 A read-only review of this backend and its companion PWA
 (`H:\Project\offline-first-project\offline-first-pwa`) for **security, data loss, bugs and
@@ -1175,6 +1175,10 @@ See the [verification record](#december-2-verification-and-repair-priorities) fo
 | [R-26](#r-26) | High | Alarm correctness | A late form reading is judged against a later sample | R-18 | Implemented on the working branches; see verification notes below |
 | [R-27](#r-27) | High | Historical integrity | Approval rebuilds samples from the current asset catalogue | R-18 | Implemented on the working branches; see verification notes below |
 | [R-28](#r-28) | Medium | Privacy | An in-flight inbox pull can repopulate another session's cache | R-16 | Implemented (see delivery notes below) |
+| [R-29](#r-29) | High (as reported) | Sync | A pre-V44 delivery replayed after the upgrade is answered `SUPERSEDED` | R-22 | Reviewed — kept as designed; behaviour pinned by a test |
+| [R-30](#r-30) | Medium | Performance | The offline equipment directory revision rotates on every scheduler run | R-16 | **Fixed (V49, 2026-12-06)** |
+| [R-31](#r-31) | Medium (as reported) | Sync | A full attachment reserve refuses a replacement until the reclaim grace ends | R-11 | Reviewed — kept as designed; nothing is lost |
+| [R-32](#r-32) | Low | Performance / Bug | The live lookup search grant reads fields one form at a time; server asset search is not Persian-aware | — | Grant **fixed (2026-12-06)**; asset search open |
 
 ## Data loss and sync
 
@@ -1859,3 +1863,93 @@ After adding explicit coverage for evidence-only retries on an open round and ve
 Device acceptance used a clean headless Edge profile with external HTTPS blocked. With the site offline, the production service worker reopened stored work and kept a final with its original action ID. After reconnection the local receiver observed the queued reading and action ID. Physical Android acceptance remains outstanding because no device was connected.
 
 Verification on 2026-12-06: the complete backend suite passed all 3,121 tests on PostgreSQL, and all 1,699 Vitest cases passed with the recorded bundle fixtures enabled. The production web build and the ten backup-helper tests passed. After extending protection for legacy scalar revision IDs, all 121 affected attachment integration cases passed again.
+
+## December 6 review of the working branches
+
+**Current review.** A read-only review of backend `5a2774a` and PWA `654da73` on
+`feat/cbm-log-sheet-parameter-rules` raised four backend findings (R-29 to R-32) and six tablet
+findings ([P-10 to P-15](../../offline-first-pwa/docs/issue.md#december-6-review-of-the-working-branches)).
+Each was then reproduced or checked against the code and the documented decisions. Two backend
+findings turned out to be deliberate trade-offs already recorded under R-22 and R-11. They are kept
+as they are and the reason is recorded below, so they are not reopened. Nothing was committed.
+
+### R-29
+
+**A pre-V44 delivery replayed after the upgrade is answered `SUPERSEDED`.** Reported as High.
+Kept as designed. A `COMPLETE` recorded before V44 has a null `payload_hash`. A lost-reply retry
+with the same key, actor and round therefore reaches the conflict path. The answer is
+`SUPERSEDED`, `kept: true`, and a review copy is stored. [Submission service](../src/main/java/com/hnp/backendofflinefirst/service/LogSheetService.java)
+
+**Why the obvious fix is wrong.** Answering `DUPLICATE` was implemented and then reverted. Without
+a fingerprint, the server cannot tell the same readings from different readings an older build
+sent under the same key. `DUPLICATE` makes the tablet clear its edit markers, so different readings
+would be lost. The current answer loses nothing: the accepted reading stands, the arrival is kept
+for review, and the device keeps its copy. `log-sheets.md` «Offline completion receipts» already
+stated it, and backend AGENTS.md #253 records it.
+
+**Acceptance.** `LogSheetConcurrentSubmitFormDataRaceIntegrationTest.replayOfACompletionRecordedBeforeFingerprintsIsKeptForReview`
+completes a round, clears its receipt's fingerprint and replays the same key. It asserts
+`SUPERSEDED`, `kept: true`, one review row and the unchanged accepted reading.
+
+### R-30
+
+**The offline equipment directory revision rotated on every scheduler run.** Medium. V46 used
+statement triggers, which fire even when a statement changes no row. The scheduler advances
+`log_sheet_templates.next_run_at` and `last_run_at` whenever a template is due
+(`advanceCursorIfUnchanged`). The revision therefore changed many times a day, and every tablet
+downloaded every directory again on its next inbox pull. [V46](../src/main/resources/db/migration/V46__offline_asset_directory_revision.sql) · [Template cursor](../src/main/java/com/hnp/backendofflinefirst/repository/LogSheetTemplateRepository.java)
+
+**Fixed in V49.** Each event now has its own trigger. INSERT, UPDATE and DELETE use statement
+triggers with transition tables. They rotate the token only when the statement inserted or deleted
+a row, or changed one outside the ignored columns. The ignored columns are the two cursor columns
+of `log_sheet_templates`. TRUNCATE still rotates unconditionally. V46 had already run on the
+development database, so the change is a new migration rather than an edit. See
+[schema.md](schema.md#offline-equipment-directory-revision-v46-v49) and AGENTS.md #252.
+
+**Acceptance.** `AssetDirectoryRevisionTriggerIntegrationTest` covers four cases:
+- a cursor advance, a zero-row UPDATE and DELETE, an INSERT … SELECT of no row, and a same-value UPDATE leave the revision unchanged;
+- a rename, a deactivation carried with a cursor change, and a new class each rotate it.
+
+`ScopeTemplateDirectoryIntegrationTest` still sees a rotation for real hierarchy changes.
+
+### R-31
+
+**A full attachment reserve refuses a replacement until the reclaim grace ends.** Reported as Medium.
+Kept as designed (R-11). On a field allowing `max` files, `enforceCount` keeps displaced uploads
+in quarantine. Once `2 × max` rows exist, it answers `409`. The quarantine lasts
+`app.attachments.reclaim-grace-days` (default **7**), and the sweep runs nightly. [Attachment service](../src/main/java/com/hnp/backendofflinefirst/service/AttachmentService.java)
+
+**Why it stays.** The reserve fills only when the tablet's own deletes fail. The tablet deletes the
+copy it replaced, and `delete` removes quarantined rows too. While the reserve is full, the new file
+waits on the tablet: a `409` is retried and an unacknowledged file pins its round. So delivery is
+delayed, and nothing is lost. Evicting quarantined files early was considered and rejected. When
+round progress is switched off, a photo's reference arrives only with the completion, which can be
+days after its bytes. An early eviction would then delete the only server copy of real evidence.
+If a site meets this, the remedy is the reason the tablet's deletes fail. That reason is visible in
+its queue.
+
+### R-32
+
+**The live lookup search grant read fields one form at a time.** Low. `userMaySearchList` ran on
+every `GET /api/lookups/{code}/search`. It first called `userMayHoldList`, which read each fillable
+form's fields separately, and then read every form's fields again. [Grant service](../src/main/java/com/hnp/backendofflinefirst/service/LookupGrantService.java)
+
+**Fixed (2026-12-06).** The grant now checks the caller's open rounds. It then reads every
+fillable form's active fields in one query (`findByFormDefinitionIdInAndDeletedFalseOrderByOrderAscIdAsc`),
+grouped back into form order. The set of every list those fields name already contains the offline
+lease, so one pass answers the search grant. `listsForFillableForms` uses the same read.
+Acceptance: `FormSubmissionIntegrationTest.anOnlineOnlyFormListIsSearchableButNotLeased`. An
+online-only list is searchable and not leased, a list no form names is refused, and an anonymous
+caller is refused.
+
+**Still open: server asset search is not Persian-aware.** Every asset search in the application
+compares `LOWER(...) LIKE`, including the asset field's live search, the panel lists and the
+pickers. An asset named with an Arabic «ي» or «ك», a ZWNJ or Persian digits is not found by the
+Persian spelling. Lookup items avoid this with a stored, normalised `search_text`. The fix is the
+same column on `asset_entries`, filled by `PersianSearchNormalizer` on save and backfilled by a
+migration. Every search query would then use it. The tablet's offline directory search is already
+Persian-aware (P-13).
+
+### Verification on 2026-12-06 (December 6 review)
+
+Recorded with the run that closed this review; see the line below.

@@ -1093,3 +1093,19 @@ columns; looking up the exception again would change an open alarm when an admin
 the row. A row whose `alarm_rule_id` is not the governing rule is ignored, so a parameter that
 moved does not silently keep its old count — the save refuses that move until the exception is
 removed. `findByAssetIdIn` must not be called with an empty set: PostgreSQL rejects `IN ()`.
+252. **A PostgreSQL statement trigger fires even when the statement touches no row.** V46's
+directory invalidation was `AFTER INSERT OR UPDATE OR DELETE … FOR EACH STATEMENT`. It rotated
+the offline equipment revision for every UPDATE that matched nothing, and for the scheduler
+moving `log_sheet_templates.next_run_at` / `last_run_at`. A cache keyed on that token is useless
+if it changes several times an hour, because every tablet re-downloads every directory (issue
+R-30). V49 gives each event its own statement trigger with transition tables. It compares
+`to_jsonb(row) - <ignored columns>` as a multiset (`EXCEPT ALL`), because several link tables have
+no key to join on. TRUNCATE has no transition rows, so it keeps the old unconditional function. Before adding a table to the
+directory sources, check what writes it on a schedule. Pass those columns as trigger arguments.
+253. **Do not answer `DUPLICATE` to a replay whose receipt has no fingerprint.** It looks like
+the obvious repair for a lost reply across the V44 upgrade. But a pre-V44 `COMPLETE` cannot say
+which readings it accepted, and an older build could send different readings under the same key.
+`DUPLICATE` makes the tablet clear its markers on readings the server never stored. The conflict
+path (`SUPERSEDED`, `kept: true`) stores the arrival for review and loses nothing. It was
+proposed and reverted as issue R-29. The test that pins it is
+`replayOfACompletionRecordedBeforeFingerprintsIsKeptForReview`.

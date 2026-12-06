@@ -143,15 +143,36 @@ public class LookupGrantService {
         if (userId == null) {
             return out;
         }
-        for (FormDefinition form : formAccessService.fillableForms(userId)) {
-            if (form == null || form.getId() == null) {
-                continue;
-            }
-            for (FormField field : formFieldRepository.findByFormDefinitionIdAndDeletedFalseOrderByOrderAscIdAsc(form.getId())) {
-                addOfflineLease(out, field);
-            }
+        for (FormField field : fillableFormFields(userId)) {
+            addOfflineLease(out, field);
         }
         return out;
+    }
+
+    /**
+     * Active fields of every form this user may fill, in form order and then field order.
+     *
+     * <p>One query for the fields of all forms (issue R-32). The search grant runs on each
+     * live lookup search, and a query per fillable form made its cost grow with the catalogue.
+     */
+    private List<FormField> fillableFormFields(Long userId) {
+        List<Long> formIds = formAccessService.fillableForms(userId).stream()
+                .filter(form -> form != null && form.getId() != null)
+                .map(FormDefinition::getId)
+                .distinct()
+                .toList();
+        if (formIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<FormField>> byForm = new LinkedHashMap<>();
+        formIds.forEach(id -> byForm.put(id, new java.util.ArrayList<>()));
+        for (FormField field : formFieldRepository.findByFormDefinitionIdInAndDeletedFalseOrderByOrderAscIdAsc(formIds)) {
+            List<FormField> fields = byForm.get(field.getFormDefinitionId());
+            if (fields != null) {
+                fields.add(field);
+            }
+        }
+        return byForm.values().stream().flatMap(List::stream).toList();
     }
 
     @Transactional(readOnly = true)
@@ -183,19 +204,23 @@ public class LookupGrantService {
      */
     @Transactional(readOnly = true)
     public boolean userMaySearchList(Long userId, String listCode) {
-        if (userMayHoldList(userId, listCode)) {
-            return true;
-        }
         if (userId == null || listCode == null) {
             return false;
         }
         String wanted = listCode.trim().toLowerCase(Locale.ROOT);
-        for (FormDefinition form : formAccessService.fillableForms(userId)) {
-            if (form != null && listsReferencedByForm(form.getId()).contains(wanted)) {
+        for (LogSheet sheet : logSheetAccessService.findAssignedTo(userId)) {
+            if (listsReferencedBy(sheet).contains(wanted)) {
                 return true;
             }
         }
-        return false;
+        // Every list a fillable form names, online-only fields included. This set contains the
+        // offline lease, so one pass over the fields answers both grants.
+        Set<String> referenced = new LinkedHashSet<>();
+        for (FormField field : fillableFormFields(userId)) {
+            add(referenced, field.getDataType(), field.getValidation());
+            addLineColumns(referenced, field.getDataType(), field.getValidation(), false);
+        }
+        return referenced.contains(wanted);
     }
 
     private List<LookupList> resolveLists(Set<String> codes) {

@@ -76,6 +76,7 @@ class LogSheetConcurrentSubmitFormDataRaceIntegrationTest extends AbstractPostgr
     @Autowired UserRoleRepository userRoleRepository;
     @Autowired UnitOperatorRepository unitOperatorRepository;
     @Autowired PasswordEncoder passwordEncoder;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -164,6 +165,40 @@ class LogSheetConcurrentSubmitFormDataRaceIntegrationTest extends AbstractPostgr
         LogSheetEntry entry = logSheetEntryRepository.findByLogSheetId(fixture.sheetId()).getFirst();
         assertThat(entry.getFormData()).containsEntry("temp", 10);
         assertThat(entry.getFormData()).doesNotContainEntry("temp", 20);
+    }
+
+    /**
+     * Issue R-29, reviewed and kept as designed (R-22, log-sheets.md «delivery receipts»): a
+     * completion recorded before V44 carries no fingerprint, so its replay cannot be told apart
+     * from different readings sent under the same key by an older build. It is kept for review
+     * rather than acknowledged — acknowledging it would let the tablet clear readings the server
+     * never stored. The accepted answer stays as it was, and the device keeps its copy.
+     */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void replayOfACompletionRecordedBeforeFingerprintsIsKeptForReview() {
+        Fixture fixture = seedInProgressSheetWithEntry();
+        long completedAt = System.currentTimeMillis();
+
+        LogSheetSubmitResult replay;
+        authenticate(fixture.operatorId());
+        try {
+            assertThat(submitWithTemp(fixture, completedAt, 10, "legacy").getOutcome()).isEqualTo("SUBMITTED");
+            int legacy = jdbc.update(
+                    "UPDATE log_sheet_action_log SET payload_hash = NULL WHERE client_action_id = ? AND action = 'COMPLETE'",
+                    "client-legacy-" + fixture.sheetId());
+            assertThat(legacy).isEqualTo(1);
+
+            replay = submitWithTemp(fixture, completedAt, 10, "legacy");
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        assertThat(replay.getOutcome()).isEqualTo("SUPERSEDED");
+        assertThat(replay.getKept()).isTrue();
+        assertThat(conflicts.findByLogSheetId(fixture.sheetId())).hasSize(1);
+        assertThat(logSheetEntryRepository.findByLogSheetId(fixture.sheetId()).getFirst().getFormData())
+                .containsEntry("temp", 10);
     }
 
     private LogSheetSubmitResult submitWithTemp(

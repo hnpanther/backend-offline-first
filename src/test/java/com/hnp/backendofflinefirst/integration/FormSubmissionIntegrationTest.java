@@ -66,6 +66,7 @@ class FormSubmissionIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired FormSubmissionRepository submissionRepository;
     @Autowired OperationalUnitRepository unitRepository;
     @Autowired LookupGrantService lookupGrantService;
+    @Autowired com.hnp.backendofflinefirst.repository.FormFieldRepository formFieldRepository;
 
     OperationalUnit unitA;
     OperationalUnit unitB;
@@ -308,6 +309,45 @@ class FormSubmissionIntegrationTest extends AbstractPostgresIntegrationTest {
         // Adding a lookup-typed field would need a real lookup list; emptiness here proves the
         // union path runs without requiring an assigned log sheet.
         assertThat(lookupGrantService.requiredListsForFillableForms(adminUserId)).isNotNull();
+    }
+
+    /**
+     * Issue R-32: the search grant reads every fillable form's fields in one query. An
+     * online-only list stays searchable and stays out of the device lease; a list no form or
+     * round names is refused.
+     */
+    @Test
+    void anOnlineOnlyFormListIsSearchableButNotLeased() {
+        long now = System.currentTimeMillis();
+        com.hnp.backendofflinefirst.entity.FormField online = new com.hnp.backendofflinefirst.entity.FormField();
+        online.setFormDefinitionId(form.getId());
+        online.setKey("operator_code_r32");
+        online.setLabel("کد اپراتور");
+        online.setDataType("lookup");
+        online.setValidation(Map.of("lookupList", "PERSONNEL_R32", "capture", "ONLINE"));
+        online.setOrder(990);
+        online.setVersion(1);
+        online.setCreatedAt(now);
+        online.setUpdatedAt(now);
+        formFieldRepository.saveAndFlush(online);
+        com.hnp.backendofflinefirst.entity.FormField offline = new com.hnp.backendofflinefirst.entity.FormField();
+        offline.setFormDefinitionId(form.getId());
+        offline.setKey("site_code_r32");
+        offline.setLabel("کد محل");
+        offline.setDataType("lookup");
+        offline.setValidation(Map.of("lookupList", "SITES_R32"));
+        offline.setOrder(991);
+        offline.setVersion(1);
+        offline.setCreatedAt(now);
+        offline.setUpdatedAt(now);
+        formFieldRepository.saveAndFlush(offline);
+
+        assertThat(lookupGrantService.listsForFillableForms(adminUserId))
+                .contains("sites_r32").doesNotContain("personnel_r32");
+        assertThat(lookupGrantService.userMaySearchList(adminUserId, "PERSONNEL_R32")).isTrue();
+        assertThat(lookupGrantService.userMaySearchList(adminUserId, "sites_r32")).isTrue();
+        assertThat(lookupGrantService.userMaySearchList(adminUserId, "NOT_NAMED_R32")).isFalse();
+        assertThat(lookupGrantService.userMaySearchList(null, "PERSONNEL_R32")).isFalse();
     }
 
     @Test

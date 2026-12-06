@@ -72,8 +72,9 @@ each index exists.
 | V46 | `V46__offline_asset_directory_revision.sql` | Adds `asset_directory_revision(source_table text PRIMARY KEY, revision uuid NOT NULL)`. Statement triggers rotate the affected source token in the writing transaction. |
 | V47 | `V47__accepted_entry_history_and_attachment_quarantine.sql` | Accepted entry history projection and attachment quarantine |
 | V48 | `V48__accepted_history_planner_statistics.sql` | Planner statistics for accepted answer history |
+| V49 | `V49__asset_directory_revision_on_change.sql` | Replaces V46's triggers. A token now rotates only when a statement actually inserts, deletes or changes a row, and the scheduler cursor (`log_sheet_templates.next_run_at`, `last_run_at`) is ignored. TRUNCATE still always rotates. See «Offline equipment directory revision (V46, V49)» below. |
 
-**The next new change is `V49__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V50__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -2991,6 +2992,14 @@ To inspect a deployment, compare its successful Flyway version with this invento
 Mobile completion and supersession actions store the canonical SHA-256 digest of the submitted entries and round answers. Historical and panel actions can have a null digest. A completion promoted from a kept refusal stores its original key in `accepted_replay_key` under a partial unique index. The earlier refusal stays in the audit trail.
 
 `form_parameter_readings.superseded` defaults to false. An inactive pair removed by a revised final remains available to the alarm worker. Restoring a void reactivates only samples from the current revision.
+
+### Offline equipment directory revision (V46, V49)
+
+`asset_directory_revision` holds one random token per source table. The offline equipment directory's revision (`GET /api/forms/{id}/fields/{key}/assets`) is the caller's id plus an MD5 of all tokens. A tablet sends the revision it last stored, and a matching first page returns `unchanged`. The 18 source tables are: `asset_entries`, `asset_classes`, `field_definitions`, `locations`, `location_units`, `plant_systems`, `main_functions`, `sub_functions`, `log_sheet_templates`, `log_sheet_template_assets`, `operational_units`, `unit_operators`, `unit_supervisors`, `form_definitions`, `form_fields`, `form_definition_units`, `role_permissions` and `user_roles`.
+
+V46 rotated a token on every statement, including one that touched no row. The log-sheet scheduler advances `log_sheet_templates.next_run_at` and `last_run_at` whenever a template is due. So the revision changed many times a day, and every tablet downloaded each directory again on its next inbox pull (issue R-30).
+
+V49 has four triggers per table (`invalidate_directory_insert`, `_update`, `_delete`, `_truncate`). The first three are statement triggers with transition tables. They call `invalidate_asset_directory_changed()`, which does nothing when the statement inserted or deleted no row. It also does nothing when the multiset of changed rows is equal before and after, once the columns named as trigger arguments are removed. A multiset comparison is used because several link tables have no primary key. Only `log_sheet_templates` names columns, the two cursor columns. A cursor change carried in the same statement as a real change still rotates the token. TRUNCATE rotates unconditionally through V46's `invalidate_asset_directory()`. The rotation stays inside the writing transaction, so a rollback undoes it. Regression: `AssetDirectoryRevisionTriggerIntegrationTest`.
 
 ### Accepted entry history and displaced attachments (V47–V48)
 
