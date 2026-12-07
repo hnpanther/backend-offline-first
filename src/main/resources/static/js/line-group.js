@@ -379,16 +379,29 @@
         var search = document.createElement('input');
         search.type = 'search';
         search.className = 'form-control form-control-sm';
-        search.placeholder = kind === 'asset' ? 'جستجوی تجهیز' : 'جستجوی فهرست';
+        var plantWide = kind === 'asset'
+            && (column.validation || {}).onlineAssetSearchScope === 'ALL_ACTIVE';
+        search.placeholder = kind === 'asset'
+            ? (plantWide ? 'جستجوی تجهیز در کل کارخانه — دست‌کم دو نویسه' : 'جستجوی تجهیز')
+            : 'جستجوی فهرست';
         search.autocomplete = 'off';
         var results = document.createElement('div');
         results.className = 'list-group mt-1 d-none';
+        // One request per pause in typing, and only the newest answer is drawn.
+        var timer = null;
+        var ticket = 0;
         search.addEventListener('input', function () {
+            window.clearTimeout(timer);
+            ticket += 1;
+            var mine = ticket;
             var term = search.value.trim();
-            if (term.length < 1) {
+            if (Array.from(term).length < (plantWide ? 2 : 1)) {
                 results.classList.add('d-none');
                 return;
             }
+            timer = window.setTimeout(function () { runSearch(term, mine); }, 250);
+        });
+        function runSearch(term, mine) {
             var group = wrap.closest('.line-group');
             var url = kind === 'asset'
                 ? group.dataset.assets + '&column=' + encodeURIComponent(column.key) + '&q=' + encodeURIComponent(term)
@@ -397,6 +410,7 @@
             fetch(url, { headers: { Accept: 'application/json' } })
                 .then(function (response) { return response.ok ? response.json() : []; })
                 .then(function (items) {
+                    if (mine !== ticket) return;
                     results.replaceChildren();
                     (items || []).forEach(function (item) {
                         var button = document.createElement('button');
@@ -420,9 +434,10 @@
                     results.classList.toggle('d-none', results.childElementCount === 0);
                 })
                 .catch(function () {
+                    if (mine !== ticket) return;
                     results.classList.add('d-none');
                 });
-        });
+        }
         wrap.appendChild(current);
         wrap.appendChild(hidden);
         wrap.appendChild(search);

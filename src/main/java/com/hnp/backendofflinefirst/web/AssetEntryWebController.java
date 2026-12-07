@@ -27,11 +27,13 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.io.IOException;
@@ -55,6 +57,8 @@ public class AssetEntryWebController {
     private final MasterDataOptionsService masterDataOptionsService;
     private final LookupListService lookupListService;
     private final ReferenceLabelService labels;
+    private final com.hnp.backendofflinefirst.service.AssetCardService assetCardService;
+    private final com.hnp.backendofflinefirst.service.AssetConditionService assetConditionService;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/asset-entries')")
@@ -77,6 +81,12 @@ public class AssetEntryWebController {
         List<AssetEntry> entries = result.getContent();
         model.addAttribute("activePage", "asset-entries");
         model.addAttribute("assetEntries", entries);
+        // V57: the worst live alarm of each asset on this page — one query for the page.
+        model.addAttribute("assetAlarmLevels", assetCardService.alarmLevels(
+                entries.stream().map(AssetEntry::getId).toList()));
+        // V58: the condition rows of this page — one primary-key lookup; no row means NORMAL.
+        model.addAttribute("assetConditions", assetConditionService.conditionsFor(
+                entries.stream().map(AssetEntry::getId).toList()));
         model.addAttribute("filterClassId", classId);
         WebListSupport.addPagination(model, result, q, page, pageSize);
         // Every class, parents and sub-classes alike — the label map below has to
@@ -93,15 +103,37 @@ public class AssetEntryWebController {
         if (editId != null) {
             // findVisible, not findById: the dialog must not render another unit's asset
             // just because its id was typed into the query string.
-            assetAccessService.findVisible(editId).ifPresent(e -> {
-                model.addAttribute("editEntity", e);
-                if (e.getSubFunctionId() != null) {
-                    model.addAttribute("selectedSubFunction",
-                            masterDataOptionsService.subFunctionOption(e.getSubFunctionId()));
-                }
-            });
+            assetAccessService.findVisible(editId).ifPresent(e -> addEditDialog(model, e));
         }
         return "asset-entries";
+    }
+
+    /**
+     * The edit dialog alone, for {@code panel-edit-dialog.js}: opening it no longer renders the
+     * list again (the list query, its class labels and its sub-function labels), and the list
+     * behind the dialog stays exactly as the user filtered it.
+     *
+     * <p>Reuses the authority of the save it leads to, as {@code GET …/parameters} reuses the
+     * list's (security.md §4): reading the form is the first step of editing the asset. The
+     * object check is the same {@code findVisible} the list's {@code ?editId=} uses; an asset the
+     * caller may not see is a 404, and the script then falls back to that address.
+     */
+    @GetMapping("/{id}/edit-form")
+    @PreAuthorize("hasAuthority('POST:/asset-entries/{id}')")
+    public String editForm(@PathVariable Long id, Model model) {
+        AssetEntry entity = assetAccessService.findVisible(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        model.addAttribute("assetClasses", assetClassRepository.findAllByOrderByIdDesc());
+        addEditDialog(model, entity);
+        return "fragments/asset-entry-edit-form :: modalContent";
+    }
+
+    private void addEditDialog(Model model, AssetEntry entity) {
+        model.addAttribute("editEntity", entity);
+        if (entity.getSubFunctionId() != null) {
+            model.addAttribute("selectedSubFunction",
+                    masterDataOptionsService.subFunctionOption(entity.getSubFunctionId()));
+        }
     }
 
     @GetMapping("/options/sub-functions")

@@ -73,6 +73,25 @@
                             <span th:if="${ae.criticality != null}"
                                   class="badge bg-secondary-subtle text-secondary-emphasis status-badge ms-1"
                                   th:text="${T(com.hnp.backendofflinefirst.domain.AssetCriticality).labelOf(ae.criticality)}"></span>
+                            <!--/* Only an open alarm is worth a badge; «عادی» on every row is noise. */-->
+                            <th:block th:with="level=${assetAlarmLevels.get(ae.id)}">
+                                <span th:if="${level == 'DANGER' or level == 'WARNING'}"
+                                      class="badge status-badge ms-1"
+                                      th:classappend="${level == 'DANGER'} ? 'text-bg-danger' : 'text-bg-warning'"
+                                      th:attr="data-alarm-level=${level}" title="هشدار باز روی این تجهیز"
+                                      th:text="${@assetCardView.alarmLevelLabel(level)}"></span>
+                                <a th:if="${level == 'DANGER' or level == 'WARNING'}"
+                                   sec:authorize="hasAuthority('GET:/alarms')" class="small ms-1"
+                                   th:href="@{/alarms(assetId=${ae.id})}" title="آلارم‌های باز این تجهیز">آلارم‌ها</a>
+                            </th:block>
+                            <!--/* The condition (V58) only when it is not NORMAL; a missing row is NORMAL. */-->
+                            <th:block th:with="cond=${assetConditions.get(ae.id)}">
+                                <a th:if="${cond != null and cond.effectiveState.name() != 'NORMAL'}"
+                                   sec:authorize="hasAuthority('GET:/asset-conditions')" class="ms-1 text-decoration-none"
+                                   th:href="@{/asset-conditions/{id}(id=${ae.id})}" title="وضعیت سلامت">
+                                    <span th:replace="~{fragments/asset-condition :: badge(${cond.effectiveState})}"></span>
+                                </a>
+                            </th:block>
                         </td>
                         <td th:text="${ae.assetNameFa} ?: '—'" class="text-muted enterprise-primary-cell"></td>
                         <td class="enterprise-technical-cell" dir="auto"><code th:text="${ae.nfcTagId} ?: '—'"></code></td>
@@ -121,7 +140,10 @@
                             <a sec:authorize="hasAuthority('GET:/asset-entries')" th:href="@{/asset-entries/{id}/parameters(id=${ae.id})}"
                                class="btn btn-sm btn-outline-primary me-1" title="پارامترها و بازه‌ها">
                                 <i class="bi bi-sliders" aria-hidden="true"></i></a>
-                            <a sec:authorize="hasAuthority('POST:/asset-entries/{id}')" th:href="@{/asset-entries(editId=${ae.id}, q=${q}, page=${pageNumber})}" class="btn btn-sm btn-outline-secondary me-1"><i class="bi bi-pencil"></i></a>
+                            <a sec:authorize="hasAuthority('POST:/asset-entries/{id}')" th:href="@{/asset-entries(editId=${ae.id})} + (${listStateQuery} ?: '')"
+                               th:attr="data-edit-fragment-url=@{/asset-entries/{id}/edit-form(id=${ae.id})}"
+                               data-edit-dialog="#editModal"
+                               class="btn btn-sm btn-outline-secondary me-1" title="ویرایش"><i class="bi bi-pencil"></i></a>
                             <form sec:authorize="hasAuthority('POST:/asset-entries/{id}/delete')" th:action="@{/asset-entries/{id}/delete(id=${ae.id})}" method="post" class="d-inline"
                                   data-confirm="آیا از حذف دارایی اطمینان دارید؟">
                                 <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
@@ -220,88 +242,9 @@
     <div class="modal fade" id="editModal" tabindex="-1" th:data-open-on-load="${editEntity != null}">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
-                <form th:if="${editEntity != null}" th:action="@{/asset-entries/{id}(id=${editEntity.id})}" method="post">
-                    <div class="modal-header"><h5 class="modal-title">ویرایش دارایی</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-                    <div class="modal-body">
-                        <div class="row g-3">
-                            <div class="col-md-6"><label class="form-label">کد دارایی *</label>
-                                <input type="text" name="assetCode" class="form-control" th:value="${editEntity.assetCode}"
-                                       required maxlength="255" pattern=".*\S.*"
-                                       title="کد دارایی الزامی است و نمی‌تواند فقط فاصله باشد."></div>
-                            <div class="col-md-6"><label class="form-label">نام دارایی *</label>
-                                <input type="text" name="assetName" class="form-control" th:value="${editEntity.assetName}"
-                                       required pattern=".*\S.*"
-                                       title="نام دارایی الزامی است و نمی‌تواند فقط فاصله باشد."></div>
-                            <div class="col-md-6"><label class="form-label">نام فارسی دارایی (اختیاری)</label>
-                                <input type="text" name="assetNameFa" class="form-control" th:value="${editEntity.assetNameFa}" maxlength="255"></div>
-                            <div class="col-md-6"><label class="form-label">شناسه NFC</label>
-                                <input type="text" name="nfcTagId" class="form-control" th:value="${editEntity.nfcTagId}"
-                                       maxlength="255">
-                                <div class="form-text">خالی = تگ تابع فرعی. تگ NFC باید یکتا باشد.</div>
-                            </div>
-                            <div class="col-md-6"><label class="form-label">سریال تگ NFC (اختیاری)</label>
-                                <input type="text" name="nfcSerial" class="form-control" th:value="${editEntity.nfcSerial}"
-                                       placeholder="مثال: 00:aa:34:9f:12:cd" maxlength="255">
-                                <div class="form-text">سریال سخت‌افزاری خودِ تراشه NFC. اختیاری است، ولی اگر وارد شود باید یکتا باشد.</div>
-                            </div>
-                            <div class="col-md-6"><label class="form-label">کلاس دارایی *</label>
-                                <select name="classId" class="form-select" required>
-                                    <option th:each="ac : ${assetClasses}" th:value="${ac.id}" th:text="${ac.name}"
-                                            th:selected="${ac.id == editEntity.classId}"></option>
-                                </select>
-                            </div>
-                            <div class="col-md-6"><label class="form-label">تابع فرعی *</label>
-                                <select name="subFunctionId" class="form-select remote-select" required
-                                        data-remote-url="/asset-entries/options/sub-functions"
-                                        data-placeholder="جستجوی تابع فرعی…"
-                                        data-empty-label="انتخاب تابع فرعی">
-                                    <option value="">انتخاب تابع فرعی</option>
-                                    <option th:if="${selectedSubFunction != null}"
-                                            th:value="${selectedSubFunction.value}"
-                                            th:text="${selectedSubFunction.label}"
-                                            selected></option>
-                                </select>
-                            </div>
-                            <div class="col-md-6"><label class="form-label">توضیحات</label>
-                                <input type="text" name="description" class="form-control" th:value="${editEntity.description}"></div>
-                            <div class="col-md-6"><label class="form-label">فعال بودن در سامانه</label>
-                                <select name="active" class="form-select">
-                                    <option value="true" th:selected="${editEntity.active}">فعال</option>
-                                    <option value="false" th:selected="${!editEntity.active}">غیرفعال</option>
-                                </select>
-                                <div class="form-text">دارایی غیرفعال در پیش‌نمایش تمپلیت و تولید لاگ‌شیت نمی‌آید.</div>
-                            </div>
-                            <div class="col-md-6"><label class="form-label">اهمیت تجهیز</label>
-                                <select name="criticality" class="form-select">
-                                    <option value="" th:selected="${editEntity.criticality == null}">تعیین نشده</option>
-                                    <option value="CRITICAL" th:selected="${editEntity.criticality == 'CRITICAL'}">حیاتی</option>
-                                    <option value="IMPORTANT" th:selected="${editEntity.criticality == 'IMPORTANT'}">مهم</option>
-                                    <option value="NORMAL" th:selected="${editEntity.criticality == 'NORMAL'}">عادی</option>
-                                </select>
-                                <div class="form-text">برای اولویت دیدن آلارم‌ها. روی باند و خود آلارم اثری ندارد.</div>
-                            </div>
-                            <div class="col-md-6"><label class="form-label">وضعیت عملیاتی</label>
-                                <!-- Read-only on purpose: this column only ever moves through an
-                                     approved change request, so that every change has a decision
-                                     and an undo behind it. Editing it here would be a back door
-                                     around the approval the workflow exists to require. -->
-                                <input type="text" class="form-control" disabled
-                                       th:value="${editEntity.status} ?: 'ثبت نشده'">
-                                <div class="form-text">
-                                    تغییر وضعیت عملیاتی فقط از طریق
-                                    <a th:href="@{/asset-status-requests(assetId=${editEntity.id})}" target="_blank">درخواست تغییر وضعیت</a>
-                                    و تأیید سرپرست انجام می‌شود.
-                                    <a th:href="@{/reports/asset-history(assetId=${editEntity.id})}" target="_blank">تاریخچه</a>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">انصراف</button>
-                        <button type="submit" class="btn btn-primary">ذخیره تغییرات</button>
-                    </div>
-                </form>
+                <th:block th:if="${editEntity != null}">
+                    <form th:replace="~{fragments/asset-entry-edit-form :: modalContent}"></form>
+                </th:block>
             </div>
         </div>
     </div>

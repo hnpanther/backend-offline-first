@@ -71,7 +71,7 @@ change of host or network, and once a year. The PWA's
 | 5 | The CA's private key is not on any server. Move `localCA.key` to encrypted offline storage, remove `tempssl-gen/` with `shred -u`, and keep only nginx's own `key.pem` (owner uid 101, mode `0400`) | PWA D-07 (security report 6-4) | `find / -name '*.key'` on the PWA host lists only nginx's key |
 | 6 | systemd and WinSW nginx send the security headers: include `docker/nginx/snippets/security-headers.conf` (with `'wasm-unsafe-eval'`) in every `location` that has its own `add_header` | PWA D-11 | The browser's response headers show the CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy` |
 | 7 | Retest QR and barcode scanning through nginx on image 1.0.4 or later, in a fresh browser profile | PWA D-10 | A QR code and a barcode scan in the browser delivery |
-| 8 | Switch on «قفل نشست آفلاین روی تبلت» ("offline session lock on the tablet") in «تنظیمات» ("settings"), with hours sized to the longest real outage (24–72) | R-13 | A tablet kept offline past that time asks for a sign-in and keeps its unsent work |
+| 8 | Switch on «قفل نشست آفلاین روی تبلت» ("offline session lock on the tablet") in «تنظیمات» ("settings"), with hours sized to the longest real outage (24–72). Where one tablet is shared between shifts, also switch on the end of the session at the token's expiry (V55), with `auth.jwt.expiry_minutes` set to a shift and a grace that covers finishing a round (default 60 minutes) | R-13 | A tablet kept offline past that time asks for a sign-in and keeps its unsent work; with the V55 switch on, a session ends at the shift boundary even when the tablet synced recently |
 | 9 | Set `APP_ALARM_WEBHOOK_ALLOWED_HOSTS` before the first webhook receiver, and allow egress only to the receivers. To make the list mandatory, set `APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS=true` | R-14 | See the alarm webhook paragraph below |
 | 10 | Exactly one backend instance per database | R-15 | Covered at the top of this guide |
 | 11 | Scheduled backups, an off-host copy and a paired restore drill | — | [backup.md](backup.md) |
@@ -417,6 +417,37 @@ sudo chown logsheet:logsheet /opt/logsheet/app.jar
 sudo systemctl start logsheet
 ```
 
+### V56: the `pg_trgm` extension for plant-wide asset search
+
+V56 tries to create the `pg_trgm` extension and a trigram index for plant-wide asset search. When the
+application's database role may not create extensions, the upgrade **still succeeds** and the startup
+log says so:
+
+```
+pg_trgm is not available (permission denied to create extension "pg_trgm"); plant-wide asset search falls back to a sequential scan
+```
+
+Search stays correct; only a three-letter "contains" search reads the whole `asset_entries` table. Exact
+codes, tags and prefixes do not need the extension. To add it afterwards, as a superuser, with the
+service running (`CONCURRENTLY` does not block writes):
+
+```sql
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_asset_entries_active_search_trgm
+    ON asset_entries USING gin (asset_search_norm(
+        asset_code || ' ' || coalesce(asset_name, '') || ' '
+        || coalesce(asset_name_fa, '') || ' ' || coalesce(nfc_tag_id, '')) gin_trgm_ops)
+    WHERE active;
+ANALYZE asset_entries;
+```
+
+The expression must be exactly this one, or the planner will not use the index. On a 235,000-asset
+database (PostgreSQL 18 in Docker on a workstation) the index took 11.8 s to build and is 21 MB; V56's
+two prefix indexes took about 3 s inside the migration. `pg_trgm` ships with PostgreSQL's contrib
+package (`postgresql-contrib` on older Debian/Ubuntu releases; included in the PostgreSQL Windows
+installer and the official Docker image). A role with the `CREATE` privilege on the database can create it itself,
+since it is a trusted extension; the measurement database's application role could not.
+
 ### The panel's CSS and JS are cached for a year, and that is safe
 
 Static assets are served as `Cache-Control: max-age=31536000, public`. **Nothing has to be purged
@@ -607,7 +638,9 @@ Nothing there means nothing was left on a shipped default.
 
 ## 6. Deploying a new JAR
 
-Complete the [pre-upgrade backup](backup.md) before this sequence.
+Complete the [pre-upgrade backup](backup.md) before this sequence. An upgrade across V56 may log
+that `pg_trgm` is not available; the procedure is the same as on Linux —
+[V56: the `pg_trgm` extension](#v56-the-pg_trgm-extension-for-plant-wide-asset-search).
 
 ```powershell
 cd "D:\MyApp\backend-offline-first"

@@ -1,0 +1,400 @@
+package com.hnp.backendofflinefirst.service;
+
+import com.hnp.backendofflinefirst.domain.AssetValues;
+import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
+import com.hnp.backendofflinefirst.domain.LookupValues;
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedEventType;
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping;
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
+import com.hnp.backendofflinefirst.entity.AssetEntry;
+import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
+import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeedEvent;
+import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.entity.FormDefinition;
+import com.hnp.backendofflinefirst.entity.FormSubmission;
+import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.AssetMaintenanceNeedEventRepository;
+import com.hnp.backendofflinefirst.repository.AssetMaintenanceNeedRepository;
+import com.hnp.backendofflinefirst.repository.FormDefinitionRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Maintenance needs (V58): work an operator reports on an asset through a field form, tracked
+ * {@code OPEN → IN_PROGRESS → DONE}, or {@code CANCELLED}.
+ *
+ * <h2>Raised by the filing, in its transaction</h2>
+ * <p>No second offline path: a need is raised when a filing of a form with a mapping is accepted
+ * ({@code SUBMITTED} or {@code APPROVED}), from the filing's own frozen fields, one per (filing,
+ * type) — the unique index makes an at-least-once resubmission harmless. A filing that names no
+ * known asset (a code still awaiting identification) raises nothing.
+ *
+ * <h2>What a withdrawn filing does</h2>
+ * <p>A void, or a reopen that drops a type, closes only the needs nobody has started — as
+ * {@code SOURCE_WITHDRAWN}, the one close the system makes. Work already started or finished was
+ * real whatever happened to the paper. Restoring the filing re-opens exactly the needs it closed.
+ * A need still {@code OPEN} follows the latest version of its filing (asset, priority, text).
+ *
+ * <h2>Scope</h2>
+ * <p>A need belongs to the unit whose filing raised it, as a form-line alarm sample does, and is
+ * seen and moved by exactly the people who could see that unit's alarms.
+ */
+@Service
+@RequiredArgsConstructor
+public class MaintenanceNeedService {
+
+    public static final int MAX_NOTE = 1000;
+    private static final int MAX_DESCRIPTION = 2000;
+    private static final int MAX_LABEL = 255;
+
+    /** What a person may do to a need. */
+    public enum Action { START, DONE, CANCEL }
+
+    private final AssetMaintenanceNeedRepository needRepository;
+    private final AssetMaintenanceNeedEventRepository eventRepository;
+    private final FormDefinitionRepository formDefinitionRepository;
+    private final FormFieldService formFieldService;
+    private final AssetEntryRepository assetEntryRepository;
+    private final AssetAccessService assetAccessService;
+    private final AssetConditionService conditionService;
+
+    /** One need a filing asks for. */
+    record Wanted(String code, String label, Long assetId, MaintenanceNeedPriority priority, String description) {
+    }
+
+    // ------------------------------------------------------------------ from a filing
+
+    /** Bring the needs of one filing in line with its current status and answers. */
+    @Transactional
+    public void syncFromFiling(FormSubmission submission) {
+        if (submission == null || submission.getId() == null) {
+            return;
+        }
+        boolean accepted = submission.getStatus() == FormSubmissionStatus.SUBMITTED
+                || submission.getStatus() == FormSubmissionStatus.APPROVED;
+        List<AssetMaintenanceNeed> existing = needRepository.findByFormSubmissionId(submission.getId());
+        Map<String, Wanted> wanted = accepted ? wanted(submission) : Map.of();
+        if (existing.isEmpty() && wanted.isEmpty()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        Set<Long> touched = new LinkedHashSet<>();
+        Map<String, AssetMaintenanceNeed> byCode = new LinkedHashMap<>();
+        for (AssetMaintenanceNeed need : existing) {
+            byCode.put(need.getNeedTypeCode(), need);
+        }
+        Map<Long, AssetEntry> assets = assets(wanted.values());
+        for (Wanted want : wanted.values()) {
+            AssetEntry asset = assets.get(want.assetId());
+            if (asset == null) {
+                continue;
+            }
+            AssetMaintenanceNeed need = byCode.remove(want.code());
+            if (need == null) {
+                need = new AssetMaintenanceNeed();
+                need.setFormSubmissionId(submission.getId());
+                need.setFormDefinitionId(submission.getFormDefinitionId());
+                need.setNeedTypeCode(want.code());
+                need.setState(MaintenanceNeedState.OPEN);
+                need.setRaisedByUserId(submission.getReportedByUserId());
+                need.setRaisedAt(now);
+                need.setCreatedAt(now);
+                apply(need, want, asset, submission);
+                need.setUpdatedAt(now);
+                need = needRepository.save(need);
+                event(need, MaintenanceNeedEventType.RAISED, null, null, null, now);
+                touched.add(need.getAssetId());
+            } else if (need.getState() == MaintenanceNeedState.OPEN) {
+                // Both the asset it named and the one it names now: a reopened filing may have
+                // corrected which pump the work is on.
+                touched.add(need.getAssetId());
+                apply(need, want, asset, submission);
+                need.setUpdatedAt(now);
+                needRepository.save(need);
+                touched.add(need.getAssetId());
+            } else if (AssetMaintenanceNeed.CLOSE_SOURCE_WITHDRAWN.equals(need.getCloseReason())) {
+                apply(need, want, asset, submission);
+                need.setState(MaintenanceNeedState.OPEN);
+                need.setClosedAt(null);
+                need.setClosedByUserId(null);
+                need.setCloseReason(null);
+                need.setCloseNote(null);
+                need.setUpdatedAt(now);
+                needRepository.save(need);
+                event(need, MaintenanceNeedEventType.SOURCE_RESTORED, MaintenanceNeedState.CANCELLED, null, null, now);
+                touched.add(need.getAssetId());
+            }
+            // Started, finished or cancelled by a person: the work stands as it is.
+        }
+        for (AssetMaintenanceNeed left : byCode.values()) {
+            if (left.getState() != MaintenanceNeedState.OPEN) {
+                continue;
+            }
+            left.setState(MaintenanceNeedState.CANCELLED);
+            left.setCloseReason(AssetMaintenanceNeed.CLOSE_SOURCE_WITHDRAWN);
+            left.setClosedAt(now);
+            left.setClosedByUserId(null);
+            left.setUpdatedAt(now);
+            needRepository.save(left);
+            event(left, MaintenanceNeedEventType.SOURCE_WITHDRAWN, MaintenanceNeedState.OPEN, null, null, now);
+            touched.add(left.getAssetId());
+        }
+        conditionService.requestRefresh(touched);
+    }
+
+    private void apply(AssetMaintenanceNeed need, Wanted want, AssetEntry asset, FormSubmission submission) {
+        need.setAssetId(asset.getId());
+        need.setAssetCode(asset.getAssetCode());
+        need.setAssetName(asset.getAssetNameFa() != null && !asset.getAssetNameFa().isBlank()
+                ? asset.getAssetNameFa() : asset.getAssetName());
+        need.setNeedTypeLabel(want.label());
+        need.setPriority(want.priority());
+        need.setDescription(want.description());
+        need.setOperationalUnitId(submission.getReporterUnitId());
+    }
+
+    /** The needs a filing's answers ask for, keyed by type code; empty when the form raises none. */
+    Map<String, Wanted> wanted(FormSubmission submission) {
+        FormDefinition form = submission.getFormDefinitionId() == null ? null
+                : formDefinitionRepository.findById(submission.getFormDefinitionId()).orElse(null);
+        MaintenanceNeedMapping mapping = form == null ? null : MaintenanceNeedMapping.parse(form.getMaintenanceNeedMapping());
+        if (mapping == null) {
+            return Map.of();
+        }
+        List<FieldDefinition> fields = formFieldService.resolveForSubmission(submission);
+        Map<String, Object> answers = submission.getFormData() == null ? Map.of() : submission.getFormData();
+        FieldDefinition assetField = MaintenanceNeedMapping.find(fields, mapping.assetField());
+        FieldDefinition typeField = MaintenanceNeedMapping.find(fields, mapping.typeField());
+        if (assetField == null || typeField == null || !AssetValues.TYPE.equals(assetField.getDataType())) {
+            return Map.of(); // the filing was frozen before the mapping's fields existed
+        }
+        Long assetId = AssetValues.parse(answers.get(assetField.getKey())).assetId();
+        if (assetId == null) {
+            return Map.of();
+        }
+        MaintenanceNeedPriority priority = MaintenanceNeedPriority.fromAnswer(
+                answerText(fields, mapping.priorityField(), answers));
+        String description = limit(answerText(fields, mapping.descriptionField(), answers), MAX_DESCRIPTION);
+        Map<String, Wanted> wanted = new LinkedHashMap<>();
+        for (String[] choice : choices(typeField, answers.get(typeField.getKey()))) {
+            String code = limit(choice[0], 120);
+            String label = limit(choice[1] == null ? choice[0] : choice[1], MAX_LABEL);
+            wanted.putIfAbsent(code, new Wanted(code, label, assetId, priority, description));
+        }
+        return wanted;
+    }
+
+    /** {@code [code, label]} pairs of a type answer: one for a single choice, several for a multi. */
+    static List<String[]> choices(FieldDefinition field, Object value) {
+        List<String[]> out = new ArrayList<>();
+        if (value == null) {
+            return out;
+        }
+        if (LookupValues.isLookupField(field.getDataType())) {
+            for (Map<String, Object> element : LookupValues.storedChoices(value)) {
+                String code = text(element.get(LookupValues.KEY_CODE));
+                if (code != null) {
+                    out.add(new String[] {code, text(element.get(LookupValues.KEY_LABEL))});
+                }
+            }
+            return out;
+        }
+        Collection<?> items = value instanceof Collection<?> many ? many : List.of(value);
+        for (Object item : items) {
+            String text = text(item);
+            if (text != null) {
+                out.add(new String[] {text, text});
+            }
+        }
+        return out;
+    }
+
+    private static String answerText(List<FieldDefinition> fields, String key, Map<String, Object> answers) {
+        if (key == null) {
+            return null;
+        }
+        FieldDefinition field = MaintenanceNeedMapping.find(fields, key);
+        if (field == null) {
+            return null;
+        }
+        Object value = answers.get(field.getKey());
+        if (LookupValues.isLookupField(field.getDataType())) {
+            List<String[]> picked = choices(field, value);
+            return picked.isEmpty() ? null : (picked.getFirst()[1] != null ? picked.getFirst()[1] : picked.getFirst()[0]);
+        }
+        return text(value);
+    }
+
+    private Map<Long, AssetEntry> assets(Collection<Wanted> wanted) {
+        Set<Long> ids = new LinkedHashSet<>();
+        wanted.forEach(want -> ids.add(want.assetId()));
+        Map<Long, AssetEntry> found = new LinkedHashMap<>();
+        if (!ids.isEmpty()) {
+            assetEntryRepository.findAllById(ids).forEach(asset -> found.put(asset.getId(), asset));
+        }
+        return found;
+    }
+
+    // ------------------------------------------------------------------ a person's decision
+
+    /**
+     * Start, finish or cancel a need the actor may see. Finishing and cancelling need a note;
+     * a need may be finished without being started first (a five-minute job is still a job).
+     */
+    @Transactional
+    public AssetMaintenanceNeed transition(Long id, Action action, String note, Long actorUserId) {
+        if (action == null) {
+            throw new IllegalArgumentException("اقدام نامعتبر است.");
+        }
+        AssetMaintenanceNeed need = needRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new IllegalArgumentException("نیاز نگهداری پیدا نشد."));
+        requireInScope(need);
+        String text = trim(note);
+        MaintenanceNeedState before = need.getState();
+        if (!before.isLive()) {
+            throw new IllegalStateException("این نیاز نگهداری بسته شده است.");
+        }
+        long now = System.currentTimeMillis();
+        switch (action) {
+            case START -> {
+                if (before != MaintenanceNeedState.OPEN) {
+                    throw new IllegalStateException("کار این نیاز قبلاً شروع شده است.");
+                }
+                need.setState(MaintenanceNeedState.IN_PROGRESS);
+                need.setStartedAt(now);
+                need.setStartedByUserId(actorUserId);
+            }
+            case DONE, CANCEL -> {
+                if (text == null) {
+                    throw new IllegalArgumentException(action == Action.DONE
+                            ? "برای بستن نیاز، کار انجام‌شده را بنویسید."
+                            : "برای لغو نیاز، دلیل را بنویسید.");
+                }
+                need.setState(action == Action.DONE ? MaintenanceNeedState.DONE : MaintenanceNeedState.CANCELLED);
+                need.setCloseReason(action == Action.DONE ? "DONE" : "CANCELLED");
+                need.setCloseNote(text);
+                need.setClosedAt(now);
+                need.setClosedByUserId(actorUserId);
+            }
+        }
+        need.setUpdatedAt(now);
+        AssetMaintenanceNeed saved = needRepository.save(need);
+        event(saved, switch (action) {
+            case START -> MaintenanceNeedEventType.STARTED;
+            case DONE -> MaintenanceNeedEventType.DONE;
+            case CANCEL -> MaintenanceNeedEventType.CANCELLED;
+        }, before, text, actorUserId, now);
+        conditionService.requestRefresh(List.of(saved.getAssetId()));
+        return saved;
+    }
+
+    public static Action parseAction(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return Action.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------ reads
+
+    @Transactional(readOnly = true)
+    public Page<AssetMaintenanceNeed> findVisible(Collection<MaintenanceNeedState> states, Long assetId,
+                                                  Pageable pageable) {
+        Set<Long> unitIds = assetAccessService.visibleUnitIds();
+        if (unitIds != null && unitIds.isEmpty()) {
+            return Page.empty(pageable);
+        }
+        return needRepository.search(unitIds, states == null || states.isEmpty() ? null : states, assetId, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public long countVisible(MaintenanceNeedState state) {
+        Set<Long> unitIds = assetAccessService.visibleUnitIds();
+        if (unitIds != null && unitIds.isEmpty()) {
+            return 0L;
+        }
+        return needRepository.countInScope(unitIds, state);
+    }
+
+    @Transactional(readOnly = true)
+    public AssetMaintenanceNeed requireVisible(Long id) {
+        AssetMaintenanceNeed need = needRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("نیاز نگهداری پیدا نشد."));
+        requireInScope(need);
+        return need;
+    }
+
+    @Transactional(readOnly = true)
+    public List<AssetMaintenanceNeedEvent> timeline(Long needId) {
+        return eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(needId);
+    }
+
+    /** Live needs of these assets, most urgent first; the caller decides what each viewer sees. */
+    @Transactional(readOnly = true)
+    public Map<Long, List<AssetMaintenanceNeed>> liveForAssets(Collection<Long> assetIds) {
+        List<Long> ids = assetIds == null ? List.of() : assetIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Long, List<AssetMaintenanceNeed>> byAsset = new LinkedHashMap<>();
+        if (ids.isEmpty()) {
+            return byAsset;
+        }
+        for (AssetMaintenanceNeed need : needRepository.findLiveForAssets(ids)) {
+            byAsset.computeIfAbsent(need.getAssetId(), key -> new ArrayList<>()).add(need);
+        }
+        return byAsset;
+    }
+
+    private void requireInScope(AssetMaintenanceNeed need) {
+        Set<Long> unitIds = assetAccessService.visibleUnitIds();
+        if (unitIds != null && (need.getOperationalUnitId() == null || !unitIds.contains(need.getOperationalUnitId()))) {
+            throw new AccessDeniedException("این نیاز نگهداری در محدوده واحدهای شما نیست.");
+        }
+    }
+
+    private void event(AssetMaintenanceNeed need, MaintenanceNeedEventType type, MaintenanceNeedState before,
+                       String note, Long actorUserId, long now) {
+        AssetMaintenanceNeedEvent event = new AssetMaintenanceNeedEvent();
+        event.setNeedId(need.getId());
+        event.setEventType(type);
+        event.setStateBefore(before);
+        event.setStateAfter(need.getState());
+        event.setNote(note);
+        event.setActorUserId(actorUserId);
+        event.setOccurredAt(now);
+        eventRepository.save(event);
+    }
+
+    private static String text(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.toString().trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static String limit(String value, int max) {
+        return value == null || value.length() <= max ? value : value.substring(0, max);
+    }
+
+    static String trim(String text) {
+        String trimmed = text(text);
+        return limit(trimmed, MAX_NOTE);
+    }
+}

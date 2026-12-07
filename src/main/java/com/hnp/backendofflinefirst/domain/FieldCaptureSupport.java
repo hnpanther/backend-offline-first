@@ -17,6 +17,12 @@ import java.util.Set;
  *       author chose {@code OFFLINE}.</li>
  * </ul>
  *
+ * <p>{@code onlineAssetSearchScope = ALL_ACTIVE} (roadmap §58 A) widens only what an asset field
+ * may name <em>while connected</em>: online search, a scan resolved by the server and the
+ * server's stamp on every write cover every active asset in the plant. The offline directory
+ * and an empty-term listing keep {@code assetCoverage}, so a tablet never downloads the plant.
+ * Absence keeps today's coverage.
+ *
  * <p>Scan sources stay in {@code validation.scan}. They are selectable for text, number,
  * lookup and asset. Choosing a reader does not check the chip serial; that setting belongs
  * to round fill.
@@ -26,6 +32,10 @@ public final class FieldCaptureSupport {
     public static final String KEY_CAPTURE = "capture";
     public static final String KEY_COVERAGE = "assetCoverage";
     public static final String KEY_INCLUDE_DEFINITIONS = "assetIncludeDefinitions";
+    public static final String KEY_ONLINE_SEARCH_SCOPE = "onlineAssetSearchScope";
+
+    /** The one value of {@link #KEY_ONLINE_SEARCH_SCOPE}: every active asset in the plant. */
+    public static final String ALL_ACTIVE = "ALL_ACTIVE";
 
     public static final String ONLINE = "ONLINE";
     public static final String OFFLINE = "OFFLINE";
@@ -84,6 +94,18 @@ public final class FieldCaptureSupport {
         return TEMPLATES.equals(coverage) || BOTH.equals(coverage);
     }
 
+    /**
+     * Whether a connected filer may name any active asset in the plant through this field.
+     * Never true for a field that is not an asset field, whatever its validation holds.
+     */
+    public static boolean searchesAllActiveOnline(String dataType, Map<String, Object> validation) {
+        if (!AssetValues.isAssetField(dataType) || validation == null) {
+            return false;
+        }
+        Object raw = validation.get(KEY_ONLINE_SEARCH_SCOPE);
+        return raw != null && ALL_ACTIVE.equals(normalise(String.valueOf(raw)));
+    }
+
     public static boolean includeDefinitions(Map<String, Object> validation) {
         return validation != null && Boolean.TRUE.equals(validation.get(KEY_INCLUDE_DEFINITIONS));
     }
@@ -123,6 +145,26 @@ public final class FieldCaptureSupport {
             validation.put(KEY_INCLUDE_DEFINITIONS, true);
         } else {
             validation.remove(KEY_INCLUDE_DEFINITIONS);
+        }
+        return validation;
+    }
+
+    /**
+     * Writes the «search every asset while online» checkbox. The hidden marker says the
+     * control was on the page: without it a request that never showed the checkbox (an older
+     * editor, a line column posted by script) keeps nothing. Any other type drops the key.
+     */
+    public static Map<String, Object> applyOnlineSearchScope(Map<String, Object> validation,
+                                                             String dataType,
+                                                             String marker,
+                                                             Boolean checked) {
+        if (validation == null) {
+            return null;
+        }
+        if (AssetValues.isAssetField(dataType) && marker != null && Boolean.TRUE.equals(checked)) {
+            validation.put(KEY_ONLINE_SEARCH_SCOPE, ALL_ACTIVE);
+        } else {
+            validation.remove(KEY_ONLINE_SEARCH_SCOPE);
         }
         return validation;
     }

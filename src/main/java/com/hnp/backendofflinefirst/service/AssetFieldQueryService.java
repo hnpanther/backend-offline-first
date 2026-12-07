@@ -9,6 +9,7 @@ import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.PlantWideAssetSearchQuery;
 import com.hnp.backendofflinefirst.repository.ScopeTemplateAssetQuery;
 import com.hnp.backendofflinefirst.repository.FieldDefinitionRepository;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,11 @@ import java.util.TreeMap;
  *
  * <p>{@code unitIds == null} means the caller is not unit-scoped. An empty set means no
  * units, and both arms return nothing.
+ *
+ * <p>A field marked {@code onlineAssetSearchScope = ALL_ACTIVE} (V56) replaces both arms with
+ * every active asset in the plant for a search term of two or more characters, for a scan
+ * resolved by the server and for the stamp on every write. The directory and an empty-term
+ * listing keep the field's coverage: the plant is never paged to a tablet.
  */
 @Service
 @RequiredArgsConstructor
@@ -45,6 +51,7 @@ public class AssetFieldQueryService {
     private final ScopeTemplateAssetQuery scopeTemplateAssets;
     private final FieldDefinitionRepository fieldDefinitionRepository;
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
+    private final PlantWideAssetSearchQuery plantWideSearch;
 
     public String directoryRevision() { return assetEntryRepository.directoryRevision(); }
 
@@ -106,6 +113,13 @@ public class AssetFieldQueryService {
         }
         int size = clamp(limit, SEARCH_LIMIT);
         String term = q == null ? "" : q.trim();
+        if (FieldCaptureSupport.searchesAllActiveOnline(dataType, validation)
+                && PlantWideAssetSearchQuery.isPlantWideTerm(term)) {
+            return plantWideSearch.search(term, size).stream()
+                    .map(row -> new AssetHit(row.assetId(), row.code(), row.name(), row.tag(),
+                            row.classId(), row.positionId()))
+                    .toList();
+        }
         Map<Long, AssetEntry> hits = new LinkedHashMap<>();
         if (FieldCaptureSupport.includesHierarchy(validation)) {
             addAll(hits, hierarchySearch(unitIds, term, size));
@@ -149,6 +163,9 @@ public class AssetFieldQueryService {
                           Set<Long> unitIds, AssetEntry asset) {
         if (asset == null || !asset.isActive() || !AssetValues.isAssetField(dataType)) {
             return false;
+        }
+        if (FieldCaptureSupport.searchesAllActiveOnline(dataType, validation)) {
+            return true;
         }
         if (FieldCaptureSupport.includesHierarchy(validation) && inHierarchy(unitIds, asset)) {
             return true;

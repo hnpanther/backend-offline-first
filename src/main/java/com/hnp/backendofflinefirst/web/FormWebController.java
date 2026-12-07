@@ -33,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -263,7 +264,49 @@ public class FormWebController {
                 ? field.getDataType() : null;
         model.addAttribute("dataTypes", FieldDataTypes.formLabelsIncluding(currentType));
         model.addAttribute("lookupLists", lookupListService.findAllForPicker());
+        addMaintenanceNeedMapping(model, form);
         return "log-sheet-questions";
+    }
+
+    /**
+     * Which fields raise a maintenance need (V58). Saving reuses {@code POST:/forms/{id}}: it edits
+     * the form definition, as the definition's own save does (security.md §4).
+     */
+    @PostMapping("/{id}/maintenance-need-mapping")
+    @PreAuthorize("hasAuthority('POST:/forms/{id}')")
+    public String saveMaintenanceNeedMapping(@PathVariable Long id,
+                                             @RequestParam(required = false) String assetField,
+                                             @RequestParam(required = false) String typeField,
+                                             @RequestParam(required = false) String priorityField,
+                                             @RequestParam(required = false) String descriptionField,
+                                             RedirectAttributes ra) {
+        try {
+            FormDefinition saved = formDefinitionService.saveMaintenanceNeedMapping(id, assetField, typeField,
+                    priorityField, descriptionField, formFieldService.activeDefinitions(id));
+            ra.addFlashAttribute("successMessage", saved.getMaintenanceNeedMapping() == null
+                    ? "ثبت نیاز نگهداری برای این فرم خاموش شد."
+                    : "تنظیم ثبت نیاز نگهداری ذخیره شد.");
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        }
+        return "redirect:/forms/" + id + "/fields";
+    }
+
+    private void addMaintenanceNeedMapping(Model model, FormDefinition form) {
+        List<com.hnp.backendofflinefirst.entity.FieldDefinition> live = formFieldService.activeDefinitions(form.getId());
+        model.addAttribute("needMappingEditor", true);
+        model.addAttribute("needMappingFormId", form.getId());
+        model.addAttribute("needMapping",
+                com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping.parse(form.getMaintenanceNeedMapping()));
+        model.addAttribute("needAssetFields", ofTypes(live, java.util.Set.of(com.hnp.backendofflinefirst.domain.AssetValues.TYPE)));
+        model.addAttribute("needTypeFields", ofTypes(live, com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping.TYPE_FIELD_TYPES));
+        model.addAttribute("needPriorityFields", ofTypes(live, com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping.PRIORITY_FIELD_TYPES));
+        model.addAttribute("needDescriptionFields", ofTypes(live, com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping.DESCRIPTION_FIELD_TYPES));
+    }
+
+    private static List<com.hnp.backendofflinefirst.entity.FieldDefinition> ofTypes(
+            List<com.hnp.backendofflinefirst.entity.FieldDefinition> fields, java.util.Set<String> types) {
+        return fields.stream().filter(field -> types.contains(field.getDataType())).toList();
     }
 
     @PostMapping("/{id}/fields")
@@ -302,6 +345,8 @@ public class FormWebController {
                            @RequestParam(name = "assetCoverage", required = false) String assetCoverage,
                            @RequestParam(name = "assetIncludeDefinitions", required = false) Boolean includeDefinitionsChecked,
                            @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
+                           @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
+                           @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
                            @RequestParam(name = "lineKind", required = false) String lineKind,
                            @RequestParam(name = "lineAssetFieldKey", required = false) String lineAssetFieldKey,
                            @RequestParam(name = "lineMinRows", required = false) Integer lineMinRows,
@@ -319,7 +364,8 @@ public class FormWebController {
                     integerOnlyChecked, integerOnlyMarker, lookupList, lookupAcceptsCodeChecked,
                     lookupAcceptsCodeMarker, lookupFilterChecked, lookupFilterMarker, dateTimeMin, dateTimeMax,
                     dateTimeMinutesBefore, dateTimeMinutesAfter, rateMaxDelta, lookupCapture, assetCapture, assetCoverage,
-                    includeDefinitionsChecked, includeDefinitionsMarker, lineKind, lineAssetFieldKey,
+                    includeDefinitionsChecked, includeDefinitionsMarker, onlineSearchAllChecked,
+                    onlineSearchAllMarker, lineKind, lineAssetFieldKey,
                     lineMinRows, lineMaxRows, lineColumnsJson);
             formFieldService.create(id, form.getKey(), form.getLabel(), form.getDataType(),
                     form.getUnit(), form.isRequired(), validation, form.getOrder(), form.getHelpText());
@@ -368,6 +414,8 @@ public class FormWebController {
                               @RequestParam(name = "assetCoverage", required = false) String assetCoverage,
                               @RequestParam(name = "assetIncludeDefinitions", required = false) Boolean includeDefinitionsChecked,
                               @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
+                              @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
+                              @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
                               @RequestParam(name = "lineKind", required = false) String lineKind,
                               @RequestParam(name = "lineAssetFieldKey", required = false) String lineAssetFieldKey,
                               @RequestParam(name = "lineMinRows", required = false) Integer lineMinRows,
@@ -385,7 +433,8 @@ public class FormWebController {
                     integerOnlyChecked, integerOnlyMarker, lookupList, lookupAcceptsCodeChecked,
                     lookupAcceptsCodeMarker, lookupFilterChecked, lookupFilterMarker, dateTimeMin, dateTimeMax,
                     dateTimeMinutesBefore, dateTimeMinutesAfter, rateMaxDelta, lookupCapture, assetCapture, assetCoverage,
-                    includeDefinitionsChecked, includeDefinitionsMarker, lineKind, lineAssetFieldKey,
+                    includeDefinitionsChecked, includeDefinitionsMarker, onlineSearchAllChecked,
+                    onlineSearchAllMarker, lineKind, lineAssetFieldKey,
                     lineMinRows, lineMaxRows, lineColumnsJson);
             formFieldService.update(id, fieldId, form.getKey(), form.getLabel(), form.getDataType(),
                     form.getUnit(), form.isRequired(), validation, form.getOrder(), form.getHelpText());
@@ -433,6 +482,7 @@ public class FormWebController {
                                                 Double rateMaxDelta,
                                                 String lookupCapture, String assetCapture, String assetCoverage,
                                                 Boolean includeDefinitionsChecked, String includeDefinitionsMarker,
+                                                Boolean onlineSearchAllChecked, String onlineSearchAllMarker,
                                                 String lineKind, String lineAssetFieldKey, Integer lineMinRows,
                                                 Integer lineMaxRows, String lineColumnsJson) {
         if (com.hnp.backendofflinefirst.domain.LineGroups.isLines(form.getDataType())) {
@@ -449,9 +499,15 @@ public class FormWebController {
                         lookupAcceptsCodeMarker, lookupAcceptsCodeChecked,
                         lookupFilterMarker, lookupFilterChecked,
                         dateTimeMin, dateTimeMax, dateTimeMinutesBefore, dateTimeMinutesAfter, rateMaxDelta));
-        FieldCaptureSupport.apply(validation, form.getDataType(), lookupCapture, assetCapture,
+        // build answers null when it stored nothing, which is every asset field without a scan
+        // source. The capture controls still belong on it: dropping them turned an author's
+        // «online and offline» into online-only, and lost the coverage and the plant-wide tick.
+        Map<String, Object> withCapture = validation == null ? new java.util.LinkedHashMap<>() : validation;
+        FieldCaptureSupport.apply(withCapture, form.getDataType(), lookupCapture, assetCapture,
                 assetCoverage, includeDefinitionsMarker, includeDefinitionsChecked);
-        return validation;
+        FieldCaptureSupport.applyOnlineSearchScope(withCapture, form.getDataType(),
+                onlineSearchAllMarker, onlineSearchAllChecked);
+        return withCapture.isEmpty() ? null : withCapture;
     }
 
     private Map<String, Object> lineGroupValidation(Long formId, String lineKind, String lineAssetFieldKey,

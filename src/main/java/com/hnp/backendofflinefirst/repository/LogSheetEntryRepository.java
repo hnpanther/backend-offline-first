@@ -478,4 +478,43 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
     List<Object[]> findRecentAcceptedAnswers(@Param("assetIds") Long[] assetIds,
                                              @Param("before") long before,
                                              @Param("excludeSheetId") long excludeSheetId);
+
+    boolean existsByLogSheetIdAndAssetId(Long logSheetId, Long assetId);
+
+    /**
+     * The asset card's history (V57): the last {@code perAsset} accepted rounds of each asset,
+     * newest first, read through {@code idx_entries_accepted_history} — one bounded index scan
+     * per asset, never a scan of the asset's whole history.
+     *
+     * <p>{@code (beforeAt, beforeSheetId)} is a keyset cursor: only rounds strictly older than
+     * that pair are returned, so a page never repeats or skips a round accepted at the same
+     * instant as the last one shown. {@code Long.MAX_VALUE, Long.MAX_VALUE} starts at the newest.
+     * {@code excludeSheetId} drops the round being filled, so its own answers are not history.
+     *
+     * <p>Columns: asset id, log sheet id, accepted at, form data as text, max severity, breached
+     * field keys as text.
+     */
+    @Query(value = """
+            SELECT ids.asset_id, r.log_sheet_id, r.accepted_at, CAST(r.form_data AS text),
+                   r.max_severity, CAST(r.breached_fields AS text)
+              FROM unnest(CAST(:assetIds AS bigint[])) ids(asset_id)
+              CROSS JOIN LATERAL (
+                  SELECT e.log_sheet_id, e.accepted_at, e.form_data, e.max_severity, e.breached_fields
+                    FROM log_sheet_entries e
+                   WHERE e.asset_id = ids.asset_id
+                     AND e.accepted_at IS NOT NULL
+                     AND jsonb_typeof(e.form_data) = 'object'
+                     AND e.form_data <> CAST('{}' AS jsonb)
+                     AND (e.accepted_at, e.log_sheet_id) < (:beforeAt, :beforeSheetId)
+                     AND e.log_sheet_id <> :excludeSheetId
+                   ORDER BY e.accepted_at DESC, e.log_sheet_id DESC
+                   LIMIT :perAsset
+              ) r
+             ORDER BY ids.asset_id, r.accepted_at DESC, r.log_sheet_id DESC
+            """, nativeQuery = true)
+    List<Object[]> findRecentAcceptedRounds(@Param("assetIds") Long[] assetIds,
+                                            @Param("beforeAt") long beforeAt,
+                                            @Param("beforeSheetId") long beforeSheetId,
+                                            @Param("excludeSheetId") long excludeSheetId,
+                                            @Param("perAsset") int perAsset);
 }

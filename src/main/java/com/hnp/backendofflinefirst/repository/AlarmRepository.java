@@ -30,11 +30,16 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
     /**
      * Every live alarm of these assets — one query for a whole round, so the evaluation knows
      * which (asset, parameter) pairs need re-judging before it asks anything else.
+     *
+     * <p>Ordered by id, oldest first: the asset condition (V58) joins these labels into its
+     * reason, and an unordered result would give the same alarms a different reason on the next
+     * refresh — a row rewritten for nothing. V59's backfill uses the same order.
      */
     @Query("""
             SELECT a FROM Alarm a
             WHERE a.assetId IN :assetIds
               AND a.state <> com.hnp.backendofflinefirst.domain.AlarmState.CLOSED
+            ORDER BY a.id
             """)
     List<Alarm> findLiveForAssets(@Param("assetIds") Collection<Long> assetIds);
 
@@ -67,12 +72,18 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
      * <p>{@code unitIds == null} is unrestricted, the {@code visibleUnitIds()} convention. An alarm
      * with no unit is therefore visible only to an unrestricted reader — it cannot be placed in
      * anybody's scope, and guessing would show it to the wrong supervisor.
+     *
+     * <p>{@code assetId} narrows to one asset — the link from an asset's alarm badge. It never
+     * widens: the unit filter still applies, so an asset shared with another unit lists only the
+     * alarms this reader could already see. Served by {@code idx_alarms_asset_field_last_reading}
+     * (V18), which leads on {@code asset_id}.
      */
     @Query(value = """
             SELECT a FROM Alarm a
             WHERE (:unitIds IS NULL OR a.operationalUnitId IN :unitIds)
               AND (:states IS NULL OR a.state IN :states)
               AND (:severity IS NULL OR a.severity = :severity)
+              AND (:assetId IS NULL OR a.assetId = :assetId)
             ORDER BY
               CASE a.state
                 WHEN com.hnp.backendofflinefirst.domain.AlarmState.OPEN THEN 0
@@ -93,10 +104,12 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
             WHERE (:unitIds IS NULL OR a.operationalUnitId IN :unitIds)
               AND (:states IS NULL OR a.state IN :states)
               AND (:severity IS NULL OR a.severity = :severity)
+              AND (:assetId IS NULL OR a.assetId = :assetId)
             """)
     Page<Alarm> search(@Param("unitIds") Collection<Long> unitIds,
                        @Param("states") Collection<AlarmState> states,
                        @Param("severity") com.hnp.backendofflinefirst.domain.FieldValidationSeverity severity,
+                       @Param("assetId") Long assetId,
                        Pageable pageable);
 
     @Query("""

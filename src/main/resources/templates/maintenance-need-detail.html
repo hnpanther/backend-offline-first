@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>جزئیات نیاز نگهداری</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page operations-page" th:attr="data-need-id=${need.id}">
+    <link rel="stylesheet" th:href="@{/css/operations-pages.css}">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{/maintenance-needs}">نیازهای نگهداری</a></li>
+            <li class="active" aria-current="page" th:text="'نیاز #' + ${need.id}">نیاز</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
+        <h1 class="h4 page-title mb-0">
+            <i class="bi bi-tools me-2" aria-hidden="true"></i>
+            <bdi th:text="${need.needTypeLabel}">روانکاری</bdi>
+            <span class="text-muted">—</span>
+            <bdi th:text="${need.assetName} ?: ('#' + ${need.assetId})">P-101</bdi>
+        </h1>
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge status-badge"
+                  th:classappend="${need.priority.name() == 'HIGH'} ? 'bg-danger-subtle text-danger-emphasis'
+                                  : (${need.priority.name() == 'MEDIUM'} ? 'bg-warning-subtle text-warning-emphasis'
+                                  : 'bg-secondary-subtle text-secondary-emphasis')"
+                  th:text="'اولویت ' + ${need.priority.labelFa()}"></span>
+            <span class="badge status-badge" data-need-state
+                  th:classappend="${need.state.name() == 'OPEN'} ? 'bg-danger-subtle text-danger-emphasis'
+                                  : (${need.state.name() == 'IN_PROGRESS'} ? 'bg-warning-subtle text-warning-emphasis'
+                                  : (${need.state.name() == 'DONE'} ? 'bg-success-subtle text-success-emphasis'
+                                  : 'bg-secondary-subtle text-secondary-emphasis'))"
+                  th:text="${need.state.labelFa()}"></span>
+        </div>
+    </div>
+
+    <a th:href="@{/maintenance-needs}" class="btn btn-sm btn-outline-secondary mb-3"><i class="bi bi-arrow-right me-1" aria-hidden="true"></i>بازگشت به نیازها</a>
+
+    <div class="row g-3 mb-3">
+        <div class="col-lg-7">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-body">
+                    <h2 class="h6 mb-3">اطلاعات نیاز</h2>
+                    <dl class="row mb-0 small">
+                        <dt class="col-sm-4">تجهیز</dt>
+                        <dd class="col-sm-8">
+                            <code th:text="${need.assetCode}"></code>
+                            <span th:text="${need.assetName}"></span>
+                            <a sec:authorize="hasAuthority('GET:/asset-conditions')" class="ms-2"
+                               th:href="@{/asset-conditions/{id}(id=${need.assetId})}">وضعیت سلامت</a>
+                        </dd>
+                        <dt class="col-sm-4">نوع نیاز</dt>
+                        <dd class="col-sm-8"><span th:text="${need.needTypeLabel}"></span>
+                            <code class="ms-1 text-muted" th:if="${need.needTypeCode != need.needTypeLabel}" th:text="${need.needTypeCode}"></code></dd>
+                        <dt class="col-sm-4">شرح</dt>
+                        <dd class="col-sm-8 text-break" th:text="${need.description} ?: '—'"></dd>
+                        <dt class="col-sm-4">واحد عملیاتی</dt>
+                        <dd class="col-sm-8" th:text="${need.operationalUnitId != null and unitById.get(need.operationalUnitId) != null}
+                                     ? (${unitById.get(need.operationalUnitId).name} ?: ${unitById.get(need.operationalUnitId).code}) : '—'"></dd>
+                        <dt class="col-sm-4">فرم مبدأ</dt>
+                        <dd class="col-sm-8">
+                            <a sec:authorize="hasAuthority('GET:/form-submissions/{id}')"
+                               th:href="@{/form-submissions/{id}(id=${need.formSubmissionId})}"
+                               th:text="'ارسال #' + ${need.formSubmissionId}"></a>
+                            <span sec:authorize="!hasAuthority('GET:/form-submissions/{id}')"
+                                  th:text="'ارسال #' + ${need.formSubmissionId}"></span>
+                        </dd>
+                        <dt class="col-sm-4">ثبت</dt>
+                        <dd class="col-sm-8">
+                            <span th:text="${@dateUtils.format(need.raisedAt)}"></span>
+                            <span class="text-muted" th:if="${need.raisedByUserId != null and userNames.get(need.raisedByUserId) != null}"
+                                  th:text="'— ' + ${userNames.get(need.raisedByUserId)}"></span>
+                        </dd>
+                        <th:block th:if="${need.closeNote != null}">
+                            <dt class="col-sm-4">توضیح بستن</dt>
+                            <dd class="col-sm-8 text-break" th:text="${need.closeNote}"></dd>
+                        </th:block>
+                    </dl>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5" th:if="${need.state.isLive()}"
+             sec:authorize="hasAuthority('POST:/maintenance-needs/{id}/transition')">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-body">
+                    <h2 class="h6 mb-3">اقدام</h2>
+                    <form th:if="${need.state.name() == 'OPEN'}"
+                          th:action="@{/maintenance-needs/{id}/transition(id=${need.id})}" method="post" class="mb-3"
+                          data-status-decision data-confirm-title="شروع کار"
+                          data-confirm-label="بله، شروع شد" data-confirm-tone="success"
+                          data-confirm-message="شروع کار این نیاز را ثبت می‌کنید؟">
+                        <input type="hidden" name="action" value="START">
+                        <label for="needStartNote" class="form-label small fw-semibold text-muted">یادداشت (اختیاری)</label>
+                        <input id="needStartNote" type="text" name="note" maxlength="1000" class="form-control form-control-sm mb-2"
+                               placeholder="مثلاً: سفارش کار صادر شد">
+                        <button type="submit" class="btn btn-sm btn-success"><i class="bi bi-play me-1"></i>شروع کار</button>
+                    </form>
+                    <form th:action="@{/maintenance-needs/{id}/transition(id=${need.id})}" method="post" class="mb-3"
+                          data-status-decision data-confirm-title="ثبت انجام کار"
+                          data-confirm-label="بله، انجام شد" data-confirm-tone="success"
+                          data-confirm-message="انجام این نیاز با توضیح واردشده ثبت شود؟">
+                        <input type="hidden" name="action" value="DONE">
+                        <label for="needDoneNote" class="form-label small fw-semibold text-muted">کار انجام‌شده (الزامی)</label>
+                        <textarea id="needDoneNote" name="note" rows="2" maxlength="1000" required class="form-control form-control-sm mb-2"></textarea>
+                        <button type="submit" class="btn btn-sm btn-outline-success"><i class="bi bi-check2-circle me-1"></i>انجام شد</button>
+                    </form>
+                    <form th:action="@{/maintenance-needs/{id}/transition(id=${need.id})}" method="post"
+                          data-status-decision data-confirm-title="لغو نیاز"
+                          data-confirm-label="بله، لغو شود" data-confirm-tone="danger"
+                          data-confirm-message="این نیاز با دلیل واردشده لغو شود؟">
+                        <input type="hidden" name="action" value="CANCEL">
+                        <label for="needCancelNote" class="form-label small fw-semibold text-muted">دلیل لغو (الزامی)</label>
+                        <textarea id="needCancelNote" name="note" rows="2" maxlength="1000" required class="form-control form-control-sm mb-2"></textarea>
+                        <button type="submit" class="btn btn-sm btn-outline-secondary"><i class="bi bi-x-circle me-1"></i>لغو نیاز</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-body">
+            <h2 class="h6 mb-3">تاریخچه</h2>
+            <ol class="list-unstyled small mb-0" data-need-timeline>
+                <li th:each="e : ${events}" class="mb-2" th:attr="data-event=${e.eventType.name()}">
+                    <strong th:text="${e.eventType.labelFa()}"></strong>
+                    <span class="text-muted" th:text="'— ' + ${@dateUtils.format(e.occurredAt)}"></span>
+                    <span class="text-muted" th:if="${e.actorUserId == null}">— سامانه</span>
+                    <span class="text-muted" th:if="${e.actorUserId != null and userNames.get(e.actorUserId) != null}"
+                          th:text="'— ' + ${userNames.get(e.actorUserId)}"></span>
+                    <div th:if="${e.note != null}" class="text-break" th:text="${e.note}"></div>
+                </li>
+            </ol>
+        </div>
+    </div>
+</div>
+</body>
+</html>

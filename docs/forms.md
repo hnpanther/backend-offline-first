@@ -102,6 +102,71 @@ authority as the lookup search beside it (`POST:/form-submissions/draft`). A key
 scanner types into the search box. The asset control is the only input for that key: the
 generic text box must not also post it.
 
+### Searching every asset in the plant while online (V56)
+
+The checkbox «جستجوی آنلاین در همهٔ تجهیزات فعال کارخانه» ("search every active asset in the plant
+online") on an asset field — or an asset-valued line column — writes
+`validation.onlineAssetSearchScope = ALL_ACTIVE`. It is off by default and dropped from any other
+type. With it on, an operator filing in unit A can name a pump in unit B without receiving unit B's
+rounds. It widens only what the **server** decides:
+
+- a search of **two or more** characters covers every active asset in the plant. One character keeps
+  the field's own coverage;
+- a scan, or a code typed while offline, is identified across the plant when it reaches the server;
+- the server's stamp on every write accepts any active asset. A retired asset is still refused, and a
+  field without the setting still refuses an asset outside its coverage, however its id arrived.
+
+It does **not** change the offline directory or an empty-term listing: those keep `assetCoverage`,
+so a tablet never downloads the plant. Offline, the field behaves exactly as its capture setting
+says. A selection already made stays on the draft when the link drops.
+
+The search runs bounded index branches — exact code or tag, code or tag prefix, and from three
+characters a match anywhere in the normalised code, names and tag — merged by asset id, ranked
+exact, then prefix, then contains, at most 20 hits with no count query and no offset. A typed `%` or
+`_` is a letter. Persian and Arabic letter forms and digits are folded the same way on both sides
+(`PersianSearchNormalizer` and the SQL `asset_search_norm`). The contains branch needs the
+`pg_trgm` extension; without it the search is still correct but reads the table
+([deployment.md](deployment.md), [schema.md](schema.md) *Plant-wide asset search (V56)*).
+
+## Maintenance needs raised from a form (V58)
+
+A form can raise **maintenance needs** — «روانکاری» ("lubrication"), «تعویض بیرینگ» ("bearing
+replacement") — on the asset a filing names. On the form's fields page, the card «تولید نیاز
+نگهداری» ("raise maintenance needs") chooses four fields:
+
+| Role | Field types offered | Required |
+|---|---|---|
+| Asset | `asset` | yes |
+| Need type | `select`, `multiselect`, `lookup`, `lookupmulti` or `text` (one need per chosen value) | yes |
+| Priority | `select`, `lookup` or `text`; «کم / متوسط / زیاد» or LOW / MEDIUM / HIGH, otherwise MEDIUM | no |
+| Description | `text` or `textarea` | no |
+
+Leaving both required fields empty switches the form off. The choice is checked against the form's
+live fields when it is saved, and a refused choice keeps the previous mapping. It is stored as
+`form_definitions.maintenance_need_mapping`.
+
+**When a need is raised.** When a filing is accepted — final submit, or approval — one need is raised
+per chosen type, read from the **filing's own frozen fields**, so renaming a field later does not
+change what an old filing raised. A resubmission or a re-sync raises nothing twice: there is one need
+per (filing, type). The need records the asset's code and name, the type's label, the priority, the
+description, and the filing's unit, which decides who sees it.
+
+**What later changes to the filing do.** A reopened and resubmitted filing updates a need nobody has
+started yet, including which asset it is on. A type removed by the correction, or a voided filing,
+withdraws only the needs still `OPEN` (`SOURCE_WITHDRAWN`); restoring the filing re-opens exactly
+those. A need a person has started, finished or cancelled is never touched by the system.
+
+**The need's own life** is on «نیازهای نگهداری» (`/maintenance-needs`): `OPEN` → `IN_PROGRESS` →
+`DONE`, or `CANCELLED` from either live state. Finishing and cancelling require a note; a closed
+need is final. Every step is a line in the need's timeline. Who may see and move a need is
+[security.md](security.md) §7b.
+
+**The condition.** A live `HIGH` need suggests `MONITORING` for its asset's condition («وضعیت سلامت
+تجهیزات», `/asset-conditions`) unless an alarm suggests worse. The condition is recomputed when a
+need is raised, moved or withdrawn, not when a page opens. An engineer may review it to any state,
+including `CRITICAL` and `UNKNOWN`, with a note; the review stands until it is changed or cleared,
+and is marked for a second look when the suggestion moves.
+
 ## Line groups
 
 A form keeps its header fields and may add several repeating groups. Each group is one

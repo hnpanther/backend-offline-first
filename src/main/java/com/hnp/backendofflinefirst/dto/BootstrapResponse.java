@@ -68,6 +68,13 @@ public class BootstrapResponse {
         private boolean limitEnabled;
         /** Hours since the server last answered this session. 8–720. */
         private int limitHours;
+        /**
+         * V55 (issue R-13): also lock once the sign-in token has expired, online or not. Additive:
+         * a tablet that does not know the field never locks for it. Off by default.
+         */
+        private boolean endAtTokenExpiry;
+        /** Minutes past the token's {@code expiresAt} before that lock lands. 0–720. */
+        private int tokenGraceMinutes;
     }
 
     @Data

@@ -45,6 +45,9 @@
         </div>
     </div>
 
+    <!--/* th:if on a wrapper: th:replace runs before th:if on the same element. */-->
+    <th:block th:if="${needMappingEditor == true}"><div th:replace="~{fragments/maintenance-need-mapping :: card}"></div></th:block>
+
     <div class="card shadow-sm enterprise-data-card">
         <div class="card-body p-0">
             <div class="enterprise-table-tools" data-enterprise-tools-slot></div>

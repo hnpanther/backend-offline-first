@@ -36,6 +36,8 @@ class BootstrapServiceTest {
                 .thenReturn(new AppSettingsService.DeviceRetention(24, false, 168));
         when(appSettingsService.getOfflineSessionLimit())
                 .thenReturn(new AppSettingsService.OfflineSessionLimit(false, 72));
+        when(appSettingsService.getTokenExpiryLock())
+                .thenReturn(new AppSettingsService.TokenExpiryLock(false, 60));
         when(lookupGrantService.requiredListsForFillableForms(org.mockito.ArgumentMatchers.anyLong()))
                 .thenReturn(List.of());
     }

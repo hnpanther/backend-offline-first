@@ -8,6 +8,19 @@
     'use strict';
 
     var DEBOUNCE_MS = 250;
+    /** The server searches the whole plant only from this many characters (V56). */
+    var PLANT_WIDE_MIN_LENGTH = 2;
+
+    function plantWide(field) {
+        return !!field && field.getAttribute('data-asset-scope') === 'ALL_ACTIVE';
+    }
+
+    /** What an empty result means depends on how far the field searches. */
+    function noHitMessage(field) {
+        return plantWide(field)
+            ? 'تجهیز فعالی با این عبارت در کارخانه پیدا نشد.'
+            : 'تجهیزی در محدودهٔ این فیلد پیدا نشد.';
+    }
 
     function fieldOf(node) {
         return node && node.closest ? node.closest('.asset-field') : null;
@@ -111,8 +124,17 @@
             return;
         }
         var q = String(term || '').trim();
+        // A newer keystroke, or clearing the box, makes any answer still on its way stale.
+        var ticket = (field._searchTicket || 0) + 1;
+        field._searchTicket = ticket;
         if (!q) {
             results.classList.add('d-none');
+            feedback(field, '');
+            return;
+        }
+        if (plantWide(field) && Array.from(q).length < PLANT_WIDE_MIN_LENGTH) {
+            results.classList.add('d-none');
+            feedback(field, 'برای جستجو در کل کارخانه دست‌کم دو نویسه بنویسید.');
             return;
         }
         fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + 'q=' + encodeURIComponent(q), {
@@ -122,6 +144,7 @@
             if (!res.ok) throw new Error('search failed');
             return res.json();
         }).then(function (rows) {
+            if (field._searchTicket !== ticket) return;
             results.replaceChildren();
             (rows || []).forEach(function (hit) {
                 var button = document.createElement('button');
@@ -142,9 +165,11 @@
                 results.appendChild(button);
             });
             results.classList.toggle('d-none', results.childElementCount === 0);
-            feedback(field, results.childElementCount === 0 ? 'تجهیزی در محدودهٔ این فیلد پیدا نشد.' : '');
+            feedback(field, results.childElementCount === 0 ? noHitMessage(field) : '');
         }).catch(function () {
+            if (field._searchTicket !== ticket) return;
             feedback(field, 'جستجو الان در دسترس نیست. اتصال به سرور سایت را بررسی کنید.');
         });
     }
+    globalThis.PanelAssetField = { plantWide: plantWide, noHitMessage: noHitMessage, search: search };
 })();

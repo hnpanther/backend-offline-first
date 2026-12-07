@@ -17,7 +17,7 @@ class LogSheetBatchCompatibilityTest {
         var results = List.of(new LogSheetSubmitResult("one", 1L, null, "SUBMITTED"),
                 new LogSheetSubmitResult("two", 2L, null, "RETRY_LATER"));
         when(service.submitBatch(request.getLogSheets())).thenReturn(results);
-        var controller = new LogSheetController(service, null, null, null, null);
+        var controller = new LogSheetController(service, null, null, null, null, null);
         assertThat(controller.submitBatch(request, false).getStatusCode().value()).isEqualTo(503);
         assertThat(controller.submitBatch(request, true).getBody()).containsExactlyElementsOf(results);
     }

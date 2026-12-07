@@ -28,6 +28,7 @@
                     </div>
 
                     <div class="modal-body fill-modal-body">
+                        <div th:replace="~{fragments/asset-card :: card(${assetCards.get(entry.assetId)}, ${fieldDefs}, ${entry.assetId})}"></div>
                         <div class="row g-3">
                             <div class="col-12 col-md-6 fill-field-column"
                                  th:each="field : ${fieldDefs}">

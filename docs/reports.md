@@ -547,6 +547,31 @@ asset status request queue.
 
 ---
 
+## 9. وضعیت سلامت تجهیزات — `/asset-conditions` (V58)
+
+Not one of the `GET:/reports` pages: its own authority, `GET:/asset-conditions`, granted to whoever
+holds `GET:/alarms` ([security.md](security.md) §7b). It has **no period**: a condition is what is
+true now.
+
+| Number | Formula |
+|---|---|
+| A state's tile (`CRITICAL`, `DANGER`, `WARNING`, `MONITORING`, `UNKNOWN`) | `count(*)` of `asset_conditions` rows with that `effective_state`, **active** assets only, in the viewer's scope |
+| «تجهیز فعال در محدوده شما» ("active assets in your scope") | `count(*)` of active `asset_entries` in the viewer's scope |
+| `NORMAL` | the active assets in scope **minus** every non-`NORMAL` row counted above. An asset with no row is `NORMAL` by definition; a row reviewed to `NORMAL` is too |
+| The list | non-`NORMAL` rows of active assets, worst first (`CRITICAL`, `DANGER`, `WARNING`, `MONITORING`, `UNKNOWN`), newest change first within a state; a tile filters it to one state |
+
+**Scope is the asset's location, not the round's unit.** The counts use `AssetUnitScopeSql` — the
+assets in the locations the viewer's units own — because a condition belongs to the equipment, not
+to the round that raised an alarm. An alarm is scoped by its round's unit (alarms.md §6), so an
+asset outside a unit's own locations that one of its templates still reads can carry an alarm that
+unit sees in its queue while its condition counts on the owning unit's dashboard. A plant-wide
+viewer sees every active asset.
+
+**The cost does not grow with readings.** The page reads only `asset_conditions` (one row per asset
+that ever had a live alarm, a live `HIGH` need or a review) plus one count of active assets. It never
+opens a reading or a filing, and nothing is computed when it opens: the suggestion is written when
+an alarm or a need changes (schema.md, *Maintenance needs and asset condition*).
+
 ## Report performance at scale
 
 Measured on a synthetic year at the stated target load — **10 log sheets/day × 50 assets ×

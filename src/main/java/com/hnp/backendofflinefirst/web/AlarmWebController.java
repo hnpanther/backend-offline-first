@@ -76,13 +76,14 @@ public class AlarmWebController {
     @PreAuthorize("hasAuthority('GET:/alarms')")
     public String list(@RequestParam(required = false) String state,
                        @RequestParam(required = false) String severity,
+                       @RequestParam(required = false) Long assetId,
                        @RequestParam(defaultValue = "0") int page,
                        @RequestParam(required = false) Integer size,
                        Model model) {
         String stateFilter = normaliseState(state);
         FieldValidationSeverity severityFilter = parseSeverity(severity);
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
-        Page<Alarm> result = alarmService.findVisible(statesFor(stateFilter), severityFilter,
+        Page<Alarm> result = alarmService.findVisible(statesFor(stateFilter), severityFilter, assetId,
                 WebListSupport.unsortedPageable(page, pageSize));
 
         model.addAttribute("activePage", "alarms");
@@ -90,6 +91,11 @@ public class AlarmWebController {
         model.addAttribute("alarms", result.getContent());
         model.addAttribute("stateFilter", stateFilter);
         model.addAttribute("severityFilter", severityFilter == null ? "" : severityFilter.name());
+        // The asset's name comes from a row the reader could already see, never from a lookup:
+        // a filter on an asset with no visible alarm names nothing.
+        model.addAttribute("assetFilter", assetId);
+        model.addAttribute("assetFilterName", assetId == null || result.isEmpty()
+                ? null : result.getContent().getFirst().getAssetName());
         model.addAttribute("openCount", alarmService.countVisible(AlarmState.OPEN));
         model.addAttribute("acknowledgedCount", alarmService.countVisible(AlarmState.ACKNOWLEDGED));
         WebListSupport.addPagination(model, result, null, page, pageSize);

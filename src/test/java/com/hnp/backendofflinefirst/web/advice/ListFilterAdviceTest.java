@@ -91,4 +91,43 @@ class ListFilterAdviceTest {
 
         assertThat(advice.filterQuery(request)).isEqualTo("&unitId=1&unitId=2");
     }
+
+    /**
+     * An open dialog is not a filter. Carried into a pager link, {@code editId} reopened the
+     * dialog on every page the user stepped to.
+     */
+    @Test
+    void anOpenDialogIsNotCarriedByThePager() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setParameter("editId", "7");
+        request.setParameter("editColumn", "code");
+        request.setParameter("classId", "3");
+
+        assertThat(advice.filterQuery(request)).isEqualTo("&classId=3");
+    }
+
+    /**
+     * The edit link carries the list's whole state — page and size included — because the save
+     * returns to its Referer. Before, the link named only {@code q} and {@code page}, so a class
+     * filter and a page size of 100 vanished the moment a row was opened for editing.
+     */
+    @Test
+    void theEditLinkCarriesTheWholeListStateButNotTheDialog() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setParameter("q", "پمپ");
+        request.setParameter("classId", "3");
+        request.setParameter("page", "2");
+        request.setParameter("size", "100");
+        request.setParameter("editId", "7");
+
+        String state = advice.listStateQuery(request);
+
+        assertThat(state).contains("&classId=3", "&page=2", "&size=100", "&q=%D9%BE");
+        assertThat(state).doesNotContain("editId");
+    }
+
+    @Test
+    void anUnfilteredListHasNoStateToCarry() {
+        assertThat(advice.listStateQuery(new MockHttpServletRequest())).isEmpty();
+    }
 }

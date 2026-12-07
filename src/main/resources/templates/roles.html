@@ -61,7 +61,7 @@
                                  button beside this, which now produces a role that genuinely
                                  behaves like the original. -->
                             <a sec:authorize="hasAuthority('POST:/roles/{id}')" th:unless="${role.systemRole}"
-                               th:href="@{/roles(editId=${role.id}, q=${q}, page=${pageNumber})}"
+                               th:href="@{/roles(editId=${role.id})} + (${listStateQuery} ?: '')"
                                class="btn btn-sm btn-outline-secondary me-1" title="ویرایش">
                                 <i class="bi bi-pencil"></i>
                             </a>

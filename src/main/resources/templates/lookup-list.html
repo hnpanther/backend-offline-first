@@ -169,7 +169,7 @@
                         <td class="text-center text-nowrap enterprise-operation-column">
                             <th:block th:unless="${i.anonymised}">
                                 <a sec:authorize="hasAuthority('POST:/lookup-lists/{id}/items/{itemId}')"
-                                   th:href="@{/lookup-lists/{id}(id=${list.id}, editId=${i.id}, q=${q}, page=${pageNumber}, size=${pageSize})}"
+                                   th:href="@{/lookup-lists/{id}(id=${list.id}, editId=${i.id})} + (${listStateQuery} ?: '')"
                                    class="btn btn-sm btn-outline-secondary me-1" title="ویرایش"><i class="bi bi-pencil"></i></a>
                                 <form sec:authorize="hasAuthority('POST:/lookup-lists/{id}/items/{itemId}')"
                                       th:action="@{/lookup-lists/{id}/items/{itemId}/state(id=${list.id}, itemId=${i.id})}"

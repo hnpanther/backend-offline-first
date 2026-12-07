@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>وضعیت سلامت تجهیز</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page operations-page" th:attr="data-condition-asset=${asset.id}">
+    <link rel="stylesheet" th:href="@{/css/operations-pages.css}">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{/asset-conditions}">وضعیت سلامت تجهیزات</a></li>
+            <li class="active" aria-current="page" th:text="${asset.assetCode}">P-101</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
+        <h1 class="h4 page-title mb-0">
+            <i class="bi bi-heart-pulse me-2" aria-hidden="true"></i>
+            <code th:text="${asset.assetCode}"></code>
+            <bdi th:text="${asset.assetNameFa} ?: ${asset.assetName}"></bdi>
+        </h1>
+        <span th:replace="~{fragments/asset-condition :: badge(${effective})}"></span>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-lg-7">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-body">
+                    <h2 class="h6 mb-3">وضعیت فعلی</h2>
+                    <dl class="row mb-0 small">
+                        <dt class="col-sm-4">پیشنهاد سامانه</dt>
+                        <dd class="col-sm-8">
+                            <span th:text="${condition != null} ? ${condition.suggestedState.labelFa()} : 'نرمال'"></span>
+                            <div class="text-muted text-break" th:text="${condition != null and condition.suggestedReason != null}
+                                 ? ${condition.suggestedReason} : 'آلارم باز یا نیاز نگهداری با اولویت زیاد روی این تجهیز نیست.'"></div>
+                        </dd>
+                        <dt class="col-sm-4">بازبینی مهندسی</dt>
+                        <dd class="col-sm-8">
+                            <span th:if="${condition == null or condition.reviewedState == null}" class="text-muted">بازبینی نشده</span>
+                            <th:block th:if="${condition != null and condition.reviewedState != null}">
+                                <strong th:text="${condition.reviewedState.labelFa()}"></strong>
+                                <span class="text-muted" th:text="'— ' + ${@dateUtils.format(condition.reviewedAt)}"></span>
+                                <span class="text-muted" th:if="${condition.reviewedByUserId != null and userNames.get(condition.reviewedByUserId) != null}"
+                                      th:text="'— ' + ${userNames.get(condition.reviewedByUserId)}"></span>
+                                <div class="text-break" th:text="${condition.reviewNote}"></div>
+                                <div class="text-warning-emphasis" th:if="${condition.reviewStale}" data-review-stale>
+                                    پیشنهاد سامانه پس از این بازبینی تغییر کرده است
+                                    (<span th:text="${condition.reviewBasis.labelFa()}"></span> ←
+                                    <span th:text="${condition.suggestedState.labelFa()}"></span>)؛ دوباره بازبینی کنید.
+                                </div>
+                            </th:block>
+                        </dd>
+                        <dt class="col-sm-4">نیازهای نگهداری جاری</dt>
+                        <dd class="col-sm-8">
+                            <span th:if="${#lists.isEmpty(liveNeeds)}" class="text-muted">—</span>
+                            <ul class="list-unstyled mb-0" th:unless="${#lists.isEmpty(liveNeeds)}">
+                                <li th:each="n : ${liveNeeds}">
+                                    <a sec:authorize="hasAuthority('GET:/maintenance-needs')"
+                                       th:href="@{/maintenance-needs/{id}(id=${n.id})}" th:text="${n.needTypeLabel}"></a>
+                                    <span sec:authorize="!hasAuthority('GET:/maintenance-needs')" th:text="${n.needTypeLabel}"></span>
+                                    <span class="text-muted" th:text="'— ' + ${n.state.labelFa()} + '، اولویت ' + ${n.priority.labelFa()}"></span>
+                                </li>
+                            </ul>
+                        </dd>
+                    </dl>
+                    <div class="mt-3 small">
+                        <a sec:authorize="hasAuthority('GET:/alarms')" th:href="@{/alarms(assetId=${asset.id})}">آلارم‌های این تجهیز</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5" sec:authorize="hasAuthority('POST:/asset-conditions/{assetId}/review')">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-body">
+                    <h2 class="h6 mb-3">بازبینی مهندسی</h2>
+                    <form th:action="@{/asset-conditions/{id}/review(id=${asset.id})}" method="post" class="mb-3"
+                          data-status-decision data-confirm-title="ثبت بازبینی"
+                          data-confirm-label="بله، ثبت شود" data-confirm-tone="success"
+                          data-confirm-message="وضعیت انتخاب‌شده با دلیل واردشده برای این تجهیز ثبت شود؟">
+                        <label for="conditionState" class="form-label small fw-semibold text-muted">وضعیت</label>
+                        <select id="conditionState" name="state" class="form-select form-select-sm mb-2" required>
+                            <option th:each="s : ${reviewStates}" th:value="${s.name()}" th:text="${s.labelFa()}"
+                                    th:selected="${s == effective}"></option>
+                        </select>
+                        <label for="conditionNote" class="form-label small fw-semibold text-muted">دلیل (الزامی)</label>
+                        <textarea id="conditionNote" name="note" rows="3" maxlength="1000" required
+                                  class="form-control form-control-sm mb-2"
+                                  placeholder="مثلاً: ارتعاش در بازدید میدانی تأیید شد"></textarea>
+                        <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-clipboard-check me-1"></i>ثبت بازبینی</button>
+                    </form>
+                    <form th:if="${condition != null and condition.reviewedState != null}"
+                          th:action="@{/asset-conditions/{id}/review(id=${asset.id})}" method="post"
+                          data-status-decision data-confirm-title="حذف بازبینی"
+                          data-confirm-label="بله، حذف شود" data-confirm-tone="danger"
+                          data-confirm-message="بازبینی حذف شود و وضعیت تجهیز به پیشنهاد سامانه برگردد؟">
+                        <input type="hidden" name="state" value="CLEAR">
+                        <label for="conditionClearNote" class="form-label small fw-semibold text-muted">دلیل حذف بازبینی (الزامی)</label>
+                        <input id="conditionClearNote" type="text" name="note" maxlength="1000" required class="form-control form-control-sm mb-2">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">بازگشت به پیشنهاد سامانه</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-body">
+            <h2 class="h6 mb-3">تاریخچه وضعیت</h2>
+            <p th:if="${#lists.isEmpty(history)}" class="small text-muted mb-0">تغییری ثبت نشده است.</p>
+            <ol class="list-unstyled small mb-0" th:unless="${#lists.isEmpty(history)}" data-condition-history>
+                <li th:each="e : ${history}" class="mb-2" th:attr="data-event=${e.eventType}">
+                    <strong th:text="${e.eventType == 'SUGGESTED'} ? 'پیشنهاد سامانه'
+                                     : (${e.eventType == 'REVIEWED'} ? 'بازبینی مهندسی' : 'حذف بازبینی')"></strong>
+                    <span th:if="${e.stateBefore != null}" th:text="${e.stateBefore.labelFa()} + ' ←'"></span>
+                    <span th:if="${e.stateAfter != null}" th:text="${e.stateAfter.labelFa()}"></span>
+                    <span class="text-muted" th:text="'— ' + ${@dateUtils.format(e.occurredAt)}"></span>
+                    <span class="text-muted" th:if="${e.actorUserId == null}">— سامانه</span>
+                    <span class="text-muted" th:if="${e.actorUserId != null and userNames.get(e.actorUserId) != null}"
+                          th:text="'— ' + ${userNames.get(e.actorUserId)}"></span>
+                    <div th:if="${e.note != null}" class="text-break" th:text="${e.note}"></div>
+                </li>
+            </ol>
+        </div>
+    </div>
+</div>
+</body>
+</html>

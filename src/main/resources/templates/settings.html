@@ -386,6 +386,81 @@
             </div>
         </div>
 
+        <!-- V55 (issue R-13): end the tablet session when its sign-in token expires, offline too.
+             Read by the tablet only; it locks the app and deletes nothing. -->
+        <div class="card mb-4" id="tokenExpiryLockCard">
+            <div class="card-header fw-semibold">پایان نشست تبلت با پایان اعتبار ورود</div>
+            <div class="card-body">
+                <div class="form-check form-switch">
+                    <input type="hidden" name="_tokenExpiryLockEnabled" value="on">
+                    <input class="form-check-input" type="checkbox" role="switch"
+                           id="tokenExpiryLockEnabled" name="tokenExpiryLockEnabled" value="true"
+                           th:checked="${tokenExpiryLock.enabled()}">
+                    <label class="form-check-label fw-semibold" for="tokenExpiryLockEnabled">
+                        قفل برنامه پس از پایان اعتبار ورود، حتی بدون اتصال به سرور
+                    </label>
+                </div>
+                <div class="form-text mb-3">
+                    هر ورود به اندازه‌ی «مدت اعتبار توکن» (بخش «احراز هویت موبایل»، بالاتر در همین صفحه) معتبر است. با اتصال به سرور، نشست
+                    منقضی همین حالا هم بسته می‌شود؛ بدون اتصال تا امروز باز می‌ماند و نفر بعدی که تبلت را برمی‌دارد به نام
+                    کاربر قبلی ثبت می‌کند. وقتی این گزینه روشن باشد، تبلت پس از پایان اعتبار و این مهلت، بدون اتصال هم قفل
+                    می‌شود و برای ادامه باید با شبکه دوباره وارد شد. <strong>هیچ داده‌ای پاک نمی‌شود</strong>، فرمی که باز است
+                    با قفل از دست نمی‌رود، و تبلت ۳۰ دقیقه پیش از قفل هشدار می‌دهد.
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label enterprise-required-label" for="tokenExpiryGraceMinutes">
+                            مهلت پس از پایان اعتبار ورود (دقیقه)
+                        </label>
+                        <input type="number" id="tokenExpiryGraceMinutes" name="tokenExpiryGraceMinutes"
+                               class="form-control"
+                               th:value="${tokenExpiryLock.graceMinutes()}"
+                               th:min="${minTokenGraceMinutes}" th:max="${maxTokenGraceMinutes}"
+                               step="1" required>
+                        <div class="form-text">
+                            محدوده: <span th:text="${minTokenGraceMinutes}"></span> تا
+                            <span th:text="${maxTokenGraceMinutes}"></span> دقیقه (پیش‌فرض ۶۰). صفر یعنی قفل درست در
+                            لحظه‌ی پایان اعتبار.
+                        </div>
+                    </div>
+                </div>
+                <div class="alert alert-warning small mt-3 mb-0">
+                    <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+                    «مدت اعتبار توکن» را هم‌اندازه‌ی شیفت واقعی بگذارید. اگر کوتاه‌تر از شیفت باشد، اپراتوری که در
+                    منطقه‌ی بی‌آنتن کار می‌کند وسط شیفت تا وصل شدن دوباره نمی‌تواند کار کند.
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-4" id="assetCardCard">
+            <div class="card-header fw-semibold">کارت تجهیز هنگام تکمیل</div>
+            <div class="card-body">
+                <div class="form-text mb-3">
+                    کنار هر تجهیز در لاگ‌شیت، روی تبلت و پنل، اهمیت تجهیز، وضعیت عملیاتی، هشدارهای باز و چند دور
+                    اخیرِ پذیرفته‌شده نمایش داده می‌شود تا اپراتور روند را پیش از ثبت قرائت ببیند. این دورها همراه
+                    لاگ‌شیت روی تبلت می‌روند و بدون اتصال هم دیده می‌شوند؛ سوابق بیشتر فقط با اتصال به سرور سایت.
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label enterprise-required-label" for="assetCardRecentRounds">
+                            تعداد دورهای اخیر برای هر تجهیز
+                        </label>
+                        <input type="number" id="assetCardRecentRounds" name="assetCardRecentRounds"
+                               class="form-control"
+                               th:value="${assetCardRecentRounds}"
+                               th:min="${minAssetCardRecentRounds}" th:max="${maxAssetCardRecentRounds}"
+                               step="1" required>
+                        <div class="form-text">
+                            محدوده: <span th:text="${minAssetCardRecentRounds}"></span> تا
+                            <span th:text="${maxAssetCardRecentRounds}"></span> (پیش‌فرض ۳). صفر سوابق را از کارت
+                            برمی‌دارد؛ اهمیت، وضعیت و هشدارها همچنان نمایش داده می‌شوند. هر دور بیشتر، حجم دریافت
+                            لاگ‌شیت روی تبلت را بیشتر می‌کند.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="mb-4 enterprise-form-actions">
             <button type="submit" class="btn btn-primary" sec:authorize="hasAuthority('POST:/settings')">
                 <i class="bi bi-save me-1"></i>ذخیره تنظیمات

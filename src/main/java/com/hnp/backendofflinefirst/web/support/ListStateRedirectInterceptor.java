@@ -52,8 +52,12 @@ public class ListStateRedirectInterceptor implements HandlerInterceptor {
      * through would reopen the dialog on the row that was just saved — the page would look as if
      * the save had not happened. {@code editColumn} is the same thing for the column dialog of a
      * reference-data list (V22), whose rows are addressed by key rather than by id.
+     *
+     * <p>Public because the list pages' edit links leave out the same parameters
+     * ({@code ListFilterAdvice.listStateQuery}): one list, so the link and the return cannot
+     * disagree about what a list's state is.
      */
-    private static final Set<String> TRANSIENT_PARAMS = Set.of("editId", "editColumn");
+    public static final Set<String> TRANSIENT_PARAMS = Set.of("editId", "editColumn");
 
     @Override
     public void postHandle(HttpServletRequest request, HttpServletResponse response,

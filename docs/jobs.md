@@ -976,6 +976,27 @@ has the reason, which is also why the test suite would have caught it.
 
 The same boundary applies to `POST /api/log-sheets/progress`.
 
+## The asset condition refresh (V58) — before commit, never scheduled
+
+There is **no job** for the asset condition. `AssetConditionService.requestRefresh(assetIds)` is
+called by `AlarmLifecycle.record` (every alarm change) and by `MaintenanceNeedService` (a need
+raised, moved, withdrawn or restored). The first call in a transaction binds a set of asset ids to
+it and registers a `beforeCommit` synchronisation; later calls add to the set. Just before commit
+the persistence context is flushed, the suggestion of each asset is recomputed in three queries
+(live alarms, live needs, existing rows), and a row and a `SUGGESTED` event are written only when
+the state or the reason changed. So a round that raises five alarms on one pump refreshes that pump
+once, and a filing that raises nothing touches nothing.
+
+It runs **inside** the writer's transaction, on purpose: the alarm and the condition it implies
+commit or roll back together, and a condition never describes an alarm that does not exist. The
+cost is small and bounded — measured at about 30 ms on a filing that raises one need, against a
+235,000-asset database ([performance.md](performance.md)). Outside a transaction (no
+synchronisation active) the refresh runs immediately.
+
+**For tests:** a `@Transactional` test never commits, so the refresh never runs on its own. Call
+`TransactionSynchronizationUtils.triggerBeforeCommit(false)` before asserting on
+`asset_conditions` (AGENTS.md).
+
 ---
 
 # Configuration summary

@@ -77,13 +77,20 @@ public class AlarmService {
     @Transactional(readOnly = true)
     public Page<Alarm> findVisible(Collection<AlarmState> states, FieldValidationSeverity severity,
                                    Pageable pageable) {
+        return findVisible(states, severity, null, pageable);
+    }
+
+    /** As above, narrowed to one asset when {@code assetId} is given; never wider than scope. */
+    @Transactional(readOnly = true)
+    public Page<Alarm> findVisible(Collection<AlarmState> states, FieldValidationSeverity severity,
+                                   Long assetId, Pageable pageable) {
         Collection<Long> unitIds = visibleUnitIdsOrNull();
         if (unitIds != null && unitIds.isEmpty()) {
             // An empty IN () is not portable; a reader with no units sees nothing.
             return Page.empty(pageable);
         }
         return alarmRepository.search(unitIds, states == null || states.isEmpty() ? null : states,
-                severity, pageable);
+                severity, assetId, pageable);
     }
 
     @Transactional(readOnly = true)

@@ -1,0 +1,581 @@
+package com.hnp.backendofflinefirst.integration;
+
+import com.hnp.backendofflinefirst.domain.ActionSource;
+import com.hnp.backendofflinefirst.domain.AssetConditionState;
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping;
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
+import com.hnp.backendofflinefirst.dto.AssetCardDto;
+import com.hnp.backendofflinefirst.dto.FormDraftRequest;
+import com.hnp.backendofflinefirst.dto.FormSubmitRequest;
+import com.hnp.backendofflinefirst.dto.FormSubmitResult;
+import com.hnp.backendofflinefirst.entity.AssetClass;
+import com.hnp.backendofflinefirst.entity.AssetCondition;
+import com.hnp.backendofflinefirst.entity.AssetEntry;
+import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
+import com.hnp.backendofflinefirst.entity.FormDefinition;
+import com.hnp.backendofflinefirst.entity.Location;
+import com.hnp.backendofflinefirst.entity.OperationalUnit;
+import com.hnp.backendofflinefirst.entity.SubFunction;
+import com.hnp.backendofflinefirst.entity.UnitSupervisor;
+import com.hnp.backendofflinefirst.entity.User;
+import com.hnp.backendofflinefirst.repository.AssetClassRepository;
+import com.hnp.backendofflinefirst.repository.AssetConditionRepository;
+import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.AssetMaintenanceNeedEventRepository;
+import com.hnp.backendofflinefirst.repository.AssetMaintenanceNeedRepository;
+import com.hnp.backendofflinefirst.repository.FormSubmissionRepository;
+import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
+import com.hnp.backendofflinefirst.repository.UnitSupervisorRepository;
+import com.hnp.backendofflinefirst.repository.UserRepository;
+import com.hnp.backendofflinefirst.security.AppUserDetails;
+import com.hnp.backendofflinefirst.security.Capabilities;
+import com.hnp.backendofflinefirst.service.AssetCardService;
+import com.hnp.backendofflinefirst.service.AssetConditionService;
+import com.hnp.backendofflinefirst.service.AssetHierarchyService;
+import com.hnp.backendofflinefirst.service.FormDefinitionService;
+import com.hnp.backendofflinefirst.service.FormFieldService;
+import com.hnp.backendofflinefirst.service.FormSubmissionService;
+import com.hnp.backendofflinefirst.service.MaintenanceNeedService;
+import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
+import com.hnp.backendofflinefirst.support.WithAppUser;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationUtils;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Maintenance needs raised by field-form filings, and the asset condition built from live alarms
+ * and needs with an engineer's review on top (V58).
+ */
+@Transactional
+@WithAppUser(roles = "ADMIN", authorities = {
+        "GET:/forms", "POST:/forms/{id}", "GET:/forms/{id}/fields",
+        "GET:/maintenance-needs", "POST:/maintenance-needs/{id}/transition",
+        "GET:/asset-conditions", "POST:/asset-conditions/{assetId}/review",
+        "GET:/form-submissions/{id}", "GET:/alarms",
+        Capabilities.SCOPE_PLANT_WIDE, Capabilities.SUPERVISE_ANY_UNIT
+})
+class MaintenanceNeedIntegrationTest extends AbstractPostgresIntegrationTest {
+
+    private static final long ADMIN_ID = 1L;
+
+    @Autowired FormDefinitionService formDefinitionService;
+    @Autowired FormFieldService formFieldService;
+    @Autowired FormSubmissionService formSubmissionService;
+    @Autowired FormSubmissionRepository submissionRepository;
+    @Autowired MaintenanceNeedService needService;
+    @Autowired AssetConditionService conditionService;
+    @Autowired AssetCardService cardService;
+    @Autowired AssetMaintenanceNeedRepository needRepository;
+    @Autowired AssetMaintenanceNeedEventRepository needEventRepository;
+    @Autowired AssetConditionRepository conditionRepository;
+    @Autowired AssetHierarchyService hierarchyService;
+    @Autowired AssetEntryRepository assetEntryRepository;
+    @Autowired AssetClassRepository assetClassRepository;
+    @Autowired OperationalUnitRepository unitRepository;
+    @Autowired UserRepository userRepository;
+    @Autowired UnitSupervisorRepository unitSupervisorRepository;
+    @Autowired EntityManager entityManager;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired WebApplicationContext context;
+
+    String stamp;
+    OperationalUnit unitA;
+    OperationalUnit unitB;
+    FormDefinition form;
+    AssetEntry pump;
+    AssetEntry fan;
+    User supervisorB;
+
+    @BeforeEach
+    void seed() {
+        stamp = Long.toString(System.nanoTime(), 36).toUpperCase();
+        unitA = unit("OU-MN-A-" + stamp);
+        unitB = unit("OU-MN-B-" + stamp);
+        AssetClass pumps = new AssetClass();
+        pumps.setName("MN pumps " + stamp);
+        pumps.setCreatedAt(1L);
+        pumps.setUpdatedAt(1L);
+        pumps = assetClassRepository.save(pumps);
+        Long locationA = location("LOC-MN-A-" + stamp, List.of(unitA.getId()));
+        pump = asset("MNP" + stamp, "پمپ تغذیه", pumps.getId(), locationA);
+        fan = asset("MNF" + stamp, "فن خنک‌کن", pumps.getId(), locationA);
+
+        form = formDefinitionService.create("MN-" + UUID.randomUUID().toString().substring(0, 8),
+                "گزارش عیب", null, List.of(unitA.getId(), unitB.getId()), true);
+        formFieldService.create(form.getId(), "equipment", "تجهیز", "asset", null, true,
+                Map.of("capture", "ONLINE", "assetCoverage", "HIERARCHY",
+                        "onlineAssetSearchScope", "ALL_ACTIVE"), 10);
+        formFieldService.create(form.getId(), "kind", "نوع نیاز", "multiselect", null, true,
+                Map.of("options", List.of("روانکاری", "تعویض بیرینگ", "هم‌راستایی")), 20);
+        formFieldService.create(form.getId(), "urgency", "اولویت", "select", null, false,
+                Map.of("options", List.of("کم", "متوسط", "زیاد")), 30);
+        formFieldService.create(form.getId(), "details", "شرح", "textarea", null, false, Map.of(), 40);
+        formDefinitionService.saveMaintenanceNeedMapping(form.getId(), "equipment", "kind", "urgency", "details",
+                formFieldService.activeDefinitions(form.getId()));
+
+        supervisorB = new User();
+        supervisorB.setUsername("mn-sup-b-" + stamp);
+        supervisorB.setPersonnelCode("PC-" + UUID.randomUUID());
+        supervisorB.setPasswordHash("x");
+        supervisorB.setActive(true);
+        supervisorB = userRepository.save(supervisorB);
+        UnitSupervisor link = new UnitSupervisor();
+        link.setUserId(supervisorB.getId());
+        link.setUnitId(unitB.getId());
+        unitSupervisorRepository.save(link);
+        entityManager.flush();
+    }
+
+    @AfterEach
+    void clearContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    // ------------------------------------------------------------------ raised by a filing
+
+    @Test
+    @DisplayName("an accepted filing raises one need per chosen type, with its priority, text and unit")
+    void aFilingRaisesOneNeedPerType() {
+        Long filing = submit(pump, List.of("روانکاری", "تعویض بیرینگ"), "زیاد", "صدای غیرعادی یاتاقان");
+
+        List<AssetMaintenanceNeed> needs = needRepository.findByFormSubmissionId(filing);
+        assertThat(needs).extracting(AssetMaintenanceNeed::getNeedTypeLabel)
+                .containsExactlyInAnyOrder("روانکاری", "تعویض بیرینگ");
+        assertThat(needs).allSatisfy(need -> {
+            assertThat(need.getState()).isEqualTo(MaintenanceNeedState.OPEN);
+            assertThat(need.getPriority()).isEqualTo(MaintenanceNeedPriority.HIGH);
+            assertThat(need.getAssetId()).isEqualTo(pump.getId());
+            assertThat(need.getAssetCode()).isEqualTo(pump.getAssetCode());
+            assertThat(need.getOperationalUnitId()).isEqualTo(unitA.getId());
+            assertThat(need.getDescription()).isEqualTo("صدای غیرعادی یاتاقان");
+            assertThat(need.getRaisedByUserId()).isEqualTo(ADMIN_ID);
+        });
+        assertThat(needEventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(needs.getFirst().getId()))
+                .extracting(event -> event.getEventType().name()).containsExactly("RAISED");
+    }
+
+    @Test
+    void anUnknownPriorityWordIsMediumAndASyncIsIdempotent() {
+        Long filing = submit(pump, List.of("روانکاری"), null, null);
+        var submission = submissionRepository.findById(filing).orElseThrow();
+        needService.syncFromFiling(submission);
+        needService.syncFromFiling(submission);
+        assertThat(needRepository.findByFormSubmissionId(filing)).singleElement()
+                .satisfies(need -> assertThat(need.getPriority()).isEqualTo(MaintenanceNeedPriority.MEDIUM));
+        assertThat(MaintenanceNeedPriority.fromAnswer(" HIGH ")).isEqualTo(MaintenanceNeedPriority.HIGH);
+        assertThat(MaintenanceNeedPriority.fromAnswer("فوری")).isEqualTo(MaintenanceNeedPriority.HIGH);
+        assertThat(MaintenanceNeedPriority.fromAnswer("whatever")).isEqualTo(MaintenanceNeedPriority.MEDIUM);
+    }
+
+    @Test
+    void aFormWithoutAMappingRaisesNothing() {
+        formDefinitionService.saveMaintenanceNeedMapping(form.getId(), "", "", "", "",
+                formFieldService.activeDefinitions(form.getId()));
+        Long filing = submit(pump, List.of("روانکاری"), "زیاد", null);
+        assertThat(needRepository.findByFormSubmissionId(filing)).isEmpty();
+    }
+
+    @Test
+    void aMappingThatCannotFireIsRefused() {
+        var fields = formFieldService.activeDefinitions(form.getId());
+        assertThatThrownBy(() -> MaintenanceNeedMapping.build("equipment", null, null, null, fields))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> MaintenanceNeedMapping.build("kind", "equipment", null, null, fields))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("تجهیز");
+        assertThatThrownBy(() -> MaintenanceNeedMapping.build("equipment", "missing", null, null, fields))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("missing");
+        assertThatThrownBy(() -> MaintenanceNeedMapping.build("equipment", "kind", "kind", null, fields))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> MaintenanceNeedMapping.build("", "", "urgency", null, fields))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(MaintenanceNeedMapping.build("EQUIPMENT", "Kind", null, null, fields)).isNotNull();
+    }
+
+    // ------------------------------------------------------------------ a withdrawn filing
+
+    @Test
+    @DisplayName("voiding closes only the needs nobody started; restoring reopens exactly those")
+    void voidWithdrawsOnlyUnstartedWork() {
+        Long filing = submit(pump, List.of("روانکاری", "تعویض بیرینگ"), "متوسط", null);
+        AssetMaintenanceNeed started = need(filing, "تعویض بیرینگ");
+        needService.transition(started.getId(), MaintenanceNeedService.Action.START, null, ADMIN_ID);
+
+        formSubmissionService.voidSubmitted(filing, ADMIN_ID, ActionSource.WEB, "اشتباه");
+        AssetMaintenanceNeed withdrawn = need(filing, "روانکاری");
+        assertThat(withdrawn.getState()).isEqualTo(MaintenanceNeedState.CANCELLED);
+        assertThat(withdrawn.getCloseReason()).isEqualTo(AssetMaintenanceNeed.CLOSE_SOURCE_WITHDRAWN);
+        assertThat(withdrawn.getClosedByUserId()).isNull();
+        assertThat(need(filing, "تعویض بیرینگ").getState()).isEqualTo(MaintenanceNeedState.IN_PROGRESS);
+
+        formSubmissionService.restoreVoided(filing, ADMIN_ID, ActionSource.WEB, null);
+        AssetMaintenanceNeed restored = need(filing, "روانکاری");
+        assertThat(restored.getState()).isEqualTo(MaintenanceNeedState.OPEN);
+        assertThat(restored.getClosedAt()).isNull();
+        assertThat(needEventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(restored.getId()))
+                .extracting(event -> event.getEventType().name())
+                .containsExactly("RAISED", "SOURCE_WITHDRAWN", "SOURCE_RESTORED");
+    }
+
+    @Test
+    void aPersonsCancelIsNeverUndoneByTheFiling() {
+        Long filing = submit(pump, List.of("روانکاری"), null, null);
+        AssetMaintenanceNeed need = need(filing, "روانکاری");
+        needService.transition(need.getId(), MaintenanceNeedService.Action.CANCEL, "تکراری", ADMIN_ID);
+        formSubmissionService.voidSubmitted(filing, ADMIN_ID, ActionSource.WEB, "x");
+        formSubmissionService.restoreVoided(filing, ADMIN_ID, ActionSource.WEB, null);
+        assertThat(need(filing, "روانکاری").getState()).isEqualTo(MaintenanceNeedState.CANCELLED);
+        assertThat(need(filing, "روانکاری").getCloseReason()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    @DisplayName("a reopened filing that changes its asset moves the need still open")
+    void anOpenNeedFollowsItsCorrectedFiling() {
+        Long filing = submit(pump, List.of("روانکاری", "هم‌راستایی"), null, null);
+        formSubmissionService.reopen(filing, ADMIN_ID, ActionSource.WEB, "تجهیز اشتباه");
+        assertThat(needRepository.findByFormSubmissionId(filing))
+                .allSatisfy(need -> assertThat(need.getState()).isEqualTo(MaintenanceNeedState.CANCELLED));
+
+        resubmit(filing, fan, List.of("روانکاری"), "زیاد");
+        AssetMaintenanceNeed moved = need(filing, "روانکاری");
+        assertThat(moved.getState()).isEqualTo(MaintenanceNeedState.OPEN);
+        assertThat(moved.getAssetId()).isEqualTo(fan.getId());
+        assertThat(moved.getPriority()).isEqualTo(MaintenanceNeedPriority.HIGH);
+        assertThat(need(filing, "هم‌راستایی").getState()).isEqualTo(MaintenanceNeedState.CANCELLED);
+    }
+
+    // ------------------------------------------------------------------ a person's decision
+
+    @Test
+    void finishingAndCancellingNeedAWrittenNoteAndClosedIsFinal() {
+        Long filing = submit(pump, List.of("روانکاری"), null, null);
+        AssetMaintenanceNeed need = need(filing, "روانکاری");
+        assertThatThrownBy(() -> needService.transition(need.getId(), MaintenanceNeedService.Action.DONE, "  ", ADMIN_ID))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> needService.transition(need.getId(), null, "x", ADMIN_ID))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        AssetMaintenanceNeed done = needService.transition(need.getId(), MaintenanceNeedService.Action.DONE,
+                "گریس زده شد", ADMIN_ID);
+        assertThat(done.getState()).isEqualTo(MaintenanceNeedState.DONE);
+        assertThat(done.getClosedByUserId()).isEqualTo(ADMIN_ID);
+        assertThat(done.getCloseNote()).isEqualTo("گریس زده شد");
+        assertThatThrownBy(() -> needService.transition(need.getId(), MaintenanceNeedService.Action.START, null, ADMIN_ID))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("another unit's supervisor neither sees nor moves the need, and the card reduces it")
+    void scopeFollowsTheFilingUnit() {
+        Long filing = submit(pump, List.of("روانکاری"), "زیاد", "شرح داخلی واحد الف");
+        AssetMaintenanceNeed need = need(filing, "روانکاری");
+
+        authenticateScoped(supervisorB, Set.of("GET:/maintenance-needs", "POST:/maintenance-needs/{id}/transition"));
+        assertThat(needService.findVisible(null, null, PageRequest.of(0, 50)).getContent())
+                .extracting(AssetMaintenanceNeed::getId).doesNotContain(need.getId());
+        assertThatThrownBy(() -> needService.requireVisible(need.getId())).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> needService.transition(need.getId(), MaintenanceNeedService.Action.START, null,
+                supervisorB.getId())).isInstanceOf(AccessDeniedException.class);
+
+        AssetCardDto card = cardService.cardsFor(List.of(pump.getId()), null).get(pump.getId());
+        assertThat(card.needs()).singleElement().satisfies(reduced -> {
+            assertThat(reduced.restricted()).isTrue();
+            assertThat(reduced.typeLabel()).isEqualTo("روانکاری");
+            assertThat(reduced.priority()).isEqualTo("HIGH");
+            assertThat(reduced.needId()).isNull();
+            assertThat(reduced.description()).isNull();
+            assertThat(reduced.state()).isNull();
+        });
+    }
+
+    // ------------------------------------------------------------------ condition
+
+    @Test
+    @DisplayName("a high-priority need suggests MONITORING; closing it returns the asset to NORMAL")
+    void theConditionFollowsLiveNeeds() {
+        Long filing = submit(pump, List.of("تعویض بیرینگ"), "زیاد", null);
+        runBeforeCommit();
+        AssetCondition condition = conditionRepository.findById(pump.getId()).orElseThrow();
+        assertThat(condition.getSuggestedState()).isEqualTo(AssetConditionState.MONITORING);
+        assertThat(condition.getEffectiveState()).isEqualTo(AssetConditionState.MONITORING);
+        assertThat(condition.getSuggestedReason()).contains("تعویض بیرینگ");
+        assertThat(cardService.cardsFor(List.of(pump.getId()), null).get(pump.getId()).condition())
+                .isEqualTo("MONITORING");
+
+        needService.transition(need(filing, "تعویض بیرینگ").getId(), MaintenanceNeedService.Action.DONE, "تعویض شد", ADMIN_ID);
+        runBeforeCommit();
+        assertThat(conditionRepository.findById(pump.getId()).orElseThrow().getEffectiveState())
+                .isEqualTo(AssetConditionState.NORMAL);
+        assertThat(conditionService.history(pump.getId(), 10)).extracting(event -> event.getStateAfter())
+                .containsExactly(AssetConditionState.NORMAL, AssetConditionState.MONITORING);
+    }
+
+    @Test
+    void aMediumNeedDoesNotWriteARow() {
+        submit(fan, List.of("روانکاری"), "متوسط", null);
+        runBeforeCommit();
+        assertThat(conditionRepository.findById(fan.getId())).isEmpty();
+        assertThat(cardService.cardsFor(List.of(fan.getId()), null).get(fan.getId()).condition()).isEqualTo("NORMAL");
+    }
+
+    @Test
+    @DisplayName("an alarm change refreshes the condition through the alarm lifecycle, before commit")
+    void anAlarmMovesTheSuggestion() {
+        Long ruleId = jdbc.queryForObject("""
+                INSERT INTO alarm_rules (scope, name, trigger_severity, consecutive_readings, clear_after_readings,
+                    priority, expected_action, active, created_at, updated_at)
+                VALUES ('FIELDS', ?, 'WARNING', 1, 1, 'MEDIUM', 'بررسی', true, 1, 1) RETURNING id
+                """, Long.class, "mn-rule-" + stamp);
+        Long alarmId = jdbc.queryForObject("""
+                INSERT INTO alarms(alarm_rule_id, asset_id, field_definition_id, field_key, field_label,
+                    asset_name, operational_unit_id, state, severity, priority, trigger_severity,
+                    consecutive_readings, clear_after_readings, expected_action, occurrence_count,
+                    condition_met_at, first_reading_at, last_reading_at, last_value, created_at, updated_at)
+                VALUES (?, ?, 77, 'vib', 'ارتعاش', 'x', ?, 'OPEN', 'DANGER', 'MEDIUM', 'DANGER', 1, 1, 'x', 1,
+                        5000, 5000, 5000, '9', 5000, 5000) RETURNING id
+                """, Long.class, ruleId, pump.getId(), unitA.getId());
+        conditionService.refresh(List.of(pump.getId()));
+        assertThat(conditionRepository.findById(pump.getId()).orElseThrow().getEffectiveState())
+                .isEqualTo(AssetConditionState.DANGER);
+
+        alarmService.close(alarmId, ADMIN_ID, "تعمیر شد");
+        runBeforeCommit();
+        entityManager.clear();
+        assertThat(conditionRepository.findById(pump.getId()).orElseThrow().getEffectiveState())
+                .isEqualTo(AssetConditionState.NORMAL);
+    }
+
+    @Autowired com.hnp.backendofflinefirst.service.alarm.AlarmService alarmService;
+
+    @Test
+    @DisplayName("a review stands over a moving suggestion, is flagged stale, and can be cleared")
+    void anEngineersReviewStandsUntilReviewedAgain() {
+        assertThatThrownBy(() -> conditionService.review(pump.getId(), AssetConditionState.CRITICAL, " ", ADMIN_ID))
+                .isInstanceOf(IllegalArgumentException.class);
+        AssetCondition reviewed = conditionService.review(pump.getId(), AssetConditionState.CRITICAL,
+                "ترک روی پوسته", ADMIN_ID);
+        assertThat(reviewed.getEffectiveState()).isEqualTo(AssetConditionState.CRITICAL);
+        assertThat(reviewed.getReviewBasis()).isEqualTo(AssetConditionState.NORMAL);
+        assertThat(reviewed.isReviewStale()).isFalse();
+
+        submit(pump, List.of("تعویض بیرینگ"), "زیاد", null);
+        runBeforeCommit();
+        AssetCondition moved = conditionRepository.findById(pump.getId()).orElseThrow();
+        assertThat(moved.getSuggestedState()).isEqualTo(AssetConditionState.MONITORING);
+        assertThat(moved.getEffectiveState()).isEqualTo(AssetConditionState.CRITICAL);
+        assertThat(moved.isReviewStale()).isTrue();
+
+        AssetCondition cleared = conditionService.review(pump.getId(), null, "تعمیر اساسی انجام شد", ADMIN_ID);
+        assertThat(cleared.getEffectiveState()).isEqualTo(AssetConditionState.MONITORING);
+        assertThat(cleared.getReviewedState()).isNull();
+        assertThatThrownBy(() -> conditionService.review(fan.getId(), null, "x", ADMIN_ID))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void aReviewerOutsideTheAssetsUnitsIsRefused() {
+        authenticateScoped(supervisorB, Set.of("POST:/asset-conditions/{assetId}/review"));
+        assertThatThrownBy(() -> conditionService.review(pump.getId(), AssetConditionState.WARNING, "x", supervisorB.getId()))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void theDashboardCountsEveryVisibleAssetAndListsTheOthers() {
+        conditionService.review(pump.getId(), AssetConditionState.DANGER, "نشتی", ADMIN_ID);
+        var dashboard = conditionService.dashboard(null, 0, 20);
+        long total = dashboard.counts().values().stream().mapToLong(Long::longValue).sum();
+        assertThat(total).isEqualTo(dashboard.totalAssets());
+        assertThat(dashboard.counts().get(AssetConditionState.DANGER)).isGreaterThanOrEqualTo(1);
+        assertThat(conditionService.dashboard(AssetConditionState.DANGER, 0, 20).rows())
+                .extracting(AssetCondition::getAssetId).contains(pump.getId());
+
+        authenticateScoped(supervisorB, Set.of("GET:/asset-conditions"));
+        assertThat(conditionService.dashboard(null, 0, 20).rows())
+                .extracting(AssetCondition::getAssetId).doesNotContain(pump.getId());
+    }
+
+    // ------------------------------------------------------------------ the panel
+
+    @Test
+    void thePanelPagesRenderAndTheTransitionPostsThroughTheForm() throws Exception {
+        Long filing = submit(pump, List.of("روانکاری"), "زیاد", "شرح");
+        AssetMaintenanceNeed need = need(filing, "روانکاری");
+        conditionService.review(pump.getId(), AssetConditionState.WARNING, "بررسی میدانی", ADMIN_ID);
+        entityManager.flush();
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+
+        mvc.perform(get("/maintenance-needs"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-need-state=\"OPEN\"")));
+        mvc.perform(get("/maintenance-needs").param("assetId", String.valueOf(pump.getId())).param("state", "bogus"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-asset-filter")));
+        mvc.perform(get("/maintenance-needs/" + need.getId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-need-timeline")));
+        mvc.perform(post("/maintenance-needs/" + need.getId() + "/transition").with(csrf())
+                        .param("action", "START"))
+                .andExpect(redirectedUrl("/maintenance-needs/" + need.getId()));
+        assertThat(needRepository.findById(need.getId()).orElseThrow().getState())
+                .isEqualTo(MaintenanceNeedState.IN_PROGRESS);
+
+        mvc.perform(get("/asset-conditions").param("state", "WARNING"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-condition-asset=\"" + pump.getId() + "\"")));
+        mvc.perform(get("/asset-conditions/" + pump.getId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("بررسی میدانی")));
+        mvc.perform(post("/asset-conditions/" + pump.getId() + "/review").with(csrf())
+                        .param("state", "UNKNOWN").param("note", "دسترسی نبود"))
+                .andExpect(redirectedUrl("/asset-conditions/" + pump.getId()));
+        assertThat(conditionRepository.findById(pump.getId()).orElseThrow().getEffectiveState())
+                .isEqualTo(AssetConditionState.UNKNOWN);
+
+        mvc.perform(get("/forms/" + form.getId() + "/fields"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-need-mapping-on")));
+        mvc.perform(post("/forms/" + form.getId() + "/maintenance-need-mapping").with(csrf())
+                        .param("assetField", "equipment").param("typeField", ""))
+                .andExpect(redirectedUrl("/forms/" + form.getId() + "/fields"));
+        entityManager.clear();
+        assertThat(MaintenanceNeedMapping.parse(formDefinitionService.require(form.getId()).getMaintenanceNeedMapping()))
+                .as("a refused mapping leaves the saved one in place").isNotNull();
+    }
+
+    // ------------------------------------------------------------------ fixture
+
+    /** Fire the before-commit callbacks the test transaction would run, without committing it. */
+    private void runBeforeCommit() {
+        TransactionSynchronizationUtils.triggerBeforeCommit(false);
+    }
+
+    private AssetMaintenanceNeed need(Long filing, String label) {
+        entityManager.flush();
+        entityManager.clear();
+        return needRepository.findByFormSubmissionId(filing).stream()
+                .filter(need -> label.equals(need.getNeedTypeLabel())).findFirst().orElseThrow();
+    }
+
+    private Long submit(AssetEntry asset, List<String> kinds, String urgency, String details) {
+        Map<String, Object> data = answers(asset, kinds, urgency, details);
+        FormDraftRequest draft = new FormDraftRequest();
+        draft.setFormDefinitionId(form.getId());
+        draft.setReporterUnitId(unitA.getId());
+        draft.setLocalId("mn-" + UUID.randomUUID());
+        draft.setFormData(data);
+        FormSubmitResult drafted = formSubmissionService.upsertDraft(ADMIN_ID, draft, ActionSource.WEB);
+        assertThat(drafted.getOutcome()).as(drafted.getMessage()).isEqualTo(FormSubmissionService.OUTCOME_OK);
+        FormSubmitRequest submit = new FormSubmitRequest();
+        submit.setSubmissionId(drafted.getSubmissionId());
+        submit.setClientActionId("mn-act-" + UUID.randomUUID());
+        submit.setFormData(data);
+        FormSubmitResult result = formSubmissionService.submitFinal(ADMIN_ID, submit, ActionSource.WEB);
+        assertThat(result.getOutcome()).as(result.getMessage()).isEqualTo(FormSubmissionService.OUTCOME_OK);
+        return result.getSubmissionId();
+    }
+
+    private void resubmit(Long filing, AssetEntry asset, List<String> kinds, String urgency) {
+        Map<String, Object> data = answers(asset, kinds, urgency, null);
+        FormDraftRequest edit = new FormDraftRequest();
+        edit.setSubmissionId(filing);
+        edit.setFormDefinitionId(form.getId());
+        edit.setReporterUnitId(unitA.getId());
+        edit.setFormData(data);
+        assertThat(formSubmissionService.upsertDraft(ADMIN_ID, edit, ActionSource.WEB).getOutcome())
+                .isEqualTo(FormSubmissionService.OUTCOME_OK);
+        FormSubmitRequest submit = new FormSubmitRequest();
+        submit.setSubmissionId(filing);
+        submit.setClientActionId("mn-re-" + UUID.randomUUID());
+        submit.setFormData(data);
+        assertThat(formSubmissionService.submitFinal(ADMIN_ID, submit, ActionSource.WEB).getOutcome())
+                .isEqualTo(FormSubmissionService.OUTCOME_OK);
+    }
+
+    private static Map<String, Object> answers(AssetEntry asset, List<String> kinds, String urgency, String details) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("equipment", "id:" + asset.getId());
+        data.put("kind", kinds);
+        if (urgency != null) {
+            data.put("urgency", urgency);
+        }
+        if (details != null) {
+            data.put("details", details);
+        }
+        return data;
+    }
+
+    private void authenticateScoped(User user, Set<String> authorities) {
+        AppUserDetails principal = new AppUserDetails(user, Set.of("SUPERVISOR"), authorities);
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(principal, null,
+                authorities.stream().map(SimpleGrantedAuthority::new).collect(Collectors.toList())));
+    }
+
+    private OperationalUnit unit(String code) {
+        OperationalUnit unit = new OperationalUnit();
+        unit.setCode(code);
+        unit.setName(code);
+        unit.setCreatedAt(1L);
+        unit.setUpdatedAt(1L);
+        return unitRepository.save(unit);
+    }
+
+    private Long location(String code, List<Long> unitIds) {
+        Location location = new Location();
+        location.setCode(code);
+        location.setName(code);
+        location.setCreatedAt(1L);
+        location.setUpdatedAt(1L);
+        return hierarchyService.saveLocation(location, unitIds).getId();
+    }
+
+    private AssetEntry asset(String code, String name, Long classId, Long locationId) {
+        SubFunction sf = new SubFunction();
+        sf.setCode("SF-" + code);
+        sf.setName(code);
+        sf.setTag("TAG-" + code);
+        sf.setCreatedAt(1L);
+        sf.setUpdatedAt(1L);
+        hierarchyService.applySubFunctionParent(sf, AssetHierarchyService.SCOPE_LOCATION, locationId);
+        AssetEntry asset = new AssetEntry();
+        asset.setAssetCode(code);
+        asset.setAssetName(name);
+        asset.setClassId(classId);
+        asset.setSubFunctionId(hierarchyService.saveSubFunction(sf).getId());
+        asset.setActive(true);
+        asset.setCreatedAt(1L);
+        asset.setUpdatedAt(1L);
+        return assetEntryRepository.saveAndFlush(asset);
+    }
+}

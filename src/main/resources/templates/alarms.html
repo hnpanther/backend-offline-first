@@ -35,6 +35,14 @@
             <div class="operations-filter-heading"><i class="bi bi-funnel" aria-hidden="true"></i>فیلتر آلارم‌ها<span>با انتخاب هر گزینه، فهرست به‌روز می‌شود.</span></div>
             <form th:action="@{/alarms}" method="get" class="row g-3 align-items-end enterprise-filter-bar">
                 <input type="hidden" name="page" value="0">
+                <input th:if="${assetFilter != null}" type="hidden" name="assetId" th:value="${assetFilter}">
+                <div th:if="${assetFilter != null}" class="col-12">
+                    <span class="badge text-bg-light border" data-asset-filter>
+                        <i class="bi bi-gear me-1" aria-hidden="true"></i>فقط آلارم‌های تجهیز
+                        <strong th:text="${assetFilterName} ?: ${'#' + assetFilter}">P-101</strong>
+                    </span>
+                    <a th:href="@{/alarms(state=${stateFilter},severity=${severityFilter})}" class="small ms-2">همهٔ تجهیزها</a>
+                </div>
                 <div class="col-sm-6 col-lg-5">
                     <label for="alarmState" class="form-label small fw-semibold text-muted">وضعیت</label>
                     <select id="alarmState" name="state" class="form-select form-select-sm" data-auto-submit>

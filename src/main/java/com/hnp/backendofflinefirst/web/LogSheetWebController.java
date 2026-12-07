@@ -128,6 +128,7 @@ public class LogSheetWebController {
     private final com.hnp.backendofflinefirst.service.LogSheetFilterOptionsService filterOptionsService;
     private final com.hnp.backendofflinefirst.service.LogSheetCategoryService categoryService;
     private final com.hnp.backendofflinefirst.service.ParameterSampleHistory parameterSampleHistory;
+    private final com.hnp.backendofflinefirst.service.AssetCardService assetCardService;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/log-sheets')")
@@ -1041,6 +1042,7 @@ public class LogSheetWebController {
         model.addAttribute("entries", entries);
         model.addAttribute("fieldsByAsset", fieldsByAsset);
         model.addAttribute("previousByAsset", previousByAsset(entries, id));
+        model.addAttribute("assetCards", assetCards(entries, id));
         model.addAttribute("deferEntryDetails", deferDetails);
         model.addAttribute("fillClassLabels", referenceLabelService.assetClassLabelsFor(
                 entries.stream().map(LogSheetEntry::getClassId).filter(Objects::nonNull).distinct().toList()));
@@ -1069,6 +1071,7 @@ public class LogSheetWebController {
         model.addAttribute("entry", entry);
         model.addAttribute("fieldDefs", fieldDefinitionsService.resolveForEntry(sheet, entry));
         model.addAttribute("previousByAsset", previousByAsset(List.of(entry), id));
+        model.addAttribute("assetCards", assetCards(List.of(entry), id));
         addAssetCodes(model, List.of(entry));
         model.addAttribute("attachmentsById", attachmentService.findForEntry(id, entry.getAssetId()).stream()
                 .collect(Collectors.toMap(Attachment::getId, a -> a)));
@@ -1437,6 +1440,12 @@ public class LogSheetWebController {
      * Previous accepted readings for the assets on this page. Always a map, never null, so a
      * template can index it. The sheet itself is excluded.
      */
+    /** The asset card (V57) of every asset on the page, in a fixed number of queries. */
+    private Map<Long, com.hnp.backendofflinefirst.dto.AssetCardDto> assetCards(List<LogSheetEntry> entries,
+                                                                              Long sheetId) {
+        return assetCardService.cardsFor(entries.stream().map(LogSheetEntry::getAssetId).toList(), sheetId);
+    }
+
     private Map<Long, Map<String, String>> previousByAsset(List<LogSheetEntry> entries, Long sheetId) {
         List<Long> assetIds = entries.stream()
                 .map(LogSheetEntry::getAssetId)

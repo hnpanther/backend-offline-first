@@ -7,6 +7,10 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Data;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import java.util.Map;
 
 /**
  * An ADMIN-authored ad-hoc form definition (carrier 3). Fields live in {@link FormField};
@@ -42,4 +46,12 @@ public class FormDefinition {
 
     @Column(name = "created_by_user_id")
     private Long createdByUserId;
+
+    /**
+     * Which fields of this form raise a maintenance need (V58); null when it raises none. Parsed
+     * and validated by {@link com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping}.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "maintenance_need_mapping", columnDefinition = "jsonb")
+    private Map<String, Object> maintenanceNeedMapping;
 }

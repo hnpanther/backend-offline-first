@@ -78,6 +78,7 @@
             list: lookup,
             options: type === 'select',
             coverage: asset,
+            plantWide: asset,
             online: lookup || asset,
             follows: reading
         };
@@ -88,6 +89,7 @@
         setExtra(row, '.line-extra-list', controls.list);
         setExtra(row, '.line-extra-options', controls.options);
         setExtra(row, '.line-extra-coverage', controls.coverage);
+        setExtra(row, '.line-extra-plant-wide', controls.plantWide);
         setExtra(row, '.line-extra-online', controls.online);
         setExtra(row, '.line-extra-follows', controls.follows);
         if (!controls.follows) {
@@ -95,6 +97,9 @@
         }
         if (!controls.online) {
             uncheck(row, '.line-col-online');
+        }
+        if (!controls.plantWide) {
+            uncheck(row, '.line-col-plant-wide');
         }
     }
 
@@ -168,6 +173,8 @@
         [['HIERARCHY', 'سلسله‌مراتب'], ['TEMPLATES', 'قالب‌ها'], ['BOTH', 'هر دو']].forEach(function (pair) {
             coverage.appendChild(option(pair[0], pair[1], pair[0] === (validation.assetCoverage || 'HIERARCHY')));
         });
+        var plantWide = check('line-col-plant-wide', 'جستجوی آنلاین در کل کارخانه',
+            validation.onlineAssetSearchScope === 'ALL_ACTIVE');
         var remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'btn btn-sm btn-outline-danger';
@@ -178,7 +185,8 @@
         [columnCell(key), columnCell(label), columnCell(wrap(type, 'نوع')), columnCell(required),
             columnCell(follows, 'line-extra-follows'), columnCell(wrap(lookup, 'فهرست'), 'line-extra-list'),
             columnCell(online, 'line-extra-online'), columnCell(wrap(options, 'گزینه‌ها'), 'line-extra-options'),
-            columnCell(wrap(coverage, 'پوشش تجهیز'), 'line-extra-coverage'), columnCell(wrap(remove, ''))]
+            columnCell(wrap(coverage, 'پوشش تجهیز'), 'line-extra-coverage'),
+            columnCell(plantWide, 'line-extra-plant-wide'), columnCell(wrap(remove, ''))]
             .forEach(function (cell) {
                 row.appendChild(cell);
             });
@@ -255,6 +263,9 @@
             if (dataType === 'asset') {
                 validation.capture = checked(row, '.line-col-online') ? 'ONLINE' : 'OFFLINE';
                 validation.assetCoverage = valueOf(row, '.line-col-coverage') || 'HIERARCHY';
+                if (checked(row, '.line-col-plant-wide')) {
+                    validation.onlineAssetSearchScope = 'ALL_ACTIVE';
+                }
             }
             var column = {
                 key: valueOf(row, '.line-col-key'),

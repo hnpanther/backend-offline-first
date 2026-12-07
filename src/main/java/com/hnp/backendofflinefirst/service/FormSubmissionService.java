@@ -71,6 +71,7 @@ public class FormSubmissionService {
     private final AssetAnswerService assetAnswerService;
     private final LineAnswerService lineAnswerService;
     private final FormParameterReadingService formParameterReadings;
+    private final MaintenanceNeedService maintenanceNeeds;
     private final UserRepository userRepository;
 
     @Value("${app.sync.batch-max-items:500}")
@@ -280,6 +281,7 @@ public class FormSubmissionService {
         actionLogger.record(id, action, source, actor, reason);
         if (action == FormSubmissionActionType.UNVOID) {
             formParameterReadings.restore(saved.getId());
+            syncMaintenanceNeeds(saved);
         } else if (action == FormSubmissionActionType.VOID || action == FormSubmissionActionType.REOPEN) {
             syncFormSamples(saved);
         }
@@ -289,6 +291,14 @@ public class FormSubmissionService {
     private void syncFormSamples(FormSubmission saved) {
         if (formParameterReadings != null && saved != null && saved.getId() != null) {
             formParameterReadings.sync(saved);
+        }
+        syncMaintenanceNeeds(saved);
+    }
+
+    /** Raise, follow or withdraw the maintenance needs this filing asks for (V58), in this transaction. */
+    private void syncMaintenanceNeeds(FormSubmission saved) {
+        if (maintenanceNeeds != null && saved != null && saved.getId() != null) {
+            maintenanceNeeds.syncFromFiling(saved);
         }
     }
 

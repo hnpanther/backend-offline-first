@@ -57,7 +57,7 @@
                         </td>
                         <td class="text-center text-nowrap enterprise-operation-column">
                             <a sec:authorize="hasAuthority('POST:/log-sheet-categories/{id}')"
-                               th:href="@{/log-sheet-categories(editId=${c.id}, q=${q}, page=${pageNumber})}"
+                               th:href="@{/log-sheet-categories(editId=${c.id})} + (${listStateQuery} ?: '')"
                                class="btn btn-sm btn-outline-secondary me-1" title="ویرایش">
                                 <i class="bi bi-pencil"></i>
                             </a>

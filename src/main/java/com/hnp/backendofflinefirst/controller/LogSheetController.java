@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.controller;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
+import com.hnp.backendofflinefirst.dto.AssetCardDto;
 import com.hnp.backendofflinefirst.dto.LogSheetAssignRequest;
 import com.hnp.backendofflinefirst.dto.LogSheetBatchRequest;
 import com.hnp.backendofflinefirst.dto.LogSheetBundleDto;
@@ -14,6 +15,7 @@ import com.hnp.backendofflinefirst.entity.LogSheetEntry;
 import com.hnp.backendofflinefirst.mapper.LogSheetEntryMapper;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
+import com.hnp.backendofflinefirst.service.AssetCardService;
 import com.hnp.backendofflinefirst.service.LogSheetAccessService;
 import com.hnp.backendofflinefirst.service.LogSheetAssignmentService;
 import com.hnp.backendofflinefirst.service.LogSheetBundleService;
@@ -40,6 +42,7 @@ public class LogSheetController {
     private final LogSheetAssignmentService assignmentService;
     private final LogSheetBundleService bundleService;
     private final LogSheetEntryRepository logSheetEntryRepository;
+    private final AssetCardService assetCardService;
 
     @GetMapping("/inbox")
     @PreAuthorize("hasAuthority('GET:/api/log-sheets/inbox')")
@@ -61,6 +64,28 @@ public class LogSheetController {
     @PreAuthorize("hasAuthority('GET:/api/log-sheets/{id}/bundle')")
     public LogSheetBundleDto bundle(@PathVariable Long id, @RequestHeader(name = "X-Entry-Schema", required = false) String schemaVersion) {
         return bundleService.buildFullBundle(requireCompatible(id, schemaVersion));
+    }
+
+    /**
+     * Older accepted rounds of one asset of this round — the asset card's «more history» (V57),
+     * online only. Reuses the bundle's authority: the bundle already carries the newest of these
+     * rounds, and this is more of the same, for the same round. Refused unless the round is
+     * visible to the caller and names this asset, so it cannot page through any asset's history.
+     */
+    @GetMapping("/{id}/assets/{assetId}/history")
+    @PreAuthorize("hasAuthority('GET:/api/log-sheets/{id}/bundle')")
+    public ResponseEntity<AssetCardDto.HistoryPage> assetHistory(@PathVariable Long id,
+                                                                @PathVariable Long assetId,
+                                                                @RequestParam(required = false) Long beforeAt,
+                                                                @RequestParam(required = false) Long beforeSheetId,
+                                                                @RequestParam(required = false) Integer limit) {
+        LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(id);
+        if (!logSheetEntryRepository.existsByLogSheetIdAndAssetId(sheet.getId(), assetId)) {
+            throw new org.springframework.security.access.AccessDeniedException("Asset is not part of this round.");
+        }
+        return ResponseEntity.ok()
+                .cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(assetCardService.history(assetId, sheet.getId(), beforeAt, beforeSheetId, limit));
     }
 
     /** Authoritative asset rows for a log sheet (generated on the server at sheet creation). */

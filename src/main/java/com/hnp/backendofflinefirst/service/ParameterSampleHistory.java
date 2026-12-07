@@ -101,6 +101,45 @@ public class ParameterSampleHistory {
     }
 
     /**
+     * Every simple answer of one stored round, formatted as {@link #displayByAsset} formats a
+     * previous reading, in the round's own key order. Used by the asset card's history (V57),
+     * so a value reads the same in «previous reading» and in the card. Media, location,
+     * signature and line-group answers are left out; unreadable JSON yields an empty map.
+     */
+    public Map<String, String> displayValues(String formDataJson) {
+        if (formDataJson == null || formDataJson.isBlank()) {
+            return Map.of();
+        }
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(formDataJson);
+        } catch (Exception ex) {
+            return Map.of();
+        }
+        if (root == null || !root.isObject()) {
+            return Map.of();
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        root.properties().forEach(field -> {
+            JsonNode value = field.getValue();
+            String text;
+            if (value == null || value.isNull()) {
+                text = null;
+            } else if (value.isNumber()) {
+                text = readingText(null, finite(value.doubleValue()));
+            } else if (value.isValueNode()) {
+                text = readingText(value.asText(), null);
+            } else {
+                text = structuredText(value);
+            }
+            if (text != null && !text.isBlank()) {
+                out.put(field.getKey(), text);
+            }
+        });
+        return out;
+    }
+
+    /**
      * A number, a choice, or a lookup label. An attachment, a location, a signature or a line
      * group is not a previous reading an operator can glance at, so those come back null.
      */

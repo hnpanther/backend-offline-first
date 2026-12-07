@@ -60,7 +60,7 @@
                                 <i class="bi bi-list-ul"></i>
                             </a>
                             <a sec:authorize="hasAuthority('POST:/forms/{id}')"
-                               th:href="@{/forms(editId=${f.id}, q=${q}, page=${pageNumber})}"
+                               th:href="@{/forms(editId=${f.id})} + (${listStateQuery} ?: '')"
                                class="btn btn-sm btn-outline-secondary me-1" title="ویرایش">
                                 <i class="bi bi-pencil"></i>
                             </a>

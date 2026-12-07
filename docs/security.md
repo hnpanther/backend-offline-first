@@ -657,7 +657,10 @@ but two (thirty-five was the count once V23 added `lookup_downloads.user_id`; V2
 `form_definitions.created_by_user_id`, `form_submissions.reported_by_user_id` and
 `approved_by_user_id`, `form_submission_action_log.actor_user_id`,
 `form_submission_revisions.recorded_by_user_id` and `superseded_by_user_id`; V35 adds
-`form_submissions.last_saved_by_user_id` to both the restrictive foreign keys and the activity check. An earlier
+`form_submissions.last_saved_by_user_id` to both the restrictive foreign keys and the activity check; V58 adds six more —
+`asset_maintenance_needs.raised_by_user_id`, `started_by_user_id` and `closed_by_user_id`,
+`asset_maintenance_need_events.actor_user_id`, `asset_conditions.reviewed_by_user_id` and
+`asset_condition_events.actor_user_id` — to both as well. An earlier
 revision of this sentence said twenty-seven, which had stopped being true several migrations
 before). Account metadata has different retention. The database removes API sessions and the
 V37 per-reporter history counter when their user is deleted. The counter stores only the last
@@ -1125,6 +1128,16 @@ reason — each is a variant of something the holder may already do:
 | `GET:/asset-entries/{id}/parameters` | `GET:/asset-entries` | Reading an asset's own schema is reading the asset |
 | `POST:/asset-entries/{id}/parameters` | `POST:/asset-entries/{id}` | Setting a band is editing the asset |
 | `POST:/log-sheet-templates/{id}/convert-to-explicit` | `POST:/log-sheet-templates/{id}` | Freezing the list is editing the template |
+
+Five more from the 2026-12-07 work reuse in the same way:
+
+| Endpoint | Reuses | Why that one |
+|---|---|---|
+| `GET:/asset-entries/{id}/edit-form` — the asset edit dialog's form fragment | `POST:/asset-entries/{id}` | Only someone who may save the asset is offered its form; the save itself is unchanged and re-checks everything |
+| `GET:/api/log-sheets/{id}/assets/{assetId}/history` — «سوابق بیشتر» ("more history") on the asset card | `GET:/api/log-sheets/{id}/bundle` | More of the history the bundle already carries, for the same round. Refused unless the round is visible to the caller **and names this asset**, so it cannot page through any asset's history |
+| `GET:/maintenance-needs/{id}` | `GET:/maintenance-needs` | One row of the list |
+| `GET:/asset-conditions/{assetId}` | `GET:/asset-conditions` | One row of the dashboard |
+| `POST:/forms/{id}/maintenance-need-mapping` | `POST:/forms/{id}` | Choosing which fields raise a need is editing the form |
 
 The third also repeats `assertCanEditOrDelete` in the service and validates the posted asset ids
 through the same `validateExplicitAssets` that create and update use, so a unit-scoped
@@ -1788,6 +1801,54 @@ catalogue and is unaffected.
 
 ---
 
+# 7b. The asset card, plant-wide search, maintenance needs and condition (2026-12-07)
+
+## The asset card in a round's bundle (V57, V58)
+
+Every entry of a bundle carries `assetCard` — criticality, operational status, live alarms, live
+maintenance needs, the condition and the last accepted rounds. It reaches only someone who already
+holds the round. Two parts of it belong to a unit, and are reduced for a viewer outside it:
+
+| Part | Viewer of the owning unit, or plant-wide | Anyone else filling a round that names the asset |
+|---|---|---|
+| A live alarm (owning unit: the round that raised it, alarms.md §6) | parameter, severity, state, last value, expected action, the alarm id | **parameter and severity only** — enough to read with care, nothing of another unit's values or decisions |
+| A live need (owning unit: the filing's, `operational_unit_id`) | type, priority, state, raised at, description, the need id | **type and priority only**, marked `restricted` |
+
+The condition and the recent rounds are not reduced: the condition is one value per asset, and the
+history is the readings of the asset being filled. The panel's card applies the same rule.
+
+## Plant-wide search on an asset field (V56)
+
+`validation.onlineAssetSearchScope = ALL_ACTIVE` is an authoring decision, written only by whoever
+holds `POST:/forms/{id}/fields`, and dropped from any field type but `asset`. It widens three
+things, all decided **by the server**: a search of two or more characters, a scan or a code resolved
+by the server (including a code typed offline, identified when it syncs), and the check of the answer
+on every write — every active asset in the plant instead of the field's coverage. It does **not** widen the offline directory or an empty-term
+listing, so a tablet never downloads the plant. An inactive asset is still refused, and so is any id
+on a field without the setting: a guessed id is checked against the field's coverage as before.
+Filing rights are unchanged — the filer must still be allowed to file the form for the unit.
+
+## Maintenance needs and condition (V58)
+
+| Code | What | Granted (derived) to |
+|---|---|---|
+| `GET:/maintenance-needs` | the needs list, one need's page (reused), the needs on the asset card's panel view | every role holding `GET:/alarms` |
+| `POST:/maintenance-needs/{id}/transition` | start, finish (note required), cancel (note required) | every role holding `POST:/alarms/{id}/close` |
+| `GET:/asset-conditions` | the condition dashboard, one asset's condition page (reused) | every role holding `GET:/alarms` |
+| `POST:/asset-conditions/{assetId}/review` | an engineering review, or clearing one (note required either way) | every role holding `POST:/alarms/{id}/close` |
+
+The people who answer alarms answer these. Derived from grants rather than role codes, so a
+duplicated role inherits them (§3).
+
+**Scope.** A need belongs to the unit of the filing that raised it; it is listed for, and may be moved
+by, a viewer of that unit (`getAccessibleUnitIds`, so a parent's supervisor sees a child's) or a
+plant-wide viewer — the alarm rule, applied by `MaintenanceNeedService.requireVisible` behind the
+permission. A condition belongs to the asset: the dashboard counts and lists only assets in the
+viewer's units (`AssetUnitScopeSql`), and a review requires `AssetAccessService.requireVisible` on
+the asset, so an engineer cannot set the condition of equipment they cannot see. The system's own
+writes (raising, withdrawing and restoring a need, the suggested condition) have no actor and need
+no permission; they follow from an accepted filing or an alarm change.
+
 # 8. When a change to a user takes effect
 
 The two kinds of session answer this differently, and the difference is the whole section.
@@ -1843,6 +1904,17 @@ stays and is sent after the next sign-in, and signing in needs the network. It n
 open asset form; it lands at the next navigation or the next start. The server enforces nothing
 here — it cannot see an offline tablet — and the PWA's `docs/sync.md` («The offline-session
 ceiling») is the device half.
+
+**The sign-in token's expiry, offline too (V55, issue R-13).** The ceiling counts from the last
+answer, so a tablet that synced an hour ago never locks — even when the operator who signed in
+has gone home and the next shift records readings under their name. With
+`device.offline_session_end_at_token_expiry` on (Settings, off by default) the tablet also ends
+the session `device.offline_session_token_grace_minutes` (default 60, 0–720) after the token's
+`expiresAt`, online or not. Set `auth.jwt.expiry_minutes` to a shift and this ends a session at
+the shift boundary. The two rules are independent and the earlier one wins; the clock guard, the
+lock held back while an asset form is open, and the sign-out that deletes nothing are the same.
+Delivered on bootstrap as `offlineSession.endAtTokenExpiry` and `tokenGraceMinutes`. As with the
+ceiling, the server enforces nothing offline — online, an expired token is already refused.
 
 ## What the warning on the users page is now about
 

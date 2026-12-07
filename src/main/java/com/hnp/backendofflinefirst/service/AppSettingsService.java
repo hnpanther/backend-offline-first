@@ -219,6 +219,103 @@ public class AppSettingsService {
     }
 
     /**
+     * Whether the tablet also locks a session whose sign-in token has expired, even while it
+     * cannot reach the server (V55, issue R-13).
+     *
+     * <p>Online, an expired token already ends the session. Offline it does not: the tablet keeps
+     * the session so an operator in a dead zone is not thrown out mid-round, and the next person to
+     * pick the tablet up records readings under the previous operator's name. With the token's life
+     * set to a shift, this ends the session at the shift boundary. Off by default, for the same
+     * reason as the ceiling above: a lock stops work, and that is the plant's decision.
+     */
+    public static final String KEY_DEVICE_OFFLINE_SESSION_TOKEN_EXPIRY_ENABLED =
+            "device.offline_session_end_at_token_expiry";
+    public static final boolean DEFAULT_DEVICE_OFFLINE_SESSION_TOKEN_EXPIRY_ENABLED = false;
+
+    /**
+     * Minutes past the token's expiry before the lock lands, so a round being walked when the
+     * token runs out can be finished and saved. Zero locks at the expiry itself.
+     */
+    public static final String KEY_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES =
+            "device.offline_session_token_grace_minutes";
+    public static final int DEFAULT_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES = 60;
+    public static final int MIN_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES = 0;
+    public static final int MAX_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES = 720;
+
+    /** The token-expiry lock, as bootstrap ships it and the settings page renders it. */
+    public record TokenExpiryLock(boolean enabled, int graceMinutes) {
+    }
+
+    /** Never outside the bounds, whatever the row holds; off when the row is missing or unreadable. */
+    public TokenExpiryLock getTokenExpiryLock() {
+        return new TokenExpiryLock(
+                appSettingRepository.findById(KEY_DEVICE_OFFLINE_SESSION_TOKEN_EXPIRY_ENABLED)
+                        .map(s -> parseBoolean(s.getValue(), DEFAULT_DEVICE_OFFLINE_SESSION_TOKEN_EXPIRY_ENABLED))
+                        .orElse(DEFAULT_DEVICE_OFFLINE_SESSION_TOKEN_EXPIRY_ENABLED),
+                readClampedNonNegativeInt(KEY_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES,
+                        DEFAULT_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES,
+                        MIN_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES,
+                        MAX_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES));
+    }
+
+    /** Refuses an out-of-range grace before anything is written, like the ceiling's hours. */
+    public static void validateTokenExpiryGraceMinutes(Integer minutes) {
+        if (minutes != null && (minutes < MIN_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES
+                || minutes > MAX_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES)) {
+            throw new IllegalArgumentException("مهلت پس از پایان اعتبار ورود باید بین "
+                    + MIN_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES + " و "
+                    + MAX_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES + " دقیقه باشد.");
+        }
+    }
+
+    /** Saves the grace when supplied; {@code null} leaves the stored value as it is. */
+    @Transactional
+    public void saveTokenExpiryGraceMinutes(Integer minutes) {
+        validateTokenExpiryGraceMinutes(minutes);
+        if (minutes != null) {
+            saveSetting(KEY_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES, String.valueOf(minutes));
+        }
+    }
+
+    @Transactional
+    public void saveTokenExpiryLockEnabled(boolean enabled) {
+        saveSetting(KEY_DEVICE_OFFLINE_SESSION_TOKEN_EXPIRY_ENABLED, String.valueOf(enabled));
+    }
+
+    /**
+     * V57: how many of an asset's last accepted rounds travel with a round and appear on the
+     * panel's asset card, so the operator sees the trend before writing the next reading. Zero
+     * turns the history off; the card still shows criticality, status and live alarms. Ten is
+     * the ceiling because every round in an inbox carries it for every asset it names.
+     */
+    public static final String KEY_ASSET_CARD_RECENT_ROUNDS = "asset_card.recent_rounds";
+    public static final int DEFAULT_ASSET_CARD_RECENT_ROUNDS = 3;
+    public static final int MIN_ASSET_CARD_RECENT_ROUNDS = 0;
+    public static final int MAX_ASSET_CARD_RECENT_ROUNDS = 10;
+
+    /** Never outside the bounds, whatever the row holds; the default when it is missing or unreadable. */
+    public int getAssetCardRecentRounds() {
+        return readClampedNonNegativeInt(KEY_ASSET_CARD_RECENT_ROUNDS, DEFAULT_ASSET_CARD_RECENT_ROUNDS,
+                MIN_ASSET_CARD_RECENT_ROUNDS, MAX_ASSET_CARD_RECENT_ROUNDS);
+    }
+
+    public static void validateAssetCardRecentRounds(Integer rounds) {
+        if (rounds != null && (rounds < MIN_ASSET_CARD_RECENT_ROUNDS || rounds > MAX_ASSET_CARD_RECENT_ROUNDS)) {
+            throw new IllegalArgumentException("تعداد دورهای اخیر در کارت تجهیز باید بین "
+                    + MIN_ASSET_CARD_RECENT_ROUNDS + " و " + MAX_ASSET_CARD_RECENT_ROUNDS + " باشد.");
+        }
+    }
+
+    /** Saves the count when supplied; {@code null} leaves the stored value as it is. */
+    @Transactional
+    public void saveAssetCardRecentRounds(Integer rounds) {
+        validateAssetCardRecentRounds(rounds);
+        if (rounds != null) {
+            saveSetting(KEY_ASSET_CARD_RECENT_ROUNDS, String.valueOf(rounds));
+        }
+    }
+
+    /**
      * The tablet's local retention, read as one object because bootstrap ships all three
      * together and the settings page renders all three together.
      */
@@ -415,6 +512,27 @@ public class AppSettingsService {
     private int readClampedInt(String key, int fallback, int min, int max) {
         int value = readInt(key, fallback);
         return Math.max(min, Math.min(max, value));
+    }
+
+    /**
+     * Like {@link #readClampedInt}, for a setting where zero is a real choice — a grace of zero
+     * minutes. Missing, unreadable or negative → the default.
+     */
+    private int readClampedNonNegativeInt(String key, int fallback, int min, int max) {
+        int value = appSettingRepository.findById(key)
+                .map(s -> parseNonNegativeInt(s.getValue(), fallback))
+                .orElse(fallback);
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static int parseNonNegativeInt(String value, int fallback) {
+        if (value == null || value.isBlank()) return fallback;
+        try {
+            int parsed = Integer.parseInt(value.trim());
+            return parsed >= 0 ? parsed : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 
     public int getExcelExportMaxRows() {

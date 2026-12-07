@@ -48,3 +48,11 @@ test('each column type enables only its own controls', () => {
     assert.equal(visible('image', 'ASSET_PARAMETERS').follows, false);
     assert.equal(visible('checkbox', 'FREE').follows, false);
 });
+
+test('only an asset column offers the plant-wide online search tick', () => {
+    assert.equal(visible('asset', 'FREE').plantWide, true);
+    assert.equal(visible('asset', 'ASSET_PARAMETERS').plantWide, true);
+    for (const type of ['text', 'textarea', 'number', 'select', 'checkbox', 'lookup', 'lookupmulti', 'image']) {
+        assert.equal(visible(type, 'FREE').plantWide, false, type);
+    }
+});

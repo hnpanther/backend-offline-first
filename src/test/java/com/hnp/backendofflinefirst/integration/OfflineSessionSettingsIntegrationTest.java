@@ -63,6 +63,8 @@ class OfflineSessionSettingsIntegrationTest extends AbstractPostgresIntegrationT
         for (String[] row : new String[][]{
                 {AppSettingsService.KEY_DEVICE_OFFLINE_SESSION_LIMIT_ENABLED, "false"},
                 {AppSettingsService.KEY_DEVICE_OFFLINE_SESSION_LIMIT_HOURS, "72"},
+                {AppSettingsService.KEY_DEVICE_OFFLINE_SESSION_TOKEN_EXPIRY_ENABLED, "false"},
+                {AppSettingsService.KEY_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES, "60"},
                 {AppSettingsService.KEY_EXCEL_EXPORT_MAX_ROWS, "10000"}}) {
             jdbcTemplate.update("INSERT INTO app_settings (setting_key, value, updated_at) VALUES (?, ?, 0) "
                     + "ON CONFLICT (setting_key) DO UPDATE SET value = EXCLUDED.value", row[0], row[1]);
@@ -148,6 +150,83 @@ class OfflineSessionSettingsIntegrationTest extends AbstractPostgresIntegrationT
         assertThat(appSettingsService.getOfflineSessionLimit())
                 .isEqualTo(new AppSettingsService.OfflineSessionLimit(false, 72));
         assertThat(stored(AppSettingsService.KEY_EXCEL_EXPORT_MAX_ROWS)).as("no half-save").isEqualTo("10000");
+    }
+
+    // ---------------------------------------------------------------------------------- V55
+
+    @Test
+    void v55SeedsTheTokenExpiryLockOffWithAnHourOfGrace() {
+        assertThat(stored(AppSettingsService.KEY_DEVICE_OFFLINE_SESSION_TOKEN_EXPIRY_ENABLED)).isEqualTo("false");
+        assertThat(stored(AppSettingsService.KEY_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES)).isEqualTo("60");
+        assertThat(appSettingsService.getTokenExpiryLock())
+                .isEqualTo(new AppSettingsService.TokenExpiryLock(false, 60));
+    }
+
+    @Test
+    void withoutItsRowsTheTokenExpiryLockIsOff() {
+        jdbcTemplate.update("DELETE FROM app_settings WHERE setting_key IN (?, ?)",
+                AppSettingsService.KEY_DEVICE_OFFLINE_SESSION_TOKEN_EXPIRY_ENABLED,
+                AppSettingsService.KEY_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES);
+
+        assertThat(appSettingsService.getTokenExpiryLock())
+                .isEqualTo(new AppSettingsService.TokenExpiryLock(false, 60));
+    }
+
+    @Test
+    @WithAppUser(authorities = {"GET:/settings", "POST:/settings"})
+    void theTokenExpiryLockIsSavedAndAZeroGraceIsKeptAsZero() throws Exception {
+        assertThat(page()).contains("id=\"tokenExpiryLockCard\"", "name=\"_tokenExpiryLockEnabled\"");
+
+        mockMvc.perform(settingsForm()
+                        .param("_tokenExpiryLockEnabled", "on")
+                        .param("tokenExpiryLockEnabled", "true")
+                        .param("tokenExpiryGraceMinutes", "0"))
+                .andExpect(redirectedUrl("/settings"))
+                .andExpect(flash().attributeExists("successMessage"));
+
+        // Zero is a choice here (lock at the expiry itself), not an unreadable value.
+        assertThat(appSettingsService.getTokenExpiryLock())
+                .isEqualTo(new AppSettingsService.TokenExpiryLock(true, 0));
+        assertThat(page()).containsPattern("id=\"tokenExpiryLockEnabled\"[^>]*checked");
+
+        // A stale page without the fields leaves both alone.
+        mockMvc.perform(settingsForm()).andExpect(redirectedUrl("/settings"));
+        assertThat(appSettingsService.getTokenExpiryLock())
+                .isEqualTo(new AppSettingsService.TokenExpiryLock(true, 0));
+    }
+
+    @Test
+    @WithAppUser(authorities = {"GET:/settings", "POST:/settings"})
+    void anOutOfRangeGraceIsRefusedBeforeAnythingIsSaved() throws Exception {
+        mockMvc.perform(settingsForm()
+                        .param("excelExportMaxRows", "20000")
+                        .param("_tokenExpiryLockEnabled", "on")
+                        .param("tokenExpiryLockEnabled", "true")
+                        .param("tokenExpiryGraceMinutes", "721"))
+                .andExpect(redirectedUrl("/settings"))
+                .andExpect(flash().attributeExists("errorMessage"));
+
+        assertThat(appSettingsService.getTokenExpiryLock())
+                .isEqualTo(new AppSettingsService.TokenExpiryLock(false, 60));
+        assertThat(stored(AppSettingsService.KEY_EXCEL_EXPORT_MAX_ROWS)).as("no half-save").isEqualTo("10000");
+    }
+
+    @Test
+    void bootstrapSendsTheTokenExpiryLockBesideTheCeiling() throws Exception {
+        String token = signInAsAdmin();
+        mockMvc.perform(get("/api/bootstrap").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(jsonPath("$.offlineSession.endAtTokenExpiry").value(false))
+                .andExpect(jsonPath("$.offlineSession.tokenGraceMinutes").value(60));
+
+        appSettingsService.saveTokenExpiryLockEnabled(true);
+        appSettingsService.saveTokenExpiryGraceMinutes(15);
+        jdbcTemplate.update("UPDATE app_settings SET value = '-5' WHERE setting_key = ?",
+                AppSettingsService.KEY_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES);
+
+        // A negative hand-edit is unreadable, so the tablet gets the default rather than -5.
+        mockMvc.perform(get("/api/bootstrap").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(jsonPath("$.offlineSession.endAtTokenExpiry").value(true))
+                .andExpect(jsonPath("$.offlineSession.tokenGraceMinutes").value(60));
     }
 
     // ------------------------------------------------------------------- what the tablet gets

@@ -110,6 +110,24 @@ public class FormDefinitionService {
         return form;
     }
 
+    /**
+     * Sets which fields of this form raise a maintenance need (V58), checked against the form's
+     * live fields; {@code mapping == null} switches it off. Filings already accepted keep the needs
+     * they raised: the mapping is read when a filing is accepted, never replayed.
+     */
+    @Transactional
+    public FormDefinition saveMaintenanceNeedMapping(Long id, String assetField, String typeField,
+                                                     String priorityField, String descriptionField,
+                                                     List<com.hnp.backendofflinefirst.entity.FieldDefinition> liveFields) {
+        FormDefinition form = require(id);
+        com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping mapping =
+                com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping.build(
+                        assetField, typeField, priorityField, descriptionField, liveFields);
+        form.setMaintenanceNeedMapping(mapping == null ? null : mapping.toStored());
+        form.setUpdatedAt(System.currentTimeMillis());
+        return formRepository.save(form);
+    }
+
     @Transactional
     public void delete(Long id) {
         FormDefinition form = require(id);

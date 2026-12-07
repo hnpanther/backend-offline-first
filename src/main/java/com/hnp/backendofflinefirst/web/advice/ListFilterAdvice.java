@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web.advice;
 
+import com.hnp.backendofflinefirst.web.support.ListStateRedirectInterceptor;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -8,6 +9,8 @@ import org.springframework.web.util.UriUtils;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Carries the current page's filters across a pagination click.
@@ -42,8 +45,16 @@ import java.util.Set;
 @ControllerAdvice(basePackages = "com.hnp.backendofflinefirst.web")
 public class ListFilterAdvice {
 
-    /** Supplied by the pager itself. See the class javadoc. */
-    private static final Set<String> PAGER_OWNED = Set.of("page", "size");
+    /**
+     * Which dialog is open ({@code editId}, {@code editColumn}). Never part of the list's own
+     * state: carried into a pager link it would reopen the dialog on every page.
+     */
+    private static final Set<String> NOT_LIST_STATE = ListStateRedirectInterceptor.TRANSIENT_PARAMS;
+
+    /** Supplied by the pager itself, plus the dialog parameters. See the class javadoc. */
+    private static final Set<String> PAGER_OWNED = Stream
+            .concat(Stream.of("page", "size"), NOT_LIST_STATE.stream())
+            .collect(Collectors.toUnmodifiableSet());
 
     /**
      * The current query string minus the pager's own parameters, each parameter prefixed with
@@ -57,13 +68,33 @@ public class ListFilterAdvice {
      */
     @ModelAttribute("filterQuery")
     public String filterQuery(HttpServletRequest request) {
+        return encodedQuery(request, PAGER_OWNED);
+    }
+
+    /**
+     * The list's whole state — search, filters, page and page size — in the same {@code &name=value}
+     * shape as {@link #filterQuery}, so a row's edit link can carry it:
+     * {@code @{/asset-entries(editId=${row.id})} + ${listStateQuery}}.
+     *
+     * <p>Before this, edit links named {@code q} and {@code page} by hand. Opening the dialog
+     * dropped every other filter — the class filter, the page size — so the list behind the
+     * dialog changed under the user, which read as «the list refreshed». It also lost them after
+     * the save: {@code ListStateRedirectInterceptor} restores the list from the {@code Referer},
+     * and the referring address was the edit link's, already without them.
+     */
+    @ModelAttribute("listStateQuery")
+    public String listStateQuery(HttpServletRequest request) {
+        return encodedQuery(request, NOT_LIST_STATE);
+    }
+
+    private static String encodedQuery(HttpServletRequest request, Set<String> skipped) {
         if (request == null) {
             return "";
         }
         StringBuilder out = new StringBuilder();
         for (Map.Entry<String, String[]> e : request.getParameterMap().entrySet()) {
             String name = e.getKey();
-            if (name == null || name.isBlank() || PAGER_OWNED.contains(name)) {
+            if (name == null || name.isBlank() || skipped.contains(name)) {
                 continue;
             }
             for (String value : e.getValue()) {

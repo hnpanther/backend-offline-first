@@ -189,6 +189,7 @@
     <div th:if="${field.dataType == 'asset'}"
          class="fill-field-wrap asset-field"
          th:with="onlineOnly=${!@fieldValidation.assetOffline(field.validation)},
+                  plantWide=${@fieldValidation.assetSearchesAllActiveOnline(field.validation)},
                   assetMap=${current instanceof T(java.util.Map) ? current : null},
                   assetUrl=${formSubmission != null
                       ? '/form-submissions/' + formSubmission.id + '/assets?fieldKey=' + field.key
@@ -202,6 +203,7 @@
                       : (current instanceof T(java.lang.String) ? current : '')))}"
          th:data-asset-url="${assetUrl}"
          th:data-online-only="${onlineOnly}"
+         th:data-asset-scope="${plantWide ? 'ALL_ACTIVE' : 'COVERAGE'}"
          th:data-fname="${fname}">
         <input type="hidden" class="asset-posted" th:name="${fname}" th:value="${posted}">
         <div class="asset-current small mb-1" th:if="${assetMap != null and assetMap['label'] != null}">
@@ -214,6 +216,7 @@
                th:attr="aria-label=${field.label}">
         <div class="list-group asset-results mt-1 d-none" role="listbox"></div>
         <div class="form-text" th:if="${onlineOnly}">انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.</div>
+        <div class="form-text" th:if="${plantWide}">جستجو در همهٔ تجهیزات فعال کارخانه انجام می‌شود؛ دست‌کم دو نویسه بنویسید.</div>
         <div class="validation-feedback small mt-1 d-none asset-feedback" aria-live="polite"></div>
     </div>
 

@@ -71,6 +71,7 @@ public class LogSheetBundleService {
     private final UserRepository userRepository;
     private final SignatureVerificationService signatureVerificationService;
     private final ParameterSampleHistory parameterSampleHistory;
+    private final AssetCardService assetCardService;
 
     public LogSheetBundleDto buildFullBundle(Long logSheetId) {
         LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(logSheetId);
@@ -81,6 +82,9 @@ public class LogSheetBundleService {
         List<LogSheetEntry> rawEntries = logSheetEntryRepository.findByLogSheetId(sheet.getId());
         Map<Long, String> fillerNames = resolveFillerNames(rawEntries);
         Map<Long, Map<String, String>> previousByAsset = previousReadings(rawEntries, sheet.getId());
+        Map<Long, com.hnp.backendofflinefirst.dto.AssetCardDto> cards = assetCardService == null
+                ? Map.of()
+                : assetCardService.cardsFor(rawEntries.stream().map(LogSheetEntry::getAssetId).toList(), sheet.getId());
         List<LogSheetEntryDto> entries = rawEntries.stream()
                 .map(entry -> {
                     LogSheetEntryDto dto = LogSheetEntryMapper.toDto(entry);
@@ -90,6 +94,7 @@ public class LogSheetBundleService {
                     if (previous != null && !previous.isEmpty()) {
                         dto.setPreviousReadings(previous);
                     }
+                    dto.setAssetCard(entry.getAssetId() == null ? null : cards.get(entry.getAssetId()));
                     return dto;
                 })
                 .toList();

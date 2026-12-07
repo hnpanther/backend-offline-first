@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>وضعیت سلامت تجهیزات</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page operations-page">
+    <link rel="stylesheet" th:href="@{/css/operations-pages.css}">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li class="active" aria-current="page">وضعیت سلامت تجهیزات</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
+        <h1 class="h4 page-title mb-0"><i class="bi bi-heart-pulse me-2" aria-hidden="true"></i>وضعیت سلامت تجهیزات</h1>
+        <span class="text-muted small">
+            <span th:text="${totalAssets}">0</span> تجهیز فعال در محدوده شما
+        </span>
+    </div>
+
+    <div class="operations-note">
+        <i class="bi bi-info-circle me-1"></i>
+        پیشنهاد سامانه از آلارم‌های باز و نیازهای نگهداری با اولویت زیاد ساخته می‌شود و با هر تغییر آن‌ها به‌روز می‌شود.
+        بازبینی مهندسی تا بازبینی بعدی معتبر می‌ماند؛ اگر پیشنهاد سامانه بعد از آن عوض شود، کنار تجهیز «نیاز به بازبینی دوباره» نوشته می‌شود.
+    </div>
+
+    <!--/* One tile per state; a click filters the list. NORMAL is the remainder and is not listed. */-->
+    <div class="row g-2 mb-3" data-condition-counts>
+        <div class="col-6 col-md-4 col-xl-2" th:each="s : ${states}">
+            <a class="card border-0 shadow-sm text-decoration-none h-100"
+               th:href="${s.name() == 'NORMAL'} ? @{/asset-conditions} : @{/asset-conditions(state=${s.name()})}"
+               th:attr="data-condition-count=${s.name()}">
+                <div class="card-body py-2">
+                    <div class="small text-muted" th:text="${s.labelFa()}">نرمال</div>
+                    <div class="h5 mb-0" th:text="${counts.get(s)}"
+                         th:classappend="${s.name() == 'CRITICAL' or s.name() == 'DANGER'} ? 'text-danger'
+                                        : (${s.name() == 'WARNING'} ? 'text-warning' : '')">0</div>
+                </div>
+            </a>
+        </div>
+    </div>
+
+    <div class="card enterprise-data-card">
+        <div class="card-body p-0">
+            <div class="px-3 pt-3 small text-muted">
+                <span th:if="${stateFilter == ''}">تجهیزهای غیرنرمال</span>
+                <span th:unless="${stateFilter == ''}">
+                    فقط وضعیت <strong th:text="${T(com.hnp.backendofflinefirst.domain.AssetConditionState).valueOf(stateFilter).labelFa()}"></strong>
+                    — <a th:href="@{/asset-conditions}">همهٔ غیرنرمال‌ها</a>
+                </span>
+            </div>
+            <div class="enterprise-table-viewport">
+            <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="asset-conditions">
+                <thead class="table-light">
+                    <tr>
+                        <th class="enterprise-primary-column">تجهیز</th>
+                        <th>وضعیت</th>
+                        <th>پیشنهاد سامانه</th>
+                        <th>بازبینی مهندسی</th>
+                        <th>آخرین تغییر</th>
+                        <th class="text-center enterprise-operation-column">عملیات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="c : ${rows}" th:attr="data-condition-asset=${c.assetId},data-condition-state=${c.effectiveState.name()}">
+                        <td class="enterprise-primary-cell">
+                            <th:block th:with="asset=${assetById.get(c.assetId)}">
+                                <code th:if="${asset != null}" th:text="${asset.assetCode}"></code>
+                                <span th:text="${asset != null} ? (${asset.assetNameFa} ?: ${asset.assetName}) : ('#' + ${c.assetId})"></span>
+                            </th:block>
+                        </td>
+                        <td th:insert="~{fragments/asset-condition :: badge(${c.effectiveState})}"></td>
+                        <td>
+                            <span th:text="${c.suggestedState.labelFa()}"></span>
+                            <div class="small text-muted text-break" th:if="${c.suggestedReason != null}" th:text="${c.suggestedReason}"></div>
+                        </td>
+                        <td>
+                            <span th:if="${c.reviewedState == null}" class="text-muted">—</span>
+                            <th:block th:if="${c.reviewedState != null}">
+                                <span th:text="${c.reviewedState.labelFa()}"></span>
+                                <div class="small text-warning-emphasis" th:if="${c.reviewStale}">نیاز به بازبینی دوباره</div>
+                            </th:block>
+                        </td>
+                        <td class="text-nowrap" th:text="${@dateUtils.format(c.updatedAt)}"></td>
+                        <td class="text-center enterprise-operation-column">
+                            <a class="btn btn-sm btn-outline-primary" th:href="@{/asset-conditions/{id}(id=${c.assetId})}" title="جزئیات و بازبینی">
+                                <i class="bi bi-eye"></i>
+                            </a>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(rows)}" class="enterprise-empty-row">
+                        <td colspan="6" class="text-center text-muted py-4 enterprise-empty-cell">
+                            تجهیز غیرنرمالی در محدوده شما نیست
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+            </div>
+        </div>
+        <div th:replace="~{fragments/list-toolbar :: pagination(basePath='/asset-conditions')}"></div>
+    </div>
+</div>
+</body>
+</html>

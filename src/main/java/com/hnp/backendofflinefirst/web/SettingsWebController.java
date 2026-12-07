@@ -69,6 +69,12 @@ public class SettingsWebController {
         model.addAttribute("offlineSessionLimit", appSettingsService.getOfflineSessionLimit());
         model.addAttribute("minOfflineSessionLimitHours", AppSettingsService.MIN_DEVICE_OFFLINE_SESSION_LIMIT_HOURS);
         model.addAttribute("maxOfflineSessionLimitHours", AppSettingsService.MAX_DEVICE_OFFLINE_SESSION_LIMIT_HOURS);
+        model.addAttribute("tokenExpiryLock", appSettingsService.getTokenExpiryLock());
+        model.addAttribute("minTokenGraceMinutes", AppSettingsService.MIN_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES);
+        model.addAttribute("maxTokenGraceMinutes", AppSettingsService.MAX_DEVICE_OFFLINE_SESSION_TOKEN_GRACE_MINUTES);
+        model.addAttribute("assetCardRecentRounds", appSettingsService.getAssetCardRecentRounds());
+        model.addAttribute("minAssetCardRecentRounds", AppSettingsService.MIN_ASSET_CARD_RECENT_ROUNDS);
+        model.addAttribute("maxAssetCardRecentRounds", AppSettingsService.MAX_ASSET_CARD_RECENT_ROUNDS);
         model.addAttribute("auditEligibleCount", auditRetentionService.countRowsEligibleForPurge());
         AuditRetentionProgress auditProgress = auditRetentionService.getProgress();
         model.addAttribute("auditRetentionProgress", auditProgress);
@@ -141,6 +147,14 @@ public class SettingsWebController {
                        @RequestParam(required = false) Boolean offlineSessionLimitEnabled,
                        @RequestParam(value = "_offlineSessionLimitEnabled", required = false)
                        String offlineSessionLimitSubmitted,
+                       // V55 — end the tablet session when its sign-in token expires, offline too.
+                       // Optional and marked for the same reasons as the ceiling above.
+                       @RequestParam(required = false) Integer tokenExpiryGraceMinutes,
+                       @RequestParam(required = false) Boolean tokenExpiryLockEnabled,
+                       @RequestParam(value = "_tokenExpiryLockEnabled", required = false)
+                       String tokenExpiryLockSubmitted,
+                       // V57 — rounds of history on the asset card. Optional: a stale page keeps it.
+                       @RequestParam(required = false) Integer assetCardRecentRounds,
                        RedirectAttributes ra) {
         try {
             // Checked before anything is written, so an out-of-range retention value cannot leave
@@ -148,6 +162,8 @@ public class SettingsWebController {
             AppSettingsService.validateDeviceRetentionHours(
                     deviceSyncedRetentionHours, deviceUnsyncedRetentionHours);
             AppSettingsService.validateOfflineSessionLimitHours(offlineSessionLimitHours);
+            AppSettingsService.validateTokenExpiryGraceMinutes(tokenExpiryGraceMinutes);
+            AppSettingsService.validateAssetCardRecentRounds(assetCardRecentRounds);
             appSettingsService.saveAll(excelExportMaxRows, auditRetentionDays, jwtExpiryMinutes);
             // Saved after the others so a rejected limit does not leave the page reporting
             // success for settings that did land. Both calls validate before writing.
@@ -181,6 +197,11 @@ public class SettingsWebController {
                 appSettingsService.saveOfflineSessionLimitEnabled(
                         Boolean.TRUE.equals(offlineSessionLimitEnabled));
             }
+            appSettingsService.saveTokenExpiryGraceMinutes(tokenExpiryGraceMinutes);
+            if (tokenExpiryLockSubmitted != null) {
+                appSettingsService.saveTokenExpiryLockEnabled(Boolean.TRUE.equals(tokenExpiryLockEnabled));
+            }
+            appSettingsService.saveAssetCardRecentRounds(assetCardRecentRounds);
             ra.addFlashAttribute("successMessage", FaMessages.settingsSaved());
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));

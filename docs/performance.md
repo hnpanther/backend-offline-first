@@ -865,6 +865,46 @@ lists approaching the 10,000-row cap. Then either:
 | The panel's picker | the same grant read for one round, then `LIKE` on `search_text` for 20 active rows | a person typing; debounced 250 ms |
 | **Deleting a lookup item** | `anyAnswerNamesCode` scans six jsonb columns in full (`log_sheet_entries.form_data`, `log_sheets.sheet_form_data`, both revision tables, both columns of `log_sheet_void_submissions`) | only on an administrator's explicit request to hard-delete one item, and it is the check that stops a delete from leaving an answer naming nothing. If it ever becomes slow, the answer is a GIN index over the lookup elements — not removing the check |
 
+# 4j. Measured: the 2026-12-07 work on 235,000 assets (V55–V59)
+
+Measured on `logsheet_perf`: PostgreSQL 18 in Docker on a Windows workstation, the application
+JAR on the same machine (port 8091), 234,981 assets (234,411 active), 381 log sheets, 16,122 entries.
+Unit 1 owns 7,305 active assets by location; the rest are reachable only through plant-wide search.
+
+**Upgrade.** V55–V58 applied in 4.2 s, nearly all of it V56's two `"C"` prefix indexes (about 3 s).
+The application role could not create `pg_trgm`, so V56 skipped the trigram index and logged it, as
+designed. Built afterwards by hand ([deployment.md](deployment.md)): 11.8 s, 21 MB.
+
+**A form filing that raises maintenance needs.** 400 filings through `POST /api/forms/submit` raised
+821 needs (one per chosen type) and moved 132 assets to `MONITORING`; a replay answered
+`DUPLICATE` and raised nothing. After warm-up, 60 filings per variant, sequential:
+
+| Filing | p50 | p95 |
+|---|---|---|
+| Three plain fields (no asset, no mapping) | 91 ms | 154 ms |
+| An asset field answered, mapping present, no type chosen (nothing raised) | 84 ms | 102 ms |
+| The same raising one need (need, event, condition row, condition event) | 114 ms | 344 ms |
+
+So a raised need costs about 30 ms: ~8–10 small statements, mostly the condition refresh before
+commit ([jobs.md](jobs.md)). With **four operators in parallel**, 40 filings each: plain fields p50
+77 ms, p95 254 ms, 40 per second; two needs per filing p50 148 ms, p95 452 ms, 19 per second. The
+planning rate is 400 filings a day (roadmap §54).
+
+**One user submitting in parallel is serialised, by design.** Ten concurrent submits from the same
+user queued (p95 1.6 s plain, 3.4 s with needs): the V37 trigger `stamp_form_history_position` takes
+the reporter's row in `form_history_counters` for the rest of the transaction, so a longer transaction
+makes the queue longer. One operator rarely submits several filings at the same instant, so this is not the field case; it is
+recorded so nobody reads it as a regression.
+
+**Deferred** (2026-12-07, at the owner's request, to a later pass): plant-wide search timings under
+concurrency with and without `pg_trgm` and their `EXPLAIN (ANALYZE, BUFFERS)`; the bundle with asset
+cards on a large round (SQL count, bytes, time); the history endpoint; the register, `/alarms?assetId`,
+the needs list and the condition dashboard with tens of thousands of rows, admin against a scoped
+viewer; and the live security checks (history for an asset outside the round, another unit's need
+and review, a forged asset id, no token, no CSRF). The integration tests cover each of those security
+rules; what is deferred is running them against the live 235,000-asset installation. The perf
+database keeps the forms (`PERF-INSP`, `PERF-SAFE`) and the filings above for that pass.
+
 ---
 
 # 5. Standing limits recorded elsewhere

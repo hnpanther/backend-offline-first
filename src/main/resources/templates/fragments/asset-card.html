@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+<!--/*
+  The asset card (V57): what an operator should know about an asset before writing its next
+  reading. The same AssetCardDto the tablet receives in its bundle, so the two never disagree.
+
+  Record accessors are called as methods (card.alarmLevel()), never as properties, and a map is
+  read through a helper rather than an index: SpEL refuses a null map index (AGENTS.md).
+*/-->
+
+<th:block th:fragment="badges(card)">
+    <span th:if="${card != null}" class="badge asset-card-level"
+          th:classappend="${card.alarmLevel() == 'DANGER'} ? 'text-bg-danger'
+                         : (${card.alarmLevel() == 'WARNING'} ? 'text-bg-warning' : 'text-bg-light border')"
+          th:attr="data-alarm-level=${card.alarmLevel()}"
+          th:title="${card.alarmLevel() == 'NORMAL'} ? 'هشدار بازی روی این تجهیز نیست' : 'هشدار باز روی این تجهیز'">
+        <i class="bi" aria-hidden="true"
+           th:classappend="${card.alarmLevel() == 'NORMAL'} ? 'bi-check-circle' : 'bi-exclamation-triangle-fill'"></i>
+        <span th:text="${@assetCardView.alarmLevelLabel(card.alarmLevel())}">عادی</span>
+    </span>
+    <span th:if="${card != null and card.criticality() != null}" class="badge asset-card-criticality"
+          th:classappend="${card.criticality() == 'CRITICAL'} ? 'text-bg-dark'
+                         : (${card.criticality() == 'IMPORTANT'} ? 'text-bg-secondary' : 'text-bg-light border')"
+          th:attr="data-criticality=${card.criticality()}" title="اهمیت تجهیز">
+        <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+        <span th:text="${@assetCardView.criticalityLabel(card.criticality())}">حیاتی</span>
+    </span>
+    <!--/* The condition (V58) only when it says something: NORMAL on every row would be noise. */-->
+    <span th:if="${card != null and card.condition() != null and card.condition() != 'NORMAL'}"
+          class="badge asset-card-condition"
+          th:classappend="${card.condition() == 'CRITICAL'} ? 'text-bg-dark'
+                         : (${card.condition() == 'DANGER'} ? 'text-bg-danger'
+                         : (${card.condition() == 'WARNING'} ? 'text-bg-warning' : 'text-bg-info'))"
+          th:attr="data-condition=${card.condition()}"
+          th:title="${card.conditionReviewed()} ? 'وضعیت سلامت — بازبینی مهندسی' : 'وضعیت سلامت — پیشنهاد سامانه'">
+        <i class="bi bi-heart-pulse" aria-hidden="true"></i>
+        <span th:text="${@assetCardView.conditionLabel(card.condition())}">تحت پایش</span>
+        <i th:if="${card.conditionReviewed()}" class="bi bi-person-check" aria-hidden="true"></i>
+    </span>
+</th:block>
+
+<section th:fragment="card(card, fieldDefs, assetId)" th:if="${card != null}"
+         class="asset-card border rounded p-2 mb-3" th:attr="data-asset-card=${assetId}">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <th:block th:replace="~{fragments/asset-card :: badges(${card})}"></th:block>
+        <span th:if="${card.operationalStatus() != null}" class="small text-muted">
+            وضعیت عملیاتی: <strong th:text="${card.operationalStatus()}">در سرویس</strong>
+        </span>
+    </div>
+
+    <ul th:if="${card.alarms() != null}" class="list-unstyled small mb-2 asset-card-alarms">
+        <li th:each="alarm : ${card.alarms()}" class="mb-1"
+            th:attr="data-alarm-field=${alarm.fieldKey()},data-restricted=${alarm.restricted()}">
+            <span class="badge" th:classappend="${alarm.severity() == 'DANGER'} ? 'text-bg-danger' : 'text-bg-warning'"
+                  th:text="${@assetCardView.severityLabel(alarm.severity())}">خطر</span>
+            <strong th:text="${alarm.fieldLabel() != null ? alarm.fieldLabel() : alarm.fieldKey()}">پارامتر</strong>
+            <th:block th:if="${alarm.restricted()}">
+                <span class="text-muted">— هشدار واحد دیگری روی همین تجهیز</span>
+            </th:block>
+            <th:block th:unless="${alarm.restricted()}">
+                <span class="text-muted" th:text="'— ' + ${@assetCardView.alarmStateLabel(alarm.state())}"></span>
+                <span th:if="${alarm.since() != null}" class="text-muted"
+                      th:text="'از ' + ${@dateUtils.format(alarm.since())}"></span>
+                <span th:if="${alarm.lastValue() != null}">
+                    آخرین مقدار: <bdi dir="ltr" th:text="${alarm.lastValue()}"></bdi>
+                </span>
+                <div th:if="${alarm.expectedAction() != null}" class="text-muted">
+                    اقدام مورد انتظار: <span th:text="${alarm.expectedAction()}"></span>
+                </div>
+                <a th:if="${alarm.alarmId() != null}" sec:authorize="hasAuthority('GET:/alarms')"
+                   th:href="@{/alarms/{id}(id=${alarm.alarmId()})}">جزئیات</a>
+            </th:block>
+        </li>
+    </ul>
+
+    <ul th:if="${card.needs() != null}" class="list-unstyled small mb-2 asset-card-needs">
+        <li th:each="need : ${card.needs()}" class="mb-1" th:attr="data-need-restricted=${need.restricted()}">
+            <i class="bi bi-tools text-muted" aria-hidden="true"></i>
+            <strong th:text="${need.typeLabel()}">روانکاری</strong>
+            <span class="text-muted" th:text="'— اولویت ' + ${@assetCardView.priorityLabel(need.priority())}"></span>
+            <span th:if="${need.restricted()}" class="text-muted">— ثبت‌شده در واحد دیگر</span>
+            <th:block th:unless="${need.restricted()}">
+                <span class="text-muted" th:text="'— ' + ${@assetCardView.needStateLabel(need.state())}"></span>
+                <a th:if="${need.needId() != null}" sec:authorize="hasAuthority('GET:/maintenance-needs')"
+                   th:href="@{/maintenance-needs/{id}(id=${need.needId()})}">جزئیات</a>
+            </th:block>
+        </li>
+    </ul>
+
+    <th:block th:if="${card.recentRounds() != null}"
+              th:with="columns=${@assetCardView.columns(card, fieldDefs)}">
+        <div th:if="${#lists.isEmpty(card.recentRounds())}" class="small text-muted">
+            دور پذیرفته‌شده‌ای از این تجهیز پیش از این لاگ‌شیت ثبت نشده است.
+        </div>
+        <div th:unless="${#lists.isEmpty(card.recentRounds())}" class="table-responsive">
+            <table class="table table-sm table-bordered small mb-1 asset-card-history">
+                <caption class="caption-top small">آخرین دورهای پذیرفته‌شده</caption>
+                <thead>
+                <tr>
+                    <th scope="col">زمان</th>
+                    <th scope="col" th:each="column : ${columns}" th:text="${column.label()}">پارامتر</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="round : ${card.recentRounds()}"
+                    th:classappend="${round.maxSeverity() == 'DANGER'} ? 'table-danger'
+                                   : (${round.maxSeverity() == 'WARNING'} ? 'table-warning' : '')">
+                    <td class="text-nowrap" th:text="${@dateUtils.format(round.acceptedAt())}"></td>
+                    <td th:each="column : ${columns}"
+                        th:classappend="${@assetCardView.breached(round, column.key())} ? 'fw-semibold text-danger'"
+                        th:text="${@assetCardView.valueOf(round, column.key())}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </th:block>
+    <a th:if="${assetId != null}" sec:authorize="hasAuthority('GET:/reports')" class="small"
+       th:href="@{/reports/asset-parameters(assetId=${assetId})}">سوابق بیشتر این تجهیز</a>
+</section>
+</body>
+</html>

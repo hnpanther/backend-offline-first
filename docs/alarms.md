@@ -337,6 +337,15 @@ retried from its queue.
 Every change is a line in `alarm_events` — the alarm's own timeline, shown on its page. Alarms are
 therefore excluded from the generic `audit_log` (`AuditEntitySupport`); **rules are not**.
 
+**Every change also asks for the asset's condition to be recomputed (V58).** `AlarmLifecycle.record`
+is the one path every alarm change goes through — raise, escalate, acknowledge, return to normal,
+close, withdrawal — and it calls `AssetConditionService.requestRefresh` for the alarm's asset. The
+refresh runs once per transaction, just before commit, and writes nothing when the suggestion did
+not change. A live `DANGER` alarm suggests `DANGER`, a live `WARNING` alarm `WARNING`; an
+engineer's review still stands over it and is flagged stale ([schema.md](schema.md), *Maintenance
+needs and asset condition*). An alarm already live when V58 was installed got its condition from
+V59's backfill.
+
 ---
 
 ## 6. Who sees what
@@ -351,6 +360,20 @@ the people who could see that unit's rounds — `getAccessibleUnitIds`, which in
 **below** the ones a person supervises — and to every unrestricted reader. An alarm whose round had
 no unit is visible only to unrestricted readers. The same rule decides who may acknowledge or
 close.
+
+**On the asset card** (2026-12-07), beside an asset being filled on the tablet or in the panel, a
+live alarm is shown to whoever holds the round — including an operator of another unit whose round
+names the same asset. That viewer gets **the parameter and the severity only** (`restricted`), so
+they read the next value with care without learning another unit's values, times or decisions. A
+viewer of the alarm's unit gets the state, the time, the last value and the expected action too. The
+same card puts a warning mark beside each alarmed parameter in the form ([log-sheets.md](log-sheets.md)
+§3, *The asset card beside each asset*).
+
+**One asset's alarms.** `/alarms?assetId=` narrows the queue to one asset, inside the same scope
+(`AlarmRepository.search`, served by `idx_alarms_asset_field_last_reading`). The asset register
+links to it beside each asset that has a live alarm («آلارم‌ها», for holders of `GET:/alarms`), and
+the filter shows as a chip with «همهٔ تجهیزها» ("all assets") to clear it. An asset outside the
+viewer's scope gives an empty queue, never another unit's rows.
 
 **On the landing dashboard** (`/`), a holder of `GET:/alarms` sees three counts — **تعیین تکلیف
 نشده**, **در حال پیگیری**, **باز در محدوده خطر** — each a link to the queue already filtered to what

@@ -16,7 +16,7 @@ the same commit.
 |---|---|
 | [README.md](README.md) | Feature overview, installation and operator workflows. |
 | [docs/query.md](docs/query.md) | Tested PostgreSQL administrator queries, CSV exports, attribution and transactional bulk maintenance. |
-| [docs/forms.md](docs/forms.md) | Published form versions, filing units, offline recovery and edit conflicts. |
+| [docs/forms.md](docs/forms.md) | Published form versions, filing units, offline recovery and edit conflicts; plant-wide asset search and the maintenance needs a form raises. |
 | [docs/roadmap.md](docs/roadmap.md) | Design proposals, implementation status and acceptance criteria. |
 | [docs/issue.md](docs/issue.md) | Investigation findings and remediation status. |
 | [docs/integration-api.md](docs/integration-api.md) | External read-only API contract, authentication and response examples. |
@@ -32,7 +32,7 @@ the same commit.
 | [docs/backup.md](docs/backup.md) | Operator procedures for scheduled backups, off-host copies, paired restores and recovery drills across native and Docker installations. |
 | **[deploy/README.md](deploy/README.md)** | The container artefacts themselves — the image, the two compose stacks, what `initdb/` is and what must never go in it, and which variables compose reads about itself rather than passing into the container. |
 | **[docs/performance.md](docs/performance.md)** | Measured numbers for every list page and the mobile API, how to reproduce them, the N+1s that were fixed, and the one deliberately left — with what would make it urgent and how to fix it. |
-| **[docs/reports.md](docs/reports.md)** | The eight report pages **and the landing dashboard** (§0), with the exact formula behind every number. |
+| **[docs/reports.md](docs/reports.md)** | The eight report pages, **the landing dashboard** (§0) and the asset condition dashboard (§9), with the exact formula behind every number. |
 | **[AGENTS.md](AGENTS.md)** | Conventions, and a numbered list of traps found the hard way. Read before changing anything. |
 | **[CLAUDE.md](CLAUDE.md)** | Entry point for AI agents working in this repository. |
 
@@ -307,6 +307,30 @@ This project implements a periodic industrial inspection ("round") system where:
   a round that **never reached the server** — refused, or a draft past its deadline — is ever
   purged from the tablet (**off by default: never**), and after how long. They replace constants
   that deleted those undelivered rounds, readings included, after 7 days and 24 hours.
+- ✅ **The asset card — what is known about the equipment before the next reading** (`V57`,
+  `V58`; [docs/log-sheets.md](docs/log-sheets.md) §3). Beside every asset being filled, on the
+  tablet (offline too) and in the panel: its criticality, operational status, live alarms, live
+  maintenance needs, condition and its last accepted rounds (3 by default, «تنظیمات», 0–10), with
+  «به‌روز تا» saying how old the card is. An alarmed parameter is marked in the form itself. Another
+  unit's alarm or need shows only the parameter or type and how serious it is. Online, «سوابق
+  بیشتر» pages further back through the asset's history.
+- ✅ **Searching every asset in the plant from a form field** (`V56`; [docs/forms.md](docs/forms.md)).
+  An asset field can be ticked «جستجوی آنلاین در همهٔ تجهیزات فعال کارخانه»: while the site server is
+  reachable, a filer in one unit can find and name any active asset in the plant (exact code, prefix,
+  or anywhere in the name — Persian and Arabic letter forms and digits alike). The tablet still
+  downloads only the field's own coverage. Needs `pg_trgm` for fast "contains" search
+  ([docs/deployment.md](docs/deployment.md)).
+- ✅ **Maintenance needs and an asset condition** (`V58`–`V59`; [docs/forms.md](docs/forms.md),
+  [docs/reports.md](docs/reports.md) §9). A form can raise «نیاز نگهداری» — lubrication, bearing
+  replacement — on the asset a filing names, one per chosen type, with a priority. Needs are followed
+  at «نیازهای نگهداری» (start, finish with a note, cancel with a note); voiding the filing withdraws
+  only work nobody had started. Each asset has one condition at «وضعیت سلامت تجهیزات»: suggested by
+  the system from live alarms and urgent needs, and reviewable by an engineer, with a note, to any of
+  six states. It is not a CMMS: no planning, parts or cost.
+- ✅ **One asset's alarms, and editing an asset in place.** The asset register links each alarmed
+  asset to the alarm queue filtered to it (`/alarms?assetId=`) and shows its condition. Editing an
+  asset opens its form in a dialog over the list, which keeps its filters, page and scroll; without
+  JavaScript the old full-page edit still works.
 - ✅ **A deadline change says what it changed.** Extending or reopening a round writes «مهلت تکمیل از X به Y تغییر کرد.» as the first line of the action's comment, with the supervisor's own explanation from the next line — so a later reader does not have to reconstruct the previous deadline from surrounding rows.
 - ✅ **Fine-grained RBAC** with authorities `METHOD:path` (one DB row per authority; some URLs reuse a parent authority — export, options, draft, bulk delete) and 5 default system roles: `ADMIN`, `HIGH_USER`, `SUPERVISOR`, `SENIOR_OPERATOR`, `OPERATOR`.
 - ✅ **Full audit trail** (field-level entity change history) with async writes and configurable retention/cleanup (manual or background).
@@ -702,6 +726,8 @@ Whoever may open `/devices` may open `/tablets`. The four permissions stay separ
 ### A tablet that cannot reach the server (V28)
 
 **Off by default** (Settings → «قفل نشست آفلاین روی تبلت»: `device.offline_session_limit_enabled`, `device.offline_session_limit_hours`, 8–720, default 72). Offline, a signed-in tablet keeps its session on purpose — an operator in a dead zone is never thrown out mid-round. Switched on, a tablet that has had **no answer from the server** for that many hours locks and asks for the password again, which needs the network; so does one whose clock reads earlier than the last answer (set back, or reset by a flat battery). **Nothing is deleted**: unsent rounds stay and are sent after the next sign-in. The tablet warns hours before (within 12 hours, or a quarter of the ceiling), shows the value under its own Settings, and never locks over an open asset form — the lock lands at the next navigation or the next start. See [security.md §8](docs/security.md).
+
+**Ending a session at the token's expiry** (`V55`, issue R-13; off by default). For a tablet shared between shifts: switched on, the session also ends `device.offline_session_token_grace_minutes` (default 60) after the sign-in token expires, **offline too**, so the next shift cannot record readings under the previous operator's name. Set `auth.jwt.expiry_minutes` to a shift. Same lock, same rules: nothing is deleted.
 
 ### The tablet's clock (V28, issue B-17)
 

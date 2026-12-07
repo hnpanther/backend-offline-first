@@ -11,6 +11,28 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class LineGroupsTest {
 
     @Test
+    void anAssetColumnKeepsThePlantWideTickAndATextColumnLosesIt() {
+        Map<String, Object> definition = LineGroups.definition("FREE", null, 0, 5, List.of(
+                column("pump", "تجهیز", "asset", false, false, Map.of(
+                        "capture", "ONLINE", "assetCoverage", "TEMPLATES",
+                        FieldCaptureSupport.KEY_ONLINE_SEARCH_SCOPE, FieldCaptureSupport.ALL_ACTIVE)),
+                column("note", "توضیح", "text", false, false, Map.of(
+                        FieldCaptureSupport.KEY_ONLINE_SEARCH_SCOPE, FieldCaptureSupport.ALL_ACTIVE)),
+                column("other", "تجهیز دیگر", "asset", false, false, Map.of(
+                        FieldCaptureSupport.KEY_ONLINE_SEARCH_SCOPE, "EVERYTHING"))));
+
+        LineGroups.Column pump = LineGroups.column(definition, "pump");
+        assertThat(pump.validation())
+                .containsEntry(FieldCaptureSupport.KEY_ONLINE_SEARCH_SCOPE, FieldCaptureSupport.ALL_ACTIVE)
+                .containsEntry("assetCoverage", "TEMPLATES");
+        assertThat(FieldCaptureSupport.searchesAllActiveOnline("asset", pump.validation())).isTrue();
+        assertThat(LineGroups.column(definition, "note").validation())
+                .doesNotContainKey(FieldCaptureSupport.KEY_ONLINE_SEARCH_SCOPE);
+        assertThat(LineGroups.column(definition, "other").validation())
+                .doesNotContainKey(FieldCaptureSupport.KEY_ONLINE_SEARCH_SCOPE);
+    }
+
+    @Test
     void freeGroupKeepsOrdinaryColumnsIncludingAnOnlineLookup() {
         Map<String, Object> definition = LineGroups.definition("FREE", null, 0, 5, List.of(
                 column("title", "عنوان", "text", false, false, Map.of()),

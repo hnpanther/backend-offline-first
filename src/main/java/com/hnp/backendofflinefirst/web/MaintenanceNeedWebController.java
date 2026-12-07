@@ -1,0 +1,164 @@
+package com.hnp.backendofflinefirst.web;
+
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
+import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
+import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeedEvent;
+import com.hnp.backendofflinefirst.entity.OperationalUnit;
+import com.hnp.backendofflinefirst.entity.User;
+import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
+import com.hnp.backendofflinefirst.repository.UserRepository;
+import com.hnp.backendofflinefirst.security.SecurityUtils;
+import com.hnp.backendofflinefirst.service.MaintenanceNeedService;
+import com.hnp.backendofflinefirst.ui.WebListSupport;
+import com.hnp.backendofflinefirst.ui.ErrorTranslator;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.data.domain.Page;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * «نیازهای نگهداری» (V58): the needs raised from field-form filings, in the reader's unit scope,
+ * and the three decisions on one — start, done, cancel.
+ *
+ * <p>The detail page reuses {@code GET:/maintenance-needs}: it is the same list narrowed to one row
+ * (security.md §4). A refusal redirects with a message, the panel's convention.
+ */
+@Controller
+@RequestMapping("/maintenance-needs")
+@RequiredArgsConstructor
+public class MaintenanceNeedWebController {
+
+    static final String LIVE = "LIVE";
+    static final String ALL = "ALL";
+
+    private final MaintenanceNeedService needService;
+    private final OperationalUnitRepository unitRepository;
+    private final UserRepository userRepository;
+
+    /**
+     * @param state {@code LIVE} (default: open and in progress), a single state, or {@code ALL};
+     *              anything else falls back to the default rather than an error page
+     */
+    @GetMapping
+    @PreAuthorize("hasAuthority('GET:/maintenance-needs')")
+    public String list(@RequestParam(required = false) String state,
+                       @RequestParam(required = false) Long assetId,
+                       @RequestParam(defaultValue = "0") int page,
+                       @RequestParam(required = false) Integer size,
+                       Model model) {
+        String stateFilter = normaliseState(state);
+        int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
+        Page<AssetMaintenanceNeed> result = needService.findVisible(statesFor(stateFilter), assetId,
+                WebListSupport.unsortedPageable(page, pageSize));
+        model.addAttribute("activePage", "maintenance-needs");
+        model.addAttribute("needs", result.getContent());
+        model.addAttribute("stateFilter", stateFilter);
+        model.addAttribute("assetFilter", assetId);
+        model.addAttribute("assetFilterName", assetId == null || result.isEmpty()
+                ? null : result.getContent().getFirst().getAssetName());
+        model.addAttribute("openCount", needService.countVisible(MaintenanceNeedState.OPEN));
+        model.addAttribute("inProgressCount", needService.countVisible(MaintenanceNeedState.IN_PROGRESS));
+        model.addAttribute("states", MaintenanceNeedState.values());
+        model.addAttribute("unitById", units(result.getContent()));
+        WebListSupport.addPagination(model, result, null, page, pageSize);
+        return "maintenance-needs";
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('GET:/maintenance-needs')")
+    public String detail(@PathVariable Long id, Model model, RedirectAttributes ra) {
+        AssetMaintenanceNeed need;
+        try {
+            need = needService.requireVisible(id);
+        } catch (IllegalArgumentException | AccessDeniedException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+            return "redirect:/maintenance-needs";
+        }
+        List<AssetMaintenanceNeedEvent> events = needService.timeline(id);
+        model.addAttribute("activePage", "maintenance-needs");
+        model.addAttribute("need", need);
+        model.addAttribute("events", events);
+        model.addAttribute("unitById", units(List.of(need)));
+        Set<Long> userIds = new HashSet<>();
+        events.forEach(event -> addIfPresent(userIds, event.getActorUserId()));
+        addIfPresent(userIds, need.getRaisedByUserId());
+        Map<Long, String> userNames = new HashMap<>();
+        for (User user : userRepository.findAllById(userIds)) {
+            userNames.put(user.getId(), user.getFullName() != null && !user.getFullName().isBlank()
+                    ? user.getFullName() : user.getUsername());
+        }
+        model.addAttribute("userNames", userNames);
+        return "maintenance-need-detail";
+    }
+
+    @PostMapping("/{id}/transition")
+    @PreAuthorize("hasAuthority('POST:/maintenance-needs/{id}/transition')")
+    public String transition(@PathVariable Long id,
+                             @RequestParam(required = false) String action,
+                             @RequestParam(required = false) String note,
+                             RedirectAttributes ra) {
+        try {
+            MaintenanceNeedService.Action parsed = MaintenanceNeedService.parseAction(action);
+            AssetMaintenanceNeed saved = needService.transition(id, parsed, note, SecurityUtils.currentUserId());
+            ra.addFlashAttribute("successMessage", "وضعیت نیاز نگهداری «" + saved.getState().labelFa() + "» شد.");
+        } catch (PessimisticLockingFailureException e) {
+            ra.addFlashAttribute("errorMessage", "این نیاز همین حالا در حال تغییر است؛ دوباره تلاش کنید.");
+        } catch (IllegalArgumentException | IllegalStateException | AccessDeniedException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        }
+        return "redirect:/maintenance-needs/" + id;
+    }
+
+    static String normaliseState(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return LIVE;
+        }
+        String upper = raw.trim().toUpperCase(java.util.Locale.ROOT);
+        if (LIVE.equals(upper) || ALL.equals(upper)) {
+            return upper;
+        }
+        return MaintenanceNeedState.parse(upper) == null ? LIVE : upper;
+    }
+
+    static Collection<MaintenanceNeedState> statesFor(String filter) {
+        if (ALL.equals(filter)) {
+            return null;
+        }
+        if (LIVE.equals(filter)) {
+            return List.of(MaintenanceNeedState.OPEN, MaintenanceNeedState.IN_PROGRESS);
+        }
+        return List.of(MaintenanceNeedState.parse(filter));
+    }
+
+    private Map<Long, OperationalUnit> units(List<AssetMaintenanceNeed> needs) {
+        Set<Long> ids = new HashSet<>();
+        needs.forEach(need -> addIfPresent(ids, need.getOperationalUnitId()));
+        Map<Long, OperationalUnit> byId = new HashMap<>();
+        if (!ids.isEmpty()) {
+            unitRepository.findAllById(ids).forEach(unit -> byId.put(unit.getId(), unit));
+        }
+        return byId;
+    }
+
+    private static void addIfPresent(Set<Long> ids, Long id) {
+        if (id != null) {
+            ids.add(id);
+        }
+    }
+}

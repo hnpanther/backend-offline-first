@@ -8,6 +8,7 @@ import com.hnp.backendofflinefirst.domain.ReadingBreachCause;
 import com.hnp.backendofflinefirst.entity.Alarm;
 import com.hnp.backendofflinefirst.entity.AlarmEvent;
 import com.hnp.backendofflinefirst.repository.AlarmEventRepository;
+import com.hnp.backendofflinefirst.service.AssetConditionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -19,6 +20,10 @@ import org.springframework.stereotype.Component;
  * a closed alarm always has a reason and a time, a live one never does). Three copies of that
  * would be three chances to leave a row the constraint refuses at commit time, where the error
  * no longer says which writer it was.
+ *
+ * <p>Being the one place every change of an alarm passes through, it is also where the asset's
+ * condition (V58) is asked to be recomputed — before the writer's transaction commits, so a raise,
+ * an escalation, a clear and a close all move the suggestion, and nothing else has to remember to.
  */
 @Component
 @RequiredArgsConstructor
@@ -27,6 +32,7 @@ public class AlarmLifecycle {
     private static final int MAX_TEXT = 1000;
 
     private final AlarmEventRepository eventRepository;
+    private final AssetConditionService conditionService;
 
     public void record(Alarm alarm, AlarmEventType type, Long actorUserId, Long logSheetId,
                        FieldValidationSeverity severity, String value, String comment, long at) {
@@ -47,6 +53,9 @@ public class AlarmLifecycle {
         event.setComment(trim(comment));
         event.setBreachCause(ReadingBreachCause.stored(breachCause));
         eventRepository.save(event);
+        if (alarm.getAssetId() != null) {
+            conditionService.requestRefresh(java.util.List.of(alarm.getAssetId()));
+        }
     }
 
     /**

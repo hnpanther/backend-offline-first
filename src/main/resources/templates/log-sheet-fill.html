@@ -138,6 +138,7 @@
                                 <strong class="fill-entry-name" th:text="${entry.assetName}">دارایی</strong>
                             </div>
                             <div class="fill-entry-tags">
+                                <th:block th:replace="~{fragments/asset-card :: badges(${assetCards.get(entry.assetId)})}"></th:block>
                                 <span th:if="${entry.nfcTagId != null}" class="fill-entry-tag">
                                     <i class="bi bi-broadcast-pin" aria-hidden="true"></i>
                                     <span th:text="${entry.nfcTagId}"></span>

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* One badge for an asset condition (V58), shared by the dashboard, the asset page and the card. */-->
+<span th:fragment="badge(state)" th:if="${state != null}" class="badge status-badge asset-condition-badge"
+      th:attr="data-condition=${state.name()}"
+      th:classappend="${state.name() == 'CRITICAL'} ? 'text-bg-dark'
+                     : (${state.name() == 'DANGER'} ? 'bg-danger-subtle text-danger-emphasis'
+                     : (${state.name() == 'WARNING'} ? 'bg-warning-subtle text-warning-emphasis'
+                     : (${state.name() == 'MONITORING'} ? 'bg-info-subtle text-info-emphasis'
+                     : (${state.name() == 'UNKNOWN'} ? 'bg-secondary-subtle text-secondary-emphasis'
+                     : 'bg-success-subtle text-success-emphasis'))))"
+      th:text="${state.labelFa()}">نرمال</span>
+</body>
+</html>

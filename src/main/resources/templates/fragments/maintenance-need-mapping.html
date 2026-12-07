@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/*
+  Which fields of a field form raise a maintenance need (V58). Four plain selects of the form's
+  live fields, each list already narrowed to the types that role accepts, so an impossible choice
+  is not offered; the server checks again (MaintenanceNeedMapping.build).
+*/-->
+<div th:fragment="card" class="card shadow-sm border-0 mb-3" data-need-mapping>
+    <div class="card-body">
+        <h2 class="h6 mb-1"><i class="bi bi-tools me-1" aria-hidden="true"></i>تولید نیاز نگهداری</h2>
+        <p class="small text-muted mb-3">
+            با ثبت نهایی این فرم، برای تجهیز انتخاب‌شده یک «نیاز نگهداری» از هر نوع انتخاب‌شده ساخته می‌شود.
+            فیلد تجهیز و فیلد نوع نیاز هر دو لازم است؛ اگر هر دو خالی بمانند، این فرم نیازی نمی‌سازد.
+            اولویت از پاسخ «کم / متوسط / زیاد» (یا LOW / MEDIUM / HIGH) خوانده می‌شود و در غیر این صورت «متوسط» است.
+        </p>
+        <form th:action="@{/forms/{id}/maintenance-need-mapping(id=${needMappingFormId})}" method="post"
+              class="row g-2 align-items-end">
+            <div class="col-sm-6 col-lg-3">
+                <label for="needAssetField" class="form-label small fw-semibold text-muted">فیلد تجهیز</label>
+                <select id="needAssetField" name="assetField" class="form-select form-select-sm">
+                    <option value="">—</option>
+                    <option th:each="f : ${needAssetFields}" th:value="${f.key}" th:text="${f.label} + ' (' + ${f.key} + ')'"
+                            th:selected="${needMapping != null and f.key.equalsIgnoreCase(needMapping.assetField())}"></option>
+                </select>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <label for="needTypeField" class="form-label small fw-semibold text-muted">فیلد نوع نیاز</label>
+                <select id="needTypeField" name="typeField" class="form-select form-select-sm">
+                    <option value="">—</option>
+                    <option th:each="f : ${needTypeFields}" th:value="${f.key}" th:text="${f.label} + ' (' + ${f.key} + ')'"
+                            th:selected="${needMapping != null and f.key.equalsIgnoreCase(needMapping.typeField())}"></option>
+                </select>
+            </div>
+            <div class="col-sm-6 col-lg-2">
+                <label for="needPriorityField" class="form-label small fw-semibold text-muted">فیلد اولویت (اختیاری)</label>
+                <select id="needPriorityField" name="priorityField" class="form-select form-select-sm">
+                    <option value="">—</option>
+                    <option th:each="f : ${needPriorityFields}" th:value="${f.key}" th:text="${f.label} + ' (' + ${f.key} + ')'"
+                            th:selected="${needMapping != null and f.key.equalsIgnoreCase(needMapping.priorityField())}"></option>
+                </select>
+            </div>
+            <div class="col-sm-6 col-lg-2">
+                <label for="needDescriptionField" class="form-label small fw-semibold text-muted">فیلد شرح (اختیاری)</label>
+                <select id="needDescriptionField" name="descriptionField" class="form-select form-select-sm">
+                    <option value="">—</option>
+                    <option th:each="f : ${needDescriptionFields}" th:value="${f.key}" th:text="${f.label} + ' (' + ${f.key} + ')'"
+                            th:selected="${needMapping != null and f.key.equalsIgnoreCase(needMapping.descriptionField())}"></option>
+                </select>
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-sm btn-primary">ذخیره</button>
+            </div>
+            <div class="col-12 small" th:if="${needMapping != null}">
+                <span class="badge bg-success-subtle text-success-emphasis" data-need-mapping-on>فعال</span>
+                این فرم با ثبت نهایی نیاز نگهداری می‌سازد.
+            </div>
+        </form>
+    </div>
+</div>
+</body>
+</html>

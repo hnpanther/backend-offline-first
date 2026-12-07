@@ -150,6 +150,20 @@ class MasterDataUnitScopeIntegrationTest extends AbstractPostgresIntegrationTest
         mvc.perform(get("/asset-entries/{id}/parameters", mine.getId())).andExpect(status().isOk());
     }
 
+    @Test
+    @WithAppUser(authorities = {"GET:/asset-entries", "POST:/asset-entries/{id}"})
+    @DisplayName("the edit dialog loaded on its own is object-checked like ?editId=")
+    void theEditDialogFragmentIsObjectChecked() throws Exception {
+        // The dialog shows the asset's code, tag and serial: a scoped editor must not read
+        // another unit's asset by typing its id into the fragment's address.
+        mvc.perform(get("/asset-entries/{id}/edit-form", theirs.getId()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString(theirs.getAssetCode()))));
+        mvc.perform(get("/asset-entries/{id}/edit-form", mine.getId()))
+                .andExpect(status().isOk());
+    }
+
     // =======================================================================================
     // The hierarchy
     // =======================================================================================

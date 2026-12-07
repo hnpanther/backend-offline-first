@@ -580,6 +580,42 @@ nothing to scan can never be met.
 since a client that lies about scanning can equally lie about which kind. What the server does
 guarantee is the freeze, so a round already in an operator's hands cannot change its rules.
 
+### The asset card beside each asset (V57, V58)
+
+Every entry of a bundle carries an additive `assetCard`, so an operator sees what is known about the
+equipment **before** writing its next reading, offline too. The panel's fill page renders the same
+card. `AssetCardService.cardsFor` builds the cards of a whole round in a fixed number of queries
+(assets, live alarms, live needs, conditions, and one statement for the recent rounds), whatever the
+round's size.
+
+| Field | Meaning |
+|---|---|
+| `criticality` | `CRITICAL` / `IMPORTANT` / `NORMAL` (V40); absent when unclassified |
+| `operationalStatus` | the asset's current status text; absent when none was ever set |
+| `alarmLevel` | `NORMAL`, `WARNING` or `DANGER` — the worst live alarm |
+| `alarms` | live alarms, worst first: `fieldKey`, `fieldLabel`, `severity`, `restricted`, and — only for a viewer of the alarm's unit — `alarmId`, `state`, `since`, `lastValue`, `expectedAction` |
+| `condition`, `conditionReviewed` | the effective condition (V58) and whether an engineer set it; `NORMAL` when the asset has no row |
+| `needs` | live maintenance needs (V58), most urgent first: `typeLabel`, `priority`, `restricted`, and — only for a viewer of the need's unit — `needId`, `state`, `raisedAt`, `description` |
+| `recentRounds` | the asset's last accepted rounds, newest first, never the round being filled: `logSheetId`, `acceptedAt`, `maxSeverity`, `breachedFields`, and `values` — each simple answer formatted as the panel formats a previous reading (media, location, signature and line-group answers are left out) |
+| `asOf` | server time the card was read. The tablet shows it as «به‌روز تا» ("up to date as of"), because an alarm may have opened or closed since |
+
+How many rounds `recentRounds` holds is `asset_card.recent_rounds` (Settings, default 3, 0–10; 0
+keeps the card without history). It is bounded because it multiplies: every round in an inbox, times
+every asset that round names. The history is read through V47's `idx_entries_accepted_history`, one
+bounded index scan per asset.
+
+**More history, online only.** `GET /api/log-sheets/{id}/assets/{assetId}/history?beforeAt=&beforeSheetId=&limit=`
+returns `{rounds, next}`: older accepted rounds of the asset in the same shape, `limit` 1–50
+(default 20), a keyset cursor (`next` is absent on the last page), never the round itself, and
+`Cache-Control: no-store`. It reuses the bundle's authority and is refused (403) unless the round is
+visible to the caller **and names this asset**, so it cannot page through any asset's history. The
+tablet offers «سوابق بیشتر» ("more history") only when connected and only for a round the server has
+already sent; offline it says the history needs the site server.
+
+**The card is a snapshot.** It is never refreshed on the tablet until the next pull, and the tablet
+never sends it back (`assetCard` is not in the sync payload). The bundle's own answers win any merge;
+the card is taken from the server whoever wins, and dropped when the server sends none.
+
 ### How long a round stays on the tablet (V24, roadmap §41)
 
 The tablet deletes its own copy of a round once the copy is no longer needed. **How long it keeps
@@ -1755,6 +1791,7 @@ and a delivered one by the server's verdict; the two are never compared with eac
 | GET | `/api/log-sheets/inbox` | The operator's sheets: assigned + claimable pool |
 | GET | `/api/log-sheets/{id}/bundle` | Everything needed to fill the sheet offline |
 | GET | `/api/log-sheets/{id}/entries` | Entries alone |
+| GET | `/api/log-sheets/{id}/assets/{assetId}/history` | Older accepted rounds of one asset of this round, for the asset card's «سوابق بیشتر» — online only, keyset-paged, refused unless the round names the asset (§3, *The asset card beside each asset*) |
 | POST | `/api/log-sheets/{id}/claim` | Claim from the pool |
 | POST | `/api/log-sheets/{id}/release` | Return to the pool |
 | POST | `/api/log-sheets/{id}/assign` | Assign (supervisor) |
@@ -1767,7 +1804,7 @@ Supporting endpoints:
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/sync/backlog` | V25: the tablet's count of rounds whose readings the server has received in no form, and the oldest — written to the caller's own `api_sessions` row, shown on «نشست‌های اپ موبایل». `204`; `400` for a count outside 0–100000 |
-| GET | `/api/bootstrap` | Master data + settings for the device — unit context, `attachmentLimits`, `mobilePolicy`, since V24 `deviceRetention` (see *How long a round stays on the tablet*), and since V28 `offlineSession` (`{limitEnabled, limitHours}` — [security.md §8](security.md), «A session that cannot reach the server»). `serverTime` sets the tablet's clock correction |
+| GET | `/api/bootstrap` | Master data + settings for the device — unit context, `attachmentLimits`, `mobilePolicy`, since V24 `deviceRetention` (see *How long a round stays on the tablet*), and since V28 `offlineSession` (`{limitEnabled, limitHours}`, and since V55 `endAtTokenExpiry` and `tokenGraceMinutes` — [security.md §8](security.md), «A session that cannot reach the server»). `serverTime` sets the tablet's clock correction |
 | GET | `/api/asset-entries/nfc/{nfcTagId}` | Resolve a scanned tag |
 | POST | `/api/asset-entries/{id}/nfc-serial` | Record a chip's hardware serial |
 | POST | `/api/attachments` | Upload media (multipart). Requires the sheet be **writable** — the assignee, or `CAP:LOGSHEET_COMPLETE_WEB_ANY` — not merely visible |

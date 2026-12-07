@@ -473,6 +473,9 @@ public final class LineGroups {
                     text(nested.get(FieldCaptureSupport.KEY_COVERAGE)),
                     Boolean.TRUE.equals(nested.get(FieldCaptureSupport.KEY_INCLUDE_DEFINITIONS)) ? "on" : null,
                     Boolean.TRUE.equals(nested.get(FieldCaptureSupport.KEY_INCLUDE_DEFINITIONS)));
+            // A column's JSON is the whole state of its controls, so the key's presence is the marker.
+            FieldCaptureSupport.applyOnlineSearchScope(validation, dataType, "on",
+                    FieldCaptureSupport.ALL_ACTIVE.equals(text(nested.get(FieldCaptureSupport.KEY_ONLINE_SEARCH_SCOPE))));
         }
         return new Column(key, label == null ? key : label, dataType, required, follows,
                 Map.copyOf(validation), text(raw.get("helpText")));

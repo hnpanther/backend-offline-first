@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>نیازهای نگهداری</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page operations-page">
+    <link rel="stylesheet" th:href="@{/css/operations-pages.css}">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li class="active" aria-current="page">نیازهای نگهداری</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-4 page-header enterprise-page-header">
+        <h1 class="h4 page-title mb-0"><i class="bi bi-tools me-2" aria-hidden="true"></i>نیازهای نگهداری</h1>
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle">
+                <span th:text="${openCount}">0</span> باز
+            </span>
+            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                <span th:text="${inProgressCount}">0</span> در حال انجام
+            </span>
+        </div>
+    </div>
+
+    <div class="operations-note">
+        <i class="bi bi-info-circle me-1"></i>
+        هر نیاز با ثبت نهایی یک فرم میدانی ساخته می‌شود که «تولید نیاز نگهداری» برایش تنظیم شده است.
+        باطل کردن یا بازگشایی فرم فقط نیازهایی را می‌بندد که هنوز کسی کارشان را شروع نکرده است.
+    </div>
+
+    <div class="card shadow-sm border-0 mb-3 operations-filter-card">
+        <div class="card-body">
+            <div class="operations-filter-heading"><i class="bi bi-funnel" aria-hidden="true"></i>فیلتر نیازها<span>با انتخاب هر گزینه، فهرست به‌روز می‌شود.</span></div>
+            <form th:action="@{/maintenance-needs}" method="get" class="row g-3 align-items-end enterprise-filter-bar">
+                <input type="hidden" name="page" value="0">
+                <input th:if="${assetFilter != null}" type="hidden" name="assetId" th:value="${assetFilter}">
+                <div th:if="${assetFilter != null}" class="col-12">
+                    <span class="badge text-bg-light border" data-asset-filter>
+                        <i class="bi bi-gear me-1" aria-hidden="true"></i>فقط نیازهای تجهیز
+                        <strong th:text="${assetFilterName} ?: ${'#' + assetFilter}">P-101</strong>
+                    </span>
+                    <a th:href="@{/maintenance-needs(state=${stateFilter})}" class="small ms-2">همهٔ تجهیزها</a>
+                </div>
+                <div class="col-sm-6 col-lg-5">
+                    <label for="needState" class="form-label small fw-semibold text-muted">وضعیت</label>
+                    <select id="needState" name="state" class="form-select form-select-sm" data-auto-submit>
+                        <option value="LIVE" th:selected="${stateFilter == 'LIVE'}">جاری (باز و در حال انجام)</option>
+                        <option th:each="s : ${states}" th:value="${s.name()}" th:text="${s.labelFa()}"
+                                th:selected="${stateFilter == s.name()}"></option>
+                        <option value="ALL" th:selected="${stateFilter == 'ALL'}">همه</option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <label for="needPageSize" class="form-label small fw-semibold text-muted">
+                        <i class="bi bi-list-ol me-1"></i>تعداد در صفحه
+                    </label>
+                    <select id="needPageSize" name="size" class="form-select form-select-sm" data-auto-submit>
+                        <option th:each="sz : ${T(com.hnp.backendofflinefirst.ui.WebListSupport).PAGE_SIZES}"
+                                th:value="${sz}" th:text="${sz}"
+                                th:selected="${pageSize != null and pageSize == sz}"></option>
+                    </select>
+                </div>
+                <div class="col-auto ms-auto">
+                    <a th:href="@{/maintenance-needs}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>پیش‌فرض</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card enterprise-data-card">
+        <div class="card-body p-0">
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="enterprise-table-viewport">
+            <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="maintenance-needs">
+                <thead class="table-light">
+                    <tr>
+                        <th>شناسه</th>
+                        <th>اولویت</th>
+                        <th class="enterprise-primary-column">تجهیز</th>
+                        <th>نوع نیاز</th>
+                        <th>واحد عملیاتی</th>
+                        <th>ثبت</th>
+                        <th>وضعیت</th>
+                        <th class="text-center enterprise-operation-column">عملیات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="n : ${needs}" th:attr="data-need-state=${n.state.name()}">
+                        <td class="text-nowrap"><a th:href="@{/maintenance-needs/{id}(id=${n.id})}" th:text="'#' + ${n.id}"></a></td>
+                        <td>
+                            <span class="badge status-badge"
+                                  th:classappend="${n.priority.name() == 'HIGH'} ? 'bg-danger-subtle text-danger-emphasis'
+                                                  : (${n.priority.name() == 'MEDIUM'} ? 'bg-warning-subtle text-warning-emphasis'
+                                                  : 'bg-secondary-subtle text-secondary-emphasis')"
+                                  th:text="${n.priority.labelFa()}"></span>
+                        </td>
+                        <td class="enterprise-primary-cell">
+                            <code th:text="${n.assetCode}"></code>
+                            <span th:text="${n.assetName} ?: ('#' + ${n.assetId})"></span>
+                        </td>
+                        <td>
+                            <span th:text="${n.needTypeLabel}"></span>
+                            <div class="small text-muted text-break"
+                                 th:if="${n.description != null}" th:text="${n.description}"></div>
+                        </td>
+                        <!-- The id check comes first: SpEL throws on a null map index. -->
+                        <td th:text="${n.operationalUnitId != null and unitById.get(n.operationalUnitId) != null}
+                                     ? (${unitById.get(n.operationalUnitId).name} ?: ${unitById.get(n.operationalUnitId).code})
+                                     : '—'"></td>
+                        <td class="text-nowrap" th:text="${@dateUtils.format(n.raisedAt)}"></td>
+                        <td>
+                            <span class="badge status-badge"
+                                  th:classappend="${n.state.name() == 'OPEN'} ? 'bg-danger-subtle text-danger-emphasis'
+                                                  : (${n.state.name() == 'IN_PROGRESS'} ? 'bg-warning-subtle text-warning-emphasis'
+                                                  : (${n.state.name() == 'DONE'} ? 'bg-success-subtle text-success-emphasis'
+                                                  : 'bg-secondary-subtle text-secondary-emphasis'))"
+                                  th:text="${n.state.labelFa()}"></span>
+                        </td>
+                        <td class="text-center enterprise-operation-column">
+                            <a class="btn btn-sm btn-outline-primary" th:href="@{/maintenance-needs/{id}(id=${n.id})}" title="جزئیات و اقدام">
+                                <i class="bi bi-eye"></i>
+                            </a>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(needs)}" class="enterprise-empty-row">
+                        <td colspan="8" class="text-center text-muted py-4 enterprise-empty-cell"
+                            th:text="${stateFilter == 'LIVE'} ? 'نیاز نگهداری جاری در محدوده شما نیست' : 'نیازی با این فیلترها یافت نشد'"></td>
+                    </tr>
+                </tbody>
+            </table>
+            </div>
+        </div>
+        <div th:replace="~{fragments/list-toolbar :: pagination(basePath='/maintenance-needs')}"></div>
+    </div>
+</div>
+</body>
+</html>

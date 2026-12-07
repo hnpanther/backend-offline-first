@@ -67,7 +67,8 @@ public class BootstrapService {
                         .nfcManualEntryEnabled(appSettingsService.isNfcManualEntryEnabled())
                         .build())
                 .deviceRetention(toDto(appSettingsService.getDeviceRetention()))
-                .offlineSession(toDto(appSettingsService.getOfflineSessionLimit()))
+                .offlineSession(toDto(appSettingsService.getOfflineSessionLimit(),
+                        appSettingsService.getTokenExpiryLock()))
                 .requiredFormLookups(formLookups)
                 .build();
     }
@@ -76,10 +77,13 @@ public class BootstrapService {
         return new LogSheetContextDto.RequiredLookup(list.getCode(), list.getName(), list.getRevision());
     }
 
-    private static BootstrapResponse.OfflineSessionDto toDto(AppSettingsService.OfflineSessionLimit limit) {
+    private static BootstrapResponse.OfflineSessionDto toDto(AppSettingsService.OfflineSessionLimit limit,
+                                                             AppSettingsService.TokenExpiryLock tokenLock) {
         return BootstrapResponse.OfflineSessionDto.builder()
                 .limitEnabled(limit.enabled())
                 .limitHours(limit.hours())
+                .endAtTokenExpiry(tokenLock.enabled())
+                .tokenGraceMinutes(tokenLock.graceMinutes())
                 .build();
     }
 

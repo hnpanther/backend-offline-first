@@ -371,6 +371,12 @@ public class FieldValidationViewHelper {
         return value == null ? "HIERARCHY" : String.valueOf(value);
     }
 
+    /** The editor's «search every asset while online» checkbox; asset fields only. */
+    public boolean assetSearchesAllActiveOnline(Map<String, Object> validation) {
+        return com.hnp.backendofflinefirst.domain.FieldCaptureSupport
+                .searchesAllActiveOnline(com.hnp.backendofflinefirst.domain.AssetValues.TYPE, validation);
+    }
+
     public boolean assetIncludeDefinitions(Map<String, Object> validation) {
         return validation != null && Boolean.TRUE.equals(validation.get("assetIncludeDefinitions"));
     }

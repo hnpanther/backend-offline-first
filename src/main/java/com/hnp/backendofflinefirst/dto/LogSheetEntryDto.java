@@ -64,4 +64,12 @@ public class LogSheetEntryDto {
      * after the bundle was downloaded stays as it was until the next sync.
      */
     private Map<String, String> previousReadings;
+
+    /**
+     * V57: criticality, status, live alarms and the last accepted rounds of this asset, as they
+     * were when the bundle was built. Server-authoritative and ignored on submit, like
+     * {@code previousReadings}. Additive: an older tablet ignores it. Absent for an entry that
+     * names no asset.
+     */
+    private AssetCardDto assetCard;
 }

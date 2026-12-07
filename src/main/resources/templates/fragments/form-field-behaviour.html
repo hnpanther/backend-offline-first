@@ -69,6 +69,16 @@
                th:text="${mode == 'HIERARCHY' ? 'سلسله‌مراتب مکان‌های واحد کاربر' : (mode == 'TEMPLATES' ? 'دارایی قالب‌هایی که کاربر به آن‌ها دسترسی دارد' : 'هر دو')}"></label>
       </div>
     </div>
+    <div class="mt-3">
+      <input type="hidden" name="_onlineAssetSearchAll" value="on">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="onlineAssetSearchAll" value="true"
+               th:id="${'onlineAssetSearchAll-' + #ids.seq('aall')}"
+               th:checked="${@fieldValidation.assetSearchesAllActiveOnline(validation)}">
+        <label class="form-check-label small fw-semibold" th:for="${'onlineAssetSearchAll-' + #ids.prev('aall')}">جستجوی آنلاین در همهٔ تجهیزات فعال کارخانه</label>
+      </div>
+      <div class="form-text">وقتی سرور سایت در دسترس است، تکمیل‌کننده می‌تواند تجهیز هر واحدی را جستجو، اسکن یا ثبت کند. فهرست آفلاین تبلت همان پوشش بالا را دارد و کل کارخانه دانلود نمی‌شود. اگر فیلد آفلاین هم باشد، کدی که بدون اتصال تایپ یا اسکن شود هنگام همگام‌سازی در کل کارخانه شناسایی می‌شود.</div>
+    </div>
     <div class="asset-offline-options mt-3"
          th:classappend="${validation == null or !@fieldValidation.assetOffline(validation)} ? ' d-none' : ''">
       <input type="hidden" name="_assetIncludeDefinitions" value="on">

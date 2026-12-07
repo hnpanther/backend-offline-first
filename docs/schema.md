@@ -79,6 +79,11 @@ each index exists.
 | V52 | `V52__api_session_app_version.sql` | `api_sessions.app_version varchar(64)`, the app build the tablet reported with its last backlog; null from an older build. |
 | V53 | `V53__mobile_inventory.sql` | Physical tablet register ([roadmap §59](roadmap.md#mobile-fleet-register), increment 1 and the manual link). `mobile_inventory_items`, `mobile_inventory_enrolments`, `mobile_inventory_events`, and four `/tablets` permissions granted *derived from* `GET:/devices`. Does not report an app version and does not import old enrolment history. |
 | V54 | `V54__field_help_text.sql` | Optional plain-text hint on a field ([roadmap §58 B](roadmap.md#field-hints)). Nullable `help_text VARCHAR(500)` on `field_definitions`, `log_sheet_fields` and `form_fields`. A line-group column stores the same text as `validation.columns[].helpText` and omits the key when there is none. A blank hint is SQL NULL. It is not an answer and it is not a validation rule. |
+| V55 | `V55__offline_session_token_expiry_lock.sql` | Two `app_settings` rows (issue R-13): `device.offline_session_end_at_token_expiry` (`false`) and `device.offline_session_token_grace_minutes` (`60`). Read by the tablet only; the server never acts on them. |
+| V56 | `V56__plant_wide_asset_search.sql` | Plant-wide asset search for a connected filer ([roadmap §58 A](roadmap.md#plant-wide-asset-search)). The SQL function `asset_search_norm(text)` (`PersianSearchNormalizer` in SQL), two partial `"C"`-collation prefix indexes on the lower-cased code and tag of active assets, and — when `pg_trgm` can be created — a partial GIN trigram index over the normalised code, names and tag. Without `pg_trgm` the migration still succeeds and a contains search reads the table. |
+| V57 | `V57__asset_card_recent_rounds.sql` | One `app_settings` row, `asset_card.recent_rounds` (`3`, bounds 0–10): how many accepted rounds the asset card carries per asset in a round's bundle. No new storage: the history is read through V47's `idx_entries_accepted_history`. |
+| V58 | `V58__maintenance_needs_and_asset_condition.sql` | Maintenance needs raised from form filings, and one condition per asset ([roadmap §57](roadmap.md)). `form_definitions.maintenance_need_mapping` (jsonb object or null), `asset_maintenance_needs`, `asset_maintenance_need_events`, `asset_conditions`, `asset_condition_events`, and four permissions granted *derived from* `GET:/alarms` and `POST:/alarms/{id}/close`. See [Maintenance needs and asset condition (V58)](#maintenance-needs-and-asset-condition-v58). |
+| V59 | `V59__asset_condition_backfill.sql` | Writes `asset_conditions` (and one `SUGGESTED` event) for every asset that has a live alarm and no row. V58 started the table empty, so an alarm already live at the upgrade left its asset reading NORMAL until that alarm next changed. It is `AssetConditionService.suggest` in SQL and never touches an existing row; `AssetConditionBackfillIntegrationTest` runs it and then the Java refresh, and fails if the refresh would change anything. |
 
 **The next new change is `V55__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
@@ -2735,6 +2740,9 @@ lives here; anything the *operator of the server* sets lives in `application.pro
 | `device.unsynced_retention_hours` | `168` | **V24** — used only when the switch above is on. Bounds 72–8760, read like `device.synced_retention_hours`. |
 | `device.offline_session_limit_enabled` | `false` | **V28** — whether a signed-in tablet that has had **no answer from the server** for the hours below locks and asks for the password again. Seeded **off**, and off is the fallback for a missing or unreadable row: a lock deletes nothing, but it stops an operator in a dead zone working, and how long that may go on is the plant's decision. |
 | `device.offline_session_limit_hours` | `72` | **V28** — counted from the last authenticated answer, on the server's clock as the tablet measured it. Bounds 8–720 (a shift at least), refused outside them by the Settings page; read clamped like the V24 rows. |
+| `device.offline_session_end_at_token_expiry` | `false` | **V55** (issue R-13) — whether the tablet also ends a session, **offline too**, once its sign-in token has expired plus the grace below. Seeded **off**, and off is the fallback for a missing or unreadable row, for the same reason as the V28 switch. The lock signs out and deletes nothing; the token's own life is `auth.jwt.expiry_minutes`. |
+| `device.offline_session_token_grace_minutes` | `60` | **V55** — minutes past the token's expiry before that lock, so an operator finishing a round at the end of a shift is not stopped mid-entry. Bounds 0–720, refused outside them by the Settings page; read clamped. Measured on the server's clock as the tablet measured it, like the V28 hours. |
+| `asset_card.recent_rounds` | `3` | **V57** — how many accepted rounds the asset card carries per asset in a round's bundle (items 3 and 5 of the 2026-12-07 request). Bounds 0–10; 0 keeps the card without history. It is bounded because it multiplies: every round in an inbox, times every asset it names. |
 
 **A missing row is not an error.** `AppSettingsService` falls back to the same default the seed
 carries, so a database restored from an older dump keeps working. The seed exists so the plant's
@@ -2750,8 +2758,8 @@ The PWA receives the attachment limits **and both policies** through `/api/boots
 device enforces the same ceiling the server does — an operator learns a file is too big before
 recording it, not after — and no tablet decides its own scan rule.
 
-The two `device.offline_session_*` rows (V28) travel the same way, as `offlineSession`
-(`limitEnabled`, `limitHours`), and the server never acts on them either: a token's own expiry is the
+The `device.offline_session_*` rows (V28, V55) travel the same way, as `offlineSession`
+(`limitEnabled`, `limitHours`, `endAtTokenExpiry`, `tokenGraceMinutes`), and the server never acts on them either: a token's own expiry is the
 server's rule; this is the tablet's rule for the hours in which it cannot ask.
 
 The three `device.*` rows (V24, roadmap §41) travel the same way, as `deviceRetention`, and are
@@ -3139,3 +3147,83 @@ without one (`COALESCE`). Shown on «نشست‌های اپ موبایل» ("mob
 The nullable bigint `log_sheet_entries.accepted_at` mirrors the parent completion time for SUBMITTED and APPROVED sheets. V47 backfills existing entries. PostgreSQL triggers synchronize new entries, moves and changes in the parent's effective acceptance time in the same transaction. The partial index `idx_entries_accepted_history` orders nonempty object answers by asset, descending acceptance time and descending sheet ID. V48 collects expression statistics on the JSON type to give the planner a measured selectivity for that predicate.
 
 The nullable bigint `attachments.reclaimed_at` records the time of displacement in epoch milliseconds. Existing attachments start with NULL. The partial index `idx_attachments_reclaimed` orders marked rows by time and ID for bounded sweep selection. The original storage key stays valid throughout quarantine.
+
+### Plant-wide asset search (V56)
+
+An asset field (or an asset-valued line column) whose `validation.onlineAssetSearchScope` is
+`ALL_ACTIVE` lets a **connected** filer search every active asset in the plant
+(`PlantWideAssetSearchQuery`). The setting is a key in the field's `validation` jsonb and needs no
+column; the panel checkbox «جستجوی آنلاین در همهٔ تجهیزات فعال کارخانه» ("search every active asset in the plant online") writes it through
+`FieldCaptureSupport`, and any other field type refuses it. The offline directory and an
+empty-term listing keep `assetCoverage`: the plant is never paged to a tablet. A term needs two
+characters. Every search runs these bounded branches, each capped at one page plus a lookahead, and
+merges them by asset id keeping the best rank:
+
+| Rank | Branch | Index |
+|---|---|---|
+| 0 | the exact code, then the exact tag | the existing unique `lower(asset_code)` / `lower(nfc_tag_id)` indexes |
+| 1, 2 | a code prefix, then a tag prefix: `LIKE 'term%'` ordered by the same expression | `idx_asset_entries_active_code_prefix`, `idx_asset_entries_active_tag_prefix` (`COLLATE "C"`, partial on `active`) |
+| 3 | from three characters: `asset_search_norm(…) LIKE '%term%'`, unordered, ordered for display after the cut | `idx_asset_entries_active_search_trgm` (GIN, `gin_trgm_ops`, partial on `active`) |
+
+There is no count query and no offset. A `"C"` collation is what lets one btree serve both the `LIKE` prefix and the order, so a prefix
+that matches the whole plant still stops after one page. `asset_search_norm` must stay equal to
+`PersianSearchNormalizer`: `AssetSearchNormalisationIntegrationTest` runs both over
+`src/test/js/persian-search-cases.json`. Changing one without the other makes a typed term and the
+indexed text disagree, and a search then finds nothing without any error.
+
+### Maintenance needs and asset condition (V58)
+
+Two concepts, kept in separate tables on purpose. A **need** is a piece of work («روانکاری»,
+"lubrication"; «تعویض بیرینگ», "bearing replacement"), and an asset may have several open at once.
+A **condition** is one value per asset at any moment. Folding them into one column would let
+closing a work order declare a pump healthy.
+
+**`form_definitions.maintenance_need_mapping`** — `{"assetField", "typeField", "priorityField"?,
+"descriptionField"?}`, field keys of the form, or null when the form raises nothing.
+`MaintenanceNeedMapping.build` checks it against the form's live fields when it is saved; at
+acceptance it is read against the **filing's own frozen fields**, so a field renamed later does not
+change what an old filing raised. The type field may be a `select`, `multiselect`, `lookup`, `lookupmulti` or `text` —
+one need per chosen value.
+
+**`asset_maintenance_needs`**
+
+| Column | Meaning |
+|---|---|
+| `asset_id`, `asset_code`, `asset_name` | The asset, and its code and name **at raising**, so a rename does not change what a closed need says. |
+| `need_type_code`, `need_type_label` | The chosen option (a lookup's code and label, or a select option as both). |
+| `priority` | `LOW` / `MEDIUM` / `HIGH`, from the priority answer (English or Persian words, `MaintenanceNeedPriority.fromAnswer`); `MEDIUM` when there is none. |
+| `state` | `OPEN` → `IN_PROGRESS` → `DONE`, or `CANCELLED` from either live state. |
+| `operational_unit_id` | The filing's unit. Access follows it. |
+| `form_submission_id`, `form_definition_id` | The filing that raised it. |
+| `close_reason` | `DONE`, `CANCELLED`, or `SOURCE_WITHDRAWN` — the filing was voided or reopened without this type **before anyone started the work**. That is the only closure the system makes, and the only kind a restored filing re-opens. |
+| `close_note` | Required for a person's closure (CHECK), absent for `SOURCE_WITHDRAWN`. |
+
+The CHECKs keep a closed row complete (`closed_at` ⇔ closed state ⇔ `close_reason`) and an
+`IN_PROGRESS` row with its `started_at`. `ux_maintenance_needs_submission_type` makes a
+resubmission or a re-sync idempotent: one need per (filing, type). `idx_maintenance_needs_live_asset`
+(partial on the two live states) serves the asset card and the condition;
+`idx_maintenance_needs_unit_state` and `idx_maintenance_needs_state_raised` serve the list page
+scoped and plant-wide. `asset_maintenance_need_events` is the append-only timeline
+(`RAISED`, `STARTED`, `DONE`, `CANCELLED`, `SOURCE_WITHDRAWN`, `SOURCE_RESTORED`).
+
+**`asset_conditions`** — one row per asset that ever had a live alarm, a live HIGH need or a
+review. **No row means `NORMAL`**, so a plant of 235,000 assets holds rows only for the few that are
+not. `suggested_state` is computed by `AssetConditionService.suggest` from the asset's live alarms
+and live needs (`DANGER` alarm → `DANGER`; `WARNING` alarm → `WARNING`; a live `HIGH` need →
+`MONITORING`; otherwise `NORMAL`). `reviewed_state` is an engineer's decision and may also be
+`CRITICAL` or `UNKNOWN`, which the system never suggests. `review_basis` is the suggestion the
+review was made against; when `suggested_state` later differs, the review is shown as stale and
+**still stands**. `effective_state = COALESCE(reviewed_state, suggested_state)` is enforced by a
+CHECK, so a reader never recomputes it. `idx_asset_conditions_effective` serves the dashboard's
+counts and pages. `asset_condition_events` records `SUGGESTED`, `REVIEWED` and `REVIEW_CLEARED`.
+
+**V59 backfills** the rows V58 could not know about: an asset whose alarm was already live at the
+upgrade. It must stay equal to `suggest` (labels in the order of their first alarm id, each once,
+joined with «، », cut to 500 characters); `AlarmRepository.findLiveForAssets` orders by id for the
+same reason, so the same alarms always give the same reason and a refresh never rewrites a row for
+nothing.
+
+The suggestion is recomputed **when an alarm or a need of the asset changes**, never when a page
+opens: `AlarmLifecycle.record` and `MaintenanceNeedService` call
+`AssetConditionService.requestRefresh`, which gathers the asset ids for the transaction and
+recomputes them once, just before commit. A refresh that changes nothing writes nothing.

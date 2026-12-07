@@ -142,12 +142,22 @@
         </a>
     </li>
 
-    <li sec:authorize="hasAnyAuthority('GET:/log-sheets','GET:/my-inbox','GET:/nfc-fault-reports','GET:/asset-status-requests','GET:/alarms')">
+    <li sec:authorize="hasAnyAuthority('GET:/log-sheets','GET:/my-inbox','GET:/nfc-fault-reports','GET:/asset-status-requests','GET:/alarms','GET:/maintenance-needs','GET:/asset-conditions')">
         <div class="section-label">داده‌های عملیاتی</div>
     </li>
     <li sec:authorize="hasAuthority('GET:/alarms')">
         <a th:classappend="${activePage == 'alarms'} ? ' active'" class="nav-link d-flex align-items-center gap-2" href="/alarms">
             <i class="bi bi-bell"></i> آلارم‌ها
+        </a>
+    </li>
+    <li sec:authorize="hasAuthority('GET:/maintenance-needs')">
+        <a th:classappend="${activePage == 'maintenance-needs'} ? ' active'" class="nav-link d-flex align-items-center gap-2" href="/maintenance-needs">
+            <i class="bi bi-tools"></i> نیازهای نگهداری
+        </a>
+    </li>
+    <li sec:authorize="hasAuthority('GET:/asset-conditions')">
+        <a th:classappend="${activePage == 'asset-conditions'} ? ' active'" class="nav-link d-flex align-items-center gap-2" href="/asset-conditions">
+            <i class="bi bi-heart-pulse"></i> وضعیت سلامت تجهیزات
         </a>
     </li>
     <li sec:authorize="hasAuthority('GET:/my-inbox')">

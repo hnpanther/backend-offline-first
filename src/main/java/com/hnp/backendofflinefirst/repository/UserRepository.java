@@ -156,6 +156,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
                 OR EXISTS (SELECT 1 FROM form_submission_action_log WHERE actor_user_id          = :userId)
                 OR EXISTS (SELECT 1 FROM form_submission_revisions WHERE recorded_by_user_id     = :userId)
                 OR EXISTS (SELECT 1 FROM form_submission_revisions WHERE superseded_by_user_id   = :userId)
+                OR EXISTS (SELECT 1 FROM asset_maintenance_needs WHERE raised_by_user_id         = :userId)
+                OR EXISTS (SELECT 1 FROM asset_maintenance_needs WHERE started_by_user_id        = :userId)
+                OR EXISTS (SELECT 1 FROM asset_maintenance_needs WHERE closed_by_user_id         = :userId)
+                OR EXISTS (SELECT 1 FROM asset_maintenance_need_events WHERE actor_user_id       = :userId)
+                OR EXISTS (SELECT 1 FROM asset_conditions      WHERE reviewed_by_user_id         = :userId)
+                OR EXISTS (SELECT 1 FROM asset_condition_events WHERE actor_user_id              = :userId)
             """, nativeQuery = true)
     boolean isReferencedAnywhere(@Param("userId") Long userId);
 }

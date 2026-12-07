@@ -95,7 +95,7 @@
                         <td th:text="${@dateUtils.format(user.createdAt)}"></td>
                         <td th:text="${@dateUtils.format(user.updatedAt)}"></td>
                         <td class="text-center text-nowrap enterprise-operation-column">
-                            <a sec:authorize="hasAuthority('POST:/users/{id}')" th:href="@{/users(editId=${user.id}, q=${q}, page=${pageNumber})}" class="btn btn-sm btn-outline-secondary me-1" title="ویرایش">
+                            <a sec:authorize="hasAuthority('POST:/users/{id}')" th:href="@{/users(editId=${user.id})} + (${listStateQuery} ?: '')" class="btn btn-sm btn-outline-secondary me-1" title="ویرایش">
                                 <i class="bi bi-pencil"></i>
                             </a>
                             <a sec:authorize="hasAuthority('POST:/users/{id}/change-password')"
