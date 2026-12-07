@@ -155,7 +155,7 @@
                         </thead>
                         <tbody id="rowsBody">
                         <tr th:each="row, it : ${rows}" class="parameter-row"
-                            th:attr="data-search=${row.label + ' ' + row.fieldKey + ' ' + (row.unit ?: '')}">
+                            th:attr="data-search=${row.label + ' ' + row.fieldKey + ' ' + (row.unit ?: '') + ' ' + (row.helpText ?: '')}">
                             <td class="enterprise-primary-cell">
                                 <!--/*
                                   A field the ASSET added exists nowhere but here, so its label,
@@ -173,6 +173,12 @@
                                 <span th:if="${row.custom}" class="badge bg-primary-subtle text-primary-emphasis status-badge ms-1">افزوده</span>
                                 <span th:if="${row.differsFromClass and !row.custom}" class="badge bg-info-subtle text-info-emphasis status-badge ms-1">اختصاصی</span>
                                 <code class="d-block text-muted small" dir="ltr" th:text="${row.fieldKey}">key</code>
+                                <label class="form-label small text-muted mb-1 mt-1" th:for="${'assetHelp-' + it.index}">راهنما برای اپراتور</label>
+                                <textarea class="form-control form-control-sm" rows="2"
+                                          th:id="${'assetHelp-' + it.index}"
+                                          th:name="'rows[' + ${it.index} + '].helpText'"
+                                          placeholder="کنار فیلد نشان داده می‌شود. خالی یعنی این دارایی راهنما ندارد."
+                                          th:text="${row.helpText}"></textarea>
                                 <input type="hidden" th:name="'rows[' + ${it.index} + '].fieldKey'" th:value="${row.fieldKey}">
                                 <input type="hidden" th:name="'rows[' + ${it.index} + '].custom'" th:value="${row.custom}">
                                 <input th:if="${row.custom}" type="hidden"
@@ -505,6 +511,9 @@
                     <select class="form-select form-select-sm row-data-type" data-field="dataType">
                         <option th:each="dt : ${dataTypeLabels}" th:value="${dt.key}" th:text="${dt.value}"></option>
                     </select>
+                    <label class="form-label small text-muted mb-1 mt-1">راهنما برای اپراتور</label>
+                    <textarea class="form-control form-control-sm" rows="2" data-field="helpText"
+                              placeholder="کنار فیلد نشان داده می‌شود. خالی یعنی این دارایی راهنما ندارد."></textarea>
                     <!--/* Only a select/multiselect has a vocabulary; the script shows it then. */-->
                     <div class="row-options-block mt-1 d-none">
                         <textarea class="form-control form-control-sm" rows="3" data-field="selectOptions"

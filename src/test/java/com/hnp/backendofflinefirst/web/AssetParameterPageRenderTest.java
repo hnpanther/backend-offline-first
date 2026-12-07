@@ -107,12 +107,30 @@ class AssetParameterPageRenderTest {
                 // until the script clones one — nothing half-built is ever submitted.
                 .contains("id=\"newRowTemplate\"")
                 .contains("data-field=\"fieldKey\"")
+                .contains("data-field=\"helpText\"")
+                .contains("راهنما برای اپراتور")
                 // The hyphen is escaped: an unescaped trailing `-` in a character class is a
                 // syntax error under the regex `v` flag, and a pattern that does not compile is
                 // IGNORED — the input would validate nothing while looking correct.
                 // FormPatternAttributeTest guards this repository-wide.
                 .contains("pattern=\"[A-Za-z0-9_\\-]+\"")
                 .doesNotContain("name=\"rows[].fieldKey\"");
+    }
+
+    @Test
+    @DisplayName("every parameter row posts a hint, and the text is escaped")
+    void everyRowPostsAHint() {
+        String html = render(List.of(new AssetParameterRow(
+                "pressure", "فشار", "bar", "number",
+                "", "", "", "", "", "", false, true, false, false, false, false,
+                java.util.List.of(), java.util.Map.of(), null, null, "", false, null, false, "",
+                "روی گیج\n<b>نخوانید</b>")), "FULL");
+
+        assertThat(html)
+                .contains("rows[0].helpText")
+                .contains("روی گیج")
+                .contains("&lt;b&gt;نخوانید&lt;/b&gt;")
+                .doesNotContain("<b>نخوانید</b>");
     }
 
     @Test

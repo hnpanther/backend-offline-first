@@ -752,8 +752,12 @@ CREATE INDEX idx_field_definitions_updated_at ON field_definitions (updated_at);
 500 Unicode code points, and NULL when the editor leaves it blank. A published snapshot omits
 the property when it is null, so a definition that never had a hint keeps the fingerprint it had
 before V54. Line-group columns keep the same text inside `validation.columns[].helpText` and
-omit that key when it is blank. The hint is not stored in `form_data`, not counted for
-completeness, and not part of an answer export. `form_fields` has the same column.
+omit that key when it is blank. An asset may replace or clear that sentence in
+`field_overrides.helpText` without leaving `RANGES_ONLY`. A posted sentence that still equals the
+class is not stored. The frozen `field_overrides_snapshot` carries `helpText` only when this
+asset's sentence differs, including an explicit null when the class has one and the asset cleared
+it. The hint is not stored in `form_data`, not counted for completeness, and not part of an
+answer export. `form_fields` has the same column.
 
 A **class** is a kind of equipment ("centrifugal pump"); its **field definitions** are the
 readings that kind of equipment produces. This is the form schema, and it is data, not code —
@@ -1097,7 +1101,9 @@ resolution chain **class → sub-class → asset**.
 | `RANGES_ONLY` | class / sub-class | `field_overrides` | **reaches this asset** |
 | `FULL` | `field_overrides` | `field_overrides` | does **not** reach it |
 
-`field_overrides` is keyed by `field_key`. For `RANGES_ONLY` each value carries only the bands:
+`field_overrides` is keyed by `field_key`. For `RANGES_ONLY` each value carries the bands, and
+may also carry `helpText` when this asset's hint differs from the class (an explicit null clears
+the class sentence; a sentence equal to the class is not stored):
 
 ```json
 {"Ampere": {"warning": {"min": 18, "max": 42}, "danger": {"min": 12, "max": 55}}}

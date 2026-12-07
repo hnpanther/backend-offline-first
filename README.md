@@ -432,8 +432,9 @@ SQL is heavily commented in English (tables, FKs, indexes). See [Flyway notes](#
 >
 > `field_source` says how far the asset's own layer reaches. **`RANGES_ONLY`** changes only the
 > thresholds — the numeric bands *and* which options alert, because both are thresholds rather
-> than structure — and keeps following the class's parameter list, so a field added to the class
-> still arrives and every vocabulary stays the class's. **`FULL`** gives the asset its own list — it may add a parameter,
+> than structure — and the optional hint beside a parameter, and keeps following the class's
+> parameter list, so a field added to the class still arrives and every vocabulary stays the
+> class's. A hint that still equals the class is not stored on the asset. **`FULL`** gives the asset its own list — it may add a parameter,
 > drop one, relabel one — and deliberately detaches it: a field added to the class after that
 > does **not** reach it. That detachment is the useful part and also the hazard, so the asset
 > page marks such assets; an engineer who adds a parameter to a class will otherwise see forty
@@ -446,7 +447,7 @@ SQL is heavily commented in English (tables, FKs, indexes). See [Flyway notes](#
 >
 > The parameter editor presents the three sources as selectable cards, separates warning,
 > danger and entry limits visually, and keeps the save action within reach while scrolling.
-> Its local search matches label, key and unit (including Persian/Arabic ی and ک variants).
+> Its local search matches label, key, unit and the hint (including Persian/Arabic ی and ک variants).
 > Search only hides rows: every existing input remains in the same indexed form submission;
 > new unsaved rows stay visible. The editor deliberately does not use the generic list column
 > picker, whose cell indexes do not match this table's grouped headers and choice-row colspans.

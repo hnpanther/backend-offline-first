@@ -113,7 +113,9 @@ This is the design decision that makes historical data trustworthy.
 
 3. **The per-asset bands.** `log_sheets.field_overrides_snapshot` (JSONB, V5) holds whatever an
    individual asset overrode, keyed by asset id. Re-tuning one pump's danger range next month
-   does not re-judge the readings taken from it today, for the same reason as above.
+   does not re-judge the readings taken from it today, for the same reason as above. A hint that
+   differs from the class rides in that same entry as `helpText`, including an explicit null
+   when the asset cleared a class sentence; a hint that still equals the class is not stored.
 
    The snapshot captures **the classes of the assets actually resolved**, never the template's
    own class. Since sub-classes exist those differ, and an entry whose class is missing from the

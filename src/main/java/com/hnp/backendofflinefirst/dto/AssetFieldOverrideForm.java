@@ -124,6 +124,12 @@ public class AssetFieldOverrideForm {
         /** True for a row the admin added that the class does not have. */
         private boolean custom;
         /**
+         * The hint shown beside this parameter. Null means the control was not on the page,
+         * so the asset keeps whatever it already resolves to. Blank on a class parameter is
+         * an explicit clear. A parameter this asset added simply has no hint when blank.
+         */
+        private String helpText;
+        /**
          * True when the screen rendered an option-severity control for this row.
          *
          * <p>Posted as a hidden flag rather than inferred from the type, because the type of a
@@ -141,10 +147,11 @@ public class AssetFieldOverrideForm {
     /**
      * The override map, with rows that say nothing left out.
      *
-     * <p>"Says nothing" means every band blank and nothing structural — which is what a field
-     * the admin simply did not touch looks like. Including those would store the class's own
-     * values as the asset's, and the asset would stop following the class the next time
-     * somebody re-tuned it, silently.
+     * <p>"Says nothing" means every band blank, no hint posted, and nothing structural — which is
+     * what a field the admin simply did not touch looks like. Including those would store the
+     * class's own values as the asset's, and the asset would stop following the class the next
+     * time somebody re-tuned it, silently. A hint box that was not on the page is null and is
+     * skipped; a blank box on a class parameter is an explicit clear and is kept.
      */
     public Map<String, Object> toOverrides() {
         FieldSource source = source();
@@ -202,6 +209,7 @@ public class AssetFieldOverrideForm {
             // is the complete statement of this asset's layer, so a rendered-but-empty gate is a
             // cleared gate and must be written as an explicit null.
             putGate(value, row);
+            putHelp(value, row);
 
             if (source.ownsFieldList() && row.isCustom()) {
                 // Only a row the admin added carries its own definition; an inherited row that
@@ -326,6 +334,29 @@ public class AssetFieldOverrideForm {
      * as an explicit null so this asset stops following the class's limit. A number is stored as
      * {@code {maxDelta}} and checked by {@code AssetFieldOverrideService}.
      */
+    /**
+     * This row's hint, or an explicit «no hint», or nothing at all.
+     *
+     * <p>Null means the control was not posted, which is what every save from before the box
+     * existed looks like: say nothing, or those saves would clear the class sentence. Blank on
+     * a class parameter is a clear and is stored as null. Blank on a parameter this asset added
+     * is omitted, because that parameter has no class sentence to fall back to. The service
+     * drops a posted sentence that is exactly the class's, so opening the page and saving it
+     * does not freeze the hint.
+     */
+    private static void putHelp(Map<String, Object> target, Row row) {
+        if (row.getHelpText() == null) {
+            return;
+        }
+        if (row.getHelpText().isBlank()) {
+            if (!row.isCustom()) {
+                target.put("helpText", null);
+            }
+            return;
+        }
+        target.put("helpText", row.getHelpText());
+    }
+
     private static void putRate(Map<String, Object> target, String raw) {
         if (raw == null) {
             return;

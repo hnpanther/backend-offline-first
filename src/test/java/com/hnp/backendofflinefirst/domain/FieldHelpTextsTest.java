@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import org.junit.jupiter.api.Test;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -82,6 +83,42 @@ class FieldHelpTextsTest {
                 List.of(pressure), FieldSource.FULL,
                 Map.of("pressure", Map.of("helpText", "  کنار کوپلینگ  ")), 1L);
         assertThat(replaced.get(0).getHelpText()).isEqualTo("کنار کوپلینگ");
+
+        List<FieldDefinition> rebandedHint = AssetFieldResolver.applyAssetOverrides(
+                List.of(pressure), FieldSource.RANGES_ONLY,
+                Map.of("pressure", Map.of("helpText", "کنار کوپلینگ")), 1L);
+        assertThat(rebandedHint.get(0).getHelpText()).isEqualTo("کنار کوپلینگ");
+
+        Map<String, Object> hintOnly = AssetFieldResolver.snapshotEntry(
+                List.of(pressure), FieldSource.RANGES_ONLY,
+                Map.of("pressure", Map.of("helpText", "کنار کوپلینگ")), 1L);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> hintFields =
+                (Map<String, Object>) hintOnly.get(AssetFieldResolver.SNAPSHOT_FIELDS);
+        assertThat((Map<String, Object>) hintFields.get("pressure"))
+                .containsOnlyKeys("helpText")
+                .containsEntry("helpText", "کنار کوپلینگ");
+
+        Map<String, Object> bandOnly = AssetFieldResolver.snapshotEntry(
+                List.of(pressure), FieldSource.RANGES_ONLY,
+                Map.of("pressure", Map.of("warning", Map.of("min", 1, "max", 9))), 1L);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> bandFields =
+                (Map<String, Object>) bandOnly.get(AssetFieldResolver.SNAPSHOT_FIELDS);
+        assertThat((Map<String, Object>) bandFields.get("pressure")).doesNotContainKey("helpText");
+
+        Map<String, Object> clearedValue = new LinkedHashMap<>();
+        clearedValue.put("helpText", null);
+        Map<String, Object> clearedOverrides = new LinkedHashMap<>();
+        clearedOverrides.put("pressure", clearedValue);
+        Map<String, Object> cleared = AssetFieldResolver.snapshotEntry(
+                List.of(pressure), FieldSource.RANGES_ONLY, clearedOverrides, 1L);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> clearedFields =
+                (Map<String, Object>) cleared.get(AssetFieldResolver.SNAPSHOT_FIELDS);
+        assertThat((Map<String, Object>) clearedFields.get("pressure")).containsEntry("helpText", null);
+        assertThat(AssetFieldResolver.applyFrozenDelta(List.of(pressure), cleared).get(0).getHelpText())
+                .isNull();
 
         List<FieldDefinition> added = AssetFieldResolver.applyAssetOverrides(
                 List.of(), FieldSource.FULL,

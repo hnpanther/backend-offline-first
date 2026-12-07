@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.service;
 import com.hnp.backendofflinefirst.domain.AssetFieldResolver;
 import com.hnp.backendofflinefirst.domain.FieldDataTypes;
 import com.hnp.backendofflinefirst.domain.FieldGateOperators;
+import com.hnp.backendofflinefirst.domain.FieldHelpTexts;
 import com.hnp.backendofflinefirst.domain.FieldSource;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.dto.AssetParameterRow;
@@ -280,6 +281,7 @@ public class AssetFieldOverrideService {
                     || CONDITIONS_KEY.equals(k)
                     || ENTRY_RANGE_KEY.equals(k)
                     || RATE_KEY.equals(k)
+                    || "helpText".equals(k)
                     || (source.ownsFieldList() && STRUCTURAL_KEYS.contains(k));
             if (!allowed) {
                 throw new IllegalArgumentException(
@@ -299,6 +301,14 @@ public class AssetFieldOverrideService {
                 // null is kept as null on purpose: it is how an asset says "I have no such
                 // list", which is a decision and not the same as inheriting the class's.
                 out.put(k, e.getValue() == null ? null : normaliseOptions(key, e.getValue()));
+            } else if ("helpText".equals(k)) {
+                // Null is "this asset has no hint", which is a decision. A blank string is the
+                // same decision once it has been trimmed. The class sentence is dropped below
+                // when the posted text is exactly that sentence, so saving the page does not
+                // freeze a hint the asset never changed.
+                out.put(k, e.getValue() == null
+                        ? null
+                        : FieldHelpTexts.normalise(String.valueOf(e.getValue())));
             } else {
                 out.put(k, e.getValue());
             }
@@ -413,6 +423,11 @@ public class AssetFieldOverrideService {
         }
 
         narrowOptionSeverities(out, classField);
+        if (classField != null && out.containsKey("helpText")
+                && java.util.Objects.equals(out.get("helpText"),
+                        FieldHelpTexts.normalise(classField.getHelpText()))) {
+            out.remove("helpText");
+        }
         return out;
     }
 
@@ -794,7 +809,8 @@ public class AssetFieldOverrideService {
     /** One editor row. {@code classField} is null for a parameter only this asset has. */
     private AssetParameterRow row(FieldDefinition fd, FieldDefinition classField, boolean removed) {
         boolean differs = classField == null
-                || !java.util.Objects.equals(classField.getValidation(), fd.getValidation());
+                || !java.util.Objects.equals(classField.getValidation(), fd.getValidation())
+                || !java.util.Objects.equals(classField.getHelpText(), fd.getHelpText());
         return new AssetParameterRow(
                 fd.getKey(),
                 fd.getLabel() != null ? fd.getLabel() : fd.getKey(),
@@ -831,7 +847,8 @@ public class AssetFieldOverrideService {
                 com.hnp.backendofflinefirst.domain.LookupValues.isLookupField(fd.getDataType()),
                 FieldValidationSupport.lookupList(fd.getValidation()),
                 FieldValidationSupport.lookupAcceptsUnlistedCode(fd.getValidation()),
-                rateText(fd));
+                rateText(fd),
+                fd.getHelpText());
     }
 
     /** One scalar out of the first condition's gate, or null when there is no readable gate. */

@@ -185,6 +185,85 @@ class AssetFieldOverrideServiceTest {
     }
 
     @Test
+    @DisplayName("a per-asset hint is stored when it differs, dropped when it repeats the class, and cleared by null")
+    @SuppressWarnings("unchecked")
+    void aHintMayBeSetWithoutTakingOverTheField() {
+        FieldDefinition ampere = numberField("ampere");
+        ampere.setHelpText("روی گیج");
+        when(fieldDefinitionsService.flattenedByClass(List.of(3L)))
+                .thenReturn(Map.of(3L, List.of(ampere, textField("note"))));
+
+        AssetEntry saved = service.save(7L, FieldSource.RANGES_ONLY,
+                Map.of("ampere", Map.of("helpText", "  کنار کوپلینگ  ")));
+        assertThat(saved.getFieldOverrides()).containsKey("ampere");
+        assertThat((Map<String, Object>) saved.getFieldOverrides().get("ampere"))
+                .containsEntry("helpText", "کنار کوپلینگ");
+
+        AssetEntry repeated = service.save(7L, FieldSource.RANGES_ONLY,
+                Map.of("ampere", Map.of("helpText", "روی گیج")));
+        assertThat(repeated.getFieldOverrides())
+                .as("saving the class sentence must not freeze it onto the asset")
+                .isNull();
+        assertThat(repeated.getFieldSource()).isEqualTo("INHERIT");
+
+        Map<String, Object> clearedValue = new LinkedHashMap<>();
+        clearedValue.put("helpText", null);
+        Map<String, Object> cleared = new LinkedHashMap<>();
+        cleared.put("ampere", clearedValue);
+        AssetEntry without = service.save(7L, FieldSource.RANGES_ONLY, cleared);
+        assertThat((Map<String, Object>) without.getFieldOverrides().get("ampere"))
+                .containsEntry("helpText", null);
+
+        assertThatThrownBy(() -> service.save(7L, FieldSource.RANGES_ONLY,
+                Map.of("ampere", Map.of("helpText", "ن".repeat(501)))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Field help text is too long.");
+    }
+
+    @Test
+    @DisplayName("a parameter this asset adds keeps its own hint")
+    @SuppressWarnings("unchecked")
+    void anAddedParameterKeepsItsHint() {
+        Map<String, Object> added = new LinkedHashMap<>();
+        added.put("label", "لرزش");
+        added.put("dataType", "number");
+        added.put("helpText", "  روی پوسته  ");
+
+        AssetEntry saved = service.save(7L, FieldSource.FULL, Map.of("vibration", added));
+
+        assertThat((Map<String, Object>) saved.getFieldOverrides().get("vibration"))
+                .containsEntry("helpText", "روی پوسته")
+                .containsEntry("label", "لرزش");
+    }
+
+    @Test
+    @DisplayName("the parameter page shows the hint in force, and a different one is marked اختصاصی")
+    void theEditorRowCarriesTheHintInForce() {
+        FieldDefinition ampere = numberField("ampere");
+        ampere.setHelpText("روی گیج");
+        when(fieldDefinitionsService.flattenedByClass(List.of(3L)))
+                .thenReturn(Map.of(3L, List.of(ampere, textField("note"))));
+
+        var inherited = service.editorRows(asset).stream()
+                .filter(r -> "ampere".equals(r.fieldKey())).findFirst().orElseThrow();
+        assertThat(inherited.helpText()).isEqualTo("روی گیج");
+        assertThat(inherited.differsFromClass()).isFalse();
+
+        Map<String, Object> value = new LinkedHashMap<>();
+        value.put("helpText", "کنار کوپلینگ");
+        asset.setFieldSource(FieldSource.RANGES_ONLY.name());
+        asset.setFieldOverrides(new LinkedHashMap<>(Map.of("ampere", value)));
+
+        var replaced = service.editorRows(asset).stream()
+                .filter(r -> "ampere".equals(r.fieldKey())).findFirst().orElseThrow();
+        assertThat(replaced.helpText()).isEqualTo("کنار کوپلینگ");
+        assertThat(replaced.differsFromClass()).isTrue();
+        assertThat(replaced.warningMin())
+                .as("changing the sentence must not invent a band")
+                .isEmpty();
+    }
+
+    @Test
     @DisplayName("RANGES_ONLY may not smuggle in a structural change")
     void refusesStructuralKeysUnderRangesOnly() {
         assertThatThrownBy(() -> service.save(7L, FieldSource.RANGES_ONLY,

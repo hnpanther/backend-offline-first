@@ -115,8 +115,33 @@ public record AssetParameterRow(
          * The rate limit in force on this asset, blank when there is none. Resolved, like the
          * bands: emptying the box is what clears it.
          */
-        String rateMaxDelta
+        String rateMaxDelta,
+        /**
+         * The hint in force on this asset. Resolved, like the bands: the box shows the class
+         * sentence until this asset replaces it, and emptying the box is what clears it.
+         * Null when there is no hint.
+         */
+        String helpText
 ) {
+
+    /**
+     * The shape this record had before a hint could be set on the asset. Tests that do not
+     * care about the hint keep calling it; the box then arrives empty.
+     */
+    public AssetParameterRow(
+            String fieldKey, String label, String unit, String dataType,
+            String warningMin, String warningMax, String dangerMin, String dangerMax,
+            String entryMin, String entryMax, boolean integerOnly, boolean numeric,
+            boolean differsFromClass, boolean custom, boolean removed, boolean choice,
+            List<String> options, Map<String, String> optionSeverity,
+            String gateField, String gateOp, String gateOperand,
+            boolean lookup, String lookupList, boolean lookupAcceptsUnlistedCode,
+            String rateMaxDelta) {
+        this(fieldKey, label, unit, dataType, warningMin, warningMax, dangerMin, dangerMax,
+                entryMin, entryMax, integerOnly, numeric, differsFromClass, custom, removed, choice,
+                options, optionSeverity, gateField, gateOp, gateOperand, lookup, lookupList,
+                lookupAcceptsUnlistedCode, rateMaxDelta, null);
+    }
 
     /** Whether this row's thresholds are gated at all — the editor opens the block only then. */
     public boolean gated() {

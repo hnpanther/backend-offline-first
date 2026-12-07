@@ -387,7 +387,11 @@ public final class AssetFieldResolver {
         Map<String, Object> pruned = new LinkedHashMap<>();
         for (FieldDefinition field : resolved) {
             FieldDefinition base = baseByKey.get(normalise(field.getKey()));
-            if (base != null && Objects.equals(base.getValidation(), field.getValidation())) {
+            boolean sameValidation = base != null
+                    && Objects.equals(base.getValidation(), field.getValidation());
+            boolean sameHelp = base == null
+                    || Objects.equals(base.getHelpText(), field.getHelpText());
+            if (sameValidation && sameHelp) {
                 continue;
             }
             // Every per-asset key, from ONE list (PER_ASSET_KEYS) rather than a line each. The
@@ -404,12 +408,21 @@ public final class AssetFieldResolver {
             Map<String, Object> resolvedValidation = field.getValidation();
             Map<String, Object> baseValidation = base == null ? null : base.getValidation();
             Map<String, Object> entry = new LinkedHashMap<>();
-            for (String key : PER_ASSET_KEYS) {
-                if (resolvedValidation != null && resolvedValidation.containsKey(key)) {
-                    entry.put(key, resolvedValidation.get(key));
-                } else if (baseValidation != null && baseValidation.containsKey(key)) {
-                    entry.put(key, null);
+            if (!sameValidation) {
+                for (String key : PER_ASSET_KEYS) {
+                    if (resolvedValidation != null && resolvedValidation.containsKey(key)) {
+                        entry.put(key, resolvedValidation.get(key));
+                    } else if (baseValidation != null && baseValidation.containsKey(key)) {
+                        entry.put(key, null);
+                    }
                 }
+            }
+            // A hint is not a band, but it is the same kind of per-asset sentence: one machine
+            // may be read somewhere else. Carry it only when it differs, including an explicit
+            // null where the class has a sentence and this asset cleared it. Omitting that null
+            // would put the class sentence back on the next round.
+            if (!sameHelp) {
+                entry.put("helpText", field.getHelpText());
             }
             if (!entry.isEmpty()) {
                 // The resolved key, not the override's spelling: the client matches it against
@@ -470,11 +483,19 @@ public final class AssetFieldResolver {
                 validation.put(bandKey, band);
             }
         }
-        if (!touched) {
+        boolean helpTouched = override.containsKey("helpText");
+        if (!touched && !helpTouched) {
             return base;
         }
         FieldDefinition copy = copyOf(base);
-        copy.setValidation(validation.isEmpty() ? null : validation);
+        if (touched) {
+            copy.setValidation(validation.isEmpty() ? null : validation);
+        }
+        if (helpTouched) {
+            // An explicit null clears the class sentence for this asset. Absence of the key,
+            // handled above, leaves it alone — a re-band must not freeze or drop the hint.
+            copy.setHelpText(FieldHelpTexts.normalise(asString(override.get("helpText"))));
+        }
         return copy;
     }
 

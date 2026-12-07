@@ -316,6 +316,40 @@ class AssetFieldOverrideFormTest {
                 .isEmpty();
     }
 
+    @Test
+    @DisplayName("a hint box that was not on the page says nothing, so an older save does not clear one")
+    void aMissingHintBoxIsNotAClear() {
+        assertThat(form(FieldSource.RANGES_ONLY, row("ampere", null, null, null, null)).toOverrides())
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("clearing a class parameter's hint is an explicit null; an added parameter just omits it")
+    void clearingAHintIsExplicitOnlyForAClassParameter() {
+        AssetFieldOverrideForm.Row cleared = row("ampere", null, null, null, null);
+        cleared.setHelpText("   ");
+        assertThat(nested(form(FieldSource.RANGES_ONLY, cleared).toOverrides(), "ampere"))
+                .containsEntry("helpText", null);
+
+        AssetFieldOverrideForm.Row added = row("vibration", null, null, null, null);
+        added.setCustom(true);
+        added.setHelpText("");
+        added.setLabel("لرزش");
+        added.setDataType("number");
+        assertThat(nested(form(FieldSource.FULL, added).toOverrides(), "vibration"))
+                .doesNotContainKey("helpText");
+    }
+
+    @Test
+    @DisplayName("a typed hint is posted as typed; the service trims it")
+    void aTypedHintIsPosted() {
+        AssetFieldOverrideForm.Row row = row("ampere", null, null, null, null);
+        row.setHelpText("  کنار کوپلینگ  ");
+
+        assertThat(nested(form(FieldSource.FULL, row).toOverrides(), "ampere"))
+                .containsEntry("helpText", "  کنار کوپلینگ  ");
+    }
+
     private static AssetFieldOverrideForm.Row row(String key, String wMin, String wMax,
                                                    String dMin, String dMax) {
         AssetFieldOverrideForm.Row row = new AssetFieldOverrideForm.Row();
