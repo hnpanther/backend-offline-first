@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface DeviceRepository extends JpaRepository<Device, Long> {
@@ -46,6 +47,29 @@ public interface DeviceRepository extends JpaRepository<Device, Long> {
     Optional<Device> findByIdForShare(@Param("id") Long id);
 
     Page<Device> findByStatusIn(Collection<DeviceStatus> statuses, Pageable pageable);
+
+    /**
+     * Approved devices a tablet may be linked to: not already bound to a different item.
+     * {@code q} is never null. {@code keepId} is the tablet's current device, or {@code -1}.
+     */
+    @Query("""
+            SELECT d FROM Device d
+            WHERE d.status = :approved
+              AND (:q = ''
+                   OR LOWER(COALESCE(d.label, '')) LIKE LOWER(CONCAT('%', :q, '%'))
+                   OR STR(d.id) LIKE CONCAT('%', :q, '%'))
+              AND (d.id = :keepId
+                   OR NOT EXISTS (
+                       SELECT e.id FROM MobileInventoryEnrolment e
+                       WHERE e.deviceId = d.id
+                         AND e.unlinkedAt IS NULL
+                         AND e.inventoryId <> :inventoryId))
+            """)
+    List<Device> findLinkable(@Param("approved") DeviceStatus approved,
+                              @Param("q") String q,
+                              @Param("inventoryId") long inventoryId,
+                              @Param("keepId") long keepId,
+                              Pageable pageable);
 
     long countByStatus(DeviceStatus status);
 

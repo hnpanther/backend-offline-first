@@ -10,6 +10,7 @@ import com.hnp.backendofflinefirst.repository.UserRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.service.AppSettingsService;
 import com.hnp.backendofflinefirst.service.DeviceEnrollmentService;
+import com.hnp.backendofflinefirst.service.TabletInventoryService;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.ui.FaMessages;
 import com.hnp.backendofflinefirst.ui.WebListSupport;
@@ -55,6 +56,7 @@ public class DeviceWebController {
     static final String PERMISSION_WIPE_CANCEL = "POST:/devices/{id}/wipe/cancel";
 
     private final DeviceEnrollmentService deviceEnrollmentService;
+    private final TabletInventoryService tabletInventoryService;
     private final AppSettingsService appSettingsService;
     private final UserRepository userRepository;
     private final ApiSessionRepository apiSessionRepository;
@@ -88,6 +90,8 @@ public class DeviceWebController {
         model.addAttribute("approvedCount", deviceEnrollmentService.countApproved());
         model.addAttribute("userNames", userNames(Stream.concat(pending.stream(), devices.getContent().stream())));
         model.addAttribute("backlogs", backlogs(devices.getContent()));
+        model.addAttribute("inventoryByDevice", tabletInventoryService.linksForDevices(
+                devices.getContent().stream().map(Device::getId).toList()));
         model.addAttribute("now", now);
         WebListSupport.addPagination(model, devices, null, page, pageSize);
         return "devices";

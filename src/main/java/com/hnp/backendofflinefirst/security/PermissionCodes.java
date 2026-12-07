@@ -58,6 +58,12 @@ public final class PermissionCodes {
     public static final String GET_LOGIN_ATTEMPTS = code("GET", "/login-attempts");
     public static final String POST_LOGIN_ATTEMPTS_UNLOCK = code("POST", "/login-attempts/{username}/unlock");
 
+    // ── Tablet inventory (the physical item; enrolment stays on /devices) ──────
+    public static final String GET_TABLETS = code("GET", "/tablets");
+    public static final String POST_TABLETS = code("POST", "/tablets");
+    public static final String POST_TABLETS_ID = code("POST", "/tablets/{id}");
+    public static final String POST_TABLETS_LINK = code("POST", "/tablets/{id}/link");
+
     // ── Operational units ───────────────────────────────────────────────────────
     public static final String GET_OPERATIONAL_UNITS = code("GET", "/operational-units");
     public static final String POST_OPERATIONAL_UNITS = code("POST", "/operational-units");

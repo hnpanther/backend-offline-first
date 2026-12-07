@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>تبلت‌ها</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li class="active" aria-current="page">تبلت‌ها</li>
+        </ol>
+    </nav>
+
+    <div class="page-header d-flex justify-content-between align-items-center enterprise-page-header">
+        <h4 class="page-title mb-0"><i class="bi bi-tablet me-2"></i>تبلت‌ها</h4>
+        <div class="d-flex gap-2 flex-wrap enterprise-page-actions">
+            <button sec:authorize="hasAuthority('POST:/tablets')" class="btn btn-primary btn-sm"
+                    data-bs-toggle="modal" data-bs-target="#addTabletModal">
+                <i class="bi bi-plus-lg me-1"></i>ثبت تبلت
+            </button>
+        </div>
+    </div>
+
+    <div class="alert alert-light border small mb-3">
+        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+        این فهرست خودِ دستگاه است: مدل، سریال، سیم‌کارت، واحد و کسی که تحویل گرفته.
+        ورود به اپ جداست و در
+        <a href="/devices" sec:authorize="hasAuthority('GET:/devices')">دستگاه‌های موبایل</a>
+        <span sec:authorize="!hasAuthority('GET:/devices')">دستگاه‌های موبایل</span>
+        انجام می‌شود. وصل کردن این دو، مجوز دستگاه را لغو یا پاک نمی‌کند.
+    </div>
+
+    <div th:if="${!enrollmentEnabled}" class="alert alert-warning small">
+        <i class="bi bi-toggle-off me-1" aria-hidden="true"></i>
+        <strong>ثبت دستگاه خاموش است.</strong>
+        تا وقتی در تنظیمات روشن نشود، یک تبلت به ردیف دستگاه‌های موبایل وصل نمی‌شود.
+        مشخصات و تحویل واحد همین حالا ثبت می‌شود.
+    </div>
+
+    <div th:replace="~{fragments/list-toolbar :: search(basePath='/tablets')}"></div>
+
+    <div class="card enterprise-data-card">
+        <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+        <div class="table-responsive-modern enterprise-table-viewport">
+            <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="0">
+                <thead>
+                    <tr>
+                        <th>کد اموال</th>
+                        <th>نوع</th>
+                        <th>سازنده و مدل</th>
+                        <th>سریال</th>
+                        <th>سیم‌کارت</th>
+                        <th>نصب</th>
+                        <th>واحد</th>
+                        <th>تحویل‌گیرنده</th>
+                        <th>دستگاه ثبت‌شده</th>
+                        <th>وضعیت</th>
+                        <th class="text-center enterprise-operation-column">عملیات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="t : ${tablets}">
+                        <td>
+                            <a th:href="@{/tablets/{id}(id=${t.id})}" class="fw-medium" th:text="${t.tag}"></a>
+                            <div class="text-muted small" th:if="${t.displayName != null}" th:text="${t.displayName}"></div>
+                        </td>
+                        <td>
+                            <span th:if="${t.deviceClass.name() == 'TABLET'}">تبلت</span>
+                            <span th:if="${t.deviceClass.name() == 'PHONE'}">گوشی</span>
+                        </td>
+                        <td>
+                            <span th:text="${t.manufacturer} ?: '—'"></span>
+                            <div class="small" dir="ltr"><bdi th:text="${t.model} ?: ''"></bdi></div>
+                        </td>
+                        <td class="enterprise-technical-cell" dir="ltr"><bdi th:text="${t.serialNumber} ?: '—'"></bdi></td>
+                        <td>
+                            <span th:if="${!t.hasSim}" class="text-muted">—</span>
+                            <div th:if="${t.hasSim}" class="small" dir="ltr">
+                                <div><bdi th:text="${t.simSerial}"></bdi></div>
+                                <div><bdi th:text="${t.imei1}"></bdi></div>
+                                <div th:if="${t.imei2 != null}"><bdi th:text="${t.imei2}"></bdi></div>
+                            </div>
+                        </td>
+                        <td>
+                            <span th:if="${t.installationChannel == null}" class="text-muted">نامشخص</span>
+                            <span th:if="${t.installationChannel != null and t.installationChannel.name() == 'PWA'}">PWA</span>
+                            <span th:if="${t.installationChannel != null and t.installationChannel.name() == 'APK'}">
+                                APK
+                                <bdi dir="ltr" th:text="${t.installedVersion}"></bdi>
+                            </span>
+                        </td>
+                        <td th:text="${t.operationalUnitId != null ? unitNames.get(t.operationalUnitId) : '—'}">—</td>
+                        <td th:text="${t.custodianUserId != null ? personNames.get(t.custodianUserId) : '—'}">—</td>
+                        <td th:with="link=${links.get(t.id)}">
+                            <span th:if="${link == null and !enrollmentEnabled}" class="text-muted small">ثبت دستگاه خاموش</span>
+                            <span th:if="${link == null and enrollmentEnabled}" class="text-muted">—</span>
+                            <span th:if="${link != null}">
+                                <bdi dir="ltr" th:text="${link.deviceId}"></bdi>
+                                <div class="text-muted small" th:text="${deviceNames.get(link.deviceId)}"></div>
+                            </span>
+                        </td>
+                        <td>
+                            <span th:if="${t.lifecycle.name() == 'SPARE'}" class="badge bg-secondary-subtle text-secondary-emphasis">یدکی</span>
+                            <span th:if="${t.lifecycle.name() == 'IN_SERVICE'}" class="badge bg-success-subtle text-success-emphasis">در خدمت</span>
+                            <span th:if="${t.lifecycle.name() == 'REPAIR'}" class="badge bg-warning-subtle text-warning-emphasis">تعمیر</span>
+                            <span th:if="${t.lifecycle.name() == 'RETIRED'}" class="badge bg-dark-subtle text-dark-emphasis">بازنشسته</span>
+                        </td>
+                        <td class="text-center enterprise-operation-column">
+                            <a th:href="@{/tablets/{id}(id=${t.id})}" class="btn btn-sm btn-outline-secondary" title="مشخصات">
+                                <i class="bi bi-pencil"></i>
+                            </a>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(tablets)}" class="enterprise-empty-row">
+                        <td colspan="11" class="text-center text-muted py-5 enterprise-empty-cell">تبلتی ثبت نشده است</td>
+                    </tr>
+                </tbody>
+            </table>
+            <div th:replace="~{fragments/list-toolbar :: pagination(basePath='/tablets')}"></div>
+        </div>
+    </div>
+
+    <div sec:authorize="hasAuthority('POST:/tablets')" class="modal fade" id="addTabletModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <form th:action="@{/tablets}" method="post">
+                    <div class="modal-header">
+                        <h5 class="modal-title">ثبت تبلت</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div th:replace="~{fragments/tablet-fields :: fields(item=null)}"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">انصراف</button>
+                        <button type="submit" class="btn btn-primary">ذخیره</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script th:src="@{/js/tablet-form.js}"></script>
+</div>
+</body>
+</html>

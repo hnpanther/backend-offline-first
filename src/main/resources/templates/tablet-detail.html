@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title th:text="${item.tag}">تبلت</title></head>
+<body>
+<div id="pageContent">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{/tablets}">تبلت‌ها</a></li>
+            <li class="active" aria-current="page"><bdi th:text="${item.tag}"></bdi></li>
+        </ol>
+    </nav>
+
+    <div class="page-header d-flex justify-content-between align-items-center mb-3">
+        <h4 class="page-title mb-0">
+            <i class="bi bi-tablet me-2"></i>
+            <span th:text="${item.displayName != null ? item.displayName : item.tag}"></span>
+        </h4>
+        <a th:href="@{/tablets}" class="btn btn-sm btn-outline-secondary">بازگشت به فهرست</a>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-lg-7">
+            <div class="card">
+                <div class="card-header fw-semibold">مشخصات</div>
+                <div class="card-body">
+                    <form sec:authorize="hasAuthority('POST:/tablets/{id}')"
+                          th:action="@{/tablets/{id}(id=${item.id})}" method="post">
+                        <div th:replace="~{fragments/tablet-fields :: fields(item=${item})}"></div>
+                        <button type="submit" class="btn btn-primary">ذخیره</button>
+                    </form>
+                    <fieldset sec:authorize="!hasAuthority('POST:/tablets/{id}')" disabled>
+                        <div th:replace="~{fragments/tablet-fields :: fields(item=${item})}"></div>
+                    </fieldset>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="card mb-3">
+                <div class="card-header fw-semibold">اتصال به دستگاه ثبت‌شده</div>
+                <div class="card-body">
+                    <div th:if="${!enrollmentEnabled}" class="alert alert-warning small mb-0">
+                        ثبت دستگاه خاموش است. اتصال وقتی در تنظیمات روشن شود قابل تغییر است.
+                        <div th:if="${link != null}" class="mt-2">
+                            اتصال فعلی: دستگاه
+                            <bdi dir="ltr" th:text="${link.deviceId}"></bdi>
+                        </div>
+                    </div>
+                    <form th:if="${enrollmentEnabled}"
+                          sec:authorize="hasAuthority('POST:/tablets/{id}/link')"
+                          th:action="@{/tablets/{id}/link(id=${item.id})}" method="post">
+                        <input type="hidden" name="expectedVersion" th:value="${item.rowVersion}">
+                        <label class="form-label">دستگاه تأییدشده</label>
+                        <select name="deviceId" class="form-select remote-select"
+                                th:attr="data-remote-url=@{/tablets/{id}/options/devices(id=${item.id}, currentId=${link != null ? link.deviceId : -1})}"
+                                data-placeholder="جستجو با شماره یا نام…"
+                                data-empty-label="بدون اتصال">
+                            <option value="">بدون اتصال</option>
+                            <option th:if="${deviceOption != null}" selected
+                                    th:value="${deviceOption.value}" th:text="${deviceOption.label}"></option>
+                        </select>
+                        <div class="form-text mb-3">فقط دستگاه تأییدشده. این کار مجوز را لغو نمی‌کند و دستوری برای پاک‌سازی نمی‌فرستد.</div>
+                        <button type="submit" class="btn btn-primary">ذخیرهٔ اتصال</button>
+                    </form>
+                    <p th:if="${enrollmentEnabled}" sec:authorize="!hasAuthority('POST:/tablets/{id}/link')" class="mb-0">
+                        <span th:if="${link == null}" class="text-muted">وصل نشده</span>
+                        <span th:if="${link != null}">
+                            دستگاه <bdi dir="ltr" th:text="${link.deviceId}"></bdi>
+                        </span>
+                    </p>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header fw-semibold">رویدادها</div>
+                <ul class="list-group list-group-flush">
+                    <li th:each="event : ${events}" class="list-group-item">
+                        <div class="d-flex justify-content-between gap-2">
+                            <strong>
+                                <span th:switch="${event.eventType.name()}">
+                                    <span th:case="'CREATED'">ثبت شد</span>
+                                    <span th:case="'SPECS_CHANGED'">مشخصات تغییر کرد</span>
+                                    <span th:case="'TRANSFERRED'">تحویل واحد</span>
+                                    <span th:case="'CUSTODIAN_CHANGED'">تحویل‌گیرنده عوض شد</span>
+                                    <span th:case="'LIFECYCLE_CHANGED'">وضعیت عوض شد</span>
+                                    <span th:case="'LINKED'">به دستگاه ثبت‌شده وصل شد</span>
+                                    <span th:case="'UNLINKED'">اتصال برداشته شد</span>
+                                </span>
+                            </strong>
+                            <span class="text-muted small" th:text="${@dateUtils.format(event.occurredAt)}"></span>
+                        </div>
+                        <div class="small text-muted" th:text="${personNames.get(event.actorUserId)}"></div>
+                        <div th:if="${event.eventType.name() == 'TRANSFERRED'}" class="small">
+                            <span th:text="${event.unitBeforeName} ?: 'بدون واحد'"></span>
+                            ←
+                            <span th:text="${event.unitAfterName} ?: 'بدون واحد'"></span>
+                        </div>
+                        <div th:if="${event.eventType.name() == 'CUSTODIAN_CHANGED'}" class="small">
+                            <span th:text="${event.custodianBeforeId != null ? personNames.get(event.custodianBeforeId) : '—'}"></span>
+                            ←
+                            <span th:text="${event.custodianAfterId != null ? personNames.get(event.custodianAfterId) : '—'}"></span>
+                        </div>
+                        <div th:if="${event.deviceId != null and (event.eventType.name() == 'LINKED' or event.eventType.name() == 'UNLINKED')}"
+                             class="small" dir="ltr">
+                            <bdi th:text="${event.deviceId}"></bdi>
+                        </div>
+                    </li>
+                    <li th:if="${#lists.isEmpty(events)}" class="list-group-item text-muted">رویدادی ثبت نشده است</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <script th:src="@{/js/tablet-form.js}"></script>
+</div>
+</body>
+</html>

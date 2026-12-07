@@ -113,6 +113,10 @@
                     <span sec:authorize="!hasAuthority('GET:/devices')">دستگاه‌های موبایل</span>
                     با یک کد یک‌بارمصرف ثبت و تأیید شده باشد. دستگاه به هیچ کاربری تعلق ندارد؛ روی دستگاه
                     ثبت‌شده هر کاربر فعالی با رمز خودش وارد می‌شود.
+                    خودِ دستگاه — مدل، سریال، واحد و تحویل‌گیرنده — در
+                    <a href="/tablets" sec:authorize="hasAuthority('GET:/tablets')">تبلت‌ها</a>
+                    <span sec:authorize="!hasAuthority('GET:/tablets')">تبلت‌ها</span>
+                    ثبت می‌شود و به این کلید وابسته نیست.
                 </div>
                 <div class="alert alert-warning small mt-3 mb-0">
                     <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="fields(item)" data-tablet-form>
+    <input th:if="${item != null}" type="hidden" name="expectedVersion" th:value="${item.rowVersion}">
+    <div class="row">
+        <div class="col-md-4 mb-3">
+            <label class="form-label">کد اموال <span class="text-danger">*</span></label>
+            <input type="text" name="tag" class="form-control" required maxlength="64"
+                   th:value="${item != null ? item.tag : ''}" th:readonly="${item != null}"
+                   pattern=".*\S.*" title="کد اموال الزامی است.">
+            <div class="form-text" th:if="${item != null}">کد اموال بعد از ثبت تغییر نمی‌کند.</div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <label class="form-label">نام نمایشی</label>
+            <input type="text" name="displayName" class="form-control" maxlength="120"
+                   th:value="${item != null ? item.displayName : ''}">
+        </div>
+        <div class="col-md-4 mb-3">
+            <label class="form-label">نوع <span class="text-danger">*</span></label>
+            <select name="deviceClass" class="form-select" required>
+                <option value="TABLET" th:selected="${item == null or item.deviceClass.name() == 'TABLET'}">تبلت</option>
+                <option value="PHONE" th:selected="${item != null and item.deviceClass.name() == 'PHONE'}">گوشی</option>
+            </select>
+        </div>
+    </div>
+    <div class="row">
+        <div class="col-md-4 mb-3">
+            <label class="form-label">شرکت سازنده</label>
+            <input type="text" name="manufacturer" class="form-control" maxlength="80"
+                   th:value="${item != null ? item.manufacturer : ''}">
+        </div>
+        <div class="col-md-4 mb-3">
+            <label class="form-label">مدل</label>
+            <input type="text" name="model" class="form-control" maxlength="80" dir="ltr"
+                   th:value="${item != null ? item.model : ''}">
+        </div>
+        <div class="col-md-4 mb-3">
+            <label class="form-label">سریال دستگاه</label>
+            <input type="text" name="serialNumber" class="form-control" maxlength="80" dir="ltr"
+                   th:value="${item != null ? item.serialNumber : ''}">
+        </div>
+    </div>
+    <div class="mb-3">
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="hasSim" value="true" id="tabletHasSim"
+                   data-tablet-has-sim th:checked="${item != null and item.hasSim}">
+            <label class="form-check-label" for="tabletHasSim">سیم‌کارت دارد</label>
+        </div>
+    </div>
+    <div class="row" data-tablet-sim th:hidden="${item == null or !item.hasSim}">
+        <div class="col-md-4 mb-3">
+            <label class="form-label">سریال سیم‌کارت</label>
+            <input type="text" name="simSerial" class="form-control" maxlength="32" dir="ltr"
+                   th:value="${item != null ? item.simSerial : ''}" inputmode="numeric">
+        </div>
+        <div class="col-md-4 mb-3">
+            <label class="form-label">IMEI</label>
+            <input type="text" name="imei1" class="form-control" maxlength="24" dir="ltr"
+                   th:value="${item != null ? item.imei1 : ''}" inputmode="numeric">
+        </div>
+        <div class="col-md-4 mb-3">
+            <label class="form-label">IMEI دوم</label>
+            <input type="text" name="imei2" class="form-control" maxlength="24" dir="ltr"
+                   th:value="${item != null ? item.imei2 : ''}" inputmode="numeric">
+        </div>
+    </div>
+    <div class="row">
+        <div class="col-md-4 mb-3">
+            <label class="form-label">نحوهٔ استفاده</label>
+            <select name="channel" class="form-select" data-tablet-channel>
+                <option value="" th:selected="${item == null or item.installationChannel == null}">نامشخص</option>
+                <option value="PWA" th:selected="${item != null and item.installationChannel != null and item.installationChannel.name() == 'PWA'}">PWA</option>
+                <option value="APK" th:selected="${item != null and item.installationChannel != null and item.installationChannel.name() == 'APK'}">APK</option>
+            </select>
+        </div>
+        <div class="col-md-4 mb-3" data-tablet-version
+             th:hidden="${item == null or item.installationChannel == null or item.installationChannel.name() != 'APK'}">
+            <label class="form-label">نسخهٔ APK</label>
+            <input type="text" name="installedVersion" class="form-control" maxlength="64" dir="ltr"
+                   th:value="${item != null ? item.installedVersion : ''}">
+        </div>
+        <div class="col-md-4 mb-3">
+            <label class="form-label">وضعیت</label>
+            <select name="lifecycle" class="form-select" required>
+                <option value="SPARE" th:selected="${item == null or item.lifecycle.name() == 'SPARE'}">یدکی</option>
+                <option value="IN_SERVICE" th:selected="${item != null and item.lifecycle.name() == 'IN_SERVICE'}">در خدمت</option>
+                <option value="REPAIR" th:selected="${item != null and item.lifecycle.name() == 'REPAIR'}">تعمیر</option>
+                <option value="RETIRED" th:selected="${item != null and item.lifecycle.name() == 'RETIRED'}">بازنشسته</option>
+            </select>
+        </div>
+    </div>
+    <div class="row">
+        <div class="col-md-6 mb-3">
+            <label class="form-label">واحد عملیاتی</label>
+            <select name="operationalUnitId" class="form-select remote-select"
+                    data-remote-url="/tablets/options/units"
+                    data-placeholder="جستجوی واحد…"
+                    data-empty-label="بدون واحد">
+                <option value="">بدون واحد</option>
+                <option th:if="${unitOption != null}" selected
+                        th:value="${unitOption.value}" th:text="${unitOption.label}"></option>
+            </select>
+            <div class="form-text">برای وضعیت «در خدمت» واحد الزامی است.</div>
+        </div>
+        <div class="col-md-6 mb-3">
+            <label class="form-label">تحویل‌گیرنده</label>
+            <select name="custodianUserId" class="form-select remote-select"
+                    data-remote-url="/tablets/options/users"
+                    data-placeholder="جستجوی شخص…"
+                    data-empty-label="بدون تحویل‌گیرنده">
+                <option value="">بدون تحویل‌گیرنده</option>
+                <option th:if="${userOption != null}" selected
+                        th:value="${userOption.value}" th:text="${userOption.label}"></option>
+            </select>
+        </div>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">یادداشت</label>
+        <textarea name="notes" class="form-control" rows="2" maxlength="500"
+                  th:text="${item != null ? item.notes : ''}"></textarea>
+    </div>
+</div>
+</body>
+</html>

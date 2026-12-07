@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.service;
 import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.repository.LocationRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
+import com.hnp.backendofflinefirst.repository.MobileInventoryItemRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetTemplateRepository;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
 import com.hnp.backendofflinefirst.repository.UnitOperatorRepository;
@@ -32,6 +33,7 @@ class OperationalUnitServiceTest {
     @Mock LocationRepository locationRepository;
     @Mock LogSheetTemplateRepository logSheetTemplateRepository;
     @Mock LogSheetRepository logSheetRepository;
+    @Mock MobileInventoryItemRepository mobileInventoryItemRepository;
 
     @InjectMocks OperationalUnitService service;
 

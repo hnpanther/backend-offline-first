@@ -400,6 +400,7 @@ SQL is heavily commented in English (tables, FKs, indexes). See [Flyway notes](#
 ### Mobile API sessions
 - `api_sessions` — one row per issued mobile-API JWT, keyed by the token's `jti`. Rows survive revocation/expiry so the admin panel can show login history. See [Mobile API sessions](#mobile-api-sessions-stateful-jwt).
 - `devices` + `device_auth_challenges` (V13) — handhelds enrolled to use the mobile app, and their single-use login nonces. Inert unless **Settings → ثبت دستگاه‌های موبایل** is on. See [Device enrolment](#device-enrolment-which-handheld-may-use-the-mobile-app).
+- `mobile_inventory_items` + `mobile_inventory_enrolments` + `mobile_inventory_events` (V53) — the physical tablet (model, serial, SIM, unit, custodian, PWA or APK) and the optional link to one enrolled device. See [Tablet register](#tablet-register-the-item-apart-from-the-credential).
 
 ### Master Data (hierarchical)
 - `locations` — physical/logical plant areas (tree via `parent_id`); `code` case-insensitive unique. Responsible operational units live in `location_units` (several per location) — edit them from the searchable multi-select on the location form. The Excel **export** still emits a comma-separated `unitCodes` column for reporting, but the **import** no longer reads it: an imported location starts unowned.
@@ -688,6 +689,14 @@ Not cached, deliberately. A cache would put "I have removed their access" back i
 | **A device belongs to no user** | Shared tablets keep working: any active user logs in on an enrolled device with their own password. Revoking a *session* or deactivating a *user* is unchanged and unrelated. |
 
 The full design — what is trusted, the races and what closes them, and what it does **not** protect against — is [security.md §3c](docs/security.md#3c-device-enrolment--which-handheld-may-use-the-mobile-app).
+
+### Tablet register (the item, apart from the credential)
+
+**`/tablets`** (sidebar → «تبلت‌ها») is the physical tablet: type, manufacturer, model, serial, SIM serial and IMEIs when it has a SIM, whether it is used as a PWA or an APK and the APK version when it is, the operational unit and the person it was handed to, and its lifecycle (یدکی، در خدمت، تعمیر، بازنشسته). A tablet that is در خدمت must name a unit. The inventory tag is chosen once and is not edited afterwards. Rows are retired rather than deleted, so a tag is not reused.
+
+This page does not approve a handheld for the app. When **ثبت دستگاه‌های موبایل** is on, someone who holds `POST:/tablets/{id}/link` can point the item at one **approved** row on `/devices`, or clear that link. The device list shows the inventory tag under the device name. Turning enrolment off refuses a new link and leaves an existing one visible. Linking, unlinking and transferring never revoke the credential and never order a wipe. The APK version is what an administrator typed; the tablet does not report it.
+
+Whoever may open `/devices` may open `/tablets`. The four permissions stay separate. A unit-scoped user sees the tablets of the units they can access, and not a spare that has no unit.
 
 ### A tablet that cannot reach the server (V28)
 

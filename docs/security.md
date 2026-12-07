@@ -976,6 +976,25 @@ ADMIN today, and a duplicated admin role too — not HIGH_USER, whose blanket gr
 | `POST:/devices/{id}/wipe` | **V28** — order a tablet to delete everything the app holds: on an already-revoked device (one that was once approved), or together with the revoke (`POST /devices/{id}/revoke` with `wipe=true`, which then needs **both** authorities — a caller without this one is refused entirely rather than revoked without the wipe). Granted *derived from* `POST:/devices/{id}/revoke` |
 | `POST:/devices/{id}/wipe/cancel` | **V28** — withdraw an order the tablet has **not been handed yet**; refused once it has. Granted *derived from* `POST:/devices/{id}/revoke` |
 
+**Physical tablet register (V53).** `/tablets` is the item, not the credential. The four permissions
+are `admin` and are granted *derived from* `GET:/devices`, so whoever can already open the device
+list — including a role duplicated from one that can — receives them, and a site can later take one
+away without taking revoke with it.
+
+| Permission | |
+|---|---|
+| `GET:/tablets` | the list, one item, and the unit and person pickers |
+| `POST:/tablets` | register an item |
+| `POST:/tablets/{id}` | edit specifications, custody and lifecycle. The inventory tag does not change |
+| `POST:/tablets/{id}/link` | bind or clear the enrolment credential. The device picker uses this authority, not the list's |
+
+A unit-scoped caller sees an item only when its current unit is one they can access, and can move it
+only to a unit they can access. A spare with no unit is visible to a plant-wide caller. Linking is
+refused while `auth.device_enrollment.enabled` is off; a link that already exists stays visible and
+is not closed by turning the switch off, nor by revoking or wiping the credential. A new link accepts
+only an `APPROVED` device, one live link per item and per device. Nothing on this page issues a code,
+revokes a device, or orders a wipe.
+
 `GET /devices/{id}/revoke` (V28) is the confirmation page for revoking and wiping, guarded by the
 **revoke** authority itself rather than a permission of its own: showing the facts — how many rounds
 the tablet last reported it has not delivered (V25's backlog, from any session on that device), when,

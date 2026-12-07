@@ -149,8 +149,96 @@ public final class ErrorTranslator {
             english = translateLineGroup(english);
         }
 
+        if ("Tablet tag is required.".equals(english)) {
+            return "کد اموال الزامی است.";
+        }
+        if ("Tablet tag is too long.".equals(english)) {
+            return "کد اموال بلندتر از حد مجاز است.";
+        }
+        if ("A tablet field is too long.".equals(english)) {
+            return "یکی از مشخصات تبلت بلندتر از حد مجاز است.";
+        }
+        if ("Tablet notes are too long.".equals(english)) {
+            return "یادداشت تبلت بلندتر از حد مجاز است.";
+        }
+        if ("Tablet type is required.".equals(english)) {
+            return "نوع دستگاه الزامی است.";
+        }
+        if ("Tablet lifecycle is required.".equals(english)) {
+            return "وضعیت تبلت الزامی است.";
+        }
+        if ("Tablet installation channel is not recognised.".equals(english)) {
+            return "نحوهٔ استفاده از تبلت شناخته نشد.";
+        }
+        if ("An APK version is required when the tablet uses the APK.".equals(english)) {
+            return "وقتی نحوهٔ استفاده APK است، نسخهٔ فعلی الزامی است.";
+        }
+        if ("APK version is too long.".equals(english)) {
+            return "نسخهٔ APK بلندتر از حد مجاز است.";
+        }
+        if ("A SIM serial is required when the tablet has a SIM.".equals(english)) {
+            return "وقتی دستگاه سیم‌کارت دارد، سریال سیم‌کارت باید ۱۸ تا ۲۲ رقم باشد.";
+        }
+        if ("IMEI must be 15 digits.".equals(english)) {
+            return "IMEI باید ۱۵ رقم باشد.";
+        }
+        if ("The two IMEIs must be different.".equals(english)) {
+            return "دو IMEI باید متفاوت باشند.";
+        }
+        if ("IMEI and SIM serial must be digits.".equals(english)) {
+            return "سریال سیم‌کارت و IMEI فقط رقم هستند.";
+        }
+        if ("A tablet in service must be assigned to an operational unit.".equals(english)) {
+            return "تبلتی که در خدمت است باید به یک واحد عملیاتی تحویل شده باشد.";
+        }
+        if ("A tablet's inventory tag cannot be changed.".equals(english)) {
+            return "کد اموال بعد از ثبت تغییر نمی‌کند.";
+        }
+        if ("Tablet not found.".equals(english)) {
+            return "تبلت پیدا نشد.";
+        }
+        if ("Operational unit not found.".equals(english)) {
+            return "واحد عملیاتی پیدا نشد.";
+        }
+        if ("You cannot assign this tablet to that unit.".equals(english)
+                || "You cannot leave a tablet outside a unit you can see.".equals(english)) {
+            return "این واحد در محدودهٔ دسترسی شما نیست.";
+        }
+        if ("Custodian not found.".equals(english)) {
+            return "تحویل‌گیرنده پیدا نشد.";
+        }
+        if ("Custodian is not an active user.".equals(english)) {
+            return "تحویل‌گیرنده باید کاربر فعال باشد.";
+        }
+        if ("This tablet was changed by someone else. Reload and try again.".equals(english)) {
+            return "این تبلت هم‌زمان توسط شخص دیگری تغییر کرده است. صفحه را تازه کنید و دوباره ذخیره کنید.";
+        }
+        if ("Device enrolment is off, so a tablet cannot be linked to an enrolled device.".equals(english)) {
+            return "ثبت دستگاه خاموش است؛ تا وقتی روشن نشود تبلت به دستگاه ثبت‌شده وصل نمی‌شود.";
+        }
+        if ("Enrolled device not found.".equals(english)) {
+            return "دستگاه ثبت‌شده پیدا نشد.";
+        }
+        if ("Only an approved device can be linked.".equals(english)) {
+            return "فقط دستگاه تأییدشده را می‌توان وصل کرد.";
+        }
+        if ("That enrolled device is already linked to another tablet.".equals(english)) {
+            return "این دستگاه ثبت‌شده قبلاً به تبلت دیگری وصل شده است.";
+        }
         if (english == null || english.isBlank()) {
             return FaMessages.genericError();
+        }
+        if (english.startsWith("Duplicate tablet tag:")) {
+            return "کد اموال تکراری است:" + english.substring("Duplicate tablet tag:".length());
+        }
+        if (english.startsWith("Duplicate tablet serial:")) {
+            return "سریال دستگاه تکراری است:" + english.substring("Duplicate tablet serial:".length());
+        }
+        if (english.startsWith("Duplicate IMEI:")) {
+            return "این IMEI قبلاً ثبت شده است:" + english.substring("Duplicate IMEI:".length());
+        }
+        if ("This unit has tablets and cannot be deleted.".equals(english)) {
+            return "این واحد تبلت تحویل‌شده دارد و قابل حذف نیست.";
         }
         // Carries two numbers (actual, maximum), so it is matched by prefix and rewritten
         // rather than looked up: the person reading it needs to know how far over they are —
@@ -1009,6 +1097,20 @@ public final class ErrorTranslator {
         }
         if (detail.contains("ux_main_functions_code_lower") || detail.contains("uk_main_functions_code")) {
             return "کد تابع اصلی تکراری است (بدون توجه به حروف بزرگ/کوچک).";
+        }
+        if (detail.contains("ux_mobile_inventory_items_tag_lower")) {
+            return "کد اموال تکراری است.";
+        }
+        if (detail.contains("ux_mobile_inventory_items_serial_lower")) {
+            return "سریال دستگاه تکراری است.";
+        }
+        if (detail.contains("ux_mobile_inventory_items_imei1")
+                || detail.contains("ux_mobile_inventory_items_imei2")) {
+            return "این IMEI قبلاً ثبت شده است.";
+        }
+        if (detail.contains("ux_mobile_inventory_enrolments_active_device")
+                || detail.contains("ux_mobile_inventory_enrolments_active_item")) {
+            return "این اتصال قبلاً ثبت شده است.";
         }
         if (detail.contains("ux_alarm_webhook_endpoints_name_lower")) {
             return "وب‌هوک دیگری با همین نام ثبت شده است.";

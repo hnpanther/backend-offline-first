@@ -6,6 +6,7 @@ import com.hnp.backendofflinefirst.entity.UnitOperator;
 import com.hnp.backendofflinefirst.entity.UnitSupervisor;
 import com.hnp.backendofflinefirst.repository.LocationUnitRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
+import com.hnp.backendofflinefirst.repository.MobileInventoryItemRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetTemplateRepository;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
 import com.hnp.backendofflinefirst.repository.UnitOperatorRepository;
@@ -35,6 +36,7 @@ public class OperationalUnitService {
     private final LocationUnitRepository locationUnitRepository;
     private final LogSheetTemplateRepository logSheetTemplateRepository;
     private final LogSheetRepository logSheetRepository;
+    private final MobileInventoryItemRepository mobileInventoryItemRepository;
     private final TransactionTemplate transactionTemplate;
 
     public OperationalUnitService(OperationalUnitRepository operationalUnitRepository,
@@ -43,6 +45,7 @@ public class OperationalUnitService {
                                   LocationUnitRepository locationUnitRepository,
                                   LogSheetTemplateRepository logSheetTemplateRepository,
                                   LogSheetRepository logSheetRepository,
+                                  MobileInventoryItemRepository mobileInventoryItemRepository,
                                   PlatformTransactionManager transactionManager) {
         this.operationalUnitRepository = operationalUnitRepository;
         this.unitSupervisorRepository = unitSupervisorRepository;
@@ -50,6 +53,7 @@ public class OperationalUnitService {
         this.locationUnitRepository = locationUnitRepository;
         this.logSheetTemplateRepository = logSheetTemplateRepository;
         this.logSheetRepository = logSheetRepository;
+        this.mobileInventoryItemRepository = mobileInventoryItemRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -190,9 +194,10 @@ public class OperationalUnitService {
     /**
      * What makes a unit deletable — and what deliberately does not.
      *
-     * <p>The four refusals are all about something that would be left pointing at nothing: a
-     * child unit, a location owned by this unit, a template scoped to it, or a log sheet raised
-     * against it. Each is history or configuration that a person would have to reconstruct.
+     * <p>The refusals are all about something that would be left pointing at nothing: a
+     * child unit, a location owned by this unit, a template scoped to it, a log sheet raised
+     * against it, or a tablet whose custody is this unit. Each is history or configuration
+     * that a person would have to reconstruct.
      *
      * <p><b>Supervisors and operators are not a reason to refuse.</b> They are assignments *to*
      * the unit, not records that outlive it: `unit_supervisors` and `unit_operators` hold nothing
@@ -212,6 +217,9 @@ public class OperationalUnitService {
         }
         if (logSheetRepository.existsByOperationalUnitId(id)) {
             throw new IllegalStateException("This unit has log sheets and cannot be deleted.");
+        }
+        if (mobileInventoryItemRepository.existsByOperationalUnitId(id)) {
+            throw new IllegalStateException("This unit has tablets and cannot be deleted.");
         }
         unitSupervisorRepository.deleteByUnitId(id);
         unitOperatorRepository.deleteByUnitId(id);

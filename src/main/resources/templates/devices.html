@@ -172,6 +172,15 @@
                             <span th:text="${d.label} ?: '—'"></span>
                             <div class="text-muted small text-truncate" style="max-width: 280px;"
                                  th:title="${d.userAgent}" th:text="${d.userAgent}"></div>
+                            <div th:if="${inventoryByDevice != null and inventoryByDevice.get(d.id) != null}" class="small">
+                                اموال
+                                <a sec:authorize="hasAuthority('GET:/tablets')"
+                                   th:href="@{/tablets/{id}(id=${inventoryByDevice.get(d.id).itemId})}">
+                                    <bdi th:text="${inventoryByDevice.get(d.id).tag}"></bdi>
+                                </a>
+                                <bdi sec:authorize="!hasAuthority('GET:/tablets')"
+                                     th:text="${inventoryByDevice.get(d.id).tag}"></bdi>
+                            </div>
                         </td>
                         <td>
                             <th:block th:if="${d.approvedAt != null}">

@@ -8128,6 +8128,8 @@ For the current local-file Docker deployment, [backup cases 3 and 4](backup.md#c
 
 # 59. Mobile fleet register, unit custody and enrolment history (proposed)
 
+**Increment 1 and the manual link are built (V53).** `/tablets` registers the physical item, its specifications, its unit and custodian, and a timeline of those changes. While device enrolment is on, an authorised person can bind the item to one approved `/devices` row, and that row shows the inventory tag. Linking does not approve, revoke or wipe. **Not built:** automatic version reporting, a second installation on the same item, importing enrolment history from before the link, and the filters and printable tag named below. The tables and rules underneath are the proposal; the shipped shape is [schema.md](schema.md) «mobile_inventory_items».
+
 **Operator outcome.** A supervisor opens tablet T-014 and sees its inventory tag, model, responsible operational unit, optional fleet group, lifecycle state, installed app/build and when that version was last confirmed. Its timeline shows that the tablet moved from Utilities to Packaging, received an app update, and was enrolled again after reinstall. The existing mobile devices screen links to that same timeline. Registering a spare before its first login and linking a tablet that already appears in the enrolment screen are both supported.
 
 ### 1. Identity and ownership
