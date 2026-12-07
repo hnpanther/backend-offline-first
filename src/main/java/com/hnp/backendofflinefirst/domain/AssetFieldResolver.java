@@ -490,6 +490,9 @@ public final class AssetFieldResolver {
         if (override.containsKey("unit")) {
             copy.setUnit(asString(override.get("unit")));
         }
+        if (override.containsKey("helpText")) {
+            copy.setHelpText(FieldHelpTexts.normalise(asString(override.get("helpText"))));
+        }
         if (!Objects.equals(base.getUnit(), copy.getUnit()) || !Objects.equals(base.getDataType(), copy.getDataType())) {
             copy.setBindingId(null); // The incompatible definition belongs to this asset.
         }
@@ -530,6 +533,9 @@ public final class AssetFieldResolver {
         fd.setLabel(asString(override.getOrDefault("label", key)));
         fd.setDataType(asString(override.getOrDefault("dataType", "number")));
         fd.setUnit(asString(override.get("unit")));
+        if (override.containsKey("helpText")) {
+            fd.setHelpText(FieldHelpTexts.normalise(asString(override.get("helpText"))));
+        }
         fd.setRequired(Boolean.TRUE.equals(override.get("required")));
         fd.setOrder(asInteger(override.get("sortOrder")));
         fd.setDeleted(false);
@@ -577,6 +583,7 @@ public final class AssetFieldResolver {
         copy.setLabel(source.getLabel());
         copy.setDataType(source.getDataType());
         copy.setUnit(source.getUnit());
+        copy.setHelpText(source.getHelpText());
         copy.setRequired(source.isRequired());
         copy.setValidation(source.getValidation());
         copy.setOrder(source.getOrder());

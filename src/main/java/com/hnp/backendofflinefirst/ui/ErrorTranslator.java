@@ -152,6 +152,9 @@ public final class ErrorTranslator {
         if ("Tablet tag is required.".equals(english)) {
             return "کد اموال الزامی است.";
         }
+        if ("Field help text is too long.".equals(english)) {
+            return "راهنمای فیلد بلندتر از ۵۰۰ نویسه است.";
+        }
         if ("Tablet tag is too long.".equals(english)) {
             return "کد اموال بلندتر از حد مجاز است.";
         }

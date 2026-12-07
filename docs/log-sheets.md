@@ -245,7 +245,11 @@ or a **sheet** (that one round asks these). See [schema.md](schema.md#log_sheet_
 
 **A round freezes them when it is raised**, into `log_sheets.sheet_field_definitions_snapshot` —
 the same rule the per-asset schema has followed since V1, and for the same reason: editing a
-question next month must not re-describe a round that has already been walked.
+question next month must not re-describe a round that has already been walked. That freeze
+includes the optional hint (`help_text`, V54): the sentence the operator sees beside the
+question is the one the round was raised with. A hint is plain text, not an answer.
+
+
 
 **A custom sheet cannot freeze that early**, because it is created *before* its questions are
 written onto it. So it resolves them live, stays editable while nobody has answered, and **freezes

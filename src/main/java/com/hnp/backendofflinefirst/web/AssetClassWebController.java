@@ -391,6 +391,12 @@ public class AssetClassWebController {
                 lookupListService.listCodeForField(form.getDataType(), lookupList),
                 lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta);
         assertBehaviourFitsAClassField(key, behaviour);
+        try {
+            form.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText()));
+        } catch (IllegalArgumentException ex) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(ex.getMessage()));
+            return "redirect:/asset-classes/" + classId + "/fields";
+        }
         form.setVersion(1);
         form.setDeleted(false);
         form.setSynced(false);
@@ -487,10 +493,18 @@ public class AssetClassWebController {
                 FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
                 new FieldValidationSupport.GateSpec(conditionField, conditionOp, conditionOperand),
                 behaviour);
+        final String helpText;
+        try {
+            helpText = com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText());
+        } catch (IllegalArgumentException ex) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(ex.getMessage()));
+            return "redirect:/asset-classes/" + classId + "/fields";
+        }
         e.setKey(key);
         e.setLabel(form.getLabel());
         e.setDataType(form.getDataType());
         e.setUnit(form.getUnit());
+        e.setHelpText(helpText);
         e.setRequired(form.isRequired());
         e.setOrder(form.getOrder());
         e.setValidation(validation);

@@ -403,6 +403,9 @@ public class FieldValidationViewHelper {
             one.put("required", column.required());
             one.put("followsParameter", column.followsParameter());
             one.put("validation", column.validation() == null ? Map.of() : column.validation());
+            if (column.helpText() != null) {
+                one.put("helpText", column.helpText());
+            }
             columns.add(one);
         }
         return writeJson(columns);

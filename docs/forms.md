@@ -1,5 +1,17 @@
 # Ad-hoc form field behaviour
 
+## Help text
+
+A field, including a line-group column, can carry an optional plain-text hint (`helpText`,
+V54). The editor shows a counter and a preview. The fill page and the tablet show the same
+text beside the control, with line breaks kept and HTML shown as text. On the tablet this
+includes a line group, a lookup, an asset, a location, a date, a signature and an attachment,
+which do not use the text-field control. Blank means there is
+no hint. A hint is not an answer: it is absent from `form_data`, from completeness, from
+alarm samples and from answer exports. Saving a hint publishes a new schema version for the
+next filing. A draft already open keeps the hint in its snapshot, and so does a historical
+view of that filing.
+
 ## Reference labels and parent filtering
 
 The panel and PWA display a title followed by its code in an isolated left-to-right

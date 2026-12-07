@@ -65,7 +65,8 @@ public final class LineGroups {
     }
 
     public record Column(String key, String label, String dataType, boolean required,
-                         boolean followsParameter, Map<String, Object> validation) {
+                         boolean followsParameter, Map<String, Object> validation,
+                         String helpText) {
     }
 
     /** The field an asset or lookup search should read: the group itself, or one of its columns. */
@@ -263,6 +264,10 @@ public final class LineGroups {
             if (!column.validation().isEmpty()) {
                 one.put("validation", column.validation());
             }
+            String help = FieldHelpTexts.normalise(column.helpText());
+            if (help != null) {
+                one.put("helpText", help);
+            }
             stored.add(one);
         }
         Map<String, Object> validation = new LinkedHashMap<>();
@@ -392,6 +397,7 @@ public final class LineGroups {
         field.setDataType(column.dataType());
         field.setRequired(column.required());
         field.setValidation(column.validation());
+        field.setHelpText(column.helpText());
         return field;
     }
 
@@ -468,7 +474,8 @@ public final class LineGroups {
                     Boolean.TRUE.equals(nested.get(FieldCaptureSupport.KEY_INCLUDE_DEFINITIONS)) ? "on" : null,
                     Boolean.TRUE.equals(nested.get(FieldCaptureSupport.KEY_INCLUDE_DEFINITIONS)));
         }
-        return new Column(key, label == null ? key : label, dataType, required, follows, Map.copyOf(validation));
+        return new Column(key, label == null ? key : label, dataType, required, follows,
+                Map.copyOf(validation), text(raw.get("helpText")));
     }
 
     private static String text(Object value) {

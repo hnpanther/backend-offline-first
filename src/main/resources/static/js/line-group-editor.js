@@ -142,6 +142,11 @@
         type.value = column.dataType || 'text';
         var key = input('text', 'line-col-key', column.key || '', 'کلید');
         var label = input('text', 'line-col-label', column.label || '', 'عنوان');
+        var help = document.createElement('textarea');
+        help.className = 'form-control form-control-sm line-col-help';
+        help.rows = 2;
+        help.placeholder = 'راهنما برای اپراتور';
+        help.value = column.helpText || '';
         var required = check('line-col-required', 'اجباری', !!column.required);
         var follows = check('line-col-follows', 'مقدار پارامتر', !!column.followsParameter);
         var lookup = document.createElement('select');
@@ -177,6 +182,10 @@
             .forEach(function (cell) {
                 row.appendChild(cell);
             });
+        var helpCell = document.createElement('div');
+        helpCell.className = 'col-12';
+        helpCell.appendChild(wrap(help, 'راهنما برای اپراتور'));
+        row.appendChild(helpCell);
         applyColumnControls(row, kind || 'FREE');
         return row;
     }
@@ -247,14 +256,19 @@
                 validation.capture = checked(row, '.line-col-online') ? 'ONLINE' : 'OFFLINE';
                 validation.assetCoverage = valueOf(row, '.line-col-coverage') || 'HIERARCHY';
             }
-            columns.push({
+            var column = {
                 key: valueOf(row, '.line-col-key'),
                 label: valueOf(row, '.line-col-label'),
                 dataType: dataType,
                 required: checked(row, '.line-col-required'),
                 followsParameter: checked(row, '.line-col-follows'),
                 validation: validation
-            });
+            };
+            var helpText = valueOf(row, '.line-col-help');
+            if (helpText) {
+                column.helpText = helpText;
+            }
+            columns.push(column);
         });
         var hidden = block.querySelector('.line-columns-json');
         if (hidden) {

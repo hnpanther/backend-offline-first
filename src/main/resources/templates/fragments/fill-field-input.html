@@ -28,7 +28,9 @@
                             current=${entry.formData != null ? entry.formData[field.key] : null},
                             assetId=${entry.assetId})}"></div>
 
-<div th:fragment="field(field, fname, current, assetId)" class="fill-field-control" th:with="
+<div th:fragment="field(field, fname, current, assetId)" class="fill-field-control"
+     th:attr="role=${field.helpText != null} ? 'group' : null, aria-describedby=${field.helpText != null} ? 'field-help-' + ${fname} : null"
+     th:with="
      options=${field.validation != null ? field.validation['options'] : null},
      gated=${@fieldValidation.hasGate(field.validation)},
      wRange=${gated ? null : (field.validation != null ? field.validation['warning'] : null)},
@@ -37,6 +39,8 @@
      warningMax=${wRange != null ? wRange['max'] : (gated or field.validation == null ? null : field.validation['max'])},
      dangerMin=${dRange != null ? dRange['min'] : null},
      dangerMax=${dRange != null ? dRange['max'] : null}">
+    <p th:if="${field.helpText != null}" class="form-text mb-1" style="white-space: pre-line"
+       th:id="${'field-help-' + fname}" th:text="${field.helpText}"></p>
     <!--/*
       `gated` withholds the LIVE colouring, not the rule.
 

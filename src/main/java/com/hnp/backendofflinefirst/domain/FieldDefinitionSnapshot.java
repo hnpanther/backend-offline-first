@@ -24,6 +24,8 @@ public class FieldDefinitionSnapshot {
     private String label;
     private String dataType;
     private String unit;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String helpText;
     private boolean required;
     private Map<String, Object> validation;
     private Integer order;
@@ -39,6 +41,7 @@ public class FieldDefinitionSnapshot {
         snapshot.setLabel(source.getLabel());
         snapshot.setDataType(source.getDataType());
         snapshot.setUnit(source.getUnit());
+        snapshot.setHelpText(source.getHelpText());
         snapshot.setRequired(source.isRequired());
         snapshot.setValidation(source.getValidation());
         snapshot.setOrder(source.getOrder());
@@ -56,6 +59,7 @@ public class FieldDefinitionSnapshot {
         fd.setLabel(label);
         fd.setDataType(dataType);
         fd.setUnit(unit);
+        fd.setHelpText(helpText);
         fd.setRequired(required);
         fd.setValidation(validation);
         fd.setOrder(order);

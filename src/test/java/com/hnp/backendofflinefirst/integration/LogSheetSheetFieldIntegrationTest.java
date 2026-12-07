@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.integration;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
+import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.GenerationMode;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.entity.AssetClass;
@@ -43,6 +44,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -124,6 +126,45 @@ class LogSheetSheetFieldIntegrationTest extends AbstractPostgresIntegrationTest 
         // editor does offer `required` since V10; what makes that safe is where it is JUDGED,
         // which the two tests below pin down.
         assertThat(field.isRequired()).isFalse();
+    }
+
+    @Test
+    void aHintIsFrozenOntoTheRoundAndALaterEditDoesNotRewriteIt() throws Exception {
+        Fixture f = seed();
+        String first = "روی گیج بعد از شیر خروجی بخوانید\nواحد bar";
+        String later = "کنار کوپلینگ بخوانید";
+        mockMvc.perform(post("/log-sheet-templates/{id}/fields", f.templateId())
+                        .param("key", "pressure").param("label", "فشار خروجی").param("dataType", "number")
+                        .param("order", "1").param("helpText", "  " + first + "  ")
+                        .with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        LogSheetField stored = logSheetFieldRepository.findForTemplate(f.templateId()).get(0);
+        assertThat(stored.getHelpText()).isEqualTo(first);
+
+        LogSheet raised = generate(f);
+        assertThat(raised.getSheetFieldDefinitionsSnapshot())
+                .extracting(FieldDefinitionSnapshot::getHelpText)
+                .containsExactly(first);
+
+        mockMvc.perform(post("/log-sheet-templates/{id}/fields/{fieldId}", f.templateId(), stored.getId())
+                        .param("key", "pressure").param("label", "فشار خروجی").param("dataType", "number")
+                        .param("order", "1").param("helpText", later)
+                        .with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        LogSheet next = generate(f);
+        assertThat(logSheetRepository.findById(raised.getId()).orElseThrow().getSheetFieldDefinitionsSnapshot())
+                .extracting(FieldDefinitionSnapshot::getHelpText)
+                .containsExactly(first);
+        assertThat(next.getSheetFieldDefinitionsSnapshot())
+                .extracting(FieldDefinitionSnapshot::getHelpText)
+                .containsExactly(later);
+
+        mockMvc.perform(get("/log-sheets/{id}/fill", claimed(raised).getId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(first)))
+                .andExpect(content().string(containsString("field-help-sfd_pressure")))
+                .andExpect(content().string(containsString("white-space: pre-line")))
+                .andExpect(content().string(not(containsString(later))));
     }
 
     @Test

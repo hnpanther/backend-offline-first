@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.entity;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.persistence.*;
 import lombok.Data;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -33,6 +34,10 @@ public class FieldDefinition {
     private String dataType;
     @Column(name = "unit")
     private String unit;
+    /** Operator hint. Absent when null, so an old snapshot fingerprint does not change. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Column(name = "help_text", length = 500)
+    private String helpText;
     @Column(name = "required")
     private boolean required;
 

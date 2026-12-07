@@ -8058,7 +8058,7 @@ A supervisor can already see a breached reading and an alarm on a round. The nex
 
 # 58. Field authoring and attachment storage implementation plans
 
-These are proposed changes. The field examples start with ad-hoc forms, including their line columns where supported. The shared field-hint contract also covers asset-class and round questions. Deliver each feature independently. Allocate the next unused Flyway version at implementation time.
+B is built and closed (V54). A, C, D, E and F are still proposed. The field examples start with ad-hoc forms, including their line columns where supported. Deliver each remaining feature independently. Allocate the next unused Flyway version at implementation time.
 
 <a id="global-asset-picker"></a>
 
@@ -8075,12 +8075,20 @@ These are proposed changes. The field examples start with ad-hoc forms, includin
 
 <a id="field-hints"></a>
 
-## B. Optional help text on each field
+## B. Optional help text on each field — **built, closed (V54)**
 
-1. **Definition contract.** Add optional plain-text `helpText` (proposed maximum 500 Unicode code points). Trim outer whitespace, preserve line breaks and Persian text; blank means absent. Store it in the owning field definition with nullable columns for form, sheet and asset-class fields, and in the existing definition JSON for line columns. Use each owner's existing edit authority and validation path. Carry it through `FormField.toFieldDefinition`, the equivalent sheet adapter, `FieldDefinitionSnapshot.from/toFieldDefinition`, schema publication, issued per-asset definitions and any overrides that copy or replace a definition. Keep assignment to a class/asset and permission to edit a definition unchanged.
-2. **Author and operator views.** Give the builder a multiline help input with a length counter and preview. Render the hint alongside the corresponding control in the panel and `DynamicFormField` on the tablet, including repeated line cells. Link it with `aria-describedby` alongside validation errors, give repeated cells distinct DOM IDs, and preserve RTL and newlines. Use escaped text and locally bundled assets. A pump-pressure hint might explain the measurement point and unit while the input still accepts a number.
-3. **Persistence and compatibility.** Include nonempty text in the published snapshot. Omit absent properties consistently so old schema fingerprints/legacy exact matches remain reproducible. Editing a hint publishes a new version for new filings; pinned drafts, historical views and reprints read their issued text. Keep hints out of answers, completeness, alarm samples and answer exports. Include them in a definition export/import where that feature already round-trips editable definitions; an older import lacking the column must have an explicit preserve-on-update rule.
-4. **Acceptance.** Round-trip Persian, multiline, empty and over-limit values. Check HTML-looking text displays literally. Test two identical line columns in different rows, a current and older mobile payload, an old snapshot, offline reopen, and a new hint published while an earlier draft remains open. Verify the input, its hint and its validation error are independently accessible.
+**Closed.** An editor can write an optional plain-text hint, at most 500 Unicode code points, on a class parameter, a round question, a form field and a line-group column. The panel and the tablet show it beside the control. A change is frozen into the next published version only. Do not reopen this as a validation key, as the unit line, or as an answer. Instruction blocks in §58 C are a different feature and stay unbuilt.
+
+The behaviour is in [forms.md](forms.md) «Help text», [log-sheets.md](log-sheets.md) (the round freeze), [schema.md](schema.md) (`help_text`) and the PWA's [docs/sync.md](../../offline-first-pwa/docs/sync.md). The decisions that would otherwise be re-argued:
+
+- `helpText` is trimmed. Blank is stored as NULL and omitted from JSON (`@JsonInclude(NON_NULL)`), so a snapshot with no hint still matches one written before V54. Internal newlines and Persian are kept. Over 500 code points is refused, in Persian «راهنمای فیلد بلندتر از ۵۰۰ نویسه است.» HTML is shown as text.
+- The three owners have a nullable `help_text` column. A line-group column keeps the same text in `validation.columns[].helpText` and omits the key when blank. It is not inside the validation object that `FieldValidationSupport.build` rebuilds. The PWA's `helperText` stays the unit string.
+- The existing edit authority is enough. There is no new permission. A per-asset band override copies the class hint; a full override replaces it only when the override map contains `helpText`.
+- The builder is one multiline input, a code-point counter and a preview. The fill surfaces share one hint element (`aria-describedby`), with a distinct id on each repeated line cell (`line-help-{rowId}-{key}`). On the tablet, text fields use `DynamicFormField`; a line group, lookup, asset, location, date, signature and attachment use the same `FieldHelp` wrapper, because those controls do not go through `DynamicFormField`.
+- A nonempty hint is part of the published snapshot. Editing it publishes a new form schema version for the next filing. An open draft, a raised round and a historical view keep the hint they were issued. The hint is absent from `form_data`, completeness, alarm samples, answer exports and the integration API.
+- Field-definition Excel export appends the column. There is no field-definition Excel import, so there is no preserve-on-update import path. A form-field update that does not post `helpText` keeps the stored hint; the editor posts it, and a blank textarea clears it.
+
+Checked on the panel and the tablet: Persian multiline text, a blank clear, a 501-character refusal that leaves the stored hint, HTML shown literally, a line-cell hint with its own id, an open draft keeping its hint, and a new filing taking the edited hint. The hint and the validation message stay separate elements.
 
 <a id="form-instructions"></a>
 
@@ -8120,7 +8128,7 @@ These are proposed changes. The field examples start with ad-hoc forms, includin
 
 For the current local-file Docker deployment, [backup cases 3 and 4](backup.md#case-docker-native) describe live tar capture with a coordinated quiet interval and restore-time verification. Validate the procedure at the site with a paired restore. A future plan still needs native zero-downtime capture, version-aware S3 retention, snapshot-based alternatives for high deletion rates, recovery-time targets and the new catalogue media owner in §51.
 
-**Delivery order.** Hints are an independent small release. Ship the shared versioned layout contract before instruction blocks; ship validated operands and arithmetic fixtures before calculated previews or persisted stamps. Pilot plant-wide search on one authorized form against the 200,000-asset dataset. The storage adapter, verified migration and later online-backup design are separate infrastructure releases.
+**Delivery order.** Hints shipped as V54 and that section is closed. Ship the shared versioned layout contract before instruction blocks; ship validated operands and arithmetic fixtures before calculated previews or persisted stamps. Pilot plant-wide search on one authorized form against the 200,000-asset dataset. The storage adapter, verified migration and later online-backup design are separate infrastructure releases.
 
 ---
 

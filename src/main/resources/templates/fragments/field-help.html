@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  The builder's hint. One fragment so the class editor and the shared question editor
+  cannot grow two counters. The operator-facing hint is rendered by fill-field-input.
+-->
+<div th:fragment="editor(value, inputId)" class="col-12" data-field-help-editor>
+    <label class="form-label" th:for="${inputId}">راهنما برای اپراتور</label>
+    <textarea th:id="${inputId}" name="helpText" class="form-control" rows="3"
+              data-field-help th:text="${value}"
+              placeholder="مثلاً: روی گیج بعد از شیر خروجی بخوانید"></textarea>
+    <div class="form-text d-flex justify-content-between gap-2">
+        <span>کنار فیلد نشان داده می‌شود. پاسخ نیست و در گزارش مقدار نمی‌آید.</span>
+        <span data-field-help-count>0 / 500</span>
+    </div>
+    <p class="form-text border rounded p-2 mt-2 mb-0 d-none" style="white-space: pre-line"
+       data-field-help-preview></p>
+</div>
+</body>
+</html>

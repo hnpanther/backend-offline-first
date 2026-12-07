@@ -136,6 +136,7 @@
                                        title="فقط حروف انگلیسی، ارقام، - و _ (بدون فاصله). مثال: pipes_checked"></div>
                             <div class="col-6"><label class="form-label">برچسب نمایشی *</label>
                                 <input type="text" name="label" class="form-control" placeholder="مثال: آیا همه لوله‌ها بازدید شد؟" required></div>
+                            <div th:replace="~{fragments/field-help :: editor(value=${null}, inputId='fieldHelpQAdd')}"></div>
                             <div class="col-4"><label class="form-label">نوع داده *</label>
                                 <select name="dataType" class="form-select data-type-select" required>
                                     <option th:each="dt : ${dataTypes}" th:value="${dt.key}" th:text="${dt.value}"></option>
@@ -191,6 +192,7 @@
                                        title="فقط حروف انگلیسی، ارقام، - و _ (بدون فاصله)."></div>
                             <div class="col-6"><label class="form-label">برچسب نمایشی *</label>
                                 <input type="text" name="label" class="form-control" th:value="${editField.label}" required></div>
+                            <div th:replace="~{fragments/field-help :: editor(value=${editField.helpText}, inputId='fieldHelpQEdit')}"></div>
                             <div class="col-4"><label class="form-label">نوع داده *</label>
                                 <select name="dataType" class="form-select data-type-select" required>
                                     <option th:each="dt : ${dataTypes}" th:value="${dt.key}" th:text="${dt.value}"
@@ -235,6 +237,7 @@
 
     <!--/* The same behaviour as the class-field editor, from the same file. */-->
     <script th:src="@{/js/field-editor.js}" defer></script>
+    <script th:src="@{/js/field-help.js}" defer></script>
     <script th:if="${formFieldBehaviour == true}" th:src="@{/js/line-group-editor.js}" defer></script>
 </div>
 </body>

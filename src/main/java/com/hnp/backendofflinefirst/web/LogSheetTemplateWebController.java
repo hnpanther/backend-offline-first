@@ -339,6 +339,12 @@ public class LogSheetTemplateWebController {
                 FieldValidationSupport.EntryLimit.fromForm(entryMin, entryMax, integerOnlyMarker, integerOnlyChecked),
                 lookupListService.listCodeForField(form.getDataType(), lookupList),
                 lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)));
+        try {
+            field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText()));
+        } catch (IllegalArgumentException ex) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(ex.getMessage()));
+            return "redirect:/log-sheet-templates/" + id + "/fields";
+        }
         field.setVersion(1);
         field.setDeleted(false);
         field.setCreatedAt(now);
@@ -420,11 +426,19 @@ public class LogSheetTemplateWebController {
                 FieldValidationSupport.EntryLimit.fromForm(entryMin, entryMax, integerOnlyMarker, integerOnlyChecked),
                 lookupListService.listCodeForField(form.getDataType(), lookupList),
                 lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta));
+        final String helpText;
+        try {
+            helpText = com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText());
+        } catch (IllegalArgumentException ex) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(ex.getMessage()));
+            return "redirect:/log-sheet-templates/" + id + "/fields";
+        }
 
         field.setKey(key);
         field.setLabel(form.getLabel());
         field.setDataType(form.getDataType());
         field.setUnit(trimToNull(form.getUnit()));
+        field.setHelpText(helpText);
         field.setRequired(form.isRequired());
         field.setOrder(form.getOrder());
         field.setValidation(validation);

@@ -322,7 +322,7 @@ public class FormWebController {
                     includeDefinitionsChecked, includeDefinitionsMarker, lineKind, lineAssetFieldKey,
                     lineMinRows, lineMaxRows, lineColumnsJson);
             formFieldService.create(id, form.getKey(), form.getLabel(), form.getDataType(),
-                    form.getUnit(), form.isRequired(), validation, form.getOrder());
+                    form.getUnit(), form.isRequired(), validation, form.getOrder(), form.getHelpText());
         } catch (IllegalArgumentException ex) {
             ra.addFlashAttribute("errorMessage", com.hnp.backendofflinefirst.ui.ErrorTranslator.toFa(ex.getMessage()));
             return "redirect:/forms/" + id + "/fields";
@@ -388,7 +388,7 @@ public class FormWebController {
                     includeDefinitionsChecked, includeDefinitionsMarker, lineKind, lineAssetFieldKey,
                     lineMinRows, lineMaxRows, lineColumnsJson);
             formFieldService.update(id, fieldId, form.getKey(), form.getLabel(), form.getDataType(),
-                    form.getUnit(), form.isRequired(), validation, form.getOrder());
+                    form.getUnit(), form.isRequired(), validation, form.getOrder(), form.getHelpText());
         } catch (IllegalArgumentException ex) {
             ra.addFlashAttribute("errorMessage", com.hnp.backendofflinefirst.ui.ErrorTranslator.toFa(ex.getMessage()));
             return "redirect:/forms/" + id + "/fields";

@@ -270,7 +270,29 @@
         return node;
     }
 
-    function cell(column, value) {
+    function cell(column, value, rowIdentity) {
+        var box = renderCell(column, value);
+        if (column.helpText) {
+            var hint = document.createElement('p');
+            hint.className = 'form-text mb-1';
+            hint.style.whiteSpace = 'pre-line';
+            hint.id = lineHelpId(rowIdentity, column.key);
+            hint.textContent = column.helpText;
+            var caption = box.querySelector('label');
+            if (caption && caption.nextSibling) {
+                box.insertBefore(hint, caption.nextSibling);
+            } else {
+                box.appendChild(hint);
+            }
+            var control = box.querySelector('textarea, select, input:not([type="hidden"])');
+            if (control) {
+                control.setAttribute('aria-describedby', hint.id);
+            }
+        }
+        return box;
+    }
+
+    function renderCell(column, value) {
         var box = document.createElement('div');
         box.className = 'col-md-4';
         box.appendChild(label(column.label || column.key));
@@ -498,7 +520,7 @@
                 followed = column;
                 return;
             }
-            grid.appendChild(cell(column, stored ? stored[column.key] : null));
+            grid.appendChild(cell(column, stored ? stored[column.key] : null, row.dataset.rowId));
         });
         if (group.dataset.kind === 'ASSET_PARAMETERS') {
             grid.appendChild(valueCell(followed ? followed.key : 'parameterValue', stored));
@@ -733,6 +755,11 @@
             /* The catalogue stays as drawn; the server refuses an unknown parameter. */
         });
     }
+
+    function lineHelpId(rowIdentity, columnKey) {
+        return 'line-help-' + rowIdentity + '-' + columnKey;
+    }
+    globalThis.lineHelpId = lineHelpId;
 
     document.querySelectorAll('.line-group').forEach(function (group) {
         var columns = read(group.querySelector('.line-columns'));

@@ -341,11 +341,12 @@ public class ExcelExportService {
                         fd.getLabel(),
                         fd.getDataType(),
                         fd.getUnit(),
-                        fd.isRequired() ? "true" : "false"
+                        fd.isRequired() ? "true" : "false",
+                        fd.getHelpText() == null ? "" : fd.getHelpText()
                 })
                 .toList();
         write(response, "fields-" + className + "-export.xlsx", "fields",
-                new String[]{"id", "order", "key", "label", "dataType", "unit", "required"}, rows);
+                new String[]{"id", "order", "key", "label", "dataType", "unit", "required", "helpText"}, rows);
     }
 
     public void exportLogSheetTemplates(HttpServletResponse response) throws IOException {

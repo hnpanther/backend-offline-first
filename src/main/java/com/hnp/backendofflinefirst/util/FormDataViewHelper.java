@@ -57,7 +57,8 @@ public class FormDataViewHelper {
                                String validationAlertClass, String validationMessage,
                                List<AttachmentView> attachments,
                                String bandSummary,
-                               List<LineReading> lines) {
+                               List<LineReading> lines,
+                               String helpText) {
 
         public FormFieldRow {
             lines = lines == null ? List.of() : List.copyOf(lines);
@@ -77,18 +78,18 @@ public class FormDataViewHelper {
         }
 
         public FormFieldRow(String label, String value, String unit) {
-            this(label, value, unit, null, null, List.of(), null, List.of());
+            this(label, value, unit, null, null, List.of(), null, List.of(), null);
         }
 
         public FormFieldRow(String label, String value, String unit,
                             String validationAlertClass, String validationMessage) {
-            this(label, value, unit, validationAlertClass, validationMessage, List.of(), null, List.of());
+            this(label, value, unit, validationAlertClass, validationMessage, List.of(), null, List.of(), null);
         }
 
         public FormFieldRow(String label, String value, String unit,
                             String validationAlertClass, String validationMessage,
                             List<AttachmentView> attachments) {
-            this(label, value, unit, validationAlertClass, validationMessage, attachments, null, List.of());
+            this(label, value, unit, validationAlertClass, validationMessage, attachments, null, List.of(), null);
         }
 
         public boolean hasLines() {
@@ -332,18 +333,19 @@ public class FormDataViewHelper {
         // lookup / signature: those types have no thresholds.
         String band = bandSummaryText(fd, siblings, fieldDefs, previousFor(previousByKey, key));
 
+        String help = fd == null ? null : fd.getHelpText();
         if (fd != null && SignatureValues.isSignatureField(fd.getDataType())) {
-            return signatureRow(label, value, attachmentsById, removedIds, siblings, fieldDefs, logSheetId);
+            return signatureRow(label, value, attachmentsById, removedIds, siblings, fieldDefs, logSheetId, help);
         }
 
         if (fd != null && LocationValues.isLocationField(fd.getDataType())) {
             return new FormFieldRow(label, value == null ? null : formatLocation(value), unit,
-                    null, null, List.of(), band, List.of());
+                    null, null, List.of(), band, List.of(), help);
         }
         if (fd != null && DateTimeValues.isDateTimeField(fd.getDataType())) {
             Long epoch = value == null ? null : DateTimeValues.parseEpoch(value);
             return new FormFieldRow(label, epoch == null ? null : dateUtils.format(epoch), unit,
-                    null, null, List.of(), band, List.of());
+                    null, null, List.of(), band, List.of(), help);
         }
         // A reference-list answer reads as the label it was recorded with and its code, never by
         // looking the code up again: the item may since have been renamed, retired, anonymised or
@@ -354,24 +356,24 @@ public class FormDataViewHelper {
             if (text == null && value != null) {
                 text = formatValue(value);
             }
-            return new FormFieldRow(label, text, unit, null, null, List.of(), band, List.of());
+            return new FormFieldRow(label, text, unit, null, null, List.of(), band, List.of(), help);
         }
         if (fd != null && com.hnp.backendofflinefirst.domain.LineGroups.isLines(fd.getDataType())) {
             List<LineReading> readings = lineReadings(value, fd, siblings);
             String summary = readings.isEmpty() ? "—" : readings.size() + " ردیف";
-            return new FormFieldRow(label, summary, unit, null, null, List.of(), band, readings);
+            return new FormFieldRow(label, summary, unit, null, null, List.of(), band, readings, help);
         }
         if (fd != null && com.hnp.backendofflinefirst.domain.AssetValues.isAssetField(fd.getDataType())) {
             String text = value == null ? null : com.hnp.backendofflinefirst.domain.AssetValues.displayOf(value);
             if (text == null && value != null) {
                 text = formatValue(value);
             }
-            return new FormFieldRow(label, text, unit, null, null, List.of(), band, List.of());
+            return new FormFieldRow(label, text, unit, null, null, List.of(), band, List.of(), help);
         }
         if (fd != null && AttachmentKind.forFieldDataType(fd.getDataType()) != null) {
             List<AttachmentView> media = value == null
                     ? List.of() : resolveAttachments(value, attachmentsById, removedIds);
-            return new FormFieldRow(label, mediaSummary(media), unit, null, null, media, band, List.of());
+            return new FormFieldRow(label, mediaSummary(media), unit, null, null, media, band, List.of(), help);
         }
 
         String alertClass = null;
@@ -393,7 +395,7 @@ public class FormDataViewHelper {
                 : fd != null && FieldValidationSupport.isSelectType(fd.getDataType())
                         ? formatChoice(value, fd.getValidation())
                         : formatValue(value);
-        return new FormFieldRow(label, text, unit, alertClass, validationMessage, List.of(), band, List.of());
+        return new FormFieldRow(label, text, unit, alertClass, validationMessage, List.of(), band, List.of(), help);
     }
 
     /** Popover text for the band info mark, or null when the field has no thresholds to show. */
@@ -436,9 +438,9 @@ public class FormDataViewHelper {
      */
     private FormFieldRow signatureRow(String label, Object value, Map<String, Attachment> attachmentsById,
                                       Set<String> removedIds, Map<String, Object> siblings,
-                                      List<FieldDefinition> fieldDefs, Long logSheetId) {
+                                      List<FieldDefinition> fieldDefs, Long logSheetId, String help) {
         if (value == null || AttachmentReferences.idsOf(value).isEmpty()) {
-            return new FormFieldRow(label, null, null);
+            return new FormFieldRow(label, null, null, null, null, List.of(), null, List.of(), help);
         }
         List<AttachmentView> media = resolveAttachments(value, attachmentsById, removedIds);
         SignatureValues.State state = signatureVerificationService.verify(logSheetId, value, siblings, fieldDefs);
@@ -469,7 +471,7 @@ public class FormDataViewHelper {
             }
         }
         String text = caption.toString();
-        return new FormFieldRow(label, text, null, alertClass, text, media);
+        return new FormFieldRow(label, text, null, alertClass, text, media, null, List.of(), help);
     }
 
     /**

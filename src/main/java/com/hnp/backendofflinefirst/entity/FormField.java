@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.entity;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -43,6 +44,10 @@ public class FormField {
     @Column(name = "unit")
     private String unit;
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Column(name = "help_text", length = 500)
+    private String helpText;
+
     @Column(name = "required", nullable = false)
     private boolean required;
 
@@ -78,6 +83,7 @@ public class FormField {
         fd.setLabel(label);
         fd.setDataType(dataType);
         fd.setUnit(unit);
+        fd.setHelpText(helpText);
         fd.setRequired(required);
         fd.setValidation(validation);
         fd.setOrder(order);

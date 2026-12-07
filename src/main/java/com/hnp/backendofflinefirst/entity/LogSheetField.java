@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.entity;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.persistence.*;
 import lombok.Data;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -64,6 +65,10 @@ public class LogSheetField {
     @Column(name = "unit")
     private String unit;
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Column(name = "help_text", length = 500)
+    private String helpText;
+
     /**
      * Honoured by the validator, and <strong>nothing sets it in this release</strong>.
      *
@@ -114,6 +119,7 @@ public class LogSheetField {
         fd.setLabel(label);
         fd.setDataType(dataType);
         fd.setUnit(unit);
+        fd.setHelpText(helpText);
         fd.setRequired(required);
         fd.setValidation(validation);
         fd.setOrder(order);

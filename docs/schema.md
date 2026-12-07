@@ -78,8 +78,9 @@ each index exists.
 | V51 | `V51__form_submission_list_order.sql` | `idx_form_submissions_updated (updated_at DESC, id DESC)` and `idx_form_submissions_form_updated (form_definition_id, updated_at DESC, id DESC)`, the two orders the panel's form-submission list reads (issue R-20). |
 | V52 | `V52__api_session_app_version.sql` | `api_sessions.app_version varchar(64)`, the app build the tablet reported with its last backlog; null from an older build. |
 | V53 | `V53__mobile_inventory.sql` | Physical tablet register ([roadmap §59](roadmap.md#mobile-fleet-register), increment 1 and the manual link). `mobile_inventory_items`, `mobile_inventory_enrolments`, `mobile_inventory_events`, and four `/tablets` permissions granted *derived from* `GET:/devices`. Does not report an app version and does not import old enrolment history. |
+| V54 | `V54__field_help_text.sql` | Optional plain-text hint on a field ([roadmap §58 B](roadmap.md#field-hints)). Nullable `help_text VARCHAR(500)` on `field_definitions`, `log_sheet_fields` and `form_fields`. A line-group column stores the same text as `validation.columns[].helpText` and omits the key when there is none. A blank hint is SQL NULL. It is not an answer and it is not a validation rule. |
 
-**The next new change is `V54__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V55__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -731,6 +732,7 @@ CREATE TABLE field_definitions (
     label      VARCHAR(255),
     data_type  VARCHAR(255),
     unit       VARCHAR(255),
+    help_text  VARCHAR(500),
     required   BOOLEAN NOT NULL,
     validation JSONB,
     sort_order INTEGER,
@@ -745,6 +747,13 @@ CREATE UNIQUE INDEX ux_field_definitions_class_key_lower
 CREATE INDEX idx_field_definitions_class_id  ON field_definitions (class_id);
 CREATE INDEX idx_field_definitions_updated_at ON field_definitions (updated_at);
 ```
+
+`help_text` (V54) is an optional plain-text hint shown beside the control. It is trimmed, at most
+500 Unicode code points, and NULL when the editor leaves it blank. A published snapshot omits
+the property when it is null, so a definition that never had a hint keeps the fingerprint it had
+before V54. Line-group columns keep the same text inside `validation.columns[].helpText` and
+omit that key when it is blank. The hint is not stored in `form_data`, not counted for
+completeness, and not part of an answer export. `form_fields` has the same column.
 
 A **class** is a kind of equipment ("centrifugal pump"); its **field definitions** are the
 readings that kind of equipment produces. This is the form schema, and it is data, not code —
@@ -1853,6 +1862,7 @@ CREATE TABLE log_sheet_fields (
     label        VARCHAR(255),
     data_type    VARCHAR(255),
     unit         VARCHAR(255),
+    help_text    VARCHAR(500),
     required     BOOLEAN NOT NULL DEFAULT FALSE,
     validation   JSONB,
     sort_order   INTEGER,

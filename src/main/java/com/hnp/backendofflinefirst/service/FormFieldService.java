@@ -75,6 +75,13 @@ public class FormFieldService {
     @Transactional
     public FormField create(Long formId, String key, String label, String dataType, String unit,
                             boolean required, Map<String, Object> validation, Integer order) {
+        return create(formId, key, label, dataType, unit, required, validation, order, null);
+    }
+
+    @Transactional
+    public FormField create(Long formId, String key, String label, String dataType, String unit,
+                            boolean required, Map<String, Object> validation, Integer order,
+                            String helpText) {
         FormDefinition form = formDefinitionService.require(formId);
         uniquenessValidator.validateFormField(null, formId, key);
         long now = System.currentTimeMillis();
@@ -84,6 +91,7 @@ public class FormFieldService {
         field.setLabel(blankToNull(label));
         field.setDataType(dataType);
         field.setUnit(blankToNull(unit));
+        field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(helpText));
         field.setRequired(required);
         field.setValidation(validation);
         field.setOrder(order != null ? order : nextOrder(formId));
@@ -97,6 +105,15 @@ public class FormFieldService {
     @Transactional
     public FormField update(Long formId, Long fieldId, String key, String label, String dataType,
                             String unit, boolean required, Map<String, Object> validation, Integer order) {
+        // Callers that predate the hint must not wipe one. The editor posts helpText itself.
+        return update(formId, fieldId, key, label, dataType, unit, required, validation, order,
+                require(formId, fieldId).getHelpText());
+    }
+
+    @Transactional
+    public FormField update(Long formId, Long fieldId, String key, String label, String dataType,
+                            String unit, boolean required, Map<String, Object> validation, Integer order,
+                            String helpText) {
         FormField field = require(formId, fieldId);
         String trimmedKey = key == null ? field.getKey() : key.trim();
         uniquenessValidator.validateFormField(fieldId, formId, trimmedKey);
@@ -109,6 +126,7 @@ public class FormFieldService {
         field.setLabel(blankToNull(label));
         field.setDataType(dataType);
         field.setUnit(blankToNull(unit));
+        field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(helpText));
         field.setRequired(required);
         field.setValidation(validation);
         if (order != null) {

@@ -61,6 +61,7 @@
                 th:attr="data-param-state=${row.isEmpty()} ? 'empty' : 'filled'">
                 <th th:unless="${row.hasLines()}" class="bg-light text-muted small form-data-param-label" style="width: 35%;">
                     <span th:text="${row.label}"></span>
+                    <div th:if="${row.helpText != null}" class="form-text" style="white-space: pre-line" th:text="${row.helpText}"></div>
                     <button th:if="${row.hasBandSummary()}"
                             type="button"
                             class="btn btn-link btn-sm p-0 align-baseline form-data-band-info"
@@ -76,6 +77,7 @@
                 <td class="form-data-value" th:attr="colspan=${row.hasLines()} ? 2 : 1">
                     <th:block th:if="${row.hasLines()}">
                         <div class="line-reading-caption" th:text="${row.label}"></div>
+                        <div th:if="${row.helpText != null}" class="form-text" style="white-space: pre-line" th:text="${row.helpText}"></div>
                         <div th:replace="~{:: lineReadings(${row})}"></div>
                     </th:block>
                     <div th:if="${row.hasAttachments() and formSubmissionId != null}" class="att-items">
@@ -164,6 +166,7 @@
                      focus/tap, so a touch screen and a keyboard both reach it. */-->
                 <th th:unless="${row.hasLines()}" class="bg-light text-muted small form-data-param-label" style="width: 35%;">
                     <span th:text="${row.label}"></span>
+                    <div th:if="${row.helpText != null}" class="form-text" style="white-space: pre-line" th:text="${row.helpText}"></div>
                     <button th:if="${row.hasBandSummary()}"
                             type="button"
                             class="btn btn-link btn-sm p-0 align-baseline form-data-band-info"
@@ -179,6 +182,7 @@
                 <td class="form-data-value" th:attr="colspan=${row.hasLines()} ? 2 : 1">
                     <th:block th:if="${row.hasLines()}">
                         <div class="line-reading-caption" th:text="${row.label}"></div>
+                        <div th:if="${row.helpText != null}" class="form-text" style="white-space: pre-line" th:text="${row.helpText}"></div>
                         <div th:replace="~{:: lineReadings(${row})}"></div>
                     </th:block>
                     <div th:if="${row.hasAttachments() and logSheetId != null}" class="att-items">
