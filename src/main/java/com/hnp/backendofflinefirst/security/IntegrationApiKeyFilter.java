@@ -66,6 +66,7 @@ public class IntegrationApiKeyFilter extends OncePerRequestFilter {
     private final ApiKeyAuthenticator apiKeyAuthenticator;
     private final ApiKeyUsageWriteService usageWriteService;
     private final ObjectMapper objectMapper;
+    private final ClientAddressResolver clientAddressResolver;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -161,12 +162,8 @@ public class IntegrationApiKeyFilter extends OncePerRequestFilter {
         return value instanceof Integer count ? count : null;
     }
 
-    private static String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+    private String clientIp(HttpServletRequest request) {
+        return clientAddressResolver.resolve(request);
     }
 
     private static String trim(String value, int maxLength) {

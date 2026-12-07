@@ -624,6 +624,11 @@ public final class FaMessages {
         return "رمز عبور با موفقیت تغییر کرد.";
     }
 
+    /** A tablet login refused while the account still has the shipped password (issue R-12). */
+    public static String passwordChangeRequiredBeforeAppLogin() {
+        return "رمز عبور این حساب هنوز رمز پیش‌فرض است. ابتدا در پنل وب وارد شوید و رمز را تغییر دهید.";
+    }
+
     public static String passwordMismatch() {
         return "رمز عبور و تکرار آن یکسان نیست.";
     }

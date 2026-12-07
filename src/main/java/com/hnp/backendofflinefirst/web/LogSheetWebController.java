@@ -11,7 +11,10 @@ import com.hnp.backendofflinefirst.entity.Attachment;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.LogSheet;
+import com.hnp.backendofflinefirst.entity.LogSheetActionLog;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
+import com.hnp.backendofflinefirst.entity.LogSheetEntryRevision;
+import com.hnp.backendofflinefirst.entity.LogSheetRevision;
 import com.hnp.backendofflinefirst.entity.LogSheetField;
 import com.hnp.backendofflinefirst.entity.LogSheetTemplate;
 import com.hnp.backendofflinefirst.entity.LogSheetVoidSubmission;
@@ -299,7 +302,8 @@ public class LogSheetWebController {
         model.addAttribute("fieldsByAsset", fieldsByAsset);
         model.addAttribute("previousByAsset", previousByAsset(entries, id));
         addAssetCodes(model, entries);
-        model.addAttribute("history", actionLogger.history(id));
+        List<LogSheetActionLog> history = actionLogger.history(id);
+        model.addAttribute("history", history);
 
         Long userId = SecurityUtils.currentUserId();
         // "May act on this sheet as its supervisor" — either by actually supervising the unit,
@@ -315,7 +319,8 @@ public class LogSheetWebController {
         model.addAttribute("canOperate", scopeService.isOperatorOf(userId, sheet.getOperationalUnitId()) || canSupervise);
         model.addAttribute("currentUserId", userId);
         model.addAttribute("unitOperators", unitOperators(sheet.getOperationalUnitId()));
-        model.addAttribute("voidSubmissions", voidSubmissionRepository.findByLogSheetId(id));
+        List<LogSheetVoidSubmission> voidSubmissions = voidSubmissionRepository.findByLogSheetId(id);
+        model.addAttribute("voidSubmissions", voidSubmissions);
         model.addAttribute("nfcFaultReports", nfcFaultReportService.findByLogSheet(id));
         model.addAttribute("attachmentsById", attachmentService.findForLogSheet(id).stream()
                 .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a, LinkedHashMap::new)));
@@ -325,13 +330,21 @@ public class LogSheetWebController {
         // One query for the whole sheet, not one per asset: a round can carry 300 entries and
         // almost none of them will have a correction. Entries with no history are absent from
         // the map, so the template reads it as a plain null check.
-        model.addAttribute("revisionsByEntryId", revisionService.findForSheetByEntryId(id));
+        Map<Long, List<LogSheetEntryRevision>> revisionsByEntryId = revisionService.findForSheetByEntryId(id);
+        model.addAttribute("revisionsByEntryId", revisionsByEntryId);
         model.addAttribute("progress", progressViewService.summariseOne(id));
         // The round's own questions and the corrections to their answers. The questions come off
         // the sheet's frozen snapshot, so the first is free; the second is one query for the
         // whole sheet, not one per row — there is one round-level form, not one per asset.
         model.addAttribute("sheetQuestions", sheetFieldService.resolveForSheet(sheet));
-        model.addAttribute("sheetRevisions", sheetRevisionService.findForSheet(id));
+        List<LogSheetRevision> sheetRevisions = sheetRevisionService.findForSheet(id);
+        model.addAttribute("sheetRevisions", sheetRevisions);
+        // Issue R-19: every person and class the page names, resolved in one query each. The
+        // template used to call @labels per row, two queries per entry and per revision.
+        model.addAttribute("userNames", referenceLabelService.userDisplayNamesFor(
+                detailUserIds(sheet, entries, revisionsByEntryId, sheetRevisions, history, voidSubmissions)));
+        model.addAttribute("classLabels", referenceLabelService.assetClassLabelsFor(
+                entries.stream().map(LogSheetEntry::getClassId).toList()));
         // Whether the questions link should invite a supervisor in or merely offer a look. Costs
         // no query: every condition it reads is already on the sheet in hand.
         model.addAttribute("canEditSheetQuestions",
@@ -348,6 +361,35 @@ public class LogSheetWebController {
                         || FieldValidationSeverity.DANGER.name().equals(e.getMaxSeverity()))
                 .count());
         return "log-sheet-detail";
+    }
+
+    /** Every user id the detail page names, so they resolve in one query (issue R-19). */
+    private static List<Long> detailUserIds(LogSheet sheet,
+                                            List<LogSheetEntry> entries,
+                                            Map<Long, List<LogSheetEntryRevision>> revisionsByEntryId,
+                                            List<LogSheetRevision> sheetRevisions,
+                                            List<LogSheetActionLog> history,
+                                            List<LogSheetVoidSubmission> voidSubmissions) {
+        List<Long> ids = new ArrayList<>();
+        ids.add(sheet.getApprovedByUserId());
+        ids.add(sheet.getCompletedByUserId());
+        ids.add(sheet.getDraftSavedByUserId());
+        entries.forEach(entry -> ids.add(entry.getFilledByUserId()));
+        revisionsByEntryId.values().forEach(revisions -> revisions.forEach(revision -> {
+            ids.add(revision.getRecordedByUserId());
+            ids.add(revision.getSupersededByUserId());
+        }));
+        sheetRevisions.forEach(revision -> {
+            ids.add(revision.getRecordedByUserId());
+            ids.add(revision.getSupersededByUserId());
+        });
+        history.forEach(action -> {
+            ids.add(action.getActorUserId());
+            ids.add(action.getFromUserId());
+            ids.add(action.getToUserId());
+        });
+        voidSubmissions.forEach(submission -> ids.add(submission.getSubmittedByUserId()));
+        return ids;
     }
 
     /**

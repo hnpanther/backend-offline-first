@@ -181,4 +181,72 @@ class LoginAttemptServiceTest {
 
         assertThat(service.snapshot()).isEmpty();
     }
+
+    // -- issue B-06: one address cannot lock a name for everybody ------------------------------
+
+    @Test
+    void oneAddressLocksTheNameOnlyForItself() {
+        for (int i = 0; i < 3; i++) {
+            service.recordFailure("alice", "10.0.0.66");
+        }
+
+        assertThat(service.remainingLockSeconds("alice", "10.0.0.66")).isGreaterThan(0);
+        assertThat(service.remainingLockSeconds("alice", "10.0.0.12")).isZero();
+        // The administrator's view says the name is locked somewhere.
+        assertThat(service.isLocked("alice")).isTrue();
+        assertThat(service.snapshot()).singleElement()
+                .satisfies(status -> assertThat(status.clientAddress()).isEqualTo("10.0.0.66"));
+    }
+
+    @Test
+    void manyAddressesTogetherReachTheUsernameCeiling() {
+        ReflectionTestUtils.setField(service, "maxAttemptsPerUsername", 4);
+        for (int i = 0; i < 4; i++) {
+            service.recordFailure("alice", "10.0.1." + i);
+        }
+
+        assertThat(service.remainingLockSeconds("alice", "10.0.9.9")).isGreaterThan(0);
+        assertThat(service.snapshot()).anySatisfy(status -> {
+            assertThat(status.clientAddress()).isEmpty();
+            assertThat(status.locked()).isTrue();
+            assertThat(status.maxAttempts()).isEqualTo(4);
+        });
+    }
+
+    @Test
+    void aSuccessClearsItsOwnAddressAndTheUsernameCount() {
+        service.recordFailure("alice", "10.0.0.1");
+        service.recordFailure("alice", "10.0.0.2");
+        service.recordSuccess("alice", "10.0.0.1");
+
+        assertThat(service.snapshot()).singleElement()
+                .satisfies(status -> assertThat(status.clientAddress()).isEqualTo("10.0.0.2"));
+    }
+
+    @Test
+    void unlockClearsTheNameFromEveryAddress() {
+        for (int i = 0; i < 3; i++) {
+            service.recordFailure("alice", "10.0.0.1");
+            service.recordFailure("alice", "10.0.0.2");
+            service.recordFailure("bob", "10.0.0.1");
+        }
+
+        service.unlock("ALICE");
+
+        assertThat(service.isLocked("alice")).isFalse();
+        assertThat(service.isLocked("bob")).isTrue();
+    }
+
+    @Test
+    void inventedNamesCannotGrowTheCountersPastTheirBound() {
+        ReflectionTestUtils.setField(service, "maxTracked", 5);
+        for (int i = 0; i < 50; i++) {
+            advance(1);
+            service.recordFailure("ghost-" + i, "10.0.0.1");
+        }
+
+        // Each map holds at most five entries; the newest failures are the ones kept.
+        assertThat(service.snapshot()).hasSize(5)
+                .allSatisfy(status -> assertThat(status.username()).isIn("ghost-45", "ghost-46", "ghost-47", "ghost-48", "ghost-49"));
+    }
 }

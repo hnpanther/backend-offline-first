@@ -1109,3 +1109,49 @@ which readings it accepted, and an older build could send different readings und
 path (`SUPERSEDED`, `kept: true`) stores the arrival for review and loses nothing. It was
 proposed and reverted as issue R-29. The test that pins it is
 `replayOfACompletionRecordedBeforeFingerprintsIsKeptForReview`.
+254. **Never read `X-Forwarded-For` yourself; ask `ClientAddressResolver`.** Four classes used to
+take the header's first entry from whoever connected, so a client reaching 8081 directly chose
+the address recorded for its session, its enrolment request and, since B-06, its failed logins.
+The resolver believes the header only from `app.security.trusted-proxies`, reads it from the
+right, and parses only literal addresses: `IpAddressMatcher` resolves a name, so a crafted value
+would otherwise make a DNS lookup. The Docker image sets the trusted range in its own `ENV`,
+because nginx reaches the container through the bridge gateway; a test that sets
+`setRemoteAddr` must pick a loopback address to be believed (issue B-08).
+255. **The login lock is checked before the account is looked up, and counted per address.**
+Checking it in `additionalAuthenticationChecks`, after `retrieveUser`, answered «locked» only for
+real usernames, which made the lock a username oracle. `retrieveUser` now asks
+`LoginAttemptService.remainingLockSeconds(username, address)` first and records a failure for an
+unknown or deactivated name too. The counter maps are bounded because of that (`max-tracked`). The
+one-argument `remainingLockSeconds(username)` means «locked from any address», the administrator's
+question; a sign-in must never use it (issue B-06).
+256. **Two startup runners have a fixed order, and the readiness check must stay last.**
+`AdminBootstrapRunner` is `@Order(0)` and `ProductionReadinessRunner` is
+`Ordered.LOWEST_PRECEDENCE`. The readiness check asks `ShippedAdminPasswordProbe` whether an
+administrator still has the shipped password, and on a first start that account exists only
+after the bootstrap ran. With `app.security.enforce-production-config=true` the readiness check
+throws, which stops startup, so nothing that must run before the application serves may be ordered
+after it (issue R-12). The probe finds administrators through
+`UserRepository.findActiveLocalPasswordHoldersOf(POST:/users/{id}/change-password)`, never through
+the ADMIN role code: `NoRoleCodeAuthorizationTest` refuses a role name in production code, and a
+duplicated administrator role on `admin123` is exactly as dangerous as the original.
+257. **The test profile switches the forced password change off, on purpose.** Six integration
+suites sign in through the API as `admin` / `admin123`, and a flagged account gets no token. So
+`application-test.properties` sets `app.security.shipped-admin-password.force-change=false`,
+and `ShippedPasswordChangeIntegrationTest` builds the probe with the rule on. A new test that
+checks the forced change must do the same rather than flip the property for every suite (issue R-12).
+258. **The panel's password-change mark lives in the session, not in a per-request query.**
+`PasswordChangeRequiredInterceptor` reads a session attribute that the login handler sets from the
+user row the sign-in already loaded. A database read on every panel request would change the
+measured query count of every page in `performance.md`. The attribute is removed in the same
+request that clears `users.must_change_password`. An account flagged while a session is already
+open is caught at its next sign-in (issue R-12).
+259. **Build a list query from the filters actually given; do not write `:x IS NULL OR …`.**
+PostgreSQL plans a prepared statement generically after a few executions, and a generic plan keeps
+both branches of a parameter `OR`, so no index serves the order. `FormSubmissionListQuery`
+appends only the predicates it has and selects into a projection, never the jsonb columns. Its
+sort is fixed (`updated_at DESC, id DESC`), so a `Sort` on the `Pageable` is ignored there
+(issue R-20).
+260. **`SXSSFWorkbook.dispose()` is deprecated in the POI on this project (5.4.0); `close()`
+deletes the temporary file.** Use try-with-resources. The streaming workbook keeps 100 rows in
+memory, but the callers still gather every row first, which is why the export ceiling is
+200,000 rows and a stored value above it is clamped on read (issue R-21).

@@ -319,7 +319,14 @@ image. Copy `deploy/app/app.env.example` to `app.env` beside it, fill it in, `ch
 `.gitignore`. The example file documents every variable it lists, grouped as: the five settings
 the application warns about at every boot, the datasource, the four paths, `TZ`, and the optional
 knobs (`SPRING_PROFILES_ACTIVE=json-logs`, `SERVER_FORWARD_HEADERS_STRATEGY`, the scheduler
-intervals).
+intervals, `APP_SECURITY_TRUSTED_PROXIES`, `SERVER_SERVLET_SESSION_COOKIE_SECURE`).
+
+**One value is baked into the image, as a default that `app.env` overrides:**
+`APP_SECURITY_TRUSTED_PROXIES=127.0.0.0/8,::1/128,172.16.0.0/12` (issue B-08). Here nginx reaches the
+application through a Docker bridge, so its connection arrives from the bridge gateway, and Docker's
+default pools sit inside `172.16.0.0/12`. `X-Forwarded-For` is believed only from these addresses.
+On a custom Docker network with another range, set it to that network. Never set it to the plant
+LAN: any client there could then choose the address recorded for its session and its failed logins.
 
 **`TZ=Asia/Tehran` is not optional.** Reports and the scheduler pin the zone in code, so their
 numbers are safe either way — but the attachment directory is sharded by `LocalDate.now()` and

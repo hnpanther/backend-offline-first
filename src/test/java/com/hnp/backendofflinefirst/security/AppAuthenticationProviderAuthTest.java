@@ -44,7 +44,7 @@ class AppAuthenticationProviderAuthTest {
     @BeforeEach
     void setUp() {
         provider = new AppAuthenticationProvider(
-                userDetailsService, passwordEncoder, ldapAuthenticationService, loginAttemptService);
+                userDetailsService, passwordEncoder, ldapAuthenticationService, loginAttemptService, null);
     }
 
     @Test
@@ -68,7 +68,7 @@ class AppAuthenticationProviderAuthTest {
         provider.authenticate(token("h.nikouei", "ad-pass"));
 
         verify(passwordEncoder, never()).matches(anyString(), anyString());
-        verify(loginAttemptService).recordSuccess("h.nikouei");
+        verify(loginAttemptService).recordSuccess("h.nikouei", "");
     }
 
     @Test
@@ -92,7 +92,7 @@ class AppAuthenticationProviderAuthTest {
         provider.authenticate(token("bob", "ad-pass"));
 
         verify(ldapAuthenticationService).bind("bob", "ad-pass");
-        verify(loginAttemptService).recordSuccess("bob");
+        verify(loginAttemptService).recordSuccess("bob", "");
     }
 
     @Test
@@ -115,7 +115,7 @@ class AppAuthenticationProviderAuthTest {
 
         assertThatThrownBy(() -> provider.authenticate(token("bob", "wrong")))
                 .isInstanceOf(BadCredentialsException.class);
-        verify(loginAttemptService).recordFailure("bob");
+        verify(loginAttemptService).recordFailure("bob", "");
     }
 
     @Test
@@ -127,7 +127,7 @@ class AppAuthenticationProviderAuthTest {
         assertThatThrownBy(() -> provider.authenticate(token("bob", "wrong")))
                 .isInstanceOf(BadCredentialsException.class);
 
-        verify(loginAttemptService).recordFailure("bob");
+        verify(loginAttemptService).recordFailure("bob", "");
     }
 
     @Test
@@ -138,18 +138,18 @@ class AppAuthenticationProviderAuthTest {
 
         provider.authenticate(token("bob", "secret"));
 
-        verify(loginAttemptService).recordSuccess("bob");
+        verify(loginAttemptService).recordSuccess("bob", "");
     }
 
     @Test
     void lockedUsernameIsRejectedBeforeTouchingLdapOrPasswordEncoder() {
-        User user = user("h.nikouei", UserAuthType.ACTIVE_DIRECTORY, "unused");
-        when(userDetailsService.loadUserByUsername("h.nikouei")).thenReturn(principal(user));
-        when(loginAttemptService.remainingLockSeconds("h.nikouei")).thenReturn(300L);
+        when(loginAttemptService.remainingLockSeconds("h.nikouei", "")).thenReturn(300L);
 
         assertThatThrownBy(() -> provider.authenticate(token("h.nikouei", "ad-pass")))
                 .isInstanceOf(LockedException.class);
 
+        // Since issue B-06 the lock is checked before the account is even looked up.
+        verify(userDetailsService, never()).loadUserByUsername(anyString());
         verify(ldapAuthenticationService, never()).bind(anyString(), any());
         verify(passwordEncoder, never()).matches(anyString(), anyString());
     }
@@ -173,7 +173,7 @@ class AppAuthenticationProviderAuthTest {
 
         assertThat(auth.isAuthenticated()).isTrue();
         verify(ldapAuthenticationService, never()).bind(anyString(), any());
-        verify(loginAttemptService).recordSuccess("bob");
+        verify(loginAttemptService).recordSuccess("bob", "");
     }
 
     /**
@@ -221,8 +221,8 @@ class AppAuthenticationProviderAuthTest {
                 .isInstanceOf(AuthenticationServiceException.class)
                 .hasMessage(AppAuthenticationProvider.DIRECTORY_UNAVAILABLE);
 
-        verify(loginAttemptService, never()).recordFailure(anyString());
-        verify(loginAttemptService, never()).recordSuccess(anyString());
+        verify(loginAttemptService, never()).recordFailure(anyString(), anyString());
+        verify(loginAttemptService, never()).recordSuccess(anyString(), anyString());
     }
 
     /**
@@ -242,7 +242,7 @@ class AppAuthenticationProviderAuthTest {
                 .isInstanceOf(AuthenticationServiceException.class)
                 .hasMessage(AppAuthenticationProvider.DIRECTORY_UNAVAILABLE);
 
-        verify(loginAttemptService).recordFailure("bob");
+        verify(loginAttemptService).recordFailure("bob", "");
     }
 
     /** The directory answering "no" is a wrong password, whatever the sub-code was. */
@@ -255,7 +255,7 @@ class AppAuthenticationProviderAuthTest {
         assertThatThrownBy(() -> provider.authenticate(token("h.nikouei", "wrong")))
                 .isInstanceOf(BadCredentialsException.class);
 
-        verify(loginAttemptService).recordFailure("h.nikouei");
+        verify(loginAttemptService).recordFailure("h.nikouei", "");
     }
 
     /**
@@ -298,9 +298,21 @@ class AppAuthenticationProviderAuthTest {
 
         verify(passwordEncoder).encode(anyString());
         verify(passwordEncoder).matches(eq("whatever"), any());
-        // And an invented name leaves no trace in the throttle, which is keyed by username and
-        // would otherwise grow with whatever an unauthenticated caller cared to type.
-        verify(loginAttemptService, never()).recordFailure(anyString());
+        // Issue B-06: an invented name is counted like a real one, so a lock no longer separates
+        // the two. The throttle's maps are bounded (LoginAttemptServiceTest), so typing names
+        // cannot grow them without limit.
+        verify(loginAttemptService).recordFailure("ghost", "");
+    }
+
+    /** Issue B-06: a lock is checked before the account is looked up, for any username. */
+    @Test
+    void aLockedNameIsRefusedBeforeTheAccountIsLookedUp() {
+        when(loginAttemptService.remainingLockSeconds("ghost", "")).thenReturn(120L);
+
+        assertThatThrownBy(() -> provider.authenticate(token("ghost", "whatever")))
+                .isInstanceOf(LockedException.class);
+
+        verify(userDetailsService, never()).loadUserByUsername(anyString());
     }
 
     /**
@@ -321,6 +333,7 @@ class AppAuthenticationProviderAuthTest {
                 .isInstanceOf(DisabledException.class);
 
         verify(passwordEncoder).matches(eq("pw"), any());
+        verify(loginAttemptService).recordFailure("bob", "");
     }
 
     @Test

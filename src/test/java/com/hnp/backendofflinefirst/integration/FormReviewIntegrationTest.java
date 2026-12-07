@@ -227,7 +227,7 @@ class FormReviewIntegrationTest extends AbstractPostgresIntegrationTest {
         authenticateScoped(supervisorA, Set.of("GET:/form-submissions"));
         var pageA = formSubmissionService.pageVisible(
                 supervisorA.getId(), form.getId(), null, PageRequest.of(0, 50));
-        assertThat(pageA.getContent().stream().map(FormSubmission::getId))
+        assertThat(pageA.getContent().stream().map(com.hnp.backendofflinefirst.repository.FormSubmissionListRow::getId))
                 .doesNotContain(submissionId);
         assertThat(formAccessService.canView(supervisorA.getId(),
                 submissionRepository.findById(submissionId).orElseThrow())).isFalse();
@@ -235,7 +235,7 @@ class FormReviewIntegrationTest extends AbstractPostgresIntegrationTest {
         authenticateScoped(supervisorB, Set.of("GET:/form-submissions"));
         var pageB = formSubmissionService.pageVisible(
                 supervisorB.getId(), form.getId(), null, PageRequest.of(0, 50));
-        assertThat(pageB.getContent().stream().map(FormSubmission::getId))
+        assertThat(pageB.getContent().stream().map(com.hnp.backendofflinefirst.repository.FormSubmissionListRow::getId))
                 .contains(submissionId);
         assertThat(formAccessService.canView(supervisorB.getId(),
                 submissionRepository.findById(submissionId).orElseThrow())).isTrue();
@@ -269,7 +269,7 @@ class FormReviewIntegrationTest extends AbstractPostgresIntegrationTest {
                 submissionRepository.findById(submitted.getSubmissionId()).orElseThrow())).isTrue();
         var pageA = formSubmissionService.pageVisible(
                 supervisorA.getId(), form.getId(), null, PageRequest.of(0, 50));
-        assertThat(pageA.getContent().stream().map(FormSubmission::getId))
+        assertThat(pageA.getContent().stream().map(com.hnp.backendofflinefirst.repository.FormSubmissionListRow::getId))
                 .contains(submitted.getSubmissionId());
     }
 

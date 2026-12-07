@@ -601,6 +601,34 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(sessionOf(f.token()).getUndeliveredCount()).isNull();
     }
 
+    /** V52: the tablet's build travels with its report, so the panel shows who is on an old one. */
+    @Test
+    void theReportedAppBuildIsKeptOnTheSessionAndAMalformedOneIsRefused() throws Exception {
+        Fixture f = seed();
+
+        mockMvc.perform(post("/api/sync/backlog")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token())
+                        .content("{\"undeliveredCount\":0,\"appVersion\":\"1.0.4+20261207.0412\"}"))
+                .andExpect(status().isNoContent());
+        assertThat(sessionOf(f.token()).getAppVersion()).isEqualTo("1.0.4+20261207.0412");
+
+        // An older build sends no version; the last one known stays.
+        mockMvc.perform(post("/api/sync/backlog")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token())
+                        .content("{\"undeliveredCount\":0}"))
+                .andExpect(status().isNoContent());
+        assertThat(sessionOf(f.token()).getAppVersion()).isEqualTo("1.0.4+20261207.0412");
+
+        mockMvc.perform(post("/api/sync/backlog")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token())
+                        .content("{\"undeliveredCount\":0,\"appVersion\":\"<script>\"}"))
+                .andExpect(status().isBadRequest());
+        assertThat(sessionOf(f.token()).getAppVersion()).isEqualTo("1.0.4+20261207.0412");
+    }
+
     @Test
     void theBacklogEndpointNeedsASignedInTablet() throws Exception {
         mockMvc.perform(post("/api/sync/backlog")

@@ -35,7 +35,12 @@ class ProductionReadinessRunnerTest {
                                              boolean ldapEnabled, boolean trustSelfSigned,
                                              String ldapUrl, String dbPassword) {
         return new ProductionReadinessRunner(jwtSecret, cors, ldapEnabled, trustSelfSigned,
-                ldapUrl, dbPassword);
+                ldapUrl, dbPassword, null, false, "");
+    }
+
+    private ProductionReadinessRunner enforcing(String waiver) {
+        return new ProductionReadinessRunner(REAL_SECRET, "https://pwa.plant.local", true, false,
+                LDAPS_URL, "a-real-password", null, true, waiver);
     }
 
     private ProductionReadinessRunner configured() {
@@ -192,6 +197,49 @@ class ProductionReadinessRunnerTest {
                 "*", true, true, "postgres").findings();
 
         assertThat(findings).hasSize(4);
+    }
+
+    /** Issue R-12: the fallback in application.properties is the value an unconfigured install runs on. */
+    @Test
+    void theShippedFallbackDatabasePasswordIsReportedToo() {
+        assertThat(runner(REAL_SECRET, "https://pwa.plant.local", true, false, "offline_first_app").findings())
+                .singleElement().asString().contains("SPRING_DATASOURCE_PASSWORD", "offline_first_app");
+    }
+
+    @Test
+    void theAdministratorProbeIsAddedToTheFindingsAtStartup() {
+        ShippedAdminPasswordProbe probe = org.mockito.Mockito.mock(ShippedAdminPasswordProbe.class);
+        org.mockito.Mockito.when(probe.flagShippedPasswords()).thenReturn(List.of("admin"));
+        ProductionReadinessRunner runner = new ProductionReadinessRunner(REAL_SECRET, "https://pwa.plant.local",
+                true, false, LDAPS_URL, "a-real-password", probe, true, "");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> runner.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("1 shipped default");
+        org.mockito.Mockito.verify(probe).flagShippedPasswords();
+    }
+
+    @Test
+    void enforcementIsOffUnlessTheSiteAsksForIt() {
+        // Off by default: a running plant must keep restarting on yesterday's configuration.
+        runner(REAL_SECRET, "*", true, false, "postgres").enforce(List.of("  - finding"), java.time.LocalDate.now());
+        enforcing("").enforce(List.of(), java.time.LocalDate.now());
+    }
+
+    @Test
+    void enforcementRefusesWithoutAWaiverAndHonoursOneUntilItsDay() {
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 7);
+        List<String> findings = List.of("  - finding");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> enforcing("").enforce(findings, today))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("APP_SECURITY_ACCEPT_INSECURE_DEFAULTS_UNTIL");
+        enforcing("2026-12-07").enforce(findings, today);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> enforcing("2026-12-06").enforce(findings, today))
+                .isInstanceOf(IllegalStateException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> enforcing("next week").enforce(findings, today))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("yyyy-MM-dd");
     }
 
     @Test

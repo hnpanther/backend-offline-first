@@ -51,7 +51,10 @@
         ارسال می‌شود؛ خرابی یکی، ارسال به بقیه را عقب نمی‌اندازد. هر درخواست <bdi><code>X-Event-Id</code></bdi> دارد
         (گیرنده باید تکراری‌ها را با آن کنار بگذارد) و با کلید امضای همان گیرنده امضا می‌شود
         (<bdi><code>X-Webhook-Timestamp</code></bdi> و <bdi><code>X-Webhook-Signature</code></bdi>).
-        <span th:if="${#lists.isEmpty(allowedHosts)}">
+        <span th:if="${webhooksBlockedUntilAllowList}" class="text-danger">
+            این سرور تا تنظیم فهرست میزبان‌های مجاز (<bdi><code>app.alarm.webhook.allowed-hosts</code></bdi>) هیچ وب‌هوکی نمی‌فرستد.
+        </span>
+        <span th:if="${#lists.isEmpty(allowedHosts) and !webhooksBlockedUntilAllowList}">
             نشانی‌هایی که به خود سرور یا نشانی‌های محلی و فراداده (loopback / link-local) برسند پذیرفته نمی‌شوند.
             برای محیط عملیاتی توصیه می‌شود فهرست میزبان‌های مجاز (<bdi><code>app.alarm.webhook.allowed-hosts</code></bdi>) روی سرور تنظیم شود.
         </span>

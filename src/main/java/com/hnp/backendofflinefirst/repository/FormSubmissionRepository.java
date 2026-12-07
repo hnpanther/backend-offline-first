@@ -2,13 +2,10 @@ package com.hnp.backendofflinefirst.repository;
 
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import com.hnp.backendofflinefirst.entity.FormSubmission;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -37,26 +34,9 @@ public interface FormSubmissionRepository extends JpaRepository<FormSubmission, 
     List<FormSubmission> findByReportedByUserIdAndStatusOrderByUpdatedAtDesc(
             Long userId, FormSubmissionStatus status);
 
-    /**
-     * Panel / supervisor list: unit-scoped on {@code subject_unit_id} only (mirrors log-sheet
-     * {@code operational_unit_id}). Author is <b>not</b> a list predicate — own work reaches the
-     * tablet via the owner history feed, like «کارتابل من» for assignees.
-     */
-    @Query("""
-            SELECT s FROM FormSubmission s
-            WHERE (:formId IS NULL OR s.formDefinitionId = :formId)
-              AND (:status IS NULL OR s.status = :status)
-              AND (
-                    :unrestricted = TRUE
-                 OR s.subjectUnitId IN :unitIds
-              )
-            ORDER BY s.updatedAt DESC
-            """)
-    Page<FormSubmission> findVisibleFiltered(@Param("unrestricted") boolean unrestricted,
-                                             @Param("unitIds") Collection<Long> unitIds,
-                                             @Param("formId") Long formId,
-                                             @Param("status") FormSubmissionStatus status,
-                                             Pageable pageable);
+    // The panel list is FormSubmissionListQuery (issue R-20): unit-scoped on subject_unit_id
+    // only, mirroring a log sheet's operational_unit_id. Author is not a list predicate; own work
+    // reaches the tablet through the owner history feed, like «کارتابل من» for assignees.
 
     @Query("""
             SELECT s FROM FormSubmission s

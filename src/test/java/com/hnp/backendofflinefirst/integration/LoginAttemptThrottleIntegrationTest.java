@@ -28,6 +28,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -121,6 +122,55 @@ class LoginAttemptThrottleIntegrationTest extends AbstractPostgresIntegrationTes
                 .andReturn();
         assertThat(apiResult.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
                 .contains("قفل شده است");
+    }
+
+    /** Issue B-06: failures from one address lock the account for that address only. */
+    @Test
+    void aLockFromOneAddressDoesNotStopTheOwnerSigningInFromAnother() throws Exception {
+        for (int i = 0; i < maxAttempts; i++) {
+            apiLogin(testUser.getUsername(), WRONG_PASSWORD, "10.0.0.66").andExpect(status().isUnauthorized());
+        }
+
+        apiLogin(testUser.getUsername(), PASSWORD, "10.0.0.66").andExpect(status().isUnauthorized());
+        apiLogin(testUser.getUsername(), PASSWORD, "10.0.0.12").andExpect(status().isOk());
+    }
+
+    /** Issue B-06: an invented username locks exactly like a real one, so a lock reveals nothing. */
+    @Test
+    void anInventedUsernameLocksLikeARealOne() throws Exception {
+        String nobody = "nobody-" + System.nanoTime();
+        try {
+            for (int i = 0; i < maxAttempts; i++) {
+                apiLogin(nobody, WRONG_PASSWORD, "10.0.0.77").andExpect(status().isUnauthorized());
+            }
+            MvcResult locked = apiLogin(nobody, WRONG_PASSWORD, "10.0.0.77")
+                    .andExpect(status().isUnauthorized()).andReturn();
+            assertThat(locked.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                    .contains("قفل شده است");
+        } finally {
+            loginAttemptService.unlock(nobody);
+        }
+    }
+
+    @Test
+    @com.hnp.backendofflinefirst.support.WithAppUser(authorities = "GET:/login-attempts")
+    void theAdminPageShowsTheAddressOfEachCounter() throws Exception {
+        apiLogin(testUser.getUsername(), WRONG_PASSWORD, "10.0.0.88").andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/login-attempts"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("10.0.0.88")));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions apiLogin(String username, String password,
+                                                                       String remoteAddress) throws Exception {
+        return mockMvc.perform(post("/api/auth/login")
+                .with(request -> {
+                    request.setRemoteAddr(remoteAddress);
+                    return request;
+                })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}"));
     }
 
     private MockHttpSession attemptWebLogin(String password, MockHttpSession session) throws Exception {

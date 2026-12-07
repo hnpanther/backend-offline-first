@@ -158,16 +158,35 @@ class ApiSessionIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
-    void loginRecordsTheClientIpFromForwardedHeader() throws Exception {
+    void loginRecordsTheClientIpTheLocalProxyForwards() throws Exception {
+        // MockMvc connects from 127.0.0.1, the native install's nginx; nginx overwrites the header.
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .header("X-Forwarded-For", "203.0.113.9, 10.0.0.1")
+                        .header("X-Forwarded-For", "203.0.113.9")
                         .content(loginBody("Tablet C")))
                 .andExpect(status().isOk());
 
         assertThat(apiSessionRepository.findActiveByUserId(operator.getId(), System.currentTimeMillis()))
                 .singleElement()
                 .satisfies(s -> assertThat(s.getIpAddress()).isEqualTo("203.0.113.9"));
+    }
+
+    /** Issue B-08: a tablet that reaches 8081 directly cannot choose the address on its session. */
+    @Test
+    void aForwardedAddressFromAnUntrustedConnectionIsIgnored() throws Exception {
+        mockMvc.perform(post("/api/auth/login")
+                        .with(request -> {
+                            request.setRemoteAddr("10.0.0.1");
+                            return request;
+                        })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Forwarded-For", "203.0.113.9")
+                        .content(loginBody("Tablet D")))
+                .andExpect(status().isOk());
+
+        assertThat(apiSessionRepository.findActiveByUserId(operator.getId(), System.currentTimeMillis()))
+                .singleElement()
+                .satisfies(s -> assertThat(s.getIpAddress()).isEqualTo("10.0.0.1"));
     }
 
     @Test

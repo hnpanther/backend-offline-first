@@ -164,12 +164,12 @@
                         <span>تأیید سرپرست</span>
                         <strong th:text="${@dateUtils.format(logSheet.approvedAt)}">—</strong>
                         <small class="text-muted d-block" th:if="${logSheet.approvedByUserId != null}"
-                               th:text="${@labels.userDisplayName(logSheet.approvedByUserId)}"></small>
+                               th:text="${@labels.userNameFrom(userNames, logSheet.approvedByUserId)}"></small>
                     </div>
                 </div>
                 <div class="log-detail-info-item" th:if="${logSheet.completedByUserId != null}">
                     <span class="log-detail-info-icon"><i class="bi bi-person-check" aria-hidden="true"></i></span>
-                    <div><span>تکمیل‌کننده</span><strong th:text="${@labels.userDisplayName(logSheet.completedByUserId)}">—</strong></div>
+                    <div><span>تکمیل‌کننده</span><strong th:text="${@labels.userNameFrom(userNames, logSheet.completedByUserId)}">—</strong></div>
                 </div>
                 <div class="log-detail-info-item is-draft"
                      th:if="${logSheet.draftSavedAt != null and !@logSheetView.isCompleted(logSheet.status) and logSheet.status.name() != 'VOIDED'}">
@@ -186,7 +186,7 @@
                         <small class="text-muted d-block"
                                th:if="${logSheet.draftSavedByUserId != null or logSheet.draftSource != null}">
                             <span th:if="${logSheet.draftSavedByUserId != null}"
-                                  th:text="${@labels.userDisplayName(logSheet.draftSavedByUserId)}"></span>
+                                  th:text="${@labels.userNameFrom(userNames, logSheet.draftSavedByUserId)}"></span>
                             <span th:if="${logSheet.draftSource != null}"
                                   th:text="${logSheet.draftSource == 'MOBILE'} ? '— از اپ موبایل' : '— از پنل وب'"></span>
                         </small>
@@ -355,7 +355,7 @@
                         <th class="text-center">داده‌ها</th></tr></thead>
                     <tbody>
                     <tr th:each="v : ${voidSubmissions}">
-                        <td th:text="${@labels.userDisplayName(v.submittedByUserId)}"></td>
+                        <td th:text="${@labels.userNameFrom(userNames, v.submittedByUserId)}"></td>
                         <td th:text="${@dateUtils.format(v.completedAt)}"></td>
                         <td th:text="${@dateUtils.format(v.syncedAt)}"></td>
                         <!-- The reason is written by the server in English (LogSheetService voids a
@@ -456,11 +456,11 @@
                         <article th:each="rev : ${sheetRevisions}" class="border rounded p-2">
                             <div class="small text-muted mb-2 d-flex flex-wrap gap-2">
                                 <span th:if="${rev.recordedByUserId != null}"
-                                      th:text="'ثبت توسط: ' + ${@labels.userDisplayName(rev.recordedByUserId)}"></span>
+                                      th:text="'ثبت توسط: ' + ${@labels.userNameFrom(userNames, rev.recordedByUserId)}"></span>
                                 <span th:if="${rev.recordedAt != null}"
                                       th:text="'در ' + ${@dateUtils.format(rev.recordedAt)}"></span>
                                 <span th:if="${rev.supersededByUserId != null}"
-                                      th:text="'— جایگزین شد توسط: ' + ${@labels.userDisplayName(rev.supersededByUserId)}"></span>
+                                      th:text="'— جایگزین شد توسط: ' + ${@labels.userNameFrom(userNames, rev.supersededByUserId)}"></span>
                                 <span th:text="'در ' + ${@dateUtils.format(rev.supersededAt)}"></span>
                             </div>
                             <div th:replace="~{fragments/form-data-display :: tableRevision(${rev.formData}, ${sheetQuestions}, ${attachmentsById}, ${logSheet.id}, null)}"></div>
@@ -578,11 +578,11 @@
                             <td class="log-detail-entry-search-source enterprise-technical-cell" dir="auto"><code th:text="${entry.nfcTagId} ?: '—'"></code></td>
                             <td class="log-detail-entry-search-source enterprise-technical-cell" dir="auto"><code th:text="${entry.subFunctionCode}"></code></td>
                             <td class="log-detail-entry-search-source" th:text="${entry.subFunctionTag}"></td>
-                            <td class="log-detail-entry-search-source" th:text="${@labels.assetClassLabel(entry.classId)}"></td>
+                            <td class="log-detail-entry-search-source" th:text="${@labels.classLabelFrom(classLabels, entry.classId)}"></td>
                             <td th:text="${@dateUtils.format(entry.createdAt)}"></td>
                             <td th:text="${@dateUtils.format(entry.updatedAt)}"></td>
                             <td th:text="${@logSheetView.entrySourceLabel(entry.entrySource)}"></td>
-                            <td th:text="${entry.filledByUserId != null} ? ${@labels.userDisplayName(entry.filledByUserId)} : '—'"></td>
+                            <td th:text="${entry.filledByUserId != null} ? ${@labels.userNameFrom(userNames, entry.filledByUserId)} : '—'"></td>
                             <td class="log-detail-form-data-cell">
                                 <!--/* `tableAll`, not `table`: `form_data` holds only the fields
                                      somebody answered, so the plain fragment could not show that
@@ -610,7 +610,7 @@
                                             <span class="entry-revision-index" th:text="'نسخه ' + ${rst.count}">نسخه ۱</span>
                                             <span class="entry-revision-meta">
                                                 ثبت‌کننده:
-                                                <strong th:text="${rev.recordedByUserId != null} ? ${@labels.userDisplayName(rev.recordedByUserId)} : '—'"></strong>
+                                                <strong th:text="${rev.recordedByUserId != null} ? ${@labels.userNameFrom(userNames, rev.recordedByUserId)} : '—'"></strong>
                                                 &middot;
                                                 <span th:text="${@logSheetView.entrySourceLabel(rev.entrySource)}"></span>
                                                 &middot;
@@ -620,7 +620,7 @@
                                         <div th:replace="~{fragments/form-data-display :: tableRevision(${rev.formData}, ${fieldsByAsset.get(entry.assetId)}, ${attachmentsById}, ${logSheet.id}, ${rev.attachmentSnapshot})}"></div>
                                         <div class="entry-revision-foot">
                                             جایگزین شد توسط
-                                            <strong th:text="${rev.supersededByUserId != null} ? ${@labels.userDisplayName(rev.supersededByUserId)} : '—'"></strong>
+                                            <strong th:text="${rev.supersededByUserId != null} ? ${@labels.userNameFrom(userNames, rev.supersededByUserId)} : '—'"></strong>
                                             <span th:text="'(' + ${@logSheetView.actionSourceLabel(rev.supersededSource)} + ')'"></span>
                                             در
                                             <span th:text="${@dateUtils.format(rev.supersededAt)}"></span>
@@ -682,14 +682,14 @@
                                 <time th:text="${@dateUtils.format(h.actionAt)}">—</time>
                             </div>
                             <div class="log-detail-timeline-meta">
-                                <span><i class="bi bi-person" aria-hidden="true"></i>عامل: <strong th:text="${@labels.userDisplayName(h.actorUserId)}">—</strong></span>
+                                <span><i class="bi bi-person" aria-hidden="true"></i>عامل: <strong th:text="${@labels.userNameFrom(userNames, h.actorUserId)}">—</strong></span>
                                 <span><i class="bi bi-broadcast" aria-hidden="true"></i>منبع: <strong th:text="${h.source}">—</strong></span>
                                 <span><i class="bi bi-database-check" aria-hidden="true"></i>ثبت سرور: <strong th:text="${@dateUtils.format(h.recordedAt)}">—</strong></span>
                             </div>
                             <div class="log-detail-assignment-change" th:if="${h.fromUserId != null or h.toUserId != null}">
-                                <span><small>از</small><strong th:text="${@labels.userDisplayName(h.fromUserId)}">—</strong></span>
+                                <span><small>از</small><strong th:text="${@labels.userNameFrom(userNames, h.fromUserId)}">—</strong></span>
                                 <i class="bi bi-arrow-left" aria-hidden="true"></i>
-                                <span><small>به</small><strong th:text="${@labels.userDisplayName(h.toUserId)}">—</strong></span>
+                                <span><small>به</small><strong th:text="${@labels.userNameFrom(userNames, h.toUserId)}">—</strong></span>
                             </div>
                             <div class="log-detail-timeline-comment" th:if="${h.comment != null}">
                                 <i class="bi bi-chat-left-quote" aria-hidden="true"></i>

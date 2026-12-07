@@ -122,6 +122,7 @@ public class AlarmWebhookWebController {
                 .map(name -> new EventOption(name, EVENT_LABELS.get(name))).toList());
         model.addAttribute("eventLabels", EVENT_LABELS);
         model.addAttribute("allowedHosts", targetPolicy.allowedHosts());
+        model.addAttribute("webhooksBlockedUntilAllowList", targetPolicy.blockedUntilAllowListIsSet());
         model.addAttribute("deliveries", deliveryRepository
                 .findAllByOrderByIdDesc(PageRequest.of(0, DELIVERY_PAGE)).getContent());
         model.addAttribute("pendingDeliveries", deliveryRepository.countByState(AlarmWebhookState.PENDING));

@@ -5,10 +5,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Says out loud, on every boot, which settings are still the ones that ship in the repository.
@@ -37,17 +42,33 @@ import java.util.List;
  * appears in the log file the operations team already collects, and it appears every single boot
  * until the configuration is fixed — which is the property a README does not have.
  *
- * <p>What it does <b>not</b> do is check whether the bootstrap admin's password is still
- * {@code admin123}: that is a hashed value in the database, and reading it here to compare would
- * mean this class handling credentials. {@link AdminBootstrapRunner} already logs a warning at
- * the moment it creates that account.
+ * <h2>Refusing, when a site asks for it (issue R-12)</h2>
+ *
+ * <p>A site that wants the stronger control sets {@code app.security.enforce-production-config=true}.
+ * The application then refuses to start while any finding remains. It is off by default for the
+ * reason above, and because the documented Windows install already selects a {@code prod}
+ * profile: turning refusal on through that profile would stop running plants at their next
+ * restart. The escape hatch is dated and logged at every start:
+ * {@code app.security.accept-insecure-defaults-until=yyyy-MM-dd} starts anyway until the end of that
+ * day, then refuses again.
+ *
+ * <p>The bootstrap administrator's password is checked by {@link ShippedAdminPasswordProbe}, which
+ * owns the credential comparison, so this class only reports what it found.
  */
 @Component
+@Order(Ordered.LOWEST_PRECEDENCE)
 @Slf4j
 public class ProductionReadinessRunner implements ApplicationRunner {
 
     /** The value in {@code application.properties}. Matching it exactly is the whole check. */
     static final String SHIPPED_JWT_SECRET = "dev-only-change-me-use-long-random-secret-key!!";
+
+    /**
+     * Database passwords this repository publishes: the fallback in {@code application.properties}
+     * and the PostgreSQL image's well-known default. Checking only {@code postgres} missed the
+     * fallback, which is the value an unconfigured install actually runs on (issue R-12).
+     */
+    static final Set<String> SHIPPED_DATASOURCE_PASSWORDS = Set.of("offline_first_app", "postgres");
 
     /** HS256 needs 256 bits. {@code JwtService} refuses to start below this; this explains why. */
     static final int MIN_JWT_SECRET_BYTES = 32;
@@ -58,6 +79,9 @@ public class ProductionReadinessRunner implements ApplicationRunner {
     private final boolean ldapTrustSelfSigned;
     private final String ldapUrl;
     private final String datasourcePassword;
+    private final ShippedAdminPasswordProbe adminPasswordProbe;
+    private final boolean enforceProductionConfig;
+    private final String acceptInsecureDefaultsUntil;
 
     public ProductionReadinessRunner(
             @Value("${app.auth.jwt.secret}") String jwtSecret,
@@ -65,18 +89,25 @@ public class ProductionReadinessRunner implements ApplicationRunner {
             @Value("${app.auth.ldap.enabled:true}") boolean ldapEnabled,
             @Value("${app.auth.ldap.trust-self-signed:false}") boolean ldapTrustSelfSigned,
             @Value("${app.auth.ldap.url:}") String ldapUrl,
-            @Value("${spring.datasource.password:}") String datasourcePassword) {
+            @Value("${spring.datasource.password:}") String datasourcePassword,
+            ShippedAdminPasswordProbe adminPasswordProbe,
+            @Value("${app.security.enforce-production-config:false}") boolean enforceProductionConfig,
+            @Value("${app.security.accept-insecure-defaults-until:}") String acceptInsecureDefaultsUntil) {
         this.jwtSecret = jwtSecret;
         this.corsAllowedOrigins = corsAllowedOrigins;
         this.ldapEnabled = ldapEnabled;
         this.ldapTrustSelfSigned = ldapTrustSelfSigned;
         this.ldapUrl = ldapUrl;
         this.datasourcePassword = datasourcePassword;
+        this.adminPasswordProbe = adminPasswordProbe;
+        this.enforceProductionConfig = enforceProductionConfig;
+        this.acceptInsecureDefaultsUntil = acceptInsecureDefaultsUntil;
     }
 
     @Override
     public void run(ApplicationArguments args) {
         List<String> findings = findings();
+        findings.addAll(adminPasswordFindings());
         if (findings.isEmpty()) {
             log.info("Production readiness: no shipped defaults left in place.");
             return;
@@ -90,6 +121,46 @@ public class ProductionReadinessRunner implements ApplicationRunner {
                 {}
                 See README — "Before production — the settings that must not stay as they ship".
                 """, String.join(System.lineSeparator(), findings));
+        enforce(findings, LocalDate.now());
+    }
+
+    private List<String> adminPasswordFindings() {
+        List<String> usernames = adminPasswordProbe == null ? List.of() : adminPasswordProbe.flagShippedPasswords();
+        if (usernames.isEmpty()) {
+            return List.of();
+        }
+        return List.of("  - Administrator account(s) " + String.join(", ", usernames)
+                + " still use the shipped bootstrap password. Sign in to the panel and choose a new "
+                + "one; until then the panel offers only the password page.");
+    }
+
+    /**
+     * Refuses to start when the site asked for it and has not waived it for today.
+     *
+     * @throws IllegalStateException to stop startup, naming what to change
+     */
+    void enforce(List<String> findings, LocalDate today) {
+        if (!enforceProductionConfig || findings.isEmpty()) {
+            return;
+        }
+        String waiver = acceptInsecureDefaultsUntil == null ? "" : acceptInsecureDefaultsUntil.trim();
+        if (!waiver.isEmpty()) {
+            LocalDate until;
+            try {
+                until = LocalDate.parse(waiver);
+            } catch (DateTimeParseException e) {
+                throw new IllegalStateException("app.security.accept-insecure-defaults-until must be a date "
+                        + "(yyyy-MM-dd), not \"" + waiver + "\".", e);
+            }
+            if (!today.isAfter(until)) {
+                log.warn("Starting with {} shipped default(s) because "
+                        + "app.security.accept-insecure-defaults-until={} has not passed.", findings.size(), until);
+                return;
+            }
+        }
+        throw new IllegalStateException("Refusing to start: app.security.enforce-production-config=true and "
+                + findings.size() + " shipped default(s) remain (listed above). Change them, or set "
+                + "APP_SECURITY_ACCEPT_INSECURE_DEFAULTS_UNTIL=<yyyy-MM-dd> to start anyway until that day.");
     }
 
     /**
@@ -145,8 +216,9 @@ public class ProductionReadinessRunner implements ApplicationRunner {
                     + "APP_AUTH_LDAP_TRUSTSTORE (see README, \"Active Directory (LDAP) authentication\").");
         }
 
-        if ("postgres".equals(datasourcePassword)) {
-            out.add("  - SPRING_DATASOURCE_PASSWORD is still \"postgres\".");
+        if (datasourcePassword != null && SHIPPED_DATASOURCE_PASSWORDS.contains(datasourcePassword)) {
+            out.add("  - SPRING_DATASOURCE_PASSWORD is still \"" + datasourcePassword
+                    + "\", a value published in this repository. Set a password of its own.");
         }
 
         return out;

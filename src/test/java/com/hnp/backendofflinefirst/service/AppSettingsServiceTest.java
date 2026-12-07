@@ -40,6 +40,21 @@ class AppSettingsServiceTest {
         assertThat(appSettingsService.getExcelExportMaxRows()).isEqualTo(250);
     }
 
+    /** Issue R-21: a value saved under the old ceiling of 1,000,000 is read as the new one. */
+    @Test
+    void aStoredValueAboveTheCeilingIsReadAsTheCeiling() {
+        AppSetting setting = new AppSetting();
+        setting.setSettingKey(AppSettingsService.KEY_EXCEL_EXPORT_MAX_ROWS);
+        setting.setValue("900000");
+        when(appSettingRepository.findById(AppSettingsService.KEY_EXCEL_EXPORT_MAX_ROWS))
+                .thenReturn(Optional.of(setting));
+        assertThat(appSettingsService.getExcelExportMaxRows())
+                .isEqualTo(AppSettingsService.MAX_EXCEL_EXPORT_MAX_ROWS)
+                .isEqualTo(200_000);
+        assertThatThrownBy(() -> appSettingsService.saveExcelExportMaxRows(200_001))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     @Test
     void saveExcelExportMaxRowsRejectsOutOfRange() {
         assertThatThrownBy(() -> appSettingsService.saveExcelExportMaxRows(50))

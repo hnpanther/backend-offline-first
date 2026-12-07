@@ -57,6 +57,22 @@ public interface UserRepository extends JpaRepository<User, Long> {
             """)
     Optional<User> findAssigneeOfVisibleSheets(@Param("id") Long id,
                                                @Param("unitIds") java.util.Collection<Long> unitIds);
+    /**
+     * Active accounts with a local password (LOCAL or HYBRID) whose roles grant this permission.
+     * Asked by permission, never by role name, so a duplicated administrator role is found too
+     * (issue R-12, NoRoleCodeAuthorizationTest).
+     */
+    @Query("""
+            SELECT u FROM User u
+            WHERE u.active = TRUE
+              AND u.authType <> com.hnp.backendofflinefirst.entity.UserAuthType.ACTIVE_DIRECTORY
+              AND EXISTS (
+                    SELECT 1 FROM UserRole ur, RolePermission rp, Permission p
+                    WHERE ur.userId = u.id AND rp.roleId = ur.roleId
+                      AND p.id = rp.permissionId AND p.code = :permission)
+            """)
+    java.util.List<User> findActiveLocalPasswordHoldersOf(@Param("permission") String permission);
+
     Optional<User> findByUsername(String username);
     boolean existsByUsername(String username);
     Optional<User> findByPersonnelCodeIgnoreCase(String personnelCode);

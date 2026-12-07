@@ -13,7 +13,12 @@ public class AppSettingsService {
     public static final String KEY_EXCEL_EXPORT_MAX_ROWS = "excel.export.max_rows";
     public static final int DEFAULT_EXCEL_EXPORT_MAX_ROWS = 10_000;
     public static final int MIN_EXCEL_EXPORT_MAX_ROWS = 100;
-    public static final int MAX_EXCEL_EXPORT_MAX_ROWS = 1_000_000;
+    /**
+     * Issue R-21: the rows an export may hold. The workbook now streams to the response, but the
+     * rows are still gathered in memory before it is written, so the ceiling bounds the heap one
+     * export can take. It was 1,000,000. A value stored above this is read as this.
+     */
+    public static final int MAX_EXCEL_EXPORT_MAX_ROWS = 200_000;
 
     public static final String KEY_AUDIT_RETENTION_DAYS = "audit.retention.days";
     public static final int DEFAULT_AUDIT_RETENTION_DAYS = 90;
@@ -415,6 +420,7 @@ public class AppSettingsService {
     public int getExcelExportMaxRows() {
         return appSettingRepository.findById(KEY_EXCEL_EXPORT_MAX_ROWS)
                 .map(s -> parsePositiveInt(s.getValue(), DEFAULT_EXCEL_EXPORT_MAX_ROWS))
+                .map(rows -> Math.min(rows, MAX_EXCEL_EXPORT_MAX_ROWS))
                 .orElse(DEFAULT_EXCEL_EXPORT_MAX_ROWS);
     }
 

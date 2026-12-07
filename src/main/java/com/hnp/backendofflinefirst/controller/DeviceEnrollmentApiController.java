@@ -2,6 +2,7 @@ package com.hnp.backendofflinefirst.controller;
 
 import com.hnp.backendofflinefirst.domain.DeviceAuthError;
 import com.hnp.backendofflinefirst.dto.device.DeviceDtos;
+import com.hnp.backendofflinefirst.security.ClientAddressResolver;
 import com.hnp.backendofflinefirst.service.DeviceAuthException;
 import com.hnp.backendofflinefirst.service.DeviceEnrollmentService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class DeviceEnrollmentApiController {
 
     private final DeviceEnrollmentService deviceEnrollmentService;
+    private final ClientAddressResolver clientAddressResolver;
 
     @PostMapping
     public ResponseEntity<?> request(@RequestBody DeviceDtos.EnrollmentRequest body,
@@ -35,7 +37,7 @@ public class DeviceEnrollmentApiController {
             return ResponseEntity.ok(deviceEnrollmentService.requestEnrollment(
                     body.publicKey(), body.label(),
                     httpRequest.getHeader(HttpHeaders.USER_AGENT),
-                    AuthApiController.clientIp(httpRequest),
+                    clientAddressResolver.resolve(httpRequest),
                     System.currentTimeMillis()));
         } catch (DeviceAuthException e) {
             return AuthApiController.deviceError(e);

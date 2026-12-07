@@ -25,9 +25,9 @@ and the entry is marked `Fixed` with the commit, not deleted.
 | [B-03](#b-03) | Medium | Data loss | A replayed, already-voided submission is answered `DUPLICATE` | **Fixed (V25)** |
 | [B-04](#b-04) | Medium | Security | `submitOne` has no access check: any operator can write void rows and evidence files onto any sheet | **Fixed** — §1 in V25, §2–§4 in V26 (2026-11-18) |
 | [B-05](#b-05) | Medium | Data loss | Attachment files are deleted before the transaction commits | **Fixed (2026-11-17)** |
-| [B-06](#b-06) | Medium | Security | Login lockout is a denial of service, and discloses real usernames; nothing is rate limited | **Partly mitigated** — nginx limits sign-in per address since `mfdcs-pwa:1.0.2`; the code changes are open |
+| [B-06](#b-06) | Medium | Security | Login lockout is a denial of service, and discloses real usernames; nothing is rate limited | **Partly mitigated** — nginx limits sign-in per address since `mfdcs-pwa:1.0.2`; renaming `admin` and a second administrator are on the [administrator checklist](deployment.md#administrator-checklist--reminders-not-code-work) (#2); **code fixed (2026-12-07)** — locked per (username, address) with a per-username ceiling, unknown names counted, bounded maps ([December 7](#december-7-implementation)) |
 | [B-07](#b-07) | Medium | Deployment | Shipped defaults (JWT key, DB password, `admin123`, CORS `*`, LDAP trust-all) only warn | **Won't fix in code** — a deployer's step, `deployment.md` «The settings that must not stay as they ship» |
-| [B-08](#b-08) | Medium | Deployment | The panel is plain HTTP on 8081; no forwarded-header handling, no `Secure` cookie | Open |
+| [B-08](#b-08) | Medium | Deployment | The panel is plain HTTP on 8081; no forwarded-header handling, no `Secure` cookie | **Administrator check** for the network half ([administrator checklist](deployment.md#administrator-checklist--reminders-not-code-work) #3); **code fixed (2026-12-07)** — `ClientAddressResolver` with trusted proxies, the session cookie stated, `Secure` by setting ([December 7](#december-7-implementation)) |
 | [B-09](#b-09) | Medium | Bug | NFC fault reports are one transaction per batch — one bad item fails all, forever | **Fixed (2026-11-18)** |
 | [B-10](#b-10) | Low | Security | An attachment id can be taken by a colleague before its bytes arrive | **Fixed (2026-11-18)** — with the PWA's P-06 |
 | [B-11](#b-11) | Low | Security | `returnTo` is an open redirect on four handlers; raw exception text reaches the page | **Fixed (2026-11-18)** |
@@ -1158,27 +1158,27 @@ See the [verification record](#december-2-verification-and-repair-priorities) fo
 | [R-09](#r-09) | Medium | Data loss | The undelivered count shown before a wipe omits most of what the wipe destroys | — | Implemented (see delivery notes below) |
 | [R-10](#r-10) | Low | Sync | A large submit chunk can time out on every pass, silently | — | Implemented on working branches (round two) |
 | [R-11](#r-11) | Low–Medium | Data loss | The attachment ceiling hard-deletes an "unreferenced" file | B-05 | Implemented on working branches (round two) |
-| [R-12](#r-12) | Medium | Security | The readiness check compares the database password with the wrong default | B-07 | Open |
-| [R-13](#r-13) | Medium | Security | The offline-session ceiling ships switched off | P-09 | Open |
-| [R-14](#r-14) | Low | Security | Webhook DNS check and connection resolve separately | — | Open |
-| [R-15](#r-15) | Low | Architecture | Scheduled jobs have no cross-instance lock | roadmap §19 | Open |
+| [R-12](#r-12) | Medium | Security | The readiness check compares the database password with the wrong default | B-07 | **Fixed (V50, 2026-12-07)** — both shipped database passwords recognised, a published administrator password found and its change forced, refusal opt-in with a dated waiver ([December 7](#december-7-implementation)) |
+| [R-13](#r-13) | Medium | Security | The offline-session ceiling ships switched off | P-09 | **Administrator check** — switch it on ([administrator checklist](deployment.md#administrator-checklist--reminders-not-code-work) #8); the shipped default is unchanged |
+| [R-14](#r-14) | Low | Security | Webhook DNS check and connection resolve separately | — | **Administrator check** — set the allowed hosts ([administrator checklist](deployment.md#administrator-checklist--reminders-not-code-work) #9); **`require-allowed-hosts` switch added (2026-12-07)**; connecting to the checked address declined ([December 7](#december-7-implementation)) |
+| [R-15](#r-15) | Low | Architecture | Scheduled jobs have no cross-instance lock | roadmap §19 | **Administrator check** — one instance per database ([administrator checklist](deployment.md#administrator-checklist--reminders-not-code-work) #10); a lease is needed only before HA |
 | [R-16](#r-16) | High | Performance | The inbox is pulled several times over, and every pull re-downloads every asset directory | roadmap §3 | Implemented (see delivery notes below) |
 | [R-17](#r-17) | High | Performance | The previous-readings query in every bundle reads each asset's whole history | — | Implemented on working branches (round two) |
 | [R-18](#r-18) | Medium–High | Performance | Rate-of-change lookups re-read asset history on every write | roadmap §57 | Implemented on working branches (round two) |
-| [R-19](#r-19) | Medium | Performance | Log-sheet detail page resolves labels one query per row | — | Open |
-| [R-20](#r-20) | Medium | Performance | The form-submission list sorts the whole table for a plant-wide viewer | roadmap §54 | Open |
-| [R-21](#r-21) | Low | Performance | Idle sync tick, NFC enrichment and Excel export | P-08 | Open |
+| [R-19](#r-19) | Medium | Performance | Log-sheet detail page resolves labels one query per row | — | **Fixed (2026-12-07)** ([December 7](#december-7-implementation)) |
+| [R-20](#r-20) | Medium | Performance | The form-submission list sorts the whole table for a plant-wide viewer | roadmap §54 | **Fixed (V51, 2026-12-07)**; keyset paging not done ([December 7](#december-7-implementation)) |
+| [R-21](#r-21) | Low | Performance | Idle sync tick, NFC enrichment and Excel export | P-08 | **Fixed (2026-12-07)** ([December 7](#december-7-implementation)) |
 | [R-22](#r-22) | High | Data loss | Distinct round completions from the same actor receive a delivery receipt | R-02, B-03 | Implemented on the working branches; see verification notes below |
 | [R-23](#r-23) | High | Integrity | Cancelling a reopened form deletes earlier final evidence | F-07, F-08 | Implemented on the working branches; see verification notes below |
 | [R-24](#r-24) | High | Data loss | Retention deletes a newly reopened filing from a stale snapshot | R-01, R-04 | Implemented on the working branches; see verification notes below |
-| [R-25](#r-25) | High impact on collision | Integrity | Replacing a form-line attachment ID leaves the answer pointing at the old ID | F-05, P-06 | Reproduced; open |
+| [R-25](#r-25) | High impact on collision | Integrity | Replacing a form-line attachment ID leaves the answer pointing at the old ID | F-05, P-06 | **Fixed (2026-12-07)** on the tablet ([December 7](#december-7-implementation)) |
 | [R-26](#r-26) | High | Alarm correctness | A late form reading is judged against a later sample | R-18 | Implemented on the working branches; see verification notes below |
 | [R-27](#r-27) | High | Historical integrity | Approval rebuilds samples from the current asset catalogue | R-18 | Implemented on the working branches; see verification notes below |
 | [R-28](#r-28) | Medium | Privacy | An in-flight inbox pull can repopulate another session's cache | R-16 | Implemented (see delivery notes below) |
 | [R-29](#r-29) | High (as reported) | Sync | A pre-V44 delivery replayed after the upgrade is answered `SUPERSEDED` | R-22 | Reviewed — kept as designed; behaviour pinned by a test |
 | [R-30](#r-30) | Medium | Performance | The offline equipment directory revision rotates on every scheduler run | R-16 | **Fixed (V49, 2026-12-06)** |
 | [R-31](#r-31) | Medium (as reported) | Sync | A full attachment reserve refuses a replacement until the reclaim grace ends | R-11 | Reviewed — kept as designed; nothing is lost |
-| [R-32](#r-32) | Low | Performance / Bug | The live lookup search grant reads fields one form at a time; server asset search is not Persian-aware | — | Grant **fixed (2026-12-06)**; asset search open |
+| [R-32](#r-32) | Low | Performance / Bug | The live lookup search grant reads fields one form at a time; server asset search is not Persian-aware | — | Grant **fixed (2026-12-06)**; asset search **deferred by the owner (2026-12-07)** |
 
 ## Data loss and sync
 
@@ -1950,6 +1950,53 @@ same column on `asset_entries`, filled by `PersianSearchNormalizer` on save and 
 migration. Every search query would then use it. The tablet's offline directory search is already
 Persian-aware (P-13).
 
+### Administrator checks, separated from code work (2026-12-07)
+
+Some open entries are settled on the server or the network, not in code. They are D-04, D-07,
+D-10 and D-11 in the PWA register; the network half of B-08; and R-13, R-14 and R-15. Renaming
+`admin`, from B-06, is one more. They now say **Administrator check**, and all of them are listed
+once in the [administrator checklist](deployment.md#administrator-checklist--reminders-not-code-work).
+That list is a reminder for whoever runs the installation, not a backlog. An entry with a code
+half keeps it open in its status: B-06, B-08, R-12 and R-14.
+
 ### Verification on 2026-12-06 (December 6 review)
 
-Recorded with the run that closed this review; see the line below.
+The complete backend suite (`mvn -o test`) passed all 3,125 tests on PostgreSQL 16 Testcontainers
+with no failures, errors or skips. That run includes V49 and the three new or extended integration
+classes. On the tablet, `tsc --noEmit`, `npm run lint` (now clean), all 1,705 Vitest cases and the
+production build passed, and the built worker answers `SKIP_WAITING`. Not run: a physical Android
+tablet, a live nginx deployment of the update notice, and V49 against a copy of the site database.
+Run those three before release.
+
+## December 7 implementation
+
+Priorities 1 to 9 from the December 6 review, except R-32's asset search, which the owner
+deferred. Nothing was committed. Each item names what changed, the test that pins it and what was
+deliberately left. The tablet half of R-25, R-21 and the app version is in the
+[PWA register](../../offline-first-pwa/docs/issue.md#december-7-implementation).
+
+| Item | What changed | Pinned by |
+|---|---|---|
+| R-25 | The tablet re-mints a taken attachment id with one shape-preserving replacement (`utils/attachmentReference.ts`). It changes only the captured row and column of a repeating group, keeps a signature's signer and hashes, handles legacy lists and scalars, and parks the file with its bytes when no answer names it. | PWA `attachmentReference.test.ts`, `attachmentIdTaken.test.ts` |
+| R-12 | `SHIPPED_DATASOURCE_PASSWORDS` = `offline_first_app`, `postgres`. `ShippedAdminPasswordProbe` finds administrators on `admin123` and flags them `must_change_password` (V50). The panel then shows only `/account/password`, and the API answers 403 `PASSWORD_CHANGE_REQUIRED`. `app.security.enforce-production-config` refuses to start, off by default, with a dated waiver. | `ProductionReadinessRunnerTest`, `ShippedPasswordChangeIntegrationTest` |
+| B-08 | `ClientAddressResolver` replaces four hand parsers. The session cookie is stated: `http-only`, `same-site=lax`, and `secure` by setting. The Docker image trusts its bridge. | `ClientAddressResolverTest`, `ApiSessionIntegrationTest`, `WebSessionServiceTest` |
+| B-06 | A lock per (username, address) after 5, and per username after 50. Checked before the account lookup. Unknown and deactivated names are counted. Maps are bounded at 10,000. The admin page shows the address. | `LoginAttemptServiceTest`, `AppAuthenticationProviderAuthTest`, `LoginAttemptThrottleIntegrationTest` |
+| R-19 | Detail page names resolved in one query per kind (`detailUserIds`, `userDisplayNamesFor`). | `LogSheetDetailParametersIntegrationTest.namingMorePeopleDoesNotAddAQueryPerRow` |
+| R-20 | `FormSubmissionListQuery`: filters only when given, a projection, a fixed `(updated_at, id)` order, and the V51 indexes. | `FormSubmissionIntegrationTest` (order, filters, `EXPLAIN`) |
+| R-21 | Tablet: a write counter (`localWorkVersion`) lets an idle tick skip the backlog rebuild until a write, a session change, a deadline or the hourly resend, and NFC enrichment reads a round's assets by key. Server: exports stream through `SXSSFWorkbook`, and the export ceiling is 200,000 rows, clamped on read. | PWA `localWorkVersion.test.ts`, `undelivered.test.ts`; `ExcelUtilsStreamingTest`, `AppSettingsServiceTest` |
+| R-14 | `app.alarm.webhook.require-allowed-hosts`: with the list empty, nothing is saved or sent, and the page says so. Off by default. | `AlarmWebhookTargetPolicyTest` |
+| 9 | The tablet reports its build (`appVersion`) with the backlog; `api_sessions.app_version` (V52) on «نشست‌های اپ موبایل» ("mobile app sessions"). | `LateWorkKeptIntegrationTest`, PWA `undelivered.test.ts` |
+
+**Declined, with the reason.** For R-14, connecting to the checked address: Java's `HttpClient`
+can only do it with a JVM-wide resolver or a restricted `Host` header, and either breaks TLS hostname
+verification. Only the allow-list closes the gap. For R-20, keyset paging: it would change the
+page numbers on the panel; the first page no longer depends on the table size.
+
+**Still yours to decide (item 9).** These are product decisions the roadmap records as open:
+- the idle lock with a local PIN (R-13);
+- clearing a round from a tablet by hand, or a hard retention ceiling (roadmap §42);
+- excusing a missed round (roadmap §47), with its open question about `CANCELLED` rounds.
+
+### Verification on 2026-12-07
+
+`mvn -o test`: 3,160 tests, no failures, errors or skips; `NoRoleCodeAuthorizationTest` included, which is why the shipped-password probe asks by permission rather than by the ADMIN role code. The three browser-side suites (`ui-preferences`, `field-editor`, `lookup-field`) pass: 6, 11 and 4 tests. V50–V52 have not been applied to any database outside the test containers, so they are still editable. The panel was not run live against the local database for this change; the password page, the login-attempts address column, the webhook allow-list notice and the device app-version column are covered by integration tests only.

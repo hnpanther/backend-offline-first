@@ -11,6 +11,7 @@ import com.hnp.backendofflinefirst.entity.Attachment;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.FormDefinition;
 import com.hnp.backendofflinefirst.entity.FormSubmission;
+import com.hnp.backendofflinefirst.repository.FormSubmissionListRow;
 import com.hnp.backendofflinefirst.repository.AttachmentRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.service.AssetAccessService;
@@ -131,11 +132,11 @@ public class FormSubmissionWebController {
         var result = formSubmissionService.pageVisible(
                 SecurityUtils.currentUserId(), formId, parsed,
                 WebListSupport.pageable(page, pageSize));
-        List<FormSubmission> rows = result.getContent();
+        List<FormSubmissionListRow> rows = result.getContent();
 
-        Set<Long> formIds = rows.stream().map(FormSubmission::getFormDefinitionId).collect(Collectors.toSet());
+        Set<Long> formIds = rows.stream().map(FormSubmissionListRow::getFormDefinitionId).collect(Collectors.toSet());
         Set<Long> unitIds = new HashSet<>();
-        for (FormSubmission s : rows) {
+        for (FormSubmissionListRow s : rows) {
             unitIds.add(s.getReporterUnitId());
             unitIds.add(s.getSubjectUnitId());
         }

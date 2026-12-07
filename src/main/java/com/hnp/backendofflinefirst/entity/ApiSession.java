@@ -88,6 +88,10 @@ public class ApiSession {
     @Column(name = "wipe_inventory", length = 512)
     private String wipeInventory;
 
+    /** The app build the tablet reported with its last backlog (V52); null from an older build. */
+    @Column(name = "app_version", length = 64)
+    private String appVersion;
+
     public boolean isRevoked() {
         return revokedAt != null;
     }

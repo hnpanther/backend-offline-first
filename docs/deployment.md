@@ -54,6 +54,29 @@ a repository mirror, or an internet route — and should not have one.
 # target/backend-offline-first-0.0.1-SNAPSHOT.jar
 ```
 
+### Administrator checklist — reminders, not code work
+
+These items come from the security reviews (`docs/issue.md` in both repositories). Each is
+settled on the server or the network by whoever runs the installation; no code change closes
+them. They are listed here only as a reminder. Confirm each one at installation, again after any
+change of host or network, and once a year. The PWA's
+[deployment guide](../../offline-first-pwa/docs/deployment.md#administrator-checklist) points here.
+
+| # | Check | Issue | Done when |
+|---|---|---|---|
+| 1 | Change every shipped default: JWT secret, database password, CORS, LDAP trust and the `admin` password | B-07, R-12 | [The settings that must not stay as they ship](#the-settings-that-must-not-stay-as-they-ship) below is complete, and the startup log has no «CONFIGURATION STILL ON ITS SHIPPED DEFAULTS» block. Since R-12 that block also names both shipped database passwords and any administrator still on the bootstrap password, and the panel makes such an account choose a new one at sign-in |
+| 2 | Rename the bootstrap `admin` account and keep two active administrators | B-06 | Since B-06 five wrong passwords lock the name only for the address they came from, and 50 from all addresses lock it everywhere. A second administrator can still unlock it from «تلاش‌های ورود» ("login attempts") |
+| 3 | The panel is not reached over plain HTTP across the LAN. Either proxy it through nginx with TLS under its own server name, or keep 8081 on loopback and firewall it to the nginx host | B-08, roadmap §17 | From another machine, `http://<server-lan-address>:8081` does not answer. `APP_BIND_IP` is not a LAN address unless the firewall rule exists. Once the panel is reached only through TLS, set `SERVER_SERVLET_SESSION_COOKIE_SECURE=true`. `APP_SECURITY_TRUSTED_PROXIES` lists only the nginx host, never the LAN |
+| 4 | The nginx → backend hop does not cross the LAN in clear text. Run both on one host, or allow only the nginx host to reach 8081 | PWA D-04 | Covered by 3 |
+| 5 | The CA's private key is not on any server. Move `localCA.key` to encrypted offline storage, remove `tempssl-gen/` with `shred -u`, and keep only nginx's own `key.pem` (owner uid 101, mode `0400`) | PWA D-07 (security report 6-4) | `find / -name '*.key'` on the PWA host lists only nginx's key |
+| 6 | systemd and WinSW nginx send the security headers: include `docker/nginx/snippets/security-headers.conf` (with `'wasm-unsafe-eval'`) in every `location` that has its own `add_header` | PWA D-11 | The browser's response headers show the CSP, `nosniff`, `X-Frame-Options`, `Referrer-Policy` and `Permissions-Policy` |
+| 7 | Retest QR and barcode scanning through nginx on image 1.0.4 or later, in a fresh browser profile | PWA D-10 | A QR code and a barcode scan in the browser delivery |
+| 8 | Switch on «قفل نشست آفلاین روی تبلت» ("offline session lock on the tablet") in «تنظیمات» ("settings"), with hours sized to the longest real outage (24–72) | R-13 | A tablet kept offline past that time asks for a sign-in and keeps its unsent work |
+| 9 | Set `APP_ALARM_WEBHOOK_ALLOWED_HOSTS` before the first webhook receiver, and allow egress only to the receivers. To make the list mandatory, set `APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS=true` | R-14 | See the alarm webhook paragraph below |
+| 10 | Exactly one backend instance per database | R-15 | Covered at the top of this guide |
+| 11 | Scheduled backups, an off-host copy and a paired restore drill | — | [backup.md](backup.md) |
+| 12 | Before each release: run new migrations against a copy of the site database; walk one round offline on a physical Android tablet (disconnect the server, reopen, reconnect, see it delivered); check that the update notice («نسخهٔ جدید برنامه آماده است», "a new version of the app is ready") appears through the live nginx; run `npm audit --omit=dev` on a machine with internet access | December 6 review | Recorded in the release notes |
+
 ### The settings that must not stay as they ship
 
 > **This is the deployer's job, and nothing will do it for you.** Decided 2026-11-17 (issue.md
@@ -64,7 +87,13 @@ a repository mirror, or an internet route — and should not have one.
 > 1. every variable in the table is set in the environment file / service definition / `app.env`;
 > 2. after the first start the log has **no** «CONFIGURATION STILL ON ITS SHIPPED DEFAULTS» block
 >    (the grep is in each method's *Confirm it is actually up*);
-> 3. the `admin` password has been changed by signing in — the one item the log cannot report.
+> 3. the `admin` password has been changed by signing in. The panel forces this at the first sign-in
+>    (V50), and the startup block names any administrator still on the shipped password.
+>
+> A site that wants the application to **refuse** instead sets
+> `APP_SECURITY_ENFORCE_PRODUCTION_CONFIG=true`: startup then fails while any finding remains.
+> `APP_SECURITY_ACCEPT_INSECURE_DEFAULTS_UNTIL=yyyy-MM-dd` starts it anyway until that day, logged at
+> every start. Leave enforcement off until the first clean start, or a mistyped value stops the plant.
 >
 > The LDAP row matters most when Active Directory sign-in is on: with `trust-self-signed=true`
 > anything between this server and the domain controller can read every AD password typed into the
@@ -78,7 +107,7 @@ The short version:
 | Variable | Why |
 |---|---|
 | `APP_AUTH_JWT_SECRET` | The shipped value is published in this repository. Anyone who can read it can forge a token for any user |
-| `SPRING_DATASOURCE_PASSWORD` | Ships as `postgres` |
+| `SPRING_DATASOURCE_PASSWORD` | Ships as `offline_first_app` (`application.properties`); `postgres` is the other well-known value. The startup warning names either |
 | `APP_CORS_ALLOWED_ORIGINS` | Ships as `*` |
 | `APP_AUTH_LDAP_TRUST_SELF_SIGNED` | Ships as `true`, so neither the domain controller's certificate nor its name is verified — pin the controllers' certificates with `APP_AUTH_LDAP_TRUSTSTORE` instead |
 | Bootstrap admin `admin` / `admin123` | Not an environment variable: change the password at first login. It is a database row, so **the WARN block cannot see it and nothing will ever remind you** |

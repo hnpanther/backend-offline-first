@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.openxml4j.opc.PackageAccess;
 import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import java.io.IOException;
@@ -12,6 +13,9 @@ import java.nio.file.Path;
 import java.util.List;
 
 public final class ExcelUtils {
+
+    /** Rows an export keeps in memory while streaming; the rest are already on disk. */
+    static final int EXPORT_ROW_WINDOW = 100;
 
     private ExcelUtils() {
     }
@@ -98,7 +102,10 @@ public final class ExcelUtils {
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
 
-        try (Workbook wb = new XSSFWorkbook()) {
+        // Issue R-21: a streaming workbook keeps EXPORT_ROW_WINDOW rows in memory and writes the
+        // rest to a temporary file, instead of a full object model for every cell. Since POI 5.4
+        // close() deletes that file, so it goes even if writing to the response fails.
+        try (SXSSFWorkbook wb = new SXSSFWorkbook(EXPORT_ROW_WINDOW)) {
             Sheet sheet = wb.createSheet(sheetName);
             int rowIdx = 0;
             if (truncated) {

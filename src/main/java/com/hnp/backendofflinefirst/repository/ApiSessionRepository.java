@@ -25,7 +25,8 @@ public interface ApiSessionRepository extends JpaRepository<ApiSession, Long> {
             UPDATE ApiSession s
                SET s.undeliveredCount = :count,
                    s.undeliveredOldestAt = :oldestAt,
-                   s.backlogReportedAt = :now, s.wipeInventory = :inventory
+                   s.backlogReportedAt = :now, s.wipeInventory = :inventory,
+                   s.appVersion = COALESCE(:appVersion, s.appVersion)
              WHERE s.jti = :jti AND s.userId = :userId
             """)
     int recordBacklog(@Param("jti") String jti,
@@ -33,6 +34,7 @@ public interface ApiSessionRepository extends JpaRepository<ApiSession, Long> {
                       @Param("count") int count,
                       @Param("oldestAt") Long oldestAt,
                       @Param("inventory") String inventory,
+                      @Param("appVersion") String appVersion,
                       @Param("now") long now);
 
     /** The latest backlog a tablet reported, per enrolled device — for the devices page (V28). */

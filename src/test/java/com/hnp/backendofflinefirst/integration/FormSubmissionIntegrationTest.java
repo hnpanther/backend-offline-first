@@ -1,7 +1,10 @@
 package com.hnp.backendofflinefirst.integration;
 
+import com.hnp.backendofflinefirst.repository.FormSubmissionListRow;
+
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
+import org.springframework.data.domain.PageRequest;
 import com.hnp.backendofflinefirst.dto.FormDraftRequest;
 import com.hnp.backendofflinefirst.dto.FormSubmitRequest;
 import com.hnp.backendofflinefirst.dto.FormSubmitResult;
@@ -66,6 +69,8 @@ class FormSubmissionIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired FormSubmissionRepository submissionRepository;
     @Autowired OperationalUnitRepository unitRepository;
     @Autowired LookupGrantService lookupGrantService;
+    @Autowired com.hnp.backendofflinefirst.repository.FormSubmissionListQuery listQuery;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired com.hnp.backendofflinefirst.repository.FormFieldRepository formFieldRepository;
 
     OperationalUnit unitA;
@@ -348,6 +353,50 @@ class FormSubmissionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(lookupGrantService.userMaySearchList(adminUserId, "sites_r32")).isTrue();
         assertThat(lookupGrantService.userMaySearchList(adminUserId, "NOT_NAMED_R32")).isFalse();
         assertThat(lookupGrantService.userMaySearchList(null, "PERSONNEL_R32")).isFalse();
+    }
+
+    /**
+     * Issue R-20: the list adds only the filters given, orders by (updated_at, id) so equal times
+     * keep their place, and scopes a unit viewer to the subject unit.
+     */
+    @Test
+    void theListOrdersByLastChangeThenIdAndAppliesOnlyTheFiltersGiven() {
+        Long first = formSubmissionService.upsertDraft(adminUserId, draftRequest("list-1", Map.of("note", "1")), ActionSource.MOBILE).getSubmissionId();
+        Long second = formSubmissionService.upsertDraft(adminUserId, draftRequest("list-2", Map.of("note", "2")), ActionSource.MOBILE).getSubmissionId();
+        var inB = draftRequest("list-3", Map.of("note", "3"));
+        inB.setReporterUnitId(unitB.getId());
+        inB.setSubjectUnitId(unitB.getId());
+        Long third = formSubmissionService.upsertDraft(adminUserId, inB, ActionSource.MOBILE).getSubmissionId();
+        long sameTime = System.currentTimeMillis() + 60_000L;
+        jdbc.update("UPDATE form_submissions SET updated_at = ? WHERE id IN (?, ?, ?)", sameTime, first, second, third);
+
+        var everything = listQuery.page(null, form.getId(), null, PageRequest.of(0, 10));
+        assertThat(everything.getContent()).extracting(FormSubmissionListRow::getId).containsExactly(third, second, first);
+        assertThat(everything.getTotalElements()).isEqualTo(3);
+
+        assertThat(listQuery.page(java.util.Set.of(unitB.getId()), form.getId(), null, PageRequest.of(0, 10)).getContent())
+                .extracting(FormSubmissionListRow::getId).containsExactly(third);
+        assertThat(listQuery.page(java.util.Set.of(), form.getId(), null, PageRequest.of(0, 10)).getContent()).isEmpty();
+        assertThat(listQuery.page(null, form.getId(), FormSubmissionStatus.SUBMITTED, PageRequest.of(0, 10)).getContent()).isEmpty();
+
+        var secondPage = listQuery.page(null, form.getId(), null, PageRequest.of(1, 2));
+        assertThat(secondPage.getContent()).extracting(FormSubmissionListRow::getId).containsExactly(first);
+        assertThat(secondPage.getTotalElements()).isEqualTo(3);
+    }
+
+    @Test
+    void thePlantWideListReadsTheOrderFromAnIndex() {
+        // A test table holds a handful of rows, where a scan plus a sort is cheapest. Switching
+        // those off asks the real question: can an index deliver this order with no sort?
+        jdbc.execute("SET LOCAL enable_seqscan = off");
+        jdbc.execute("SET LOCAL enable_bitmapscan = off");
+        String plan = String.join(" | ", jdbc.queryForList(
+                "EXPLAIN SELECT id FROM form_submissions ORDER BY updated_at DESC, id DESC LIMIT 20", String.class));
+        assertThat(plan).contains("idx_form_submissions_updated").doesNotContain("Sort");
+        String perForm = String.join(" | ", jdbc.queryForList(
+                "EXPLAIN SELECT id FROM form_submissions WHERE form_definition_id = 1 ORDER BY updated_at DESC, id DESC LIMIT 20",
+                String.class));
+        assertThat(perForm).contains("idx_form_submissions_form_updated").doesNotContain("Sort");
     }
 
     @Test

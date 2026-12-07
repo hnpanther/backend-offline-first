@@ -102,4 +102,28 @@ class AlarmWebhookTargetPolicyTest {
         assertThat(open.problemWith(URI.create("https://hooks.example.com/a"))).isNull();
         assertThat(open.problemWith(URI.create("https://rebind.example.com/a"))).isEqualTo(FORBIDDEN);
     }
+
+    /** Issue R-14: with the list required, an empty list refuses every save and every delivery. */
+    @Test
+    void aRequiredButEmptyAllowListRefusesEverything() {
+        AlarmWebhookTargetPolicy strict = new AlarmWebhookTargetPolicy("", AlarmWebhookTargetPolicyTest::resolve, true);
+
+        assertThat(strict.blockedUntilAllowListIsSet()).isTrue();
+        assertThat(strict.problemWith(URI.create("https://sms.plant.local/a")))
+                .isEqualTo(AlarmWebhookTargetPolicy.ALLOW_LIST_REQUIRED);
+        assertThatThrownBy(() -> strict.validate("https://sms.plant.local/a"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(AlarmWebhookTargetPolicy.ALLOW_LIST_REQUIRED);
+    }
+
+    @Test
+    void aRequiredListThatIsSetBehavesAsBefore() {
+        AlarmWebhookTargetPolicy strict = new AlarmWebhookTargetPolicy("sms.plant.local", AlarmWebhookTargetPolicyTest::resolve, true);
+
+        assertThat(strict.blockedUntilAllowListIsSet()).isFalse();
+        assertThat(strict.problemWith(URI.create("https://sms.plant.local/a"))).isNull();
+        assertThat(strict.problemWith(URI.create("https://other.plant.local/a"))).isNotNull();
+        // Off by default: an upgrade does not stop a site that has no list yet.
+        assertThat(policy("").blockedUntilAllowListIsSet()).isFalse();
+    }
 }

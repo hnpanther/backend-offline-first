@@ -652,6 +652,12 @@ public final class ErrorTranslator {
         if (english.startsWith("Password cannot be changed for Active Directory users.")) {
             return "برای کاربران اکتیو دایرکتوری امکان تغییر رمز محلی وجود ندارد.";
         }
+        if ("Current password is incorrect.".equals(english)) {
+            return "رمز عبور فعلی درست نیست.";
+        }
+        if ("New password must differ from the current one.".equals(english)) {
+            return "رمز عبور جدید باید با رمز فعلی متفاوت باشد.";
+        }
         if (english.startsWith("Password is required for LOCAL and HYBRID users.")) {
             return "برای کاربران محلی و ترکیبی، رمز عبور الزامی است.";
         }
@@ -800,6 +806,9 @@ public final class ErrorTranslator {
                     "این میزبان در فهرست میزبان‌های مجاز سرور (app.alarm.webhook.allowed-hosts) نیست؛ "
                             + "برای افزودن آن با مسئول استقرار سرور هماهنگ کنید.";
             case "Webhook host cannot be resolved." -> "نام میزبان وب‌هوک از روی سرور پیدا نمی‌شود (DNS)؛ نشانی را بررسی کنید.";
+            case "Webhook deliveries need app.alarm.webhook.allowed-hosts." ->
+                    "این سرور هیچ وب‌هوکی نمی‌فرستد تا فهرست میزبان‌های مجاز (app.alarm.webhook.allowed-hosts) "
+                            + "تنظیم شود؛ با مسئول استقرار سرور هماهنگ کنید.";
             case "Webhook host resolves to a loopback, link-local or unspecified address." ->
                     "این نشانی به خود سرور یا نشانی‌های محلی و فراداده (loopback / link-local) می‌رسد و برای جلوگیری از "
                             + "سوءاستفاده پذیرفته نمی‌شود. اگر عمداً لازم است، میزبان را در app.alarm.webhook.allowed-hosts بیاورید.";

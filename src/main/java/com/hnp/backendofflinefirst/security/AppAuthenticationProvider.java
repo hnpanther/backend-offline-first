@@ -18,6 +18,8 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.UUID;
 
@@ -51,6 +53,7 @@ public class AppAuthenticationProvider extends AbstractUserDetailsAuthentication
     private final PasswordEncoder passwordEncoder;
     private final LdapAuthenticationService ldapAuthenticationService;
     private final LoginAttemptService loginAttemptService;
+    private final ClientAddressResolver clientAddressResolver;
 
     /**
      * A real hash of a value nobody will ever present, used to make a login for a username that
@@ -102,18 +105,17 @@ public class AppAuthenticationProvider extends AbstractUserDetailsAuthentication
 
         // Checked before any password/LDAP verification so a locked username never reaches
         // the domain controller — that's the actual attack this throttle closes (see
-        // LoginAttemptService).
-        long remainingLockSeconds = loginAttemptService.remainingLockSeconds(user.getUsername());
-        if (remainingLockSeconds > 0) {
-            throw new LockedException(lockedMessage(remainingLockSeconds));
-        }
+        // LoginAttemptService). retrieveUser has already asked once, for every username; this
+        // second look covers a lock that landed in between, from a parallel attempt.
+        String address = currentClientAddress();
+        throwIfLocked(user.getUsername(), address);
 
         String rawPassword = rawCredentials(authentication);
 
         switch (verifyPassword(user, rawPassword)) {
-            case ACCEPTED -> loginAttemptService.recordSuccess(user.getUsername());
+            case ACCEPTED -> loginAttemptService.recordSuccess(user.getUsername(), address);
             case REJECTED -> {
-                loginAttemptService.recordFailure(user.getUsername());
+                loginAttemptService.recordFailure(user.getUsername(), address);
                 throw new BadCredentialsException("Bad credentials");
             }
             case DIRECTORY_UNAVAILABLE ->
@@ -123,10 +125,31 @@ public class AppAuthenticationProvider extends AbstractUserDetailsAuthentication
             case DIRECTORY_UNAVAILABLE_AFTER_LOCAL_MISMATCH -> {
                 // The local hash WAS tested and refused, which an attacker could be probing
                 // through the outage — so that attempt counts exactly as it always did.
-                loginAttemptService.recordFailure(user.getUsername());
+                loginAttemptService.recordFailure(user.getUsername(), address);
                 throw new AuthenticationServiceException(DIRECTORY_UNAVAILABLE);
             }
         }
+    }
+
+    private void throwIfLocked(String username, String address) {
+        long remainingLockSeconds = loginAttemptService.remainingLockSeconds(username, address);
+        if (remainingLockSeconds > 0) {
+            throw new LockedException(lockedMessage(remainingLockSeconds));
+        }
+    }
+
+    /**
+     * The address this sign-in comes from, as {@link ClientAddressResolver} vouches for it; empty
+     * outside a request (a unit test, a background caller). Both the panel's form login and the
+     * tablet's login run inside a servlet request, where Spring binds it to the thread before the
+     * security filters start.
+     */
+    private String currentClientAddress() {
+        if (clientAddressResolver != null
+                && RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
+            return clientAddressResolver.resolve(attributes.getRequest());
+        }
+        return "";
     }
 
     private static String lockedMessage(long remainingSeconds) {
@@ -148,23 +171,30 @@ public class AppAuthenticationProvider extends AbstractUserDetailsAuthentication
      *
      * <p>One disclosure is left in place deliberately: a locked account is told how long it has
      * left to wait, which is information the person at the keyboard needs and which a generic
-     * message cannot carry.
+     * message cannot carry. Since issue B-06 it no longer separates real usernames from invented
+     * ones: the lock is checked here, before the account is looked up, and a username nobody holds
+     * or a deactivated one counts its failures and locks exactly like a real one.
      */
     @Override
     protected UserDetails retrieveUser(String username, UsernamePasswordAuthenticationToken authentication)
             throws AuthenticationException {
+        String normalized = normalizeUsername(username);
+        String address = currentClientAddress();
+        throwIfLocked(normalized, address);
         try {
-            UserDetails details = userDetailsService.loadUserByUsername(normalizeUsername(username));
+            UserDetails details = userDetailsService.loadUserByUsername(normalized);
             if (!details.isEnabled()) {
                 // A deactivated account is refused by Spring's preAuthenticationChecks, before any
                 // hash is computed, and the login page gives it the same generic message as a
                 // wrong password. Priced here, where the presented password is still in hand, so
                 // that the clock does not become the one thing that says the username is real.
                 compareAgainstDummyHash(rawCredentials(authentication));
+                loginAttemptService.recordFailure(normalized, address);
             }
             return details;
         } catch (UsernameNotFoundException notFound) {
             compareAgainstDummyHash(rawCredentials(authentication));
+            loginAttemptService.recordFailure(normalized, address);
             log.info("No account named {} — the presented password was still compared against this "
                     + "instance's dummy hash, so this refusal costs what a wrong password costs.",
                     forLog(username));

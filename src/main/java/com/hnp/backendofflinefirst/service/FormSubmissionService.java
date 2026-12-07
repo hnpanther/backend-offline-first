@@ -16,6 +16,8 @@ import com.hnp.backendofflinefirst.entity.FormDefinition;
 import com.hnp.backendofflinefirst.entity.FormSubmission;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.repository.AttachmentRepository;
+import com.hnp.backendofflinefirst.repository.FormSubmissionListQuery;
+import com.hnp.backendofflinefirst.repository.FormSubmissionListRow;
 import com.hnp.backendofflinefirst.repository.FormSubmissionRepository;
 import com.hnp.backendofflinefirst.repository.UserRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
@@ -57,6 +59,7 @@ public class FormSubmissionService {
     private static final int MAX_COMMENT_LENGTH = 2000;
 
     private final FormSubmissionRepository submissionRepository;
+    private final FormSubmissionListQuery formSubmissionListQuery;
     private final FormDefinitionService formDefinitionService;
     private final FormFieldService formFieldService;
     private final AttachmentRepository attachmentRepository;
@@ -86,13 +89,13 @@ public class FormSubmissionService {
                 .orElseThrow(() -> new IllegalArgumentException("Form submission not found: " + id));
     }
 
+    /** The panel list: light rows, newest change first, scoped to the viewer's units (issue R-20). */
     @Transactional(readOnly = true)
-    public Page<FormSubmission> pageVisible(Long userId, Long formId, FormSubmissionStatus status,
-                                            Pageable pageable) {
+    public Page<FormSubmissionListRow> pageVisible(Long userId, Long formId, FormSubmissionStatus status,
+                                                   Pageable pageable) {
         boolean unrestricted = !SecurityUtils.isUnitScopedOnly();
-        return submissionRepository.findVisibleFiltered(
-                unrestricted,
-                formAccessService.visibleUnitFilter(userId),
+        return formSubmissionListQuery.page(
+                unrestricted ? null : formAccessService.visibleUnitFilter(userId),
                 formId,
                 status,
                 pageable);

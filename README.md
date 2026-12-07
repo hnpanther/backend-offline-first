@@ -619,21 +619,25 @@ Do **not** insert permissions only via the admin UI, ad-hoc SQL outside Flyway, 
 
 ### Login-attempt throttle
 
-`AppAuthenticationProvider` is the single funnel both `POST /api/auth/login` and the web `/login` form go through (all three `auth_type`s — LOCAL/ACTIVE_DIRECTORY/HYBRID) — both chains share one explicit, no-parent `AuthenticationManager` bean (`WebSecurityConfig`) so a failed attempt is checked exactly once regardless of entry point. `LoginAttemptService` (in-memory, per-instance — same non-persistent pattern as `SessionRegistryImpl`/`WebSessionMetadataStore`) tracks failed attempts per **normalized, lower-cased username** and locks it out for a configurable window after too many failures:
+`AppAuthenticationProvider` is the single funnel both `POST /api/auth/login` and the web `/login` form go through (all three `auth_type`s — LOCAL/ACTIVE_DIRECTORY/HYBRID) — both chains share one explicit, no-parent `AuthenticationManager` bean (`WebSecurityConfig`) so a failed attempt is checked exactly once regardless of entry point. `LoginAttemptService` (in-memory, per-instance — same non-persistent pattern as `SessionRegistryImpl`/`WebSessionMetadataStore`) tracks failed attempts per **(normalized, lower-cased username, client address)** and per username alone, and locks for a configurable window after too many failures (issue B-06):
 
 | Property | Environment variable | Default |
 |---|---|---|
 | `app.auth.login-attempt.max-attempts` | `APP_AUTH_LOGIN_ATTEMPT_MAX_ATTEMPTS` | `5` |
 | `app.auth.login-attempt.lock-minutes` | `APP_AUTH_LOGIN_ATTEMPT_LOCK_MINUTES` | `15` |
+| `app.auth.login-attempt.max-attempts-per-username` | `APP_AUTH_LOGIN_ATTEMPT_MAX_ATTEMPTS_PER_USERNAME` | `50` |
+| `app.auth.login-attempt.max-tracked` | `APP_AUTH_LOGIN_ATTEMPT_MAX_TRACKED` | `10000` |
+
+`max-attempts` applies to one username from one client address, so a caller can lock a name only for itself; `max-attempts-per-username` is the ceiling for all addresses together. The address is the one `ClientAddressResolver` vouches for: `X-Forwarded-For` only from `app.security.trusted-proxies` (`APP_SECURITY_TRUSTED_PROXIES`, default loopback; the Docker image adds its bridge range). A username nobody holds is counted and locked exactly like a real one, so a lock no longer tells real usernames from invented ones, and each counter map holds at most `max-tracked` entries.
 
 The lock is checked **before** any password verification — including before the LDAP bind for `ACTIVE_DIRECTORY`/`HYBRID` users. This matters beyond ordinary brute-force protection: without it, an attacker who only knows a real employee's **username** could repeatedly submit wrong passwords through this app to trip Active Directory's own account-lockout policy against that employee — a denial-of-service that doesn't require guessing the password at all. Once locked, the username is rejected (`LockedException` → Persian message via `ErrorTranslator`) even if the correct password is supplied, until the window elapses; a successful login resets the counter.
 
 `POST /api/auth/login` always returns the specific translated message in its JSON body. The web `/login` page shows the specific lockout message too (`LoginController` reads `WebAttributes.AUTHENTICATION_EXCEPTION` from the session) — but **only** for lockout; ordinary bad-credentials/disabled-account failures still show the generic "نام کاربری یا رمز عبور نادرست است." to avoid revealing account state to a caller who may not even own the username.
 
-Resets on app restart (in-memory) and doesn't distinguish between LOCAL/AD failures — any 5 wrong attempts in the window lock the username regardless of auth type.
+Resets on app restart (in-memory) and doesn't distinguish between LOCAL/AD failures — any 5 wrong attempts from one address in the window lock the username for that address regardless of auth type.
 
 **Admin page `/login-attempts`** (sidebar → «تلاش‌های ورود ناموفق», `ADMIN` only, `LoginAttemptWebController`) lists:
-- **Locked users** — failure count, last attempt time, remaining lock time, and a manual **unlock** button (`POST /login-attempts/{username}/unlock`).
+- **Locked users** — the address each lock comes from («همهٔ نشانی‌ها», "all addresses", for the per-username ceiling), failure count, last attempt time, remaining lock time, and a manual **unlock** button (`POST /login-attempts/{username}/unlock`) that clears the name from every address.
 - **Near-lockout users** — anyone with recent failures below the threshold, informational only (no action).
 
 Lock state is always recomputed from the clock at read time rather than cached, so the unlock button is safe to click at any time — including after the lock already expired naturally in the time between page load and click; either way it's a plain, idempotent removal from the in-memory tracker, and the username goes back to a clean state (no lingering partial count).
@@ -658,7 +662,7 @@ The client is unaffected by any of this: the PWA reads roles and permissions fro
 
 **No fleet-wide re-login is needed on upgrade.** Tokens minted before the claims were removed still carry `uid` and `jti`, which is everything the new path reads; their `roles` and `perms` are ignored rather than rejected, so a tablet mid-round keeps working and simply starts getting its authorities from the database. (`JwtForgeryIntegrationTest.aTokenStillCarryingTheOldClaimsKeepsWorking` pins this.) Tokens older still — from before `jti` existed — remain rejected, as they always were.
 
-Admin page **`/api-sessions`** (sidebar → «نشست‌های اپ موبایل», `ADMIN` only) lists sessions with device, IP, login/expiry/last-activity times and status, filters active vs. all, searches by username/device/IP, and offers per-session revoke plus "revoke every session of this user".
+Admin page **`/api-sessions`** (sidebar → «نشست‌های اپ موبایل», `ADMIN` only) lists sessions with device, IP, login/expiry/last-activity times and status, filters active vs. all, searches by username/device/IP, and offers per-session revoke plus "revoke every session of this user". Under the device it shows «نسخهٔ برنامه» ("app version"), the build the tablet sent with its last backlog report (V52). A tablet absent there runs a build older than the field. Since a downloaded build waits for the operator to accept it, this is where to see who has not.
 
 Endpoints: `GET:/api-sessions`, `POST:/api-sessions/{id}/revoke`, `POST:/api-sessions/revoke-user/{userId}` (seeded for `ADMIN` in V2).
 
@@ -714,6 +718,10 @@ POST:/integration-keys/{id}/scope    (V20: which categories / statuses the key m
 See [Integration API for third-party systems](#integration-api-for-third-party-systems) for the
 endpoints, and [docs/security.md §7](docs/security.md#7-the-fourth-authentication-surface--integration-api-keys)
 for the full reasoning.
+
+### Your own password
+
+The key icon beside your name in the panel header opens `/account/password`. The current password is asked for again, and the new one must differ from it (at least 6 characters). An Active Directory account is told to change its password in the domain. An administrator still on the shipped bootstrap password (`admin123`) is sent here at sign-in and sees nothing else until it is changed, and the mobile app refuses that account with «رمز عبور این حساب هنوز رمز پیش‌فرض است…» ("this account still has the default password…"). See [docs/security.md](docs/security.md) §9 «Bootstrap admin».
 
 ### Web panel sessions (concurrency + admin control)
 

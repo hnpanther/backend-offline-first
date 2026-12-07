@@ -36,6 +36,7 @@
                 <thead class="table-light">
                     <tr>
                         <th>نام کاربری</th>
+                        <th>نشانی</th>
                         <th>تلاش‌های ناموفق</th>
                         <th>آخرین تلاش</th>
                         <th>زمان باقی‌مانده</th>
@@ -45,6 +46,7 @@
                 <tbody>
                     <tr th:each="s : ${lockedUsers}">
                         <td class="enterprise-technical-cell" dir="auto"><span th:text="${s.username}"></span></td>
+                        <td class="enterprise-technical-cell" dir="ltr"><code th:text="${#strings.isEmpty(s.clientAddress)} ? 'همهٔ نشانی‌ها' : ${s.clientAddress}">—</code></td>
                         <td>
                             <span class="badge bg-danger-subtle text-danger-emphasis"
                                   th:text="${s.failureCount} + ' از ' + ${s.maxAttempts}"></span>
@@ -63,7 +65,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(lockedUsers)}" class="enterprise-empty-row">
-                        <td colspan="5" class="text-center text-muted py-4 enterprise-empty-cell">هیچ کاربر قفل‌شده‌ای وجود ندارد</td>
+                        <td colspan="6" class="text-center text-muted py-4 enterprise-empty-cell">هیچ کاربر قفل‌شده‌ای وجود ندارد</td>
                     </tr>
                 </tbody>
             </table>
@@ -81,6 +83,7 @@
                 <thead class="table-light">
                     <tr>
                         <th>نام کاربری</th>
+                        <th>نشانی</th>
                         <th>تلاش‌های ناموفق</th>
                         <th>آخرین تلاش</th>
                     </tr>
@@ -88,6 +91,7 @@
                 <tbody>
                     <tr th:each="s : ${nearLockoutUsers}">
                         <td class="enterprise-technical-cell" dir="auto"><span th:text="${s.username}"></span></td>
+                        <td class="enterprise-technical-cell" dir="ltr"><code th:text="${#strings.isEmpty(s.clientAddress)} ? 'همهٔ نشانی‌ها' : ${s.clientAddress}">—</code></td>
                         <td>
                             <span class="badge bg-warning-subtle text-warning-emphasis"
                                   th:text="${s.failureCount} + ' از ' + ${s.maxAttempts}"></span>
@@ -95,7 +99,7 @@
                         <td th:text="${@dateUtils.format(s.lastFailureAt)}"></td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(nearLockoutUsers)}" class="enterprise-empty-row">
-                        <td colspan="3" class="text-center text-muted py-4 enterprise-empty-cell">موردی وجود ندارد</td>
+                        <td colspan="4" class="text-center text-muted py-4 enterprise-empty-cell">موردی وجود ندارد</td>
                     </tr>
                 </tbody>
             </table>

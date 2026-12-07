@@ -51,26 +51,48 @@ public class AlarmWebhookTargetPolicy {
         InetAddress[] resolve(String host) throws UnknownHostException;
     }
 
+    /** Refusal while the allow-list is required and empty. ErrorTranslator renders it in Persian. */
+    static final String ALLOW_LIST_REQUIRED = "Webhook deliveries need app.alarm.webhook.allowed-hosts.";
+
     private final List<String> allowedHosts;
     private final Resolver resolver;
+    private final boolean requireAllowList;
 
+    /**
+     * @param requireAllowList issue R-14. The check resolves the name and the HTTP client resolves it
+     *        again when it connects, so a name re-pointed in that gap reaches an address nobody
+     *        checked. Only a host list that the server's operator controls closes that gap. With this
+     *        on, an empty list refuses every save and every delivery. It is off by default so an
+     *        upgrade does not silently stop webhooks a site already relies on.
+     */
     @Autowired
-    public AlarmWebhookTargetPolicy(@Value("${app.alarm.webhook.allowed-hosts:}") String allowedHosts) {
-        this(allowedHosts, InetAddress::getAllByName);
+    public AlarmWebhookTargetPolicy(@Value("${app.alarm.webhook.allowed-hosts:}") String allowedHosts,
+                                    @Value("${app.alarm.webhook.require-allowed-hosts:false}") boolean requireAllowList) {
+        this(allowedHosts, InetAddress::getAllByName, requireAllowList);
     }
 
     AlarmWebhookTargetPolicy(String allowedHosts, Resolver resolver) {
+        this(allowedHosts, resolver, false);
+    }
+
+    AlarmWebhookTargetPolicy(String allowedHosts, Resolver resolver, boolean requireAllowList) {
         this.allowedHosts = allowedHosts == null ? List.of()
                 : Arrays.stream(allowedHosts.split(","))
                     .map(h -> h.trim().toLowerCase(Locale.ROOT))
                     .filter(h -> !h.isEmpty())
                     .toList();
         this.resolver = resolver;
+        this.requireAllowList = requireAllowList;
     }
 
     /** Whether the deployment has bounded the hosts at all — the panel says so when it has not. */
     public boolean hasAllowList() {
         return !allowedHosts.isEmpty();
+    }
+
+    /** Whether this server refuses every webhook until the allow-list is set. */
+    public boolean blockedUntilAllowListIsSet() {
+        return requireAllowList && !hasAllowList();
     }
 
     public List<String> allowedHosts() {
@@ -99,6 +121,9 @@ public class AlarmWebhookTargetPolicy {
      *         {@code last_error}, so it names the rule and never an address the name resolved to
      */
     public String problemWith(URI uri) {
+        if (blockedUntilAllowListIsSet()) {
+            return ALLOW_LIST_REQUIRED;
+        }
         String host = uri.getHost().toLowerCase(Locale.ROOT);
         boolean listedExactly = allowedHosts.contains(host);
         if (hasAllowList() && !listedExactly && allowedHosts.stream().noneMatch(entry -> wildcardMatches(entry, host))) {

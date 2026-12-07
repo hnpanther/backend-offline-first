@@ -67,6 +67,9 @@
                             </div>
                             <div class="text-muted small text-truncate" style="max-width: 260px;"
                                  th:title="${s.userAgent}" th:text="${s.userAgent}"></div>
+                            <div class="small" th:if="${s.appVersion != null}">
+                                نسخهٔ برنامه: <code dir="ltr" th:text="${s.appVersion}"></code>
+                            </div>
                         </td>
                         <td><code th:text="${s.ipAddress} ?: '—'"></code></td>
                         <td th:text="${@dateUtils.format(s.issuedAt)}"></td>

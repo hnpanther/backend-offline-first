@@ -74,6 +74,9 @@ class LogSheetDetailParametersIntegrationTest extends AbstractPostgresIntegratio
     @Autowired LogSheetEntryRevisionRepository revisionRepository;
     @Autowired AssetHierarchyService hierarchyService;
     @Autowired LogSheetGenerationService generationService;
+    @Autowired jakarta.persistence.EntityManagerFactory entityManagerFactory;
+    @Autowired com.hnp.backendofflinefirst.repository.UserRepository userRepository;
+    @jakarta.persistence.PersistenceContext jakarta.persistence.EntityManager entityManager;
 
     MockMvc mockMvc;
 
@@ -442,6 +445,73 @@ class LogSheetDetailParametersIntegrationTest extends AbstractPostgresIntegratio
         assertThat(html).contains("مقادیر پیشین");
         // ...and nothing claims an attachment was removed.
         assertThat(html).doesNotContain("att-removed");
+    }
+
+    /**
+     * Issue R-19: the people a page names are resolved in one query, not one per row.
+     *
+     * <p>Seven more revisions, each recorded and superseded by different users, used to cost
+     * fourteen more queries (two {@code findById} per revision). They now cost none: every id is
+     * collected by the controller and resolved together.
+     */
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = "GET:/log-sheets/{id}")
+    void namingMorePeopleDoesNotAddAQueryPerRow() throws Exception {
+        Long sheetId = seed(Map.of("temp", "42"));
+        addRevisions(sheetId, 1);
+        long one = statementsToRender(sheetId);
+
+        addRevisions(sheetId, 7);
+        long eight = statementsToRender(sheetId);
+
+        assertThat(eight - one).as("statements added by seven more revisions").isLessThanOrEqualTo(1);
+    }
+
+    private void addRevisions(Long sheetId, int count) {
+        LogSheetEntry entry = logSheetEntryRepository.findByLogSheetId(sheetId).get(0);
+        for (int i = 0; i < count; i++) {
+            Long recordedBy = person("rec").getId();
+            Long supersededBy = person("sup").getId();
+            LogSheetEntryRevision revision = new LogSheetEntryRevision();
+            revision.setLogSheetEntryId(entry.getId());
+            revision.setLogSheetId(sheetId);
+            revision.setAssetId(entry.getAssetId());
+            revision.setFormData(Map.of("temp", String.valueOf(i)));
+            revision.setSupersededAt(System.currentTimeMillis() + i);
+            revision.setRecordedByUserId(recordedBy);
+            revision.setSupersededByUserId(supersededBy);
+            revisionRepository.saveAndFlush(revision);
+        }
+        // Nothing left in the persistence context, so a per-row lookup would reach the database.
+        entityManager.flush();
+        entityManager.clear();
+    }
+
+    private com.hnp.backendofflinefirst.entity.User person(String prefix) {
+        long nano = System.nanoTime();
+        com.hnp.backendofflinefirst.entity.User user = new com.hnp.backendofflinefirst.entity.User();
+        user.setUsername(prefix + "-" + nano);
+        user.setPersonnelCode("PC-R19-" + nano);
+        user.setFullName("کاربر " + prefix);
+        user.setPasswordHash("x");
+        user.setAuthType(com.hnp.backendofflinefirst.entity.UserAuthType.LOCAL);
+        user.setActive(true);
+        user.setCreatedAt(System.currentTimeMillis());
+        user.setUpdatedAt(System.currentTimeMillis());
+        return userRepository.saveAndFlush(user);
+    }
+
+    private long statementsToRender(Long sheetId) throws Exception {
+        var statistics = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        boolean previous = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            long before = statistics.getPrepareStatementCount();
+            render(sheetId);
+            return statistics.getPrepareStatementCount() - before;
+        } finally {
+            statistics.setStatisticsEnabled(previous);
+        }
     }
 
     private void seedRevisionWithDeletedAttachment(Long sheetId) {

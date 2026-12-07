@@ -436,13 +436,18 @@ to point the server at an internal service (SSRF). The panel now holds it, and t
   full rules, with the entries that silently match nothing, are in
   [deployment.md](deployment.md) and `deploy/app/app.env.example`.
 - **Checked at save and again before every request**, on the addresses the name resolves to then
-  (DNS rebinding). A refused attempt is recorded as a failed attempt with the rule it broke.
+  (DNS rebinding). A refused attempt is recorded as a failed attempt with the rule it broke. The
+  HTTP client resolves the name once more when it connects. Only the allow-list closes that gap,
+  so `app.alarm.webhook.require-allowed-hosts=true` (issue R-14, off by default so an upgrade does
+  not stop working deliveries) refuses every save and delivery while the list is empty. The
+  webhooks page then says no webhook will be sent.
 - **Nothing a receiver answers is kept but its status code.** The delivery log is readable in the
   same page, and echoing a response body would let whoever can type an address read whatever
   answers at it. Redirects are never followed.
 
 ```properties
 app.alarm.webhook.allowed-hosts=${APP_ALARM_WEBHOOK_ALLOWED_HOSTS:}   # production: set it
+app.alarm.webhook.require-allowed-hosts=${APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS:false}   # true: empty list sends nothing
 app.alarm.webhook.connect-timeout-ms=5000
 app.alarm.webhook.request-timeout-ms=10000
 app.alarm.webhook.max-attempts=10

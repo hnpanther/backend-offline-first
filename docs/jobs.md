@@ -476,7 +476,10 @@ stop log-sheet generation and expiry for the duration. `AlarmWebhookIntegrationT
 
 # 2. Startup runners
 
-These implement `ApplicationRunner` and run once, after the context is ready.
+These implement `ApplicationRunner` and run once, after the context is ready. Two have a fixed
+place: `AdminBootstrapRunner` runs first (`@Order(0)`) and `ProductionReadinessRunner` last
+(`Ordered.LOWEST_PRECEDENCE`), so the readiness check sees the account the bootstrap just created.
+The others have no order among themselves.
 
 ## Admin bootstrap
 
@@ -484,14 +487,15 @@ These implement `ApplicationRunner` and run once, after the context is ready.
 |---|---|
 | **Code** | [`AdminBootstrapRunner`](../src/main/java/com/hnp/backendofflinefirst/config/AdminBootstrapRunner.java) |
 
-Creates the `admin` / `admin123` account **only when no user holds the ADMIN role**. On a
-populated database it does nothing.
+Creates the `admin` / `admin123` account **only when no user holds the ADMIN role**, flagged
+`must_change_password` (V50, issue R-12), so the first panel sign-in shows only the password page
+and the tablet API refuses it a token. On a populated database it does nothing.
 
 `personnel_code` is `NOT NULL`, so the bootstrap account gets the deterministic placeholder
 `ADMIN`, which the administrator replaces from the users page.
 
 > **Change this password before the system leaves your desk.** It is a first-boot convenience,
-> not a credential.
+> not a credential. The panel now insists at the first sign-in.
 
 ## Alarm webhook — importing the old configured address
 
@@ -514,25 +518,31 @@ present — so deleting the imported receiver in the panel is final.
 |---|---|
 | **Code** | [`ProductionReadinessRunner`](../src/main/java/com/hnp/backendofflinefirst/config/ProductionReadinessRunner.java) |
 
-Reads four settings and says, at **WARN**, which of them are still the values that ship in this
-repository:
+Reads four settings and asks `ShippedAdminPasswordProbe` one question. It then says, at **WARN**,
+which of them are still the values that ship in this repository:
 
 | Setting | Why it matters if unchanged |
 |---|---|
 | `app.auth.jwt.secret` | The shipped value is **published in this repository**. A deployment still using it can have a token for any user forged by anyone who can read it — and nothing downstream notices, because the token verifies |
 | `app.cors.allowed-origins` | `*` lets any origin drive the API with a user's credentials. **Empty** is warned about too, and deliberately not corrected: an empty allow-list refuses every cross-origin caller, which is right for a PWA served same-origin behind nginx and is the behaviour a running plant already has — but it also strips the CORS headers from the 401, so a tablet served from another host cannot tell an expired session from a server it cannot reach (finding 18g) |
 | `app.auth.ldap.trust-self-signed` | With LDAP on, the domain controller's certificate is not verified, so the bind is interceptable |
-| `spring.datasource.password` | `postgres` |
+| `spring.datasource.password` | `offline_first_app` (the fallback in `application.properties`) or `postgres`. Only `postgres` was recognised before issue R-12, so an unconfigured install never saw this line |
+| An active local administrator's password (LOCAL or HYBRID, holding `POST:/users/{id}/change-password`) | Still `admin123`. `ShippedAdminPasswordProbe` compares one hash per such account and flags each one `must_change_password` |
 
 It also mentions a secret that has been changed but is shorter than 64 bytes — accepted, but
 worth saying. `JwtService` separately **refuses to start** below 32 bytes, which is the HS256
 floor.
 
-**It warns and never refuses**, deliberately. This application is run locally with exactly these
+**By default it warns and never refuses**, deliberately. This application is run locally with exactly these
 defaults many times a day, and a boot that fails on them becomes something to switch off rather
 than something to satisfy; a plant already running must also never be blocked from restarting by
 a rule that was fine yesterday. So it is loud instead — a bordered block, every boot, until the
 configuration is fixed. That is the property the README checklist does not have.
+
+A site that wants refusal sets `app.security.enforce-production-config=true` (issue R-12): startup
+then fails with an `IllegalStateException` naming what to change. `app.security.accept-insecure-defaults-until=yyyy-MM-dd`
+is the dated escape hatch, logged at every start and refused again after that day. It is not
+tied to a Spring profile, because the documented Windows install already runs `--spring.profiles.active=prod`.
 
 Every finding is reported in one pass rather than one per restart, since three restarts to
 discover three problems means two of them are never seen.

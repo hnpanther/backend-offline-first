@@ -145,6 +145,12 @@ RUN sed -i 's/\r$//' /usr/local/bin/healthcheck
 
 USER 10001:10001
 
+# Issue B-08: X-Forwarded-For is believed only from these addresses. In this deployment nginx
+# reaches the application through a Docker bridge, so its connection arrives from that bridge's
+# gateway (Docker's default pools are inside 172.16.0.0/12). app.env overrides this; set it to the
+# exact network if a custom Docker network with another range is used.
+ENV APP_SECURITY_TRUSTED_PROXIES="127.0.0.0/8,::1/128,172.16.0.0/12"
+
 EXPOSE 8081
 
 # Readiness, not liveness, and not /api/health: only this one includes the database.

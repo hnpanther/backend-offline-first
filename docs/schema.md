@@ -74,7 +74,11 @@ each index exists.
 | V48 | `V48__accepted_history_planner_statistics.sql` | Planner statistics for accepted answer history |
 | V49 | `V49__asset_directory_revision_on_change.sql` | Replaces V46's triggers. A token now rotates only when a statement actually inserts, deletes or changes a row, and the scheduler cursor (`log_sheet_templates.next_run_at`, `last_run_at`) is ignored. TRUNCATE still always rotates. See «Offline equipment directory revision (V46, V49)» below. |
 
-**The next new change is `V50__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+| V50 | `V50__users_must_change_password.sql` | `users.must_change_password boolean NOT NULL DEFAULT false`. Set on the bootstrap administrator and on any active local administrator still on the shipped password; cleared by any password change. While set, the panel shows only the password page and the tablet API issues no token (issue R-12). |
+| V51 | `V51__form_submission_list_order.sql` | `idx_form_submissions_updated (updated_at DESC, id DESC)` and `idx_form_submissions_form_updated (form_definition_id, updated_at DESC, id DESC)`, the two orders the panel's form-submission list reads (issue R-20). |
+| V52 | `V52__api_session_app_version.sql` | `api_sessions.app_version varchar(64)`, the app build the tablet reported with its last backlog; null from an older build. |
+
+**The next new change is `V53__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -3000,6 +3004,32 @@ Mobile completion and supersession actions store the canonical SHA-256 digest of
 V46 rotated a token on every statement, including one that touched no row. The log-sheet scheduler advances `log_sheet_templates.next_run_at` and `last_run_at` whenever a template is due. So the revision changed many times a day, and every tablet downloaded each directory again on its next inbox pull (issue R-30).
 
 V49 has four triggers per table (`invalidate_directory_insert`, `_update`, `_delete`, `_truncate`). The first three are statement triggers with transition tables. They call `invalidate_asset_directory_changed()`, which does nothing when the statement inserted or deleted no row. It also does nothing when the multiset of changed rows is equal before and after, once the columns named as trigger arguments are removed. A multiset comparison is used because several link tables have no primary key. Only `log_sheet_templates` names columns, the two cursor columns. A cursor change carried in the same statement as a real change still rotates the token. TRUNCATE rotates unconditionally through V46's `invalidate_asset_directory()`. The rotation stays inside the writing transaction, so a rollback undoes it. Regression: `AssetDirectoryRevisionTriggerIntegrationTest`.
+
+### Forced password change (V50)
+
+`users.must_change_password` is true for an account whose password is published in this
+repository. `AdminBootstrapRunner` sets it on the account it creates. `ShippedAdminPasswordProbe`
+sets it at every start on any active local administrator whose hash still matches the shipped
+password — an active LOCAL or HYBRID account whose roles grant `POST:/users/{id}/change-password` (asked by permission, never by role name, so a copy of ADMIN under another name is found too); one hash comparison per such row covers installations that predate the column.
+`UserService.changePassword` and `changeOwnPassword` clear it. The panel reads it once, at sign-in,
+from the user row that sign-in loaded, and keeps the answer in the session. The tablet API reads it
+at login. The switch `app.security.shipped-admin-password.force-change` turns the flagging off for
+the test profile only.
+
+### Form-submission list order (V51)
+
+The panel list (`FormSubmissionListQuery`) orders by `updated_at DESC, id DESC` and adds only the
+filters given. Plant-wide it reads `idx_form_submissions_updated`, for one form
+`idx_form_submissions_form_updated`, and for a unit-scoped viewer the V29
+`idx_form_submissions_subject_unit`. It selects only the list's columns, never `form_data` or
+`field_definitions_snapshot`. `FormSubmissionIntegrationTest` asserts with `EXPLAIN` that both
+new indexes deliver the order without a sort.
+
+### Reported app build (V52)
+
+`api_sessions.app_version` holds what the tablet sent with its last backlog report
+(`[A-Za-z0-9._+:-]{1,64}`, refused otherwise). It keeps its value when an older build reports
+without one (`COALESCE`). Shown on «نشست‌های اپ موبایل» ("mobile app sessions") beside the device.
 
 ### Accepted entry history and displaced attachments (V47–V48)
 

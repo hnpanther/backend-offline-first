@@ -396,14 +396,44 @@ public class UserService {
         return value.trim();
     }
 
+    /** The shortest password the panel accepts, for an administrator's change and a user's own. */
+    public static final int MIN_PASSWORD_LENGTH = 6;
+
     @Transactional
     public void changePassword(Long id, String newPassword) {
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("User not found."));
+        storeNewPassword(user, newPassword);
+    }
+
+    /**
+     * A signed-in user replacing their own password (issue R-12). The current password is asked
+     * for again, so a session left open cannot be used to take the account over, and the new one
+     * must differ from it: a forced change that accepts the same password changes nothing.
+     */
+    @Transactional
+    public void changeOwnPassword(Long userId, String currentPassword, String newPassword) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found."));
+        if (user.getAuthType() == UserAuthType.ACTIVE_DIRECTORY) {
+            throw new IllegalArgumentException("Password cannot be changed for Active Directory users.");
+        }
+        if (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new IllegalArgumentException("Current password is incorrect.");
+        }
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+            throw new IllegalArgumentException("New password must differ from the current one.");
+        }
+        storeNewPassword(user, newPassword);
+    }
+
+    /** Any password change clears the forced-change flag: the published password is gone. */
+    private void storeNewPassword(User user, String newPassword) {
         if (user.getAuthType() == UserAuthType.ACTIVE_DIRECTORY) {
             throw new IllegalArgumentException("Password cannot be changed for Active Directory users.");
         }
         user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setMustChangePassword(false);
         user.setUpdatedAt(System.currentTimeMillis());
         userRepository.save(user);
     }

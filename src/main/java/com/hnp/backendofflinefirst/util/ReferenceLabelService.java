@@ -179,6 +179,43 @@ public class ReferenceLabelService {
                 .orElse("کاربر #" + id);
     }
 
+    /**
+     * Batch-resolve user display names for a page that names many people (issue R-19): one query
+     * instead of one per row. Missing users fall back exactly as {@link #userDisplayName(Long)}.
+     */
+    public Map<Long, String> userDisplayNamesFor(Collection<Long> ids) {
+        Set<Long> wanted = nonNullIds(ids);
+        if (wanted.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, String> found = userRepository.findAllById(wanted).stream()
+                .collect(Collectors.toMap(User::getId, this::formatUser, (a, b) -> a, LinkedHashMap::new));
+        Map<Long, String> result = new LinkedHashMap<>();
+        for (Long id : wanted) {
+            result.put(id, found.getOrDefault(id, "کاربر #" + id));
+        }
+        return result;
+    }
+
+    /**
+     * A name from a map the controller resolved in one query. Reads like
+     * {@link #userDisplayName(Long)} in a template, without the per-row query, and takes a null id
+     * — which a SpEL map index refuses (AGENTS.md).
+     */
+    public String userNameFrom(Map<Long, String> names, Long id) {
+        if (id == null) return "—";
+        if (names == null) return userDisplayName(id);
+        String name = names.get(id);
+        return name != null ? name : userDisplayName(id);
+    }
+
+    /** Same as {@link #userNameFrom} for an asset class, falling back to {@link #assetClassLabel(Long)}. */
+    public String classLabelFrom(Map<Long, String> labels, Long id) {
+        if (id == null) return "—";
+        String label = labels == null ? null : labels.get(id);
+        return label != null ? label : assetClassLabel(id);
+    }
+
     private String formatUser(User u) {
         if (u == null) return "—";
         if (u.getFullName() != null && !u.getFullName().isBlank()) {

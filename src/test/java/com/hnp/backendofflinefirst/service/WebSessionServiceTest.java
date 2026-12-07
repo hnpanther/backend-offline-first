@@ -39,7 +39,7 @@ class WebSessionServiceTest {
 
     @BeforeEach
     void setUp() {
-        metadataStore = new WebSessionMetadataStore();
+        metadataStore = new WebSessionMetadataStore(new com.hnp.backendofflinefirst.security.ClientAddressResolver(com.hnp.backendofflinefirst.security.ClientAddressResolver.DEFAULT_TRUSTED_PROXIES));
         service = new WebSessionService(sessionRegistry, metadataStore);
     }
 
@@ -139,10 +139,18 @@ class WebSessionServiceTest {
     }
 
     @Test
-    void metadataPrefersForwardedClientIpOverRemoteAddress() {
-        recordLogin("sid-fw", "UA", "10.0.0.1", "203.0.113.9, 10.0.0.1");
+    void metadataUsesTheAddressTheLocalProxyForwards() {
+        recordLogin("sid-fw", "UA", "127.0.0.1", "203.0.113.9");
 
         assertThat(metadataStore.get("sid-fw").ipAddress()).isEqualTo("203.0.113.9");
+    }
+
+    /** Issue B-08: a client that reaches the panel directly cannot choose its recorded address. */
+    @Test
+    void metadataIgnoresAForwardedAddressFromAnUntrustedConnection() {
+        recordLogin("sid-direct", "UA", "10.0.0.1", "203.0.113.9");
+
+        assertThat(metadataStore.get("sid-direct").ipAddress()).isEqualTo("10.0.0.1");
     }
 
     @Test

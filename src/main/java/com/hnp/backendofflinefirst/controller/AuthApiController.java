@@ -5,11 +5,13 @@ import com.hnp.backendofflinefirst.dto.LoginRequest;
 import com.hnp.backendofflinefirst.dto.LoginResponse;
 import com.hnp.backendofflinefirst.dto.device.DeviceDtos;
 import com.hnp.backendofflinefirst.security.AppUserDetails;
+import com.hnp.backendofflinefirst.security.ClientAddressResolver;
 import com.hnp.backendofflinefirst.security.JwtService;
 import com.hnp.backendofflinefirst.service.ApiSessionService;
 import com.hnp.backendofflinefirst.service.DeviceAuthException;
 import com.hnp.backendofflinefirst.service.DeviceEnrollmentService;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
+import com.hnp.backendofflinefirst.ui.FaMessages;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -36,6 +38,7 @@ public class AuthApiController {
     private final JwtService jwtService;
     private final ApiSessionService apiSessionService;
     private final DeviceEnrollmentService deviceEnrollmentService;
+    private final ClientAddressResolver clientAddressResolver;
 
     /**
      * Logs a user in on a tablet.
@@ -64,6 +67,12 @@ public class AuthApiController {
         try {
             Authentication auth = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
+            if (mustChangePassword(auth)) {
+                // Issue R-12: a published password opens no tablet session. The change happens in
+                // the panel, which is where an administrator account is set up anyway.
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiErrorResponse(
+                        FaMessages.passwordChangeRequiredBeforeAppLogin(), PASSWORD_CHANGE_REQUIRED));
+            }
             LoginResponse response = buildLoginResponse(auth, request, httpRequest, deviceId);
             return response != null ? ResponseEntity.ok(response) : ResponseEntity.ok().build();
         } catch (AuthenticationException e) {
@@ -97,7 +106,7 @@ public class AuthApiController {
         JwtService.JwtToken token = jwtService.issueToken(user);
         // Registering also supersedes any session the user still holds on another device.
         apiSessionService.register(user, token, request.getDeviceLabel(),
-                httpRequest.getHeader(HttpHeaders.USER_AGENT), clientIp(httpRequest), deviceId);
+                httpRequest.getHeader(HttpHeaders.USER_AGENT), clientAddressResolver.resolve(httpRequest), deviceId);
         return new LoginResponse(
                 user.getUsername(),
                 user.getUser().getFullName(),
@@ -110,16 +119,17 @@ public class AuthApiController {
         );
     }
 
+    /** The stable code of a login refused until the shipped password is changed. Never reworded. */
+    static final String PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED";
+
+    private static boolean mustChangePassword(Authentication auth) {
+        return auth.getPrincipal() instanceof AppUserDetails user
+                && user.getUser() != null
+                && user.getUser().isMustChangePassword();
+    }
+
     static ResponseEntity<DeviceDtos.ErrorResponse> deviceError(DeviceAuthException e) {
         return ResponseEntity.status(e.getError().status()).body(DeviceDtos.ErrorResponse.of(e));
     }
 
-    /** Prefers the proxy-forwarded address so sessions behind a reverse proxy stay identifiable. */
-    static String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
-    }
 }

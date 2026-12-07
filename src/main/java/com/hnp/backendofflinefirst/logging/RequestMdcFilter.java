@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.logging;
 
+import com.hnp.backendofflinefirst.security.ClientAddressResolver;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,6 +35,12 @@ public class RequestMdcFilter extends OncePerRequestFilter {
     public static final String MDC_URI = "uri";
     public static final String MDC_CLIENT = "clientIp";
 
+    private final ClientAddressResolver clientAddressResolver;
+
+    public RequestMdcFilter(ClientAddressResolver clientAddressResolver) {
+        this.clientAddressResolver = clientAddressResolver;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
@@ -60,10 +67,6 @@ public class RequestMdcFilter extends OncePerRequestFilter {
     }
 
     private String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        return clientAddressResolver.resolve(request);
     }
 }

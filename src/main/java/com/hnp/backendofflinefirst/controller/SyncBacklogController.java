@@ -44,6 +44,24 @@ public class SyncBacklogController {
         private Inventory inventory;
         /** Device time the oldest of those rounds was last worked on; null when there are none. */
         private Long oldestUndeliveredAt;
+        /** The app build sending this (V52); absent from an older build. */
+        private String appVersion;
+    }
+
+    /** A build name: letters, digits and {@code . _ + : -}, at most 64 characters. */
+    private static final java.util.regex.Pattern APP_VERSION = java.util.regex.Pattern.compile("[A-Za-z0-9._+:-]{1,64}");
+
+    /**
+     * The reported build, or null when none was sent. Anything else is refused rather than stored,
+     * because it is shown on an administrator's page.
+     */
+    static String appVersionOf(String reported) {
+        if (reported == null || reported.isBlank()) return null;
+        String trimmed = reported.trim();
+        if (!APP_VERSION.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException("Invalid backlog report.");
+        }
+        return trimmed;
     }
 
     public record Inventory(Integer rounds, Integer archives, Integer forms, Integer nfc, Integer files, Integer editors) {
@@ -77,8 +95,10 @@ public class SyncBacklogController {
             return ResponseEntity.noContent().build();
         }
         Long oldest = body.getUndeliveredCount() == 0 ? null : body.getOldestUndeliveredAt();
+        String inventory = body.getInventory() == null ? null : body.getInventory().displayCounts();
         apiSessionRepository.recordBacklog(jti, SecurityUtils.currentUserId(),
-                body.getUndeliveredCount(), oldest, body.getInventory() == null ? null : body.getInventory().displayCounts(), System.currentTimeMillis());
+                body.getUndeliveredCount(), oldest, inventory, appVersionOf(body.getAppVersion()),
+                System.currentTimeMillis());
         return ResponseEntity.noContent().build();
     }
 }

@@ -190,7 +190,7 @@ public class UserWebController {
             ra.addFlashAttribute("errorMessage", FaMessages.passwordMismatch());
             return "redirect:/users?changePasswordId=" + id;
         }
-        if (newPassword.length() < 6) {
+        if (newPassword.length() < UserService.MIN_PASSWORD_LENGTH) {
             ra.addFlashAttribute("errorMessage", FaMessages.passwordTooShort());
             return "redirect:/users?changePasswordId=" + id;
         }

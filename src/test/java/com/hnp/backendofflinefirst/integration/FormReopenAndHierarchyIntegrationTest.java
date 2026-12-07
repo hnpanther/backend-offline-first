@@ -199,7 +199,7 @@ class FormReopenAndHierarchyIntegrationTest extends AbstractPostgresIntegrationT
         authenticateScoped(parentSupervisor, Set.of("GET:/form-submissions", "GET:/form-submissions/{id}"));
         var pageParent = formSubmissionService.pageVisible(
                 parentSupervisor.getId(), form.getId(), null, PageRequest.of(0, 50));
-        assertThat(pageParent.getContent().stream().map(FormSubmission::getId))
+        assertThat(pageParent.getContent().stream().map(com.hnp.backendofflinefirst.repository.FormSubmissionListRow::getId))
                 .contains(submissionId);
         assertThat(formAccessService.canView(parentSupervisor.getId(),
                 submissionRepository.findById(submissionId).orElseThrow())).isTrue();
@@ -209,7 +209,7 @@ class FormReopenAndHierarchyIntegrationTest extends AbstractPostgresIntegrationT
         authenticateScoped(parentOperator, Set.of("GET:/form-submissions", "GET:/form-submissions/{id}"));
         var pageOp = formSubmissionService.pageVisible(
                 parentOperator.getId(), form.getId(), null, PageRequest.of(0, 50));
-        assertThat(pageOp.getContent().stream().map(FormSubmission::getId))
+        assertThat(pageOp.getContent().stream().map(com.hnp.backendofflinefirst.repository.FormSubmissionListRow::getId))
                 .doesNotContain(submissionId);
         assertThat(formAccessService.canView(parentOperator.getId(),
                 submissionRepository.findById(submissionId).orElseThrow())).isFalse();

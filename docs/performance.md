@@ -895,3 +895,39 @@ The live reference-list search (`GET /api/lookups/{code}/search`) checks its gra
 Round bundles seek eligible entries per requested asset, in descending completion-time and sheet-ID order. They exclude the current sheet and apply the strict time cutoff before limiting to 30. Only then do they expand JSON. A rate check can need an older sparse key, so it has its own indexed latest-before lookup without the display window. Each round entry or group of form lines sends its configured numeric keys together. Unchanged form cells retain their prior evaluation. Sheet and form samples keep their original time and eligibility rules. The regression fixture exercises 47 assets and 1,150 accepted sheets (54,050 entries) and checks the index scan's actual rows per loop in PostgreSQL EXPLAIN ANALYZE.
 
 In one PostgreSQL 16 fixture run, the bitmap plan read 1,150 index entries per asset and took 42.954 ms. With the V48 statistics, the ordered index scan read 30 entries on each of its 47 loops and the query took 3.239 ms. These are query-only fixture measurements. Use the execution plan and site data when setting bundle latency budgets.
+
+### Names on the log-sheet detail page (R-19)
+
+The detail page named people with `@labels.userDisplayName(id)` and classes with
+`@labels.assetClassLabel(id)`, each a `findById`, inside the loops over entries, revisions, round
+revisions, history and void submissions: two queries per revision and per entry, over 100 on a
+47-asset round with history. The controller now collects every user id and class id the page shows
+(`detailUserIds`) and resolves them with `userDisplayNamesFor` and `assetClassLabelsFor`, one
+`IN` query each. The template reads the maps through `@labels.userNameFrom` / `classLabelFrom`,
+which also take a null id (a SpEL map index refuses one, AGENTS.md). If a map is ever missing,
+they fall back to the single lookup, so a label is never wrong.
+`LogSheetDetailParametersIntegrationTest.namingMorePeopleDoesNotAddAQueryPerRow` counts prepared
+statements: seven more revisions, each by two different users, add at most one statement.
+Before, they added fourteen.
+
+### The form-submission list (R-20)
+
+`FormSubmissionListQuery` replaced one statement with `:x IS NULL OR …` filters and
+`:unrestricted = TRUE OR s.subjectUnitId IN …`. Once PostgreSQL moves a prepared statement to a
+generic plan, it cannot drop either branch, so a plant-wide viewer sorted every filing on every
+page. Each filter is now added only when given; plant-wide and per-form views read the V51 indexes
+in order, and a unit-scoped viewer reads `idx_form_submissions_subject_unit`. Rows are a
+projection without `form_data` and the frozen field definitions, which were the bulk of every
+entity the list used to load. The count query is skipped when the first page is not full. At the
+planned 400 filings a day (about 146,000 a year) the first page no longer depends on the size of
+the table. Deep pages still pay `OFFSET` and the count. Keyset paging would change the page
+numbers on the panel and is not done.
+
+### Excel exports (R-21)
+
+`ExcelUtils.writeWorkbook` builds an `SXSSFWorkbook` with a window of 100 rows: older rows go to
+a temporary file, which `close()` deletes, instead of a full object model per cell (about a
+kilobyte per cell with `XSSFWorkbook`). The rows are still gathered in memory by each caller before
+the workbook is written, so «حداکثر ردیف خروجی» ("maximum export rows") is now capped at 200,000
+(was 1,000,000), and a stored value above that is read as 200,000. `ExcelUtilsStreamingTest`
+writes past the window and reads the file back.

@@ -59,6 +59,14 @@ public class User {
 
     @Column(name = "active")
     private boolean active;
+
+    /**
+     * The user must choose a new password before doing anything else (V50, issue R-12): the
+     * panel shows only the password page, and the tablet API issues no token. Cleared by any
+     * password change.
+     */
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword;
     @Column(name = "created_at")
     private Long createdAt;
     @Column(name = "updated_at")

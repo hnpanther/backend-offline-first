@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.config;
 
 import com.hnp.backendofflinefirst.web.support.ListStateRedirectInterceptor;
+import com.hnp.backendofflinefirst.web.support.PasswordChangeRequiredInterceptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -18,12 +19,22 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @RequiredArgsConstructor
 public class WebMvcConfig implements WebMvcConfigurer {
 
+    /** Static assets the login and password pages need before anything else is allowed. */
+    private static final String[] STATIC_PATHS = {
+            "/css/**", "/js/**", "/fonts/**", "/vendor/**", "/webjars/**", "/favicon.png"
+    };
+
     private final ListStateRedirectInterceptor listStateRedirectInterceptor;
+    private final PasswordChangeRequiredInterceptor passwordChangeRequiredInterceptor;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(listStateRedirectInterceptor)
                 .addPathPatterns("/**")
                 .excludePathPatterns("/api/**", "/actuator/**");
+        registry.addInterceptor(passwordChangeRequiredInterceptor)
+                .addPathPatterns("/**")
+                .excludePathPatterns("/api/**", "/integration/**", "/actuator/**")
+                .excludePathPatterns(STATIC_PATHS);
     }
 }
