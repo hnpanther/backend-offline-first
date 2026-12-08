@@ -2,7 +2,7 @@
 
 One backup is one directory. The dump supplies the database snapshot. Four tar archives carry attachments, imports, template guides and application logs. Optional deployment files belong to the same set. Restore them together. A dump without the files, or files without that dump, is not a recovery set.
 
-PostgreSQL keeps the readings, forms, and the keys that name each file. The application host keeps the file bytes — or, when `APP_STORAGE_TYPE=s3`, an S3 bucket keeps the attachment bytes and [§6a](#s3-attachments) adds them to the set. Work that is still only on a tablet is not in the backup.
+PostgreSQL keeps the readings, forms, and the keys that name each file. The application host keeps the file bytes — or, when `APP_STORAGE_TYPE=s3`, an S3 bucket keeps the attachment bytes and [§6a](#s3-attachments) archives them into the set the same way. Work that is still only on a tablet is not in the backup.
 
 The job runs on the **application host**. Native cases 1–2 retain their service maintenance window. Docker cases 3–4 keep the existing application container serving requests throughout the backup. PostgreSQL stays up. The database may be on the same machine or on another machine.
 
@@ -31,7 +31,7 @@ These rules apply to every case:
 - The client tools (`pg_dump`, `pg_restore`, `psql`, `createdb`) must be the same major version as the server.
 - On two machines, open the database port only to the application host, and set `pg_hba.conf` to that host. The Compose file in this repository does not turn on database TLS. If you add TLS, the client needs `PGSSLMODE=verify-full` and `PGSSLROOTCERT`.
 
-When attachments are in an S3 bucket (`APP_STORAGE_TYPE=s3`), install the case as written and set `ATTACH_S3_URI` ([§6a](#s3-attachments)). Without it the set has no photos.
+When attachments are in an S3 bucket (`APP_STORAGE_TYPE=s3`), install the case as written and set `ATTACH_S3_URI` ([§6a](#s3-attachments)). The job then makes `attachments.tar` from the bucket.
 
 <a id="prepare"></a>
 
@@ -100,13 +100,13 @@ Install the [Linux job](../deploy/backup/recovery-backup.sh) as `/usr/local/sbin
 | `INCLUDE_ENV=1` + `APP_ENV_FILE` | Copy the chosen **host** application env file as `application.env`. Default off. A missing selected file fails the job. |
 | `RETENTION_DAYS` | Default 7. Expire completed local sets older than this many 24-hour periods by the UTC timestamp in the set name. Use 0 to disable local and remote pruning. |
 | `S3_ENABLED=1` | Upload the completed local set as one tar object. Default off. Allow temporary disk space for another copy. |
-| `S3_PRUNE=1` | Independently enable remote expiry with the same period after a successful upload. Default off. |
-| `ATTACH_S3_URI`, `ATTACH_S3_ENDPOINT_URL`, `ATTACH_S3_REGION`, `ATTACH_S3_PROFILE` | Only when the application keeps attachments in an S3 bucket: copy that prefix into `DEST/attachments-mirror/` and, with `S3_ENABLED=1`, beside the sets. See [§6a](#s3-attachments). |
+| `S3_PRUNE` | Remote expiry with the same period after a successful upload. Unset, it follows `S3_ENABLED`. Set `S3_PRUNE=0` when the bucket keeps sets by its own rule (Object Lock, a lifecycle rule). |
+| `ATTACH_S3_URI`, `ATTACH_S3_ENDPOINT_URL`, `ATTACH_S3_REGION`, `ATTACH_S3_PROFILE` | Only when the application keeps attachments in an S3 bucket: `attachments.tar` is made from that prefix, and `ATTACH_DIR` is not read. See [§6a](#s3-attachments). |
 | `S3_BUCKET`, `S3_PREFIX`, `S3_ENDPOINT_URL` | Existing private bucket, dedicated site prefix, and optional HTTPS endpoint for an on-premises S3 service. Omit the endpoint for Amazon S3. Use letters, digits, underscores or hyphens per prefix component. |
 
 **Credentials.** Configure the CLI profile as the scheduled OS account (for example `aws configure --profile logsheet-backup`), or use a workload role. Set `AWS_PROFILE` for a named profile and `AWS_DEFAULT_REGION` whenever upload is enabled. For a private CA set `AWS_CA_BUNDLE` to its PEM file. If the site provides an access-key pair, set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (and `AWS_SESSION_TOKEN` for temporary credentials) in the protected installed recovery env. Keep that file separate from `APP_ENV_FILE` and never include recovery credentials in the archive. Restrict local ACLs and use encrypted local and bucket storage. The env file may carry passwords, and logs may identify operators. Grant object write and multipart permissions within the job prefix. Remote pruning also needs prefix-limited listing and object deletion. With `ATTACH_S3_URI` the upload also needs listing on `S3_PREFIX/attachments/`, because `aws s3 sync` compares before it copies. Use read credentials for restore drills. [AWS CLI upload](https://docs.aws.amazon.com/cli/latest/reference/s3/cp.html) · [Object listing](https://docs.aws.amazon.com/cli/latest/reference/s3api/list-objects-v2.html)
 
-To enable both configuration files, S3 upload and remote pruning, set these values in the installed `logsheet-recovery.env`:
+To enable both configuration files, S3 upload and remote expiry, set these values in the installed `logsheet-recovery.env`:
 
 ```ini
 INCLUDE_COMPOSE=1
@@ -115,7 +115,6 @@ INCLUDE_ENV=1
 APP_ENV_FILE=/srv/logsheet/deploy/app.env
 RETENTION_DAYS=7
 S3_ENABLED=1
-S3_PRUNE=1
 S3_BUCKET=plant-recovery
 S3_PREFIX=logsheet/site-a
 S3_ENDPOINT_URL=https://objects.site.example
@@ -153,6 +152,12 @@ PGDATABASE=offline_first_db
 PGUSER=logsheet_backup
 PGPASSFILE=/etc/logsheet-backup.pgpass
 ```
+
+`GUIDE_DIR` is where the reference documents (V60 — the PDF manuals and procedures shown on
+templates, forms, assets and classes) live: `app.reference-documents.storage-dir` defaults to the
+old template-guides directory, and stays on local disk even when attachments are in S3. If
+`APP_REFERENCE_DOCUMENTS_STORAGE_DIR` points elsewhere, point `GUIDE_DIR` at the same directory on
+every topology below, or the set holds `reference_documents` rows without their files.
 
 From the repository root, run `sudo install -m 0750 deploy/backup/recovery-backup.sh /usr/local/sbin/logsheet-recovery-backup`. The environment file selects this topology.
 
@@ -488,11 +493,11 @@ If the DBA supplies the dump separately, coordinate its snapshot with the same f
 
 With `APP_STORAGE_TYPE=s3` ([deployment.md](deployment.md#attachments-in-an-s3-bucket)) the attachment bytes are objects under `<prefix>attachments/` in the application's bucket, for example `s3://plant-files/logsheet/attachments/`. The rows still name them by `storage_key`. Imports, template guides and logs stay on the application host, and the job archives them as before.
 
-**Set `ATTACH_S3_URI` and the job copies the bucket too.** Keep `ATTACH_DIR` at the application's attachments directory. It still exists, and in a container it is still a mount, but it is empty, so `attachments.tar` is an empty archive. Add to `logsheet-recovery.env`:
+**Set `ATTACH_S3_URI` and `attachments.tar` comes from the bucket.** The set then looks exactly like a set of a filesystem installation, and every step of §7 and §9 is unchanged. `ATTACH_DIR` is not read and may be left out. Add to `logsheet-recovery.env`:
 
 | Setting | Behavior |
 |---|---|
-| `ATTACH_S3_URI` | The application's attachments prefix: `s3://<APP_STORAGE_S3_BUCKET>/<APP_STORAGE_S3_PREFIX>attachments/`, ending in `/`. Empty (the default) means attachments on disk, and nothing below happens. |
+| `ATTACH_S3_URI` | The application's attachments prefix: `s3://<APP_STORAGE_S3_BUCKET>/<APP_STORAGE_S3_PREFIX>attachments/`, ending in `/`. Empty (the default) means attachments on disk, read from `ATTACH_DIR`. |
 | `ATTACH_S3_ENDPOINT_URL` | `APP_STORAGE_S3_ENDPOINT`. Empty only for Amazon S3. |
 | `ATTACH_S3_REGION` | `APP_STORAGE_S3_REGION`. Default `us-east-1`. |
 | `ATTACH_S3_PROFILE` | An AWS CLI profile of its own, with a **read-only** key (`s3:ListBucket` and `s3:GetObject` on that prefix). Never the application's key. Without it, the CLI uses the recovery upload's credentials. |
@@ -505,22 +510,11 @@ ATTACH_S3_PROFILE=logsheet-attachments
 
 Create the profile as the job account: `aws configure --profile logsheet-attachments`. For SeaweedFS, MinIO or file-management, also run `aws configure set s3.addressing_style path --profile logsheet-attachments`.
 
-**What the job then does, in this order:**
+**What the job does.** After `pg_dump` it runs `aws s3 sync` from `ATTACH_S3_URI` into a `.attachments` directory inside the run, archives that directory as `attachments.tar` and deletes it. In cases 1–2 the service is still stopped, so the archive and the dump describe the same moment. The whole prefix is copied every night, as the filesystem archive is. Measure the first run and leave room on `DEST` for one extra copy of the attachments while it runs. A copy that fails fails the job. In cases 1–2 the service is started again, and the run stays `.partial`.
 
-1. After `pg_dump`, it reads every `attachments.storage_key` into the run directory. These are the keys the dump names.
-2. After the tar archives, it runs `aws s3 sync` from `ATTACH_S3_URI` to `DEST/attachments-mirror/`. In cases 1–2 the service is still stopped, so the copy and the dump describe the same moment. The first run copies everything and can be long, so seed the mirror once by hand before the first scheduled night, with the same command: `aws --profile logsheet-attachments --endpoint-url … s3 sync s3://plant-files/logsheet/attachments/ /backup/logsheet/attachments-mirror/`. After that each night copies only new objects.
-3. It writes `attachments-mirror.txt` into the set. The file holds the source, the mirror path, one `missing <key>` line for each row whose object is not in the mirror, then `rows N` and `missing N`. The file is in `SHA256SUMS`. A missing object prints a warning but does not fail the job: the set is still the best copy there is. Compare the count with «رکورد بدون فایل» (rows without a file) in «تنظیمات».
-4. With `S3_ENABLED=1` it also syncs the mirror to `s3://S3_BUCKET/S3_PREFIX/attachments/`, beside the set archives, with the upload's credentials. The remote prune lists only the direct children of `S3_PREFIX/`, so it never touches that folder.
+**The upload prefix and `ATTACH_S3_URI` must not overlap.** On the same endpoint, the job refuses to start when `s3://S3_BUCKET/S3_PREFIX/` is inside the application's prefix, or the application's prefix is inside it. The application's sweep deletes any object under its prefix that no row names, so it would delete the sets.
 
-A failed copy fails the job. In cases 1–2 the service is started again, and the run stays `.partial`.
-
-**Three rules the job enforces or keeps:**
-
-- **It never deletes from the mirror** (no `--delete`, locally or off-host). An older set's dump still names objects that the application has deleted since. One mirror therefore serves every set in retention.
-- **The upload prefix and `ATTACH_S3_URI` must not overlap.** On the same endpoint, the job refuses to start when `s3://S3_BUCKET/S3_PREFIX/` is inside the application's prefix, or the application's prefix is inside it. The application's sweep would delete the sets, and the job's prune lists the application's objects.
-- **Its order closes the gap.** Keys are read before the copy, so an upload that arrives during the run is never reported missing. In cases 3–4 the application keeps running, so an object uploaded and then deleted between two runs can still be missing. The report names it.
-
-**The mirror grows** with every file ever uploaded, locally and off-host. Measure it after the first run. To trim it, remove files last modified before the oldest set you keep **and** named by no dump in retention. If in doubt, keep the file. Versioning or replication on the application's bucket is a good addition, not a replacement: the set's dump still needs a copy whose time it matches.
+In cases 3–4 the application keeps running during the copy. An object uploaded after the dump is in the archive but has no row: harmless. An object deleted between the dump and the copy is named by the dump but missing from the archive. The same quiet window as case 3 avoids that, and the drill in §7 step 4 finds it.
 
 <a id="restore"></a>
 
@@ -539,11 +533,10 @@ logs.tar
 source.txt
 compose.yaml       (when selected)
 application.env    (when selected)
-attachments-mirror.txt  (when ATTACH_S3_URI is set)
 SHA256SUMS
 ```
 
-With attachments in S3, the bytes are not in the set. They are in `DEST/attachments-mirror/` beside the sets, and off-host in `s3://S3_BUCKET/S3_PREFIX/attachments/` ([§6a](#s3-attachments)).
+With attachments in S3, `attachments.tar` is made from the bucket ([§6a](#s3-attachments)), so the set has the same files.
 
 For S3 recovery, download the exact object with the same region/profile/endpoint (for example `aws --profile logsheet-backup --endpoint-url https://objects.site.example s3 cp s3://plant-recovery/logsheet/site-a/SET-ID.tar recovery.tar`). Extract that outer tar into an empty private directory, then verify its manifest. For a known older set created before log archival, omit `logs.tar` from both verification lists. Review recovered Compose and env files in staging and restore their original names and permissions. Adjust drill endpoints and mounts before use.
 
@@ -561,7 +554,7 @@ Every line must say OK. On Windows:
 ```powershell
 $ErrorActionPreference = 'Stop'
 $expected = @('db.dump','attachments.tar','imports.tar','template-guides.tar','logs.tar','source.txt')
-foreach ($optional in 'compose.yaml','application.env','attachments-mirror.txt') {
+foreach ($optional in 'compose.yaml','application.env') {
     if (Test-Path -LiteralPath $optional -PathType Leaf) { $expected += $optional }
 }
 $rows = @(Get-Content -LiteralPath SHA256SUMS)
@@ -638,16 +631,14 @@ foreach ($name in 'attachments','imports','template-guides') {
 
 To inspect historical logs, extract `logs.tar` into a separate restricted directory. Start the restored app with a fresh writable log directory.
 
-**Attachments in S3 ([§6a](#s3-attachments)).** `attachments.tar` is empty, and the mirror carries the bytes. When the backup disk is gone too, fetch the off-host copy first: `aws --profile logsheet-backup --endpoint-url https://objects.site.example s3 sync s3://plant-recovery/logsheet/site-a/attachments/ /srv/logsheet-drill/attachments-mirror/`. Read `attachments-mirror.txt` in the set: each `missing` line is a row that has no file in any copy, and the restore check below will count it. **A drill never uses the production bucket prefix.** The drill application's sweep would delete, after its grace period, every production object that the older dump does not name. Give the drill its own prefix, and copy the mirror into it before the application starts:
+**Attachments in S3 ([§6a](#s3-attachments)).** `attachments.tar` holds the bucket's objects under their keys. **A drill never uses the production bucket prefix.** The drill application's sweep would delete, after its grace period, every production object that the older dump does not name. Either unpack `attachments.tar` as above and start the drill with `APP_STORAGE_TYPE=filesystem` (the keys are the same paths), or give the drill its own prefix and copy the unpacked directory into it before the application starts:
 
 ```bash
 aws --profile logsheet-drill --endpoint-url https://seaweedfs.plant.local:8333 \
-  s3 sync /backup/logsheet/attachments-mirror/ s3://plant-files/drill/attachments/ --only-show-errors
+  s3 sync /srv/logsheet-drill/data/attachments/ s3://plant-files/drill/attachments/ --only-show-errors
 ```
 
-On Windows the source is `E:\Backup\logsheet\attachments-mirror`.
-
-Start the drill with `APP_STORAGE_TYPE=s3` and `APP_STORAGE_S3_PREFIX=drill/`. Give it a key that can reach only `drill/`. The mirror may hold more objects than the dump names. The drill's sweep removes them after its grace period, and that is harmless in `drill/`. Instead, you may unpack the mirror into a directory and start the drill with `APP_STORAGE_TYPE=filesystem`. The keys are the same paths.
+Then start the drill with `APP_STORAGE_TYPE=s3` and `APP_STORAGE_S3_PREFIX=drill/`, and give it a key that can reach only `drill/`.
 
 Give the WinSW account Modify on `D:\Recovery\drill-data`. Point `APP_ATTACHMENTS_STORAGE_DIR`, `APP_IMPORT_STORAGE_PATH`, and `APP_TEMPLATE_GUIDES_STORAGE_DIR` at the three new directories.
 
@@ -674,14 +665,14 @@ WHERE success ORDER BY installed_rank DESC LIMIT 1;
 SELECT status, count(*) FROM log_sheets GROUP BY status ORDER BY status;
 SELECT count(*) AS attachments, coalesce(sum(size_bytes), 0) AS bytes FROM attachments;
 SELECT storage_key, size_bytes, sha256 FROM attachments ORDER BY id;
-SELECT storage_key, size_bytes, sha256 FROM log_sheet_template_guides ORDER BY id;
+SELECT storage_key, size_bytes, sha256 FROM reference_documents ORDER BY id;
 ```
 
-For each `storage_key`, the file is under the matching root, and the length and SHA-256 match. A missing file means the restore is not finished. With attachments in S3, open «تنظیمات» after the start. «رکورد بدون فایل» (rows without a file) is counted against the drill's prefix and must be 0. Then check lengths and SHA-256 against the mirror files. Start one application against this database and these directories. Check `/actuator/health/readiness`, sign in, open a real photo, and upload a new file. Read the Flyway lines in the log.
+For each `storage_key`, the file is under the matching root, and the length and SHA-256 match. A missing file means the restore is not finished. With attachments in S3, open «تنظیمات» after the start: «رکورد بدون فایل» (rows without a file) is counted against the drill's store and must be 0. Start one application against this database and these directories. Check `/actuator/health/readiness`, sign in, open a real photo, and upload a new file. Read the Flyway lines in the log.
 
 **5. Return to service.** Tell the shift lead the backup time and what happened after it. Stop writers. Switch the database and all three directories together. Start one application, repeat the checks, then allow traffic. Keep the previous database and files until rollback is no longer needed. If you stop before anyone has written, put the old pair back. If anyone has written, keep those writes and reconcile them. Leave tablet queues in place. On the next connection, reconcile receipts and sheets created after the backup.
 
-With attachments in S3, the production prefix may survive an incident that took the database. Then restore only the dump. If the bucket was lost too, copy the mirror back into `<prefix>attachments/` before the start. In both cases, set `APP_ATTACHMENTS_SWEEP_ENABLED=false` until reconciliation is done. Objects uploaded after the backup have no row in the restored database. The sweep would delete them after its grace period, and they may be the only copy of evidence that the tablets have already discarded.
+With attachments in S3, the production prefix may survive an incident that took the database. Then restore only the dump. If the bucket was lost too, copy the unpacked `attachments.tar` back into `<prefix>attachments/` before the start. In both cases, set `APP_ATTACHMENTS_SWEEP_ENABLED=false` until reconciliation is done. Objects uploaded after the backup have no row in the restored database. The sweep would delete them after its grace period, and they may be the only copy of evidence that the tablets have already discarded.
 
 <a id="legacy"></a>
 
@@ -697,7 +688,7 @@ After a drill of case 3 or case 4 succeeds, disable that older timer so the two 
 
 A completed local set has a generated UTC name, the payloads and `SHA256SUMS`. A failed upload keeps the new local set and skips expiry. To retry it, tar that exact completed directory and upload it to its original `s3://BUCKET/PREFIX/SET-ID.tar` key. Alert on job failure and on the age of the last completed off-host upload.
 
-Local retention defaults to seven days. Remote expiry is separately opt-in. Both use a strict UTC cutoff and preserve the current set. Local cleanup skips partial sets, links and directories containing unexpected items. Remote cleanup lists direct children of the dedicated prefix and deletes only matching set objects. Separate installations need separate prefixes. On versioned buckets ordinary deletion creates a delete marker. Set a bucket lifecycle rule if noncurrent versions also need to expire. Object Lock and provider policy may extend retention. Keep a separately protected, drill-tested recovery copy. [S3 version deletion](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeletingObjectVersions.html)
+Local retention defaults to seven days. Remote expiry follows `S3_ENABLED` unless `S3_PRUNE=0`. Both use a strict UTC cutoff and preserve the current set. Local cleanup skips partial sets, links and directories containing unexpected items. Remote cleanup lists direct children of the dedicated prefix and deletes only matching set objects. Separate installations need separate prefixes. On versioned buckets ordinary deletion creates a delete marker. Set a bucket lifecycle rule if noncurrent versions also need to expire. Object Lock and provider policy may extend retention. Keep a separately protected, drill-tested recovery copy. [S3 version deletion](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeletingObjectVersions.html)
 
 Drill once a month and before an upgrade. Restore into an empty target, read as the application role, open a file, and start the application. The time that takes is the recovery time. A nightly job can lose up to a day of work. That gap is the recovery point. Two failed nights make it longer.
 

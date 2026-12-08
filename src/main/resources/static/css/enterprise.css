@@ -2159,3 +2159,43 @@ tr:hover > .enterprise-operation-column { background: #f6faff !important; }
 }
 .asset-condition-meaning { font-size: .68rem; line-height: 1.35; margin-top: .15rem; }
 .asset-card-history td.asset-card-history-breach { color: #b02a37; font-weight: 700; background: #fbe9eb; }
+/* The fold around the history: the summary reads as a control, and its marker sits on the
+   reading side so an RTL page shows it before the words. */
+.asset-card-history-fold > summary { cursor: pointer; margin-bottom: .25rem; user-select: none; }
+.asset-card-history-fold > summary:focus-visible { outline: 2px solid #0d6efd; outline-offset: 2px; border-radius: .2rem; }
+/* An alarm carried in from earlier rounds (2026-12-08): an outlined chip with a clock, never a
+   filled box, so it cannot be mistaken for the red or amber border the fill script puts on a
+   value typed in this round. */
+.asset-open-alarms { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin: .25rem 0; font-size: .78rem; }
+.asset-open-alarms-caption { color: #6c757d; font-weight: 600; }
+.asset-open-alarms-caption .bi { margin-inline-end: .2rem; }
+.asset-open-alarm-chip {
+    display: inline-flex; align-items: center; gap: .25rem; padding: .05rem .45rem;
+    border: 1px dashed currentColor; border-radius: 1rem; background: #ffffff; font-size: .75rem; font-weight: 600; line-height: 1.5;
+}
+.asset-open-alarm-chip.is-danger { color: #b02a37; }
+.asset-open-alarm-chip.is-warning { color: #8a5a00; }
+.asset-open-alarm-severity { font-weight: 400; }
+.asset-open-alarm-chip-field { margin-inline-start: .35rem; vertical-align: middle; }
+.fill-alarm-legend { font-size: .78rem; color: #495057; background: #f8f9fa; border-radius: .4rem; padding: .4rem .6rem; margin-bottom: .75rem; }
+.fill-alarm-legend .asset-open-alarm-chip { margin-inline-end: .25rem; }
+
+/* Reference documents (V60): a short list beside the thing they explain, and the bundled viewer.
+   The viewer draws pages onto canvases, so the page host is left-to-right whatever the page. */
+.reference-documents { border: 1px solid #dbe4ee; border-radius: .5rem; background: #f8fbff; padding: .5rem .75rem; margin-bottom: .75rem; }
+.reference-documents-heading { font-size: .8rem; font-weight: 700; color: #33506e; margin-bottom: .25rem; }
+.reference-documents-heading .bi { margin-inline-end: .3rem; color: #b02a37; }
+.reference-document-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .5rem; padding: .15rem 0; }
+.reference-document-open { font-weight: 600; text-align: start; }
+.reference-document-meta { font-size: .72rem; color: #6c757d; }
+.reference-document-description { flex-basis: 100%; font-size: .75rem; color: #6c757d; }
+.reference-documents-note { font-size: .7rem; color: #6c757d; margin-top: .25rem; }
+.reference-viewer-header { gap: .75rem; }
+.reference-viewer-tools { display: flex; align-items: center; gap: .35rem; margin-inline-start: auto; }
+.reference-viewer-zoom, .reference-viewer-count { font-size: .8rem; color: #495057; min-width: 3rem; text-align: center; }
+.reference-viewer-body { background: #525659; padding: 1rem; overflow: auto; }
+.reference-viewer-status { color: #ffffff; text-align: center; padding: 2rem 1rem; font-size: .95rem; }
+.reference-viewer-status.is-error { color: #ffd7d7; font-weight: 600; }
+.reference-viewer-pages { display: flex; flex-direction: column; gap: .75rem; }
+.reference-viewer-page { background: #ffffff; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); margin: 0 auto; flex: none; }
+.reference-viewer-page canvas { display: block; }

@@ -178,7 +178,7 @@ happily create `C:\Windows\System32\data\attachments` and nobody will find it ag
 | `ProdLog/` | Rotating application, business, audit and error logs |
 | `data/attachments/` | Uploaded media and files |
 | `data/imports/` | Batch-import work files |
-| `data/template-guides/` | Template guide storage |
+| `data/template-guides/` | Reference documents (PDF manuals and procedures, V60) — always local disk, even with attachments in S3 |
 
 Confirm the three storage settings against the service environment. See [backup and restore](backup.md) for recovery coverage.
 
@@ -236,6 +236,10 @@ APP_LOG_PATH=/opt/logsheet/ProdLog
 APP_ATTACHMENTS_STORAGE_DIR=/opt/logsheet/data/attachments
 APP_IMPORT_STORAGE_PATH=/opt/logsheet/data/imports
 APP_TEMPLATE_GUIDES_STORAGE_DIR=/opt/logsheet/data/template-guides
+# Reference documents (V60) default to the directory above; set this only to move them.
+# APP_REFERENCE_DOCUMENTS_STORAGE_DIR=/opt/logsheet/data/template-guides
+# Largest PDF an administrator may upload (bytes, default 50 MB); keep it within the multipart limit.
+# APP_REFERENCE_DOCUMENTS_MAX_FILE_SIZE_BYTES=52428800
 
 SERVER_PORT=8081
 ```

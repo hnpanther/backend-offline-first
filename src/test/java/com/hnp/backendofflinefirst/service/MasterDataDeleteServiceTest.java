@@ -44,6 +44,7 @@ class MasterDataDeleteServiceTest {
     @Mock AssetStatusHistoryRepository assetStatusHistoryRepository;
     @Mock AssetActivationHistoryRepository assetActivationHistoryRepository;
     @Mock AssetStatusChangeRequestRepository assetStatusChangeRequestRepository;
+    @Mock ReferenceDocumentLinkCleaner referenceDocumentLinkCleaner;
 
     MasterDataDeleteService service;
 
@@ -75,6 +76,7 @@ class MasterDataDeleteServiceTest {
                 assetStatusHistoryRepository,
                 assetActivationHistoryRepository,
                 assetStatusChangeRequestRepository,
+                referenceDocumentLinkCleaner,
                 txManager);
     }
 

@@ -272,6 +272,12 @@ public class WebSecurityConfig {
                 .headers(headers -> headers
                         .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.SAME_ORIGIN))
                         .addHeaderWriter((request, response) -> {
+                            // A reference document's bytes set their own, stricter policy
+                            // (`sandbox`, ReferenceDocumentResponses); the page policy would
+                            // replace it, because this writer runs as the response commits.
+                            if (response.containsHeader("Content-Security-Policy")) {
+                                return;
+                            }
                             String uri = request.getRequestURI();
                             boolean swagger = uri.startsWith("/swagger-ui") || uri.startsWith("/v3/api-docs");
                             response.setHeader("Content-Security-Policy",

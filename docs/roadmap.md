@@ -19,7 +19,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not.)
 - **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -8219,7 +8219,7 @@ Ship in three increments: (1) inventory, manual specifications, custody and audi
 
 <a id="documents-readonly-storage"></a>
 
-# 61. Reference documents (PDF) on a template, a form and an asset; read-only fields; S3 storage — **the recommended path; C (S3 for attachments) built, A and B not (2026-12-08)**
+# 61. Reference documents (PDF) on a template, a form and an asset; read-only fields; S3 storage — **the recommended path; A (reference documents, phase 1) and C (S3 for attachments) built, B not (2026-12-08)**
 
 *Asked on 2026-12-08: attach PDF files to a log-sheet template, a form or an asset so an operator
 can read them when the network is up; read-only fields (descriptions, calculated values); and
@@ -8228,7 +8228,38 @@ through three plans that already exist (§12 and §58 E for storage, §51 for th
 §55 and §58 C–D for fields) and the groundwork table `log_sheet_template_guides`, which has had
 no endpoint or page since it was created ([schema.md](schema.md)).
 
-## A. Reference documents — one module with several owners
+## A. Reference documents — one module with several owners — **phase 1 built (V60, 2026-12-08)**
+
+**What was built.** `reference_documents` + `reference_document_links` (V60, which folds in and
+drops `log_sheet_template_guides`), `ReferenceDocumentService` (every read names the owner it comes
+through and is checked against that owner; managing needs `POST:/reference-documents` and the right
+to edit the owner), the management page `/reference-documents?ownerType&ownerId` reached from the
+templates, forms, assets and classes lists, the lists on the panel's fill and filing pages, the
+bundle's and the form catalogue's `referenceDocuments`, and a pdf.js 6.5.438 viewer bundled with
+both the panel (`static/vendor/pdfjs/`) and the PWA (the npm package; its data files copied into
+the build). Behaviour: [log-sheets.md](log-sheets.md), [forms.md](forms.md); access:
+[security.md §4](security.md#4-adding-an-endpoint-mandatory); tables: [schema.md](schema.md).
+
+**Where it departs from the plan below, and why:**
+
+- **The read routes name their owner in the path** (`/api/log-sheets/{id}/documents/{documentId}`,
+  `/api/forms/{id}/documents/{documentId}`) instead of `GET /api/reference-documents/{id}/content
+  ?owner=…`. The owner is then checked by the same rule as the bundle or the form, with the
+  bundle's or the form's own authority — no new API permission.
+- **A round's documents follow the round's visibility**, as its bundle and asset history do, not
+  «open and fillable»: a supervisor reviewing a submitted round sees the same procedure.
+- **The class is the one frozen on the round's entry**, the class the round's form was built from.
+- **No Tika detection**: the project has no Tika, and the attachment path does not use it either.
+  The check is the `%PDF-` signature in the first 1,024 bytes; the bytes are never parsed on the
+  server, and the response is `sandbox`ed and `nosniff`.
+- **Storage stays on local disk** under `app.reference-documents.storage-dir`, defaulting to the old
+  template-guides directory so the backup already covers it; it does not move to S3 with
+  attachments (§C below).
+- **The panel's viewer runs without WebAssembly**: the panel policy has no `'wasm-unsafe-eval'`,
+  and pdf.js falls back to its JavaScript decoders for JBIG2, JPEG 2000 and colour profiles.
+
+**Left:** phase 2 (an offline copy on the tablet, below), and a document on an asset's own
+parameter page — the asset list's «اسناد مرجع» button is the way in today.
 
 **The decision: one document library with an owner link, not a table per owner.** A procedure
 PDF can belong to a template («how to walk this round»), a form («how to fill a permit»), an
@@ -8311,7 +8342,7 @@ keeps its content rules and delegates the bytes. The operator procedure is
 **Where it departs from the plan below, and why:**
 
 - **Attachments only.** Import files are transient and template guides have no upload yet; each
-  moves when it has a reason to (reference documents in §61 A would be the first new owner).
+  moves when it has a reason to (reference documents, §61 A, stayed on local disk when built).
 - **No `dual` mode.** Switching an installation is a copy of the directory into the bucket with
   the keys unchanged, a check that «رکورد بدون فایل» is 0 in «تنظیمات» (computed against the
   bucket), then the setting. Rollback is the same copy back. A dual writer is the remaining

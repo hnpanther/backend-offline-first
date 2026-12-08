@@ -41,4 +41,13 @@ public class LogSheetBundleDto {
      * signature.
      */
     private java.util.Map<String, String> signatureStates;
+
+    /**
+     * Reference documents (V60, roadmap §61 A): the round's template's, each asset's own and each
+     * asset's class's — {@code ownerType} / {@code ownerId} say which. A list only, never the
+     * bytes, so the tablet knows offline what exists; opening one is
+     * {@code GET /api/log-sheets/{id}/documents/{documentId}}, online. Additive: an older build
+     * ignores it, and a round with none carries an empty list.
+     */
+    private List<ReferenceDocumentDto> referenceDocuments;
 }

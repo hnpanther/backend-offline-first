@@ -32,6 +32,7 @@ public class FormCatalogService {
     private final FormDefinitionUnitRepository units;
     private final LookupListRepository lookups;
     private final FormSchemaService schemas;
+    private final ReferenceDocumentService referenceDocuments;
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public List<FormDefinitionDto> fillable(Long userId, Long formId) {
@@ -65,11 +66,18 @@ public class FormCatalogService {
                 byCode.put(list.getCode().toLowerCase(Locale.ROOT), new RequiredLookup(list.getCode(), list.getName(), list.getRevision()));
             }
         }
+        // Reference documents (V60) resolve live, not from the schema: correcting a procedure
+        // should reach a filing in progress. One query for every listed form.
+        Map<Long, List<com.hnp.backendofflinefirst.dto.ReferenceDocumentDto>> documentsByForm = new HashMap<>();
+        for (var document : referenceDocuments.listFor(com.hnp.backendofflinefirst.domain.ReferenceDocumentOwnerType.FORM, ids)) {
+            documentsByForm.computeIfAbsent(document.ownerId(), ignored -> new ArrayList<>()).add(document);
+        }
         return forms.stream().map(form -> {
             var id = form.getId();
             var required = requiredCodes.get(id).stream().map(byCode::get).filter(Objects::nonNull).toList();
             var dto = FormDefinitionDto.from(form, unitIds.getOrDefault(id, Set.of()), snapshots.get(id), required);
             dto.setSchemaVersionId(versions.get(id));
+            dto.setReferenceDocuments(documentsByForm.getOrDefault(id, List.of()));
             return dto;
         }).toList();
     }

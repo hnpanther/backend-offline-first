@@ -16,6 +16,7 @@ import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.ui.FaMessages;
 import com.hnp.backendofflinefirst.ui.ImportWebSupport;
 import com.hnp.backendofflinefirst.ui.WebListSupport;
+import com.hnp.backendofflinefirst.service.ReferenceDocumentLinkCleaner;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -38,6 +39,7 @@ import java.util.Map;
 public class AssetClassWebController {
 
     private final AssetClassRepository assetClassRepository;
+    private final ReferenceDocumentLinkCleaner referenceDocumentLinkCleaner;
     private final com.hnp.backendofflinefirst.service.LookupListService lookupListService;
     private final FieldDefinitionRepository fieldDefinitionRepository;
     private final ExcelExportService excelExportService;
@@ -182,6 +184,8 @@ public class AssetClassWebController {
     @PreAuthorize("hasAuthority('POST:/asset-classes/{id}/delete')")
     public String delete(@PathVariable Long id, RedirectAttributes ra) {
         assetClassRepository.deleteById(id);
+        referenceDocumentLinkCleaner.unlinkOwner(
+                com.hnp.backendofflinefirst.domain.ReferenceDocumentOwnerType.ASSET_CLASS, id);
         ra.addFlashAttribute("successMessage", FaMessages.assetClassDeleted());
         return "redirect:/asset-classes";
     }

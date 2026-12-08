@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/*
+  Reference documents (V60, roadmap §61 A).
+
+  `list` prints the documents an owner shows, each a button the bundled viewer opens. The URL is
+  the OWNER's path to the bytes (a round's, a form's), never the document id alone: reading a
+  document is reading its owner. Nothing here says whether the bytes may be fetched — the route
+  decides that again on every request.
+
+  `viewer` is the modal the buttons open and its script; include it once on a page that lists
+  documents, including a page whose buttons arrive later in a fetched fragment.
+*/-->
+<section th:fragment="list(documents, urlPrefix, heading)"
+         th:if="${documents != null and !#lists.isEmpty(documents)}"
+         class="reference-documents" data-reference-documents>
+    <div class="reference-documents-heading">
+        <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>
+        <span th:text="${heading}">مستندات</span>
+    </div>
+    <ul class="list-unstyled mb-0">
+        <li th:each="d : ${documents}" class="reference-document-item" th:attr="data-document-id=${d.id()}">
+            <button type="button" class="btn btn-link btn-sm p-0 reference-document-open"
+                    data-reference-document
+                    th:attr="data-document-url=@{${urlPrefix + d.id()}},data-document-title=${d.title()}">
+                <span th:text="${d.title()}">دستورالعمل</span>
+            </button>
+            <span class="reference-document-meta"
+                  th:text="${@referenceDocumentView.sizeLabel(d.sizeBytes())} + (${d.revision() > 1} ? ' · نسخه ' + ${d.revision()} : '')">۲ مگابایت</span>
+            <div th:if="${d.description() != null}" class="reference-document-description" th:text="${d.description()}"></div>
+        </li>
+    </ul>
+    <div class="reference-documents-note">باز کردن سند به اتصال به سرور نیاز دارد.</div>
+</section>
+
+<div th:fragment="viewer" class="modal fade reference-document-viewer" id="referenceDocumentViewer"
+     tabindex="-1" aria-hidden="true" aria-labelledby="referenceDocumentViewerTitle"
+     th:attr="data-pdfjs-base=@{/vendor/pdfjs/}">
+    <div class="modal-dialog modal-fullscreen">
+        <div class="modal-content">
+            <div class="modal-header reference-viewer-header">
+                <h2 class="modal-title h6 text-truncate" id="referenceDocumentViewerTitle" data-viewer-title>سند</h2>
+                <div class="reference-viewer-tools">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-viewer-zoom="out"
+                            aria-label="کوچک‌نمایی"><i class="bi bi-zoom-out" aria-hidden="true"></i></button>
+                    <span class="reference-viewer-zoom" data-viewer-zoom-label>۱۰۰٪</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-viewer-zoom="in"
+                            aria-label="بزرگ‌نمایی"><i class="bi bi-zoom-in" aria-hidden="true"></i></button>
+                    <span class="reference-viewer-count" data-viewer-pages></span>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
+            </div>
+            <div class="modal-body reference-viewer-body" data-viewer-body>
+                <div class="reference-viewer-status" data-viewer-status role="status" aria-live="polite" hidden></div>
+                <div class="reference-viewer-pages" data-viewer-pages-host dir="ltr"></div>
+            </div>
+        </div>
+    </div>
+    <script type="module" th:src="@{/js/reference-document-viewer.js}"></script>
+</div>
+</body>
+</html>

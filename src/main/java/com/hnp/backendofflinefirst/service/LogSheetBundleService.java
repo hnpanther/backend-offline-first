@@ -72,6 +72,7 @@ public class LogSheetBundleService {
     private final SignatureVerificationService signatureVerificationService;
     private final ParameterSampleHistory parameterSampleHistory;
     private final AssetCardService assetCardService;
+    private final ReferenceDocumentService referenceDocumentService;
 
     public LogSheetBundleDto buildFullBundle(Long logSheetId) {
         LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(logSheetId);
@@ -117,6 +118,7 @@ public class LogSheetBundleService {
                 .nfcFaultReports(nfcFaultReports)
                 .attachments(attachments)
                 .signatureStates(signatureVerificationService.statesFor(sheet, rawEntries))
+                .referenceDocuments(referenceDocumentService.forRound(sheet, rawEntries))
                 .build();
     }
 

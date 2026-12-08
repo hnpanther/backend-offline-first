@@ -486,6 +486,9 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
 
     boolean existsByLogSheetIdAndAssetId(Long logSheetId, Long assetId);
 
+    /** Whether the round names an asset of this class — the read check of a class's reference documents. */
+    boolean existsByLogSheetIdAndClassId(Long logSheetId, Long classId);
+
     /**
      * The asset card's history (V57): the last {@code perAsset} accepted rounds of each asset,
      * newest first, read through {@code idx_entries_accepted_history} — one bounded index scan

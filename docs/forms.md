@@ -12,6 +12,20 @@ alarm samples and from answer exports. Saving a hint publishes a new schema vers
 next filing. A draft already open keeps the hint in its snapshot, and so does a historical
 view of that filing.
 
+## Reference documents on a form (V60)
+
+A form can show PDF guides («how to fill a permit»), managed from the forms list's «اسناد مرجع»
+button (`/reference-documents?ownerType=FORM&ownerId=…`; publishing needs `POST:/reference-documents`
+and `POST:/forms/{id}`). They are listed **live**, not frozen into the schema: a corrected procedure
+reaches a filing already in progress, and a document never changes `schemaVersionId`. The form
+catalogue (`GET /api/forms`, `GET /api/forms/{id}`) carries `referenceDocuments` — the listing, never
+the bytes — read in one query for every listed form. The panel's filing page shows «مستندات فرم»
+under its header; the tablet shows the same under the form's title. The bytes are
+`GET /api/forms/{id}/documents/{documentId}` (tablet) or `GET /forms/{id}/documents/{documentId}`
+(panel), open to whoever may fill the form or manage forms, and only for a document linked to that
+form. Online only in phase 1; offline the buttons are disabled and say so. A document is not an
+answer: it is absent from `form_data`, completeness and exports. Access rules: security.md §4.
+
 ## Reference labels and parent filtering
 
 The panel and PWA display a title followed by its code in an isolated left-to-right

@@ -38,6 +38,7 @@ public class MasterDataDeleteService {
     private final AssetStatusHistoryRepository assetStatusHistoryRepository;
     private final AssetActivationHistoryRepository assetActivationHistoryRepository;
     private final AssetStatusChangeRequestRepository assetStatusChangeRequestRepository;
+    private final ReferenceDocumentLinkCleaner referenceDocumentLinkCleaner;
     private final TransactionTemplate transactionTemplate;
 
     public MasterDataDeleteService(LocationRepository locationRepository,
@@ -50,6 +51,7 @@ public class MasterDataDeleteService {
                                    AssetStatusHistoryRepository assetStatusHistoryRepository,
                                    AssetActivationHistoryRepository assetActivationHistoryRepository,
                                    AssetStatusChangeRequestRepository assetStatusChangeRequestRepository,
+                                   ReferenceDocumentLinkCleaner referenceDocumentLinkCleaner,
                                    PlatformTransactionManager transactionManager) {
         this.locationRepository = locationRepository;
         this.plantSystemRepository = plantSystemRepository;
@@ -61,6 +63,7 @@ public class MasterDataDeleteService {
         this.assetStatusHistoryRepository = assetStatusHistoryRepository;
         this.assetActivationHistoryRepository = assetActivationHistoryRepository;
         this.assetStatusChangeRequestRepository = assetStatusChangeRequestRepository;
+        this.referenceDocumentLinkCleaner = referenceDocumentLinkCleaner;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -152,6 +155,8 @@ public class MasterDataDeleteService {
     private void doDeleteAssetEntry(Long id) {
         assertDeletableAssetEntry(id);
         assetEntryRepository.deleteById(id);
+        referenceDocumentLinkCleaner.unlinkOwner(
+                com.hnp.backendofflinefirst.domain.ReferenceDocumentOwnerType.ASSET, id);
     }
 
     private void assertDeletableLocation(Long id) {

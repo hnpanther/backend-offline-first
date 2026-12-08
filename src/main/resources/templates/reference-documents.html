@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org">
+<head><title>مستندات مرجع</title></head>
+<body>
+<!--/*
+  One owner's reference documents (V60, roadmap §61 A): a template, a form, an asset or a class.
+  Whoever may open the owner's own page may read them here; publishing, replacing and withdrawing
+  need «مدیریت اسناد مرجع» and the right to edit the owner, which `ownerPage.manageable` reports.
+*/-->
+<div id="pageContent" class="enterprise-list-page reference-documents-page"
+     th:with="owner=${ownerPage.owner()}"
+     th:attr="data-owner-type=${owner.type().name()},data-owner-id=${owner.id()}">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{${backUrl}}" th:text="${ownerTypeLabel}">قالب لاگ‌شیت</a></li>
+            <li class="active" aria-current="page">مستندات مرجع</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 page-header enterprise-page-header">
+        <h1 class="h4 page-title mb-0">
+            <i class="bi bi-file-earmark-pdf me-2" aria-hidden="true"></i>
+            <span>مستندات مرجع — <span th:text="${ownerTypeLabel}">قالب لاگ‌شیت</span>:
+                <bdi th:text="${ownerPage.ownerName()}">بازدید پمپ‌ها</bdi></span>
+        </h1>
+        <a th:href="@{${backUrl}}" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>بازگشت
+        </a>
+    </div>
+
+    <p class="small text-muted mb-3">
+        این اسناد کنار همین مورد نمایش داده می‌شوند و هر کس این مورد را می‌بیند آن‌ها را هم می‌بیند.
+        فقط فایل PDF پذیرفته می‌شود و باز کردن سند، در پنل و تبلت، به اتصال به سرور نیاز دارد.
+    </p>
+
+    <div class="card shadow-sm border-0 mb-3" th:if="${ownerPage.manageable()}" data-document-upload>
+        <div class="card-body">
+            <h2 class="h6 mb-3">انتشار سند تازه</h2>
+            <form th:action="@{/reference-documents}" method="post" enctype="multipart/form-data" class="row g-2">
+                <input type="hidden" name="ownerType" th:value="${owner.type().name()}">
+                <input type="hidden" name="ownerId" th:value="${owner.id()}">
+                <div class="col-md-4">
+                    <label for="documentTitle" class="form-label small fw-semibold text-muted">عنوان</label>
+                    <input id="documentTitle" type="text" name="title" maxlength="255" class="form-control form-control-sm"
+                           placeholder="خالی بماند، نام فایل عنوان می‌شود">
+                </div>
+                <div class="col-md-4">
+                    <label for="documentDescription" class="form-label small fw-semibold text-muted">توضیح (اختیاری)</label>
+                    <input id="documentDescription" type="text" name="description" maxlength="1000" class="form-control form-control-sm">
+                </div>
+                <div class="col-md-4">
+                    <label for="documentFile" class="form-label small fw-semibold text-muted">
+                        فایل PDF (حداکثر <span th:text="${maxFileSizeMb}">50</span> مگابایت)
+                    </label>
+                    <input id="documentFile" type="file" name="file" accept="application/pdf,.pdf" required
+                           class="form-control form-control-sm">
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-sm btn-primary">
+                        <i class="bi bi-upload me-1" aria-hidden="true"></i>انتشار
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="card-body">
+            <h2 class="h6 mb-3">اسناد منتشرشده</h2>
+            <p th:if="${#lists.isEmpty(ownerPage.documents())}" class="small text-muted mb-0" data-no-documents>
+                سندی روی این مورد منتشر نشده است.
+            </p>
+            <div class="enterprise-table-viewport" th:unless="${#lists.isEmpty(ownerPage.documents())}">
+                <table class="table table-sm align-middle mb-0 enterprise-data-table" data-enterprise-table-key="0" data-document-table>
+                    <thead>
+                    <tr>
+                        <th scope="col">عنوان</th>
+                        <th scope="col">فایل</th>
+                        <th scope="col">حجم</th>
+                        <th scope="col">نسخه</th>
+                        <th scope="col">انتشار</th>
+                        <th scope="col" class="text-center enterprise-operation-column">عملیات</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="d : ${ownerPage.documents()}" th:attr="data-document-row=${d.id()}">
+                        <td>
+                            <div class="fw-semibold" th:text="${d.title()}">دستورالعمل</div>
+                            <div class="small text-muted text-break" th:if="${d.description() != null}" th:text="${d.description()}"></div>
+                        </td>
+                        <td class="small text-break"><bdi th:text="${d.fileName()}">manual.pdf</bdi></td>
+                        <td class="small text-nowrap" th:text="${@referenceDocumentView.sizeLabel(d.sizeBytes())}">۲ مگابایت</td>
+                        <td class="small" th:text="${d.revision()}">1</td>
+                        <td class="small text-nowrap" th:text="${@dateUtils.format(d.uploadedAt())}"></td>
+                        <td class="text-center enterprise-operation-column">
+                            <div class="d-inline-flex gap-1 justify-content-center">
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-reference-document
+                                        title="مشاهده" aria-label="مشاهده"
+                                        th:attr="data-document-url=@{/reference-documents/{id}/content(id=${d.id()},ownerType=${owner.type().name()},ownerId=${owner.id()})},data-document-title=${d.title()}">
+                                    <i class="bi bi-eye" aria-hidden="true"></i>
+                                </button>
+                                <th:block th:if="${ownerPage.manageable()}">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse"
+                                            title="ویرایش" aria-label="ویرایش"
+                                            th:attr="data-bs-target='#documentEdit' + ${d.id()},aria-controls='documentEdit' + ${d.id()}"
+                                            aria-expanded="false">
+                                        <i class="bi bi-pencil" aria-hidden="true"></i>
+                                    </button>
+                                    <form th:action="@{/reference-documents/{id}/withdraw(id=${d.id()})}" method="post"
+                                          data-confirm="این سند از این مورد برداشته شود؟ فایل و سابقه آن حذف نمی‌شود.">
+                                        <input type="hidden" name="ownerType" th:value="${owner.type().name()}">
+                                        <input type="hidden" name="ownerId" th:value="${owner.id()}">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" title="برداشتن" aria-label="برداشتن">
+                                            <i class="bi bi-x-circle" aria-hidden="true"></i>
+                                        </button>
+                                    </form>
+                                </th:block>
+                            </div>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <th:block th:if="${ownerPage.manageable()}">
+                <div th:each="d : ${ownerPage.documents()}" class="collapse mt-3 reference-document-edit"
+                     th:id="'documentEdit' + ${d.id()}">
+                    <div class="border rounded p-3">
+                        <h3 class="h6 mb-2" th:text="'ویرایش «' + ${d.title()} + '»'">ویرایش</h3>
+                        <form th:action="@{/reference-documents/{id}/details(id=${d.id()})}" method="post" class="row g-2 mb-3">
+                            <input type="hidden" name="ownerType" th:value="${owner.type().name()}">
+                            <input type="hidden" name="ownerId" th:value="${owner.id()}">
+                            <div class="col-md-5">
+                                <label class="form-label small text-muted" th:for="'docTitle' + ${d.id()}">عنوان</label>
+                                <input type="text" name="title" maxlength="255" required class="form-control form-control-sm"
+                                       th:id="'docTitle' + ${d.id()}" th:value="${d.title()}">
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small text-muted" th:for="'docDescription' + ${d.id()}">توضیح</label>
+                                <input type="text" name="description" maxlength="1000" class="form-control form-control-sm"
+                                       th:id="'docDescription' + ${d.id()}" th:value="${d.description()}">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small text-muted" th:for="'docOrder' + ${d.id()}">ترتیب</label>
+                                <input type="number" name="sortOrder" min="0" max="9999" class="form-control form-control-sm"
+                                       th:id="'docOrder' + ${d.id()}">
+                            </div>
+                            <div class="col-12">
+                                <button type="submit" class="btn btn-sm btn-primary">ذخیره مشخصات</button>
+                            </div>
+                        </form>
+                        <form th:action="@{/reference-documents/{id}/replace(id=${d.id()})}" method="post"
+                              enctype="multipart/form-data" class="row g-2"
+                              data-confirm="نسخه تازه جای این سند را در همه جاهایی که نمایش داده می‌شود می‌گیرد. ادامه می‌دهید؟">
+                            <input type="hidden" name="ownerType" th:value="${owner.type().name()}">
+                            <input type="hidden" name="ownerId" th:value="${owner.id()}">
+                            <div class="col-md-8">
+                                <label class="form-label small text-muted" th:for="'docFile' + ${d.id()}">جایگزینی با نسخه تازه (PDF)</label>
+                                <input type="file" name="file" accept="application/pdf,.pdf" required class="form-control form-control-sm"
+                                       th:id="'docFile' + ${d.id()}">
+                            </div>
+                            <div class="col-md-4 d-flex align-items-end">
+                                <button type="submit" class="btn btn-sm btn-outline-primary">
+                                    <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>انتشار نسخه تازه
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </th:block>
+        </div>
+    </div>
+
+    <div th:replace="~{fragments/reference-documents :: viewer}"></div>
+</div>
+</body>
+</html>

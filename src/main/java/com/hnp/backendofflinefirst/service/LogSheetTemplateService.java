@@ -45,6 +45,7 @@ import java.util.stream.Collectors;
 public class LogSheetTemplateService {
 
     private final LogSheetTemplateRepository templateRepository;
+    private final ReferenceDocumentLinkCleaner referenceDocumentLinkCleaner;
     private final AssetClassRepository assetClassRepository;
     private final AssetEntryRepository assetEntryRepository;
     private final LogSheetTemplateAssetRepository templateAssetRepository;
@@ -477,6 +478,8 @@ public class LogSheetTemplateService {
             }
             businessEventLogger.templateDeleted(id, e.getName());
             templateRepository.deleteById(id);
+            referenceDocumentLinkCleaner.unlinkOwner(
+                    com.hnp.backendofflinefirst.domain.ReferenceDocumentOwnerType.TEMPLATE, id);
         });
     }
 

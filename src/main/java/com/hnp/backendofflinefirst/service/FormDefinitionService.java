@@ -30,6 +30,7 @@ import java.util.Set;
 public class FormDefinitionService {
 
     private final FormDefinitionRepository formRepository;
+    private final ReferenceDocumentLinkCleaner referenceDocumentLinkCleaner;
     private final FormDefinitionUnitRepository unitLinkRepository;
     private final FormSubmissionRepository submissionRepository;
     private final OperationalUnitRepository unitRepository;
@@ -137,6 +138,8 @@ public class FormDefinitionService {
         }
         unitLinkRepository.deleteByFormDefinitionId(id);
         formRepository.delete(form);
+        referenceDocumentLinkCleaner.unlinkOwner(
+                com.hnp.backendofflinefirst.domain.ReferenceDocumentOwnerType.FORM, id);
     }
 
     @Transactional(readOnly = true)

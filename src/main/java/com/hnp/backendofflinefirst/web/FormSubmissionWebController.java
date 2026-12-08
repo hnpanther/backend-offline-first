@@ -96,6 +96,7 @@ public class FormSubmissionWebController {
     private final AssetFieldQueryService assetFieldQueryService;
     private final AssetAccessService assetAccessService;
     private final com.hnp.backendofflinefirst.service.FormSubmissionExportService submissionExportService;
+    private final com.hnp.backendofflinefirst.service.ReferenceDocumentService referenceDocumentService;
 
     private static final String FORM_PRESENT_MARKER = "fd_present";
     private static final String FORM_FIELD_PREFIX = "fd_";
@@ -208,6 +209,7 @@ public class FormSubmissionWebController {
         model.addAttribute("submitClientActionId", "web-submit-" + UUID.randomUUID());
         model.addAttribute("reporterUnitOptions", optionsService.operationalUnitOptionsByIds(reporterIds));
         model.addAttribute("attachmentLimits", appSettingsService.getAttachmentLimits());
+        model.addAttribute("referenceDocuments", referenceDocumentService.forForm(formId));
         return "form-submission-fill";
     }
 
@@ -235,6 +237,7 @@ public class FormSubmissionWebController {
         model.addAttribute("reporterUnitOptions", optionsService.operationalUnitOptionsByIds(reporterIds));
         model.addAttribute("attachmentLimits", appSettingsService.getAttachmentLimits());
         model.addAttribute("revisions", revisionService.findForSubmission(submission.getId()));
+        model.addAttribute("referenceDocuments", referenceDocumentService.forForm(form.getId()));
         return "form-submission-fill";
     }
 

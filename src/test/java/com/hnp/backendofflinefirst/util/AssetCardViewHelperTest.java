@@ -24,9 +24,14 @@ class AssetCardViewHelperTest {
     }
 
     private static FieldDefinition def(String key, String label) {
+        return def(key, label, "number");
+    }
+
+    private static FieldDefinition def(String key, String label, String dataType) {
         FieldDefinition def = new FieldDefinition();
         def.setKey(key);
         def.setLabel(label);
+        def.setDataType(dataType);
         return def;
     }
 
@@ -41,9 +46,30 @@ class AssetCardViewHelperTest {
 
         assertThat(helper.columns(card, List.of(def("pressure", "فشار"), def("amp", "جریان"), def("temp", "دما"))))
                 .extracting(AssetCardViewHelper.Column::key)
-                .containsExactly("pressure", "amp", "old_key");
+                .containsExactly("pressure", "amp", "temp", "old_key");
         assertThat(helper.breached(card.recentRounds().get(0), "amp")).isTrue();
         assertThat(helper.valueOf(card.recentRounds().get(1), "amp")).isEmpty();
+    }
+
+    @Test
+    void everyReadingParameterHasARowEvenWhenTheLastRoundsLeftItBlank() {
+        // The field report: three rounds answered only the status, and the card showed one row.
+        AssetCardDto card = card(null, List.of(
+                new AssetCardDto.RecentRound(3, 30, "OK", null, Map.of("status", "Hot Standby")),
+                new AssetCardDto.RecentRound(2, 20, "OK", null, Map.of("status", "Hot Standby"))));
+
+        assertThat(helper.columns(card, List.of(
+                def("pressure", "فشار"),
+                def("photo", "عکس", "image"),
+                def("voice", "صدا", "audio"),
+                def("where", "محل", "location"),
+                def("parts", "قطعات", "lines"),
+                def("sign", "امضا", "signature"),
+                def("status", "وضعیت", "select"))))
+                .extracting(AssetCardViewHelper.Column::key)
+                .containsExactly("pressure", "status");
+        assertThat(helper.valueOf(card.recentRounds().get(0), "pressure")).isEmpty();
+        assertThat(helper.columns(card(null, List.of()), List.of(def("pressure", "فشار")))).isEmpty();
     }
 
     @Test
@@ -58,5 +84,27 @@ class AssetCardViewHelperTest {
         assertThat(helper.alarmOf(card, "pressure")).isNull();
         assertThat(helper.alarmOf(null, "amp")).isNull();
         assertThat(helper.alarmOf(card(null, null), "amp")).isNull();
+    }
+
+    @Test
+    void alarmedFieldsNameEachParameterOnceAtItsWorstSeverityDangersFirst() {
+        AssetCardDto.LiveAlarm amberPressure = new AssetCardDto.LiveAlarm(
+                "pressure", "فشار", "WARNING", false, 1L, null, null, null, null);
+        AssetCardDto.LiveAlarm redPressureElsewhere = new AssetCardDto.LiveAlarm(
+                "pressure", null, "DANGER", true, null, null, null, null, null);
+        AssetCardDto.LiveAlarm amberTemp = new AssetCardDto.LiveAlarm(
+                "temp", null, "WARNING", false, 2L, null, null, null, null);
+        AssetCardDto.LiveAlarm redAmp = new AssetCardDto.LiveAlarm(
+                "amp", "جریان", "DANGER", false, 3L, null, null, null, null);
+        AssetCardDto.LiveAlarm noKey = new AssetCardDto.LiveAlarm(
+                null, null, "DANGER", false, 4L, null, null, null, null);
+        AssetCardDto card = card(List.of(amberPressure, redPressureElsewhere, amberTemp, redAmp, noKey), null);
+
+        assertThat(helper.alarmedFields(card)).containsExactly(
+                new AssetCardViewHelper.AlarmedField("pressure", "فشار", "DANGER"),
+                new AssetCardViewHelper.AlarmedField("amp", "جریان", "DANGER"),
+                new AssetCardViewHelper.AlarmedField("temp", "temp", "WARNING"));
+        assertThat(helper.alarmedFields(null)).isEmpty();
+        assertThat(helper.alarmedFields(card(null, null))).isEmpty();
     }
 }

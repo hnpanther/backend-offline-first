@@ -314,7 +314,20 @@ This project implements a periodic industrial inspection ("round") system where:
   «به‌روز تا» saying how old the card is. An alarmed parameter is marked in the form itself. Another
   unit's alarm or need shows only the parameter or type and how serious it is. Online, «سوابق
   بیشتر» pages further back through the asset's history. The history is a row per parameter and a
-  column per round, so every parameter is on a handheld's screen and only a breached value is red.
+  column per round, so every parameter is on a handheld's screen and only a breached value is red;
+  every reading parameter has a row, «—» where a round left it blank, and the history folds away.
+  On the panel's fill page each asset lists «هشدار باز از قبل» (parameters already in alarm) before
+  anything is typed, apart from «مقدار واردشده …», the verdict on the value being entered.
+- ✅ **Reference documents — PDF manuals and procedures where the work is done** (`V60`; roadmap
+  §61 A; [docs/log-sheets.md](docs/log-sheets.md), [docs/forms.md](docs/forms.md)). One library of
+  PDF files shown on a log-sheet template, an ad-hoc form, an asset or a whole asset class
+  («اسناد مرجع» on each of those lists; publishing needs `POST:/reference-documents` and the right to
+  edit the owner). A document is read only through its owner and only by whoever may read that
+  owner. The round header lists «مستندات قالب», each asset «مستندات تجهیز» (its own and its
+  class's), a form «مستندات فرم» — on the panel and on the tablet, where the list shows offline and
+  opening needs the server. Both open in a pdf.js viewer bundled with the application, because
+  Chrome on Android cannot show a PDF inside a page; nothing is fetched from the internet. A
+  replacement is a new revision; withdrawing keeps the file as the record.
 - ✅ **Searching every asset in the plant from a form field** (`V56`; [docs/forms.md](docs/forms.md)).
   An asset field can be ticked «جستجوی آنلاین در همهٔ تجهیزات فعال کارخانه»: while the site server is
   reachable, a filer in one unit can find and name any active asset in the plant (exact code, prefix,

@@ -1054,6 +1054,20 @@ both stores at once.
 
 ---
 
+# 4m. Measured by reading: what reference documents cost (V60)
+
+| Where | Cost | Why it is acceptable |
+|---|---|---|
+| A round's bundle, the fill page, the fill-entry dialog | three queries whatever the size of the round — the template's documents, every asset's own in one `IN`, every frozen class's in one `IN` — each on `uk_reference_document_links (owner_type, owner_id, document_id)` joined to `reference_documents` by primary key | a round of 51 assets names at most 51 + a handful of owners; a round whose owners have no documents returns three empty results |
+| A form's catalogue entry and fill page | one query per form | the catalogue is read on sign-in and refresh, not per keystroke |
+| Opening a document from a round | the round's visibility check (the bundle's own), the document by id, its links (`ix_reference_document_links_document`), then at most one `exists` on the round's entries per link until one matches | per click, never per page; a document is linked to a handful of owners |
+| The bytes | streamed from disk as a `Resource`; a `Range` request answers 206 with only that range, so pdf.js reads a large manual in chunks instead of loading it whole | memory does not grow with the file; the 50 MB ceiling (`app.reference-documents.max-file-size-bytes`) bounds the disk |
+
+**Not measured:** a round on `logsheet_perf` with documents on every asset and class; the
+viewer's first-page time for a 50 MB scanned manual over the plant Wi-Fi.
+
+---
+
 # 5. Standing limits recorded elsewhere
 
 | Subject | Where |

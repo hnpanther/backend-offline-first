@@ -615,6 +615,37 @@ because its breached reading was one of them. A form has more parameters than a 
 the long axis goes down the page. The wire is unchanged; the layout is `historyGrid` in the PWA's
 `assetCard.ts` and `AssetCardViewHelper.columns` / `alarmOf` on the panel.
 
+**Every reading parameter has a row, blanks included (2026-12-08).** The server leaves a blank or
+media answer out of `values` (`ParameterSampleHistory.displayValues`), so a grid that listed only the
+keys answered in the rounds shown drew one row when the last three rounds had answered one
+parameter — the rest of the form looked as if it had no history at all. Both sides now list every
+field of the asset's form except the ones that are not a reading (`image`, `audio`, `video`,
+`signature`, `location`, `lines`), in the form's order, and draw «—» where a round left it blank; a
+media field still gets a row when an older answer under that key is not a file. A key no longer in
+the form keeps its row after them. With no accepted round there is no grid at all, only the sentence
+that there is none. The history also folds: on the tablet «بستن سوابق» / «نمایش سوابق» ("hide / show
+the history", `aria-expanded`) hides the table and «سوابق بیشتر» together and is remembered on the
+device (`localStorage` `assetCard.historyCollapsed`, a missing or unreadable store meaning open); on
+the panel it is a native `<details open>` whose summary reads «سوابق N دور اخیر», which needs no
+script and so stays inside the panel CSP, and opens again with each dialog.
+
+**An alarm from earlier rounds versus the value being typed (2026-12-08).** On the panel's fill page
+an operator could not tell, before typing anything, which parameters were already in alarm: the
+asset header showed only the asset's worst level, and the red or amber border under an input looked
+the same whether the parameter had been in alarm for days or the operator had just typed a bad
+number. The two are now named apart. From the card, never from the values: each asset header lists
+the parameters with a live alarm under «هشدار باز از قبل:» («already-open alarm»), one dashed chip
+per parameter with its severity, dangers first (`AssetCardViewHelper.alarmedFields`, a restricted
+alarm counted as on the history row); in the dialog the same chip, «هشدار باز از قبل · خطر», sits
+beside that field's label (`asset-card :: fieldAlarm`), and a one-line legend above the fields
+explains it whenever the asset has one. From the value: `log-sheet-fill.js` still paints the input's
+border, and its words now name the value — «مقدار واردشده خارج از بازه خطر/هشدار است.» («the
+entered value is outside the danger/warning band»), «گزینه انتخاب‌شده خطر/هشدار محسوب می‌شود.»
+for a choice. The chip is outlined with a clock icon and never filled, so it cannot be read as the
+border. Nothing is recomputed: whether this round's value closes or keeps the alarm is still decided
+after the round is accepted (`docs/alarms.md`). The tablet already marks such a field with its
+warning-coloured band button.
+
 **More history, online only.** `GET /api/log-sheets/{id}/assets/{assetId}/history?beforeAt=&beforeSheetId=&limit=`
 returns `{rounds, next}`: older accepted rounds of the asset in the same shape, `limit` 1–50
 (default 20), a keyset cursor (`next` is absent on the last page), never the round itself, and
@@ -626,6 +657,27 @@ already sent; offline it says the history needs the site server.
 **The card is a snapshot.** It is never refreshed on the tablet until the next pull, and the tablet
 never sends it back (`assetCard` is not in the sync payload). The bundle's own answers win any merge;
 the card is taken from the server whoever wins, and dropped when the server sends none.
+
+### Reference documents on a round (V60, roadmap §61 A)
+
+A full bundle carries `referenceDocuments`: the round's template's documents, then each asset's own,
+then those of the class frozen on each entry (`log_sheet_entries.class_id`) — three queries whatever
+the size of the round. Each item is `{id, title, description?, fileName, sizeBytes, revision,
+ownerType, ownerId, uploadedAt}`: **the listing, never the bytes**, a few hundred bytes a round, so
+the tablet can say what exists while offline. A metadata-only bundle does not carry the field; the
+tablet keeps what it holds when it is absent, and replaces it whole when present (an empty list
+means every document was withdrawn).
+
+The bytes are `GET /api/log-sheets/{id}/documents/{documentId}` (the bundle's own authority and
+visibility rule; the document must be linked to this round's template, one of its assets or one of
+their frozen classes — otherwise `404`). The panel's fill page reads the same through
+`GET /log-sheets/{id}/documents/{documentId}`: «مستندات قالب» above the round, «مستندات تجهیز» in
+each asset's dialog under the asset card. Both open in a viewer bundled with the application
+(pdf.js), because Chrome on Android does not show a PDF inside a page. **Phase 1 is online only**:
+nothing is stored on the device, and offline the tablet shows the list with the buttons disabled and
+«این سند فقط با اتصال به سرور باز می‌شود». Opening a document never touches the answers being typed.
+Access and headers: [security.md §4](security.md#4-adding-an-endpoint-mandatory); tables:
+[schema.md](schema.md#reference_documents-and-reference_document_links).
 
 ### How long a round stays on the tablet (V24, roadmap §41)
 

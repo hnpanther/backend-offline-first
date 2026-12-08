@@ -46,6 +46,14 @@
         </div>
     </section>
 
+    <!--/* The template's reference documents (V60): how to walk this round. Filtered in th:with,
+         not in the fragment call: a fragment's parameters are evaluated in restricted mode, which
+         refuses a bean reference (AGENTS.md #213). */-->
+    <th:block th:with="templateDocuments=${@referenceDocumentView.forTemplate(roundDocuments)}">
+        <div th:replace="~{fragments/reference-documents :: list(${templateDocuments},
+                           '/log-sheets/' + ${logSheet.id} + '/documents/', 'مستندات قالب')}"></div>
+    </th:block>
+
     <div th:if="${logSheet.draftSavedAt != null}" class="fill-draft-notice mb-3" role="status">
         <span class="fill-draft-notice-icon"><i class="bi bi-cloud-check-fill" aria-hidden="true"></i></span>
         <div>
@@ -137,6 +145,7 @@
                                       th:text="${assetCodeById[entry.assetId]}"></code>
                                 <strong class="fill-entry-name" th:text="${entry.assetName}">دارایی</strong>
                             </div>
+                            <th:block th:replace="~{fragments/asset-card :: alarmedFields(${assetCards.get(entry.assetId)})}"></th:block>
                             <div class="fill-entry-tags">
                                 <th:block th:replace="~{fragments/asset-card :: badges(${assetCards.get(entry.assetId)})}"></th:block>
                                 <span th:if="${entry.nfcTagId != null}" class="fill-entry-tag">
@@ -279,6 +288,7 @@
         </th:block>
     </div>
 
+    <div th:replace="~{fragments/reference-documents :: viewer}"></div>
     <script th:src="@{/js/signature-pad.js}"></script>
     <script th:src="@{/js/log-sheet-fill.js}"></script>
     <script th:src="@{/js/lookup-field.js}"></script>

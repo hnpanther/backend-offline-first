@@ -99,10 +99,10 @@
             input.classList.toggle('border-warning', severity === 'warning');
 
             if (severity === 'danger') {
-                feedback.textContent = 'مقدار خارج از بازه خطر است.';
+                feedback.textContent = 'مقدار واردشده خارج از بازه خطر است.';
                 feedback.className = 'validation-feedback small mt-1 fw-semibold text-danger';
             } else if (severity === 'warning') {
-                feedback.textContent = 'مقدار خارج از بازه هشدار است.';
+                feedback.textContent = 'مقدار واردشده خارج از بازه هشدار است.';
                 feedback.className = 'validation-feedback small mt-1 fw-semibold text-warning';
             } else {
                 feedback.textContent = '';
@@ -147,10 +147,10 @@
             select.classList.toggle('border-warning', severity === 'warning');
 
             if (severity === 'danger') {
-                feedback.textContent = 'این گزینه خطر محسوب می‌شود.';
+                feedback.textContent = 'گزینه انتخاب‌شده خطر محسوب می‌شود.';
                 feedback.className = 'validation-feedback small mt-1 fw-semibold text-danger';
             } else if (severity === 'warning') {
-                feedback.textContent = 'این گزینه هشدار محسوب می‌شود.';
+                feedback.textContent = 'گزینه انتخاب‌شده هشدار محسوب می‌شود.';
                 feedback.className = 'validation-feedback small mt-1 fw-semibold text-warning';
             } else {
                 feedback.textContent = '';

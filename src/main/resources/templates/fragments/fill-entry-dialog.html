@@ -29,6 +29,20 @@
 
                     <div class="modal-body fill-modal-body">
                         <div th:replace="~{fragments/asset-card :: card(${assetCards.get(entry.assetId)}, ${fieldDefs}, ${entry.assetId})}"></div>
+                        <!--/* The asset's own reference documents, then its class's (V60) — filtered in
+                             th:with because a fragment's parameters refuse a bean reference (#213). */-->
+                        <th:block th:with="assetDocuments=${@referenceDocumentView.forAsset(roundDocuments, entry.assetId, entry.classId)}">
+                            <div th:replace="~{fragments/reference-documents :: list(${assetDocuments},
+                                               '/log-sheets/' + ${logSheet.id} + '/documents/', 'مستندات تجهیز')}"></div>
+                        </th:block>
+                        <!--/* Shown only when a parameter is already in alarm: the one line that
+                             tells the two marks apart before the operator meets either. */-->
+                        <p th:unless="${#lists.isEmpty(@assetCardView.alarmedFields(assetCards.get(entry.assetId)))}"
+                           class="fill-alarm-legend" data-alarm-legend>
+                            <span class="asset-open-alarm-chip is-warning"><i class="bi bi-clock-history" aria-hidden="true"></i>هشدار باز از قبل</span>
+                            از دورهای قبلی آمده و پیش از تکمیل این دور هم بوده است.
+                            کادر قرمز یا زرد زیر یک مقدار با عبارت «مقدار واردشده …» فقط عددی را می‌سنجد که اکنون وارد می‌کنید.
+                        </p>
                         <div class="row g-3">
                             <div class="col-12 col-md-6 fill-field-column"
                                  th:each="field : ${fieldDefs}">
@@ -38,6 +52,7 @@
                                         <span th:if="${field.unit != null and !field.unit.isEmpty()}"
                                               class="fill-field-unit" th:text="${field.unit}"></span>
                                         <span th:if="${field.required}" class="fill-required-mark" title="این فیلد الزامی است">*</span>
+                                        <th:block th:replace="~{fragments/asset-card :: fieldAlarm(${assetCards.get(entry.assetId)}, ${field.key})}"></th:block>
                                     </label>
                                     <div th:replace="~{fragments/fill-field-input :: forEntry(field=${field}, entry=${entry})}"></div>
                                 </div>

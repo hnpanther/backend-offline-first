@@ -133,7 +133,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
                 OR EXISTS (SELECT 1 FROM asset_activation_history WHERE actor_user_id            = :userId)
                 OR EXISTS (SELECT 1 FROM asset_status_change_requests WHERE requested_by_user_id = :userId)
                 OR EXISTS (SELECT 1 FROM asset_status_change_requests WHERE decided_by_user_id   = :userId)
-                OR EXISTS (SELECT 1 FROM log_sheet_template_guides WHERE created_by_user_id      = :userId)
+                OR EXISTS (SELECT 1 FROM reference_documents   WHERE uploaded_by_user_id         = :userId)
                 OR EXISTS (SELECT 1 FROM audit_log             WHERE actor_user_id               = :userId)
                 OR EXISTS (SELECT 1 FROM import_jobs           WHERE submitted_by_user_id        = :userId)
                 OR EXISTS (SELECT 1 FROM api_keys              WHERE created_by_user_id          = :userId)

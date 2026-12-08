@@ -1152,6 +1152,30 @@ hold a row the page would not show:
 | `GET:/form-submissions/export` (no `formId`) | `GET:/form-submissions/all` | `FormSubmissionService.pageVisible`, as «همهٔ ارسال‌های فرم» |
 | `GET:/form-submissions/export?formId=…` | `GET:/form-submissions` | the same, for one form — the file adds that form's answers, which the reader can already open one filing at a time |
 
+Reference documents (V60, roadmap §61 A) seed **one** permission and reuse the rest. **Who may
+read a document is who may read its owner**: no route opens a document by its id alone — each names
+the owner it comes through (a round, a form, or on the management page the owner itself), the
+service checks the caller against that owner exactly as the owner's own pages do, and a document
+not linked to that owner is `404`, the same answer as one that does not exist or was withdrawn. A
+document can therefore never be wider than the thing it explains, and a guessed id reaches nothing.
+
+| Endpoint | Authority | Then checked in `ReferenceDocumentService` |
+|---|---|---|
+| `GET:/api/log-sheets/{id}/documents/{documentId}` (tablet) | reuses `GET:/api/log-sheets/{id}/bundle` | `requireVisibleLogSheet` — the bundle's own rule — and the document is linked to the round's template, to one of its assets, or to the class frozen on one of its entries |
+| `GET:/log-sheets/{id}/documents/{documentId}` (fill page) | reuses `GET:/log-sheets/{id}` **or** `GET:/log-sheets/{id}/fill` | the same |
+| `GET:/api/forms/{id}/documents/{documentId}` (tablet) | reuses `GET:/api/forms/{id}` | holders of `GET:/forms` pass as on the form's panel pages; anyone else `FormAccessService.requireFillableForm` (active, linked to a unit, the caller's unit when scoped); then linked to this form |
+| `GET:/forms/{id}/documents/{documentId}` (filing page) | reuses `GET:/forms` **or** `POST:/form-submissions/draft` | the same |
+| `GET:/reference-documents?ownerType&ownerId` and `GET:/reference-documents/{id}/content` (management page and its viewer) | any of `GET:/log-sheet-templates`, `GET:/forms`, `GET:/asset-entries`, `GET:/asset-classes` | the owner's own read rule: a template needs `GET:/log-sheet-templates` and `LogSheetTemplateService.requireVisible`; a form `GET:/forms`; an asset `GET:/asset-entries` and `AssetAccessService.requireVisible` (its unit scope); a class `GET:/asset-classes` |
+| `POST:/reference-documents`, `…/{id}/replace`, `…/{id}/details`, `…/{id}/withdraw` | **new** `POST:/reference-documents` «مدیریت اسناد مرجع» (master-data), granted by V60 to every role holding `POST:/asset-classes/{id}` | the owner's read rule **and** the right to edit it: `POST:/log-sheet-templates/{id}` plus `assertCanEditOrDelete`, `POST:/forms/{id}`, `POST:/asset-entries/{id}` or `POST:/asset-classes/{id}`. A replacement changes every owner the document is shown on, so the caller must be able to manage each of them |
+
+Every document response carries `Content-Type: application/pdf`, `X-Content-Type-Options: nosniff`,
+`Content-Security-Policy: sandbox` (opened directly in a tab, nothing in it runs with this origin),
+`Cache-Control: no-store, private` (phase 1 keeps no copy anywhere) and an inline
+`Content-Disposition`; `Range` is answered with `206`. The server never parses or renders a PDF. On
+the API chain, CORS exposes `Accept-Ranges`, `Content-Range`, `Content-Length` and
+`Content-Encoding`, without which the packaged app's viewer (a cross-origin script) cannot see that
+ranges are allowed and downloads the whole file before showing page 1.
+
 The register's new «فقط دارای آلارم باز» filter (`/asset-entries?alarm=live`) is a parameter of
 an existing page, not an endpoint: it narrows `AssetAccessService.findVisibleFiltered`, so an
 asset outside the reader's units stays outside whatever its alarms say.
@@ -2127,6 +2151,14 @@ Thymeleaf must print (the chart series, the user-picker list) sits in
 `<script type="application/json">`, which the browser does not execute and `script-src` does not
 govern. `PanelInlineScriptTest` fails the build if a template grows an handler or an executable
 inline script again.
+
+**A reference document** (V60) keeps the `Content-Security-Policy: sandbox` its controller sets: the
+panel's header writer leaves alone a response that already carries a policy, so the document's
+stricter one is not replaced by the page policy. The bundled PDF viewer is inside the panel policy:
+`reference-document-viewer.js` is a module from `/js/`, and pdf.js and its worker are served from
+`/vendor/pdfjs/` (`.mjs`). The policy has no `'wasm-unsafe-eval'`, so pdf.js decodes JBIG2 and
+JPEG 2000 images and applies colour profiles with its JavaScript fallbacks
+(`wasm/*_nowasm_fallback.js`) — slower on a scanned manual, but nothing is loosened for it.
 
 **Swagger UI** (`/swagger-ui/**`, `/v3/api-docs/**`) is the exception: its bundle is inline, so
 that path alone gets `script-src 'self' 'unsafe-inline' 'unsafe-eval'`. It is not the panel's

@@ -154,6 +154,10 @@ public final class PermissionCodes {
     public static final String POST_FORMS_FIELD_ID = code("POST", "/forms/{id}/fields/{fieldId}");
     public static final String POST_FORMS_FIELD_DELETE = code("POST", "/forms/{id}/fields/{fieldId}/delete");
     public static final String POST_FORMS_FIELD_STATE = code("POST", "/forms/{id}/fields/{fieldId}/state");
+
+    // Reference documents (V60, roadmap §61 A). Managing one also needs the right to edit its
+    // owner; reading one is the owner's read rule and has no permission of its own.
+    public static final String POST_REFERENCE_DOCUMENTS = code("POST", "/reference-documents");
     public static final String GET_FORM_SUBMISSIONS = code("GET", "/form-submissions");
     /** Unfiltered «همهٔ ارسال‌های فرم». ADMIN by default (V32); not a separate URL. */
     public static final String GET_FORM_SUBMISSIONS_ALL = code("GET", "/form-submissions/all");

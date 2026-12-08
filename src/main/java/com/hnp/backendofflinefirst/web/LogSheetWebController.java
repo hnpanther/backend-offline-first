@@ -129,6 +129,7 @@ public class LogSheetWebController {
     private final com.hnp.backendofflinefirst.service.LogSheetCategoryService categoryService;
     private final com.hnp.backendofflinefirst.service.ParameterSampleHistory parameterSampleHistory;
     private final com.hnp.backendofflinefirst.service.AssetCardService assetCardService;
+    private final com.hnp.backendofflinefirst.service.ReferenceDocumentService referenceDocumentService;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/log-sheets')")
@@ -1054,6 +1055,9 @@ public class LogSheetWebController {
         // The round's own questions. Free when the sheet froze them, which every sheet
         // raised from a template with questions does; one query otherwise.
         model.addAttribute("sheetQuestions", sheetFieldService.resolveForSheet(sheet));
+        // Reference documents (V60): the template's in the header, an asset's and its class's in
+        // its dialog. Three queries for the whole round.
+        model.addAttribute("roundDocuments", referenceDocumentService.forRound(sheet, entries));
         return "log-sheet-fill";
     }
 
@@ -1072,6 +1076,7 @@ public class LogSheetWebController {
         model.addAttribute("fieldDefs", fieldDefinitionsService.resolveForEntry(sheet, entry));
         model.addAttribute("previousByAsset", previousByAsset(List.of(entry), id));
         model.addAttribute("assetCards", assetCards(List.of(entry), id));
+        model.addAttribute("roundDocuments", referenceDocumentService.forRound(sheet, List.of(entry)));
         addAssetCodes(model, List.of(entry));
         model.addAttribute("attachmentsById", attachmentService.findForEntry(id, entry.getAssetId()).stream()
                 .collect(Collectors.toMap(Attachment::getId, a -> a)));

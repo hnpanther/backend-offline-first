@@ -162,6 +162,9 @@
                             <a sec:authorize="hasAuthority('GET:/asset-entries')" th:href="@{/asset-entries/{id}/parameters(id=${ae.id})}"
                                class="btn btn-sm btn-outline-primary me-1" title="پارامترها و بازه‌ها">
                                 <i class="bi bi-sliders" aria-hidden="true"></i></a>
+                            <a th:href="@{/reference-documents(ownerType='ASSET',ownerId=${ae.id})}"
+                               class="btn btn-sm btn-outline-secondary me-1" title="اسناد مرجع">
+                                <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i></a>
                             <a sec:authorize="hasAuthority('POST:/asset-entries/{id}')" th:href="@{/asset-entries(editId=${ae.id})} + (${listStateQuery} ?: '')"
                                th:attr="data-edit-fragment-url=@{/asset-entries/{id}/edit-form(id=${ae.id})}"
                                data-edit-dialog="#editModal"

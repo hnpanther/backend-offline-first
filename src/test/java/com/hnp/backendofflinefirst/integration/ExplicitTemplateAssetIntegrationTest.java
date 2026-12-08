@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -273,7 +274,10 @@ class ExplicitTemplateAssetIntegrationTest extends AbstractPostgresIntegrationTe
     private List<Long> generatedAssetIds(LogSheetTemplate template) {
         LogSheet sheet = generationService.generateFromTemplate(template, GenerationMode.MANUAL, null,
                 System.currentTimeMillis());
+        // findByLogSheetId has no ORDER BY: under the full suite PostgreSQL once returned the two
+        // rows in the other heap order. Entry ids follow the frozen list's insertion order.
         return logSheetEntryRepository.findByLogSheetId(sheet.getId()).stream()
+                .sorted(Comparator.comparing(LogSheetEntry::getId))
                 .map(LogSheetEntry::getAssetId)
                 .toList();
     }

@@ -42,6 +42,10 @@ public class CorsConfig {
         config.setAllowedOrigins(resolveAllowedOrigins());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
+        // The tablet's bundled PDF viewer (reference documents, V60) asks for byte ranges and
+        // must read these to know it may; a cross-origin script sees neither unless exposed, and
+        // then downloads the whole manual before showing page 1.
+        config.setExposedHeaders(List.of("Accept-Ranges", "Content-Range", "Content-Length", "Content-Encoding"));
         // Credentials stay off: the API authenticates with a bearer token in the
         // Authorization header, never a cookie — which is also what keeps the
         // wildcard origin default legal.

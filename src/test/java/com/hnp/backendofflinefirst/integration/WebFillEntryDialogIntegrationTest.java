@@ -71,6 +71,7 @@ class WebFillEntryDialogIntegrationTest extends AbstractPostgresIntegrationTest 
     @Autowired LogSheetTemplateRepository templateRepository;
     @Autowired AssetHierarchyService hierarchyService;
     @Autowired LogSheetGenerationService generationService;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     MockMvc mockMvc;
 
@@ -352,6 +353,81 @@ class WebFillEntryDialogIntegrationTest extends AbstractPostgresIntegrationTest 
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("fd_" + f.firstEntryId() + "_reading_1")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("fd_" + f.secondEntryId() + "_temp"))));
+    }
+
+    // ── an alarm carried in from earlier rounds ─────────────────────────────────────────────
+
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {FILL, COMPLETE, "GET:/log-sheets/{id}/fill"})
+    void anAlarmFromEarlierRoundsIsNamedBeforeAnythingIsTypedAndApartFromTheValueBeingTyped() throws Exception {
+        Fixture f = seed(2, 2);
+        LogSheetEntry first = logSheetEntryRepository.findById(f.firstEntryId()).orElseThrow();
+        Long unitId = logSheetRepository.findById(f.sheetId()).orElseThrow().getOperationalUnitId();
+        Long ruleId = jdbc.queryForObject("""
+                INSERT INTO alarm_rules (scope, name, trigger_severity, consecutive_readings, clear_after_readings,
+                    priority, expected_action, active, created_at, updated_at)
+                VALUES ('FIELDS', ?, 'WARNING', 1, 1, 'MEDIUM', 'بررسی', true, 1, 1) RETURNING id
+                """, Long.class, "dlg-rule-" + System.nanoTime());
+        jdbc.update("""
+                INSERT INTO alarms(alarm_rule_id, asset_id, field_definition_id, field_key, field_label,
+                    asset_name, operational_unit_id, state, severity, priority, trigger_severity,
+                    consecutive_readings, clear_after_readings, expected_action, occurrence_count,
+                    condition_met_at, first_reading_at, last_reading_at, last_value, created_at, updated_at)
+                VALUES (?, ?, 1, 'reading_1', 'Reading 1', ?, ?, 'OPEN', 'DANGER', 'MEDIUM', 'DANGER',
+                    1, 1, 'بررسی', 1, 5000, 5000, 5000, '95', 5000, 5000)
+                """, ruleId, first.getAssetId(), first.getAssetName(), unitId);
+
+        String page = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/log-sheets/{id}/fill", f.sheetId()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        // On the asset's header, with nothing filled: which parameter, and how bad.
+        assertThat(page).contains("data-open-alarm-field=\"reading_1\"", "data-open-alarm-severity=\"DANGER\"",
+                "هشدار باز از قبل");
+        // Beside that one field in the dialog, and nowhere else: the other asset and the other
+        // field carry no mark, and the legend explains the mark against the typed-value border.
+        assertThat(page.split("data-field-open-alarm=\"DANGER\"", -1)).hasSize(2);
+        assertThat(page.split("data-open-alarm-fields", -1)).hasSize(2);
+        assertThat(page.split("data-alarm-legend", -1)).hasSize(2);
+    }
+
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {FILL, COMPLETE, "GET:/log-sheets/{id}/fill"})
+    void theDeferredEditorRendersAnAssetWhoseLastRoundBreached() throws Exception {
+        Fixture f = seed(2, 2);
+        LogSheetEntry first = logSheetEntryRepository.findById(f.firstEntryId()).orElseThrow();
+        LogSheet open = logSheetRepository.findById(f.sheetId()).orElseThrow();
+        long earlier = System.currentTimeMillis() - 86_400_000L;
+        LogSheet accepted = new LogSheet();
+        accepted.setTemplateName("Dialog earlier round");
+        accepted.setOperationalUnitId(open.getOperationalUnitId());
+        accepted.setStatus(LogSheetStatus.SUBMITTED);
+        accepted.setOrigin(GenerationMode.MANUAL);
+        accepted.setCompletedAt(earlier);
+        accepted.setCreatedAt(earlier);
+        accepted.setUpdatedAt(earlier);
+        accepted = logSheetRepository.saveAndFlush(accepted);
+        LogSheetEntry breached = new LogSheetEntry();
+        breached.setLogSheetId(accepted.getId());
+        breached.setAssetId(first.getAssetId());
+        breached.setAssetName(first.getAssetName());
+        breached.setClassId(first.getClassId());
+        breached.setFormData(new java.util.LinkedHashMap<>(java.util.Map.of("reading_1", 95)));
+        breached.setCreatedAt(earlier);
+        breached.setUpdatedAt(earlier);
+        breached = logSheetEntryRepository.saveAndFlush(breached);
+        jdbc.update("UPDATE log_sheet_entries SET max_severity = 'DANGER', breached_fields = '[\"reading_1\"]'::jsonb WHERE id = ?",
+                breached.getId());
+
+        // The severity dot's label used to be a bean call inside th:attr, which Thymeleaf
+        // evaluates in restricted mode: the editor failed for exactly this asset.
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                        "/log-sheets/{id}/entries/{entryId}/editor", f.sheetId(), f.firstEntryId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("asset-card-history-dot")))
+                .andExpect(content().string(containsString("aria-label=\"خطر\"")))
+                .andExpect(content().string(containsString("data-breached=\"true\"")));
     }
 
     private Fixture seed() {

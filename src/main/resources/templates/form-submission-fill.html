@@ -24,6 +24,10 @@
            th:text="${form.description}"></p>
     </div>
 
+    <!--/* The form's reference documents (V60): how to fill it. */-->
+    <div th:replace="~{fragments/reference-documents :: list(${referenceDocuments},
+                       '/forms/' + ${form.id} + '/documents/', 'مستندات فرم')}"></div>
+
     <section th:if="${submission != null and revisions != null and !#lists.isEmpty(revisions)}"
              class="card log-detail-section-card mb-3 enterprise-data-card">
         <header class="log-detail-section-header">
@@ -119,6 +123,7 @@
     </div>
 
     <!--/* Inside #pageContent — markup outside is dropped by the layout (AGENTS.md #52). */-->
+    <div th:replace="~{fragments/reference-documents :: viewer}"></div>
     <script th:src="@{/js/signature-pad.js}"></script>
     <script th:src="@{/js/lookup-field.js}"></script>
     <script th:src="@{/js/asset-field.js}"></script>

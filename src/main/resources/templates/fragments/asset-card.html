@@ -40,6 +40,43 @@
     </span>
 </th:block>
 
+<!--/*
+  The parameters that were already in alarm before this round was opened (2026-12-08). Read off
+  the card, never off the values being typed, so it says the same thing on an empty round as on a
+  filled one. Its wording, «هشدار باز از قبل», and the clock icon are the one way the page names an
+  alarm carried in from earlier rounds; a reading of THIS round that is out of band is named by the
+  red or amber box under its input and the words «مقدار واردشده …» instead. The two must not share
+  a look, or an operator cannot tell "this pump has been hot for days" from "what I just typed".
+*/-->
+<th:block th:fragment="alarmedFields(card)" th:with="alarmed=${@assetCardView.alarmedFields(card)}">
+    <div th:unless="${#lists.isEmpty(alarmed)}" class="asset-open-alarms" data-open-alarm-fields>
+        <span class="asset-open-alarms-caption">
+            <i class="bi bi-clock-history" aria-hidden="true"></i>هشدار باز از قبل:
+        </span>
+        <span th:each="field : ${alarmed}" class="asset-open-alarm-chip"
+              th:classappend="${field.severity() == 'DANGER'} ? 'is-danger' : 'is-warning'"
+              th:attr="data-open-alarm-field=${field.key()},data-open-alarm-severity=${field.severity()}"
+              th:title="'هشدار ' + ${@assetCardView.severityLabel(field.severity())} + ' از دورهای قبلی هنوز باز است؛ به مقداری که در این دور وارد می‌شود بستگی ندارد'">
+            <bdi th:text="${field.label()}">فشار</bdi>
+            <span class="asset-open-alarm-severity" th:text="${@assetCardView.severityLabel(field.severity())}">خطر</span>
+        </span>
+    </div>
+</th:block>
+
+<!--/*
+  The mark beside one field's label in the fill dialog: the same «هشدار باز از قبل» chip, for the
+  one parameter. Empty when the parameter has no live alarm.
+*/-->
+<th:block th:fragment="fieldAlarm(card, fieldKey)" th:with="severity=${@assetCardView.alarmOf(card, fieldKey)}">
+    <span th:if="${severity != null}" class="asset-open-alarm-chip asset-open-alarm-chip-field"
+          th:classappend="${severity == 'DANGER'} ? 'is-danger' : 'is-warning'"
+          th:attr="data-field-open-alarm=${severity}"
+          th:title="'هشدار ' + ${@assetCardView.severityLabel(severity)} + ' از دورهای قبلی هنوز روی این پارامتر باز است؛ به مقداری که اکنون وارد می‌کنید بستگی ندارد'">
+        <i class="bi bi-clock-history" aria-hidden="true"></i>
+        <span th:text="'هشدار باز از قبل · ' + ${@assetCardView.severityLabel(severity)}">هشدار باز از قبل · خطر</span>
+    </span>
+</th:block>
+
 <section th:fragment="card(card, fieldDefs, assetId)" th:if="${card != null}"
          class="asset-card border rounded p-2 mb-3" th:attr="data-asset-card=${assetId}">
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
@@ -94,10 +131,13 @@
             دور پذیرفته‌شده‌ای از این تجهیز پیش از این لاگ‌شیت ثبت نشده است.
         </div>
         <!--/* One row per parameter, one column per round (newest first): every parameter is on
-             screen, and older rounds scroll sideways past the sticky parameter name. */-->
-        <div th:unless="${#lists.isEmpty(card.recentRounds())}" class="table-responsive">
+             screen, and older rounds scroll sideways past the sticky parameter name. A native
+             <details> folds it away without a script, which the panel CSP would refuse inline. */-->
+        <details th:unless="${#lists.isEmpty(card.recentRounds())}" class="asset-card-history-fold" open>
+        <summary class="small text-muted"
+                 th:text="'سوابق ' + ${#lists.size(card.recentRounds())} + ' دور اخیر'">سوابق ۳ دور اخیر</summary>
+        <div class="table-responsive">
             <table class="table table-sm table-bordered small mb-1 asset-card-history">
-                <caption class="caption-top small">آخرین دورهای پذیرفته‌شده</caption>
                 <thead>
                 <tr>
                     <th scope="col" class="asset-card-history-param">پارامتر</th>
@@ -105,10 +145,14 @@
                         th:with="stamp=${@dateUtils.format(round.acceptedAt())}"
                         th:title="${stamp}"
                         th:attr="data-round-severity=${round.maxSeverity() != null ? round.maxSeverity() : 'OK'}">
+                        <!--/* The label is computed in th:with: th:attr is evaluated in Thymeleaf's
+                             restricted mode, which refuses a bean reference, and the editor
+                             fragment then fails for every asset with a breached round. */-->
                         <span th:if="${round.maxSeverity() == 'DANGER' or round.maxSeverity() == 'WARNING'}"
+                              th:with="dotLabel=${@assetCardView.severityLabel(round.maxSeverity())}"
                               class="asset-card-history-dot"
                               th:classappend="${round.maxSeverity() == 'DANGER'} ? 'bg-danger' : 'bg-warning'"
-                              th:attr="aria-label=${@assetCardView.severityLabel(round.maxSeverity())}"></span>
+                              th:attr="aria-label=${dotLabel}"></span>
                         <span th:text="${#strings.substringBefore(stamp, ' ')}">۱۴۰۵/۰۹/۱۷</span>
                         <span class="d-block text-muted" th:text="${#strings.substringAfter(stamp, ' ')}">۱۴:۰۰</span>
                     </th>
@@ -133,6 +177,7 @@
                 </tbody>
             </table>
         </div>
+        </details>
     </th:block>
     <a th:if="${assetId != null}" sec:authorize="hasAuthority('GET:/reports')" class="small"
        th:href="@{/reports/asset-parameters(assetId=${assetId})}">سوابق بیشتر این تجهیز</a>

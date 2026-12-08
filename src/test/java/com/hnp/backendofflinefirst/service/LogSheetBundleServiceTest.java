@@ -73,6 +73,8 @@ class LogSheetBundleServiceTest {
     /** Reference lists a round needs (roadmap §31): none here; an empty list is Mockito's answer. */
     @Mock(lenient = true) LookupGrantService lookupGrantService;
     @Mock(lenient = true) com.hnp.backendofflinefirst.repository.LookupListRepository lookupListRepository;
+    // Reference documents (V60): an empty list unless a test says otherwise.
+    @Mock(lenient = true) ReferenceDocumentService referenceDocumentService;
     @InjectMocks LogSheetBundleService service;
 
     @Test
