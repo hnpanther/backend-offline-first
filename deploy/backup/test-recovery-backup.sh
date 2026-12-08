@@ -17,6 +17,7 @@ echo env > "$APP_ENV_FILE"
 cat > "$fixture/bin/systemctl" <<'STUB'
 #!/usr/bin/env bash
 echo "$1" >> "$fixture/service-calls"
+echo "service $1" >> "$fixture/order"
 STUB
 cat > "$fixture/bin/pg_dump" <<'STUB'
 #!/usr/bin/env bash
@@ -32,10 +33,17 @@ esac
 STUB
 cat > "$fixture/bin/aws" <<'STUB'
 #!/usr/bin/env bash
+echo "$*" >> "$fixture/aws-calls"
+while [[ $1 == --* ]]; do shift 2; done
 case "$2" in
   cp) [[ ! -f $fixture/fail-upload ]] || exit 1; cp "$3" "$fixture/remote.tar";;
   list-objects-v2) printf '%s\t%s\t%s\n' 'plant%2Fsite%2F20000101T000000Z-abc123.tar' 'plant/site/keep.tar' 'plant/site/20990101T000000Z-abc123.tar';;
   delete-object) echo "${!#}" >> "$fixture/deleted";;
+  sync)
+    # The application's bucket is a directory per bucket under $fixture/buckets.
+    [[ ! -f $fixture/fail-sync ]] || exit 1
+    echo "sync $3" >> "$fixture/order"
+    mkdir -p "$4"; cp -R "$fixture/buckets/${3#s3://}." "$4/";;
   *) exit 1;;
 esac
 STUB
@@ -74,4 +82,57 @@ recent=$(find "$DEST" -name logs.tar -exec dirname {} \; | while read -r path; d
 tar -xOf "$recent/attachments.tar" ./photo | cmp - "$ATTACH_DIR/photo"
 export INCLUDE_ENV=1 APP_ENV_FILE="$fixture/missing.env"
 if bash "$job"; then exit 1; fi
-echo 'Native and Docker tar, optional config, upload failure and scoped retention passed.'
+
+# Attachments in an S3 bucket: attachments.tar is made from the application's prefix while the
+# service is stopped; ATTACH_DIR is not needed then.
+unset APP_CONTAINER ATTACH_DIR S3_PRUNE
+export APP_UNIT=fixture.service INCLUDE_ENV=0 S3_ENABLED=1 RETENTION_DAYS=7
+export ATTACH_S3_URI=s3://app-files/logsheet/attachments/ ATTACH_S3_ENDPOINT_URL=https://store.invalid
+export ATTACH_S3_PROFILE=fixture-reader
+app="$fixture/buckets/app-files/logsheet/attachments"
+mkdir -p "$app/2026/12/08"
+printf 'photo\0bytes' > "$app/2026/12/08/kept.webp"
+mkdir -p "$DEST/$old"; touch "$DEST/$old/SHA256SUMS"
+rm -f "$fixture/order" "$fixture/aws-calls" "$fixture/remote.tar" "$fixture/fail-upload" "$fixture/deleted"
+bash "$job"
+set_dir=$(find "$DEST" -maxdepth 1 -name '*Z-*' ! -name '*.partial' -newer "$app/2026/12/08/kept.webp" | head -1)
+tar -xOf "$set_dir/attachments.tar" ./2026/12/08/kept.webp | cmp - "$app/2026/12/08/kept.webp"
+[[ $(tar -tf "$set_dir/attachments.tar" | grep -c 'webp$') == 1 && ! -e $set_dir/.attachments ]]
+# The bucket is read after the dump and before the service starts again.
+[[ $(cat "$fixture/order") == $'service is-active\nservice stop\nsync s3://app-files/logsheet/attachments/\nservice start' ]]
+grep -qx -- "--region us-east-1 --endpoint-url https://store.invalid --profile fixture-reader s3 sync s3://app-files/logsheet/attachments/ $set_dir.partial/.attachments --only-show-errors --no-progress" "$fixture/aws-calls"
+if grep -q -- '--delete' "$fixture/aws-calls"; then exit 1; fi
+# The uploaded set carries the same archive, and expiry follows S3_ENABLED when S3_PRUNE is unset.
+mkdir "$fixture/s3-set"
+tar -xf "$fixture/remote.tar" -C "$fixture/s3-set"
+(cd "$fixture/s3-set" && sha256sum --check --status SHA256SUMS)
+cmp "$fixture/s3-set/attachments.tar" "$set_dir/attachments.tar"
+[[ $(cat "$fixture/deleted") == "$S3_PREFIX/$old.tar" && ! -d $DEST/$old ]]
+
+# S3_PRUNE=0 keeps every remote set.
+rm -f "$fixture/deleted"
+S3_PRUNE=0 bash "$job"
+[[ ! -e $fixture/deleted ]]
+
+# A bucket that cannot be read fails the job, restarts the service and leaves no complete set.
+before=$(find "$DEST" -maxdepth 1 -name '*Z-*' ! -name '*.partial' | wc -l)
+rm -f "$fixture/service-calls"; touch "$fixture/fail-sync"
+if bash "$job"; then exit 1; fi
+rm "$fixture/fail-sync"
+grep -qx start "$fixture/service-calls"
+[[ $(find "$DEST" -maxdepth 1 -name '*Z-*' ! -name '*.partial' | wc -l) == "$before" ]]
+
+# The recovery upload must never land inside the prefix the application sweeps, nor the reverse.
+for clash in 'app-files logsheet' 'app-files logsheet/attachments/sets'; do
+  read -r bucket prefix <<< "$clash"
+  rm -f "$fixture/service-calls"
+  if S3_BUCKET=$bucket S3_PREFIX=$prefix S3_ENDPOINT_URL=https://store.invalid bash "$job" 2> "$fixture/err"; then exit 1; fi
+  grep -q 'overlap' "$fixture/err"
+  [[ ! -e $fixture/service-calls ]]
+done
+ATTACH_S3_URI=s3://app-files/no-trailing-slash bash "$job" 2> "$fixture/err" && exit 1
+grep -q 'ATTACH_S3_URI must look like' "$fixture/err"
+# Without ATTACH_S3_URI, ATTACH_DIR is required again.
+ATTACH_S3_URI= bash "$job" 2> "$fixture/err" && exit 1
+grep -q 'ATTACH_DIR' "$fixture/err"
+echo 'Native and Docker tar, optional config, upload failure, retention and attachments from S3 passed.'

@@ -14,8 +14,8 @@ $null = New-Item -ItemType Directory -Path "$destination\$stale"
 Set-Content -LiteralPath "$destination\$stale\SHA256SUMS" -Value 'fixture'
 
 function Get-Service { $service = [pscustomobject]@{Status='Running'}; $service | Add-Member ScriptMethod WaitForStatus {} -PassThru }
-function Start-Service { }
-function Stop-Service { }
+function Start-Service { Add-Content -LiteralPath "$testRoot\order" -Value 'service start' }
+function Stop-Service { Add-Content -LiteralPath "$testRoot\order" -Value 'service stop' }
 $module = New-Module -Name RecoveryFixture -ScriptBlock {
     function psql.exe { $global:LASTEXITCODE = 0; 'test database' }
     function pg_restore.exe { $global:LASTEXITCODE = 0 }
@@ -29,12 +29,26 @@ $module = New-Module -Name RecoveryFixture -ScriptBlock {
 Import-Module $module
 function aws.exe {
     $global:LASTEXITCODE = 0
+    Add-Content -LiteralPath "$testRoot\aws-calls" -Value ($args -join ' ')
     if ($env:AWS_ACCESS_KEY_ID -ne 'fixture-id' -or $env:AWS_SECRET_ACCESS_KEY -ne 'example=value') { throw 'Credential parsing failed' }
-    if ($args[0] -ne '--endpoint-url' -or $args[1] -ne 'https://fixture.invalid') { throw 'Endpoint missing' }
-    switch ($args[3]) {
-        'cp' { Copy-Item -LiteralPath $args[4] -Destination "$testRoot\remote.tar" }
+    if ($args[0] -eq '--region') {
+        # The application's bucket: its own region, endpoint and read-only profile.
+        if (($args[0..5] -join ' ') -ne '--region us-east-1 --endpoint-url https://store.invalid --profile fixture-reader') { throw 'Bucket options missing' }
+        $rest = @($args[6..($args.Count - 1)])
+    } else {
+        if ($args[0] -ne '--endpoint-url' -or $args[1] -ne 'https://fixture.invalid') { throw 'Endpoint missing' }
+        $rest = @($args[2..($args.Count - 1)])
+    }
+    switch ($rest[1]) {
+        'cp' { Copy-Item -LiteralPath $rest[2] -Destination "$testRoot\remote.tar" }
         'list-objects-v2' { '{"Contents":[{"Key":"site/a/20000101T000000Z-abc123.tar"},{"Key":"site/a/unrelated.tar"}]}' }
-        'delete-object' { Add-Content -LiteralPath "$testRoot\deletions" -Value $args[-1] }
+        'delete-object' { Add-Content -LiteralPath "$testRoot\deletions" -Value $rest[-1] }
+        'sync' {
+            # The application's bucket is a directory per bucket under $testRoot\buckets.
+            Add-Content -LiteralPath "$testRoot\order" -Value "sync $($rest[2])"
+            $source = Join-Path "$testRoot\buckets" ($rest[2].Substring(5) -replace '/','\\')
+            Copy-Item -Path "$source\*" -Destination $rest[3] -Recurse -Force
+        }
         default { throw 'Unexpected AWS command' }
     }
 }
@@ -61,7 +75,57 @@ try {
     & tar.exe -xf "$restoreDir\logs.tar" -C $restoreDir
     if ($LASTEXITCODE -ne 0 -or (Get-FileHash "$restoreDir\sample").Hash -ne (Get-FileHash "$sourceDir\sample").Hash) { throw 'Log archive mismatch' }
     if (!(Test-Path "$restoreDir\compose.yaml") -or !(Test-Path "$restoreDir\application.env")) { throw 'Missing config' }
-    Write-Output 'Windows configuration, archive bytes, upload and retention passed.'
+
+    # Attachments in an S3 bucket: attachments.tar is made from the application's prefix while the
+    # service is stopped; ATTACH_DIR is not needed then, and expiry follows S3_ENABLED.
+    $app = (New-Item -ItemType Directory -Path "$testRoot\buckets\app-files\logsheet\attachments\2026\12\08").FullName
+    [IO.File]::WriteAllBytes("$app\kept.webp",[byte[]](1,0,13,10,255))
+    $null = New-Item -ItemType Directory -Path "$destination\$stale"
+    Set-Content -LiteralPath "$destination\$stale\SHA256SUMS" -Value 'fixture'
+    $s3Settings = @($settings | Where-Object { $_ -notmatch '^(S3_PRUNE|ATTACH_DIR)=' }) + @(
+        'ATTACH_S3_URI=s3://app-files/logsheet/attachments/','ATTACH_S3_ENDPOINT_URL=https://store.invalid',
+        'ATTACH_S3_PROFILE=fixture-reader')
+    [IO.File]::WriteAllLines($configPath,$s3Settings)
+    foreach ($file in 'order','aws-calls','remote.tar','deletions') { Remove-Item -LiteralPath "$testRoot\$file" -ErrorAction SilentlyContinue }
+    $setPath = (& $job -ConfigFile $configPath) -replace '^Local set: ',''
+    $listing = @(& tar.exe -tf "$setPath\attachments.tar")
+    if (@($listing | Where-Object { $_ -like '*.webp' }).Count -ne 1) { throw "Wrong attachment archive: $listing" }
+    $s3Files = (New-Item -ItemType Directory -Path "$testRoot\s3-files").FullName
+    & tar.exe -xf "$setPath\attachments.tar" -C $s3Files
+    if ((Get-FileHash "$s3Files\2026\12\08\kept.webp").Hash -ne (Get-FileHash "$app\kept.webp").Hash) { throw 'Attachment bytes differ' }
+    if (Test-Path -LiteralPath "$setPath\.attachments") { throw 'Staging copy left in the set' }
+    $order = @(Get-Content -LiteralPath "$testRoot\order") -join '|'
+    if ($order -ne 'service stop|sync s3://app-files/logsheet/attachments/|service start') { throw "Wrong order: $order" }
+    $calls = @(Get-Content -LiteralPath "$testRoot\aws-calls")
+    if (!($calls -like "--region us-east-1 --endpoint-url https://store.invalid --profile fixture-reader s3 sync s3://app-files/logsheet/attachments/ $setPath.partial\.attachments --only-show-errors --no-progress")) { throw 'Bucket copy options missing' }
+    if ($calls -match '--delete') { throw 'The bucket copy must never delete' }
+    $s3Set = (New-Item -ItemType Directory -Path "$testRoot\s3-set").FullName
+    & tar.exe -xf "$testRoot\remote.tar" -C $s3Set
+    if ((Get-FileHash "$s3Set\attachments.tar").Hash -ne (Get-FileHash "$setPath\attachments.tar").Hash) { throw 'Uploaded archive differs' }
+    if ((Test-Path -LiteralPath "$destination\$stale") -or
+        (Get-Content -LiteralPath "$testRoot\deletions" -Raw).Trim() -ne "site/a/$stale.tar") { throw 'Expiry did not follow S3_ENABLED' }
+
+    # S3_PRUNE=0 keeps every remote set.
+    Remove-Item -LiteralPath "$testRoot\deletions"
+    [IO.File]::WriteAllLines($configPath,$s3Settings + @('S3_PRUNE=0'))
+    $null = & $job -ConfigFile $configPath
+    if (Test-Path -LiteralPath "$testRoot\deletions") { throw 'S3_PRUNE=0 deleted a remote set' }
+
+    # The recovery upload must never land inside the prefix the application sweeps, nor the reverse.
+    foreach ($clash in @(@('app-files','logsheet'),@('app-files','logsheet/attachments/sets'))) {
+        $clashSettings = @($s3Settings | Where-Object { $_ -notmatch '^(S3_BUCKET|S3_PREFIX|S3_ENDPOINT_URL)=' }) +
+            @("S3_BUCKET=$($clash[0])","S3_PREFIX=$($clash[1])",'S3_ENDPOINT_URL=https://store.invalid')
+        [IO.File]::WriteAllLines($configPath,$clashSettings)
+        $refused = $false
+        try { & $job -ConfigFile $configPath } catch { $refused = "$_" -like '*overlap*' }
+        if (!$refused) { throw "Overlap accepted: $($clash -join '/')" }
+    }
+    # Without ATTACH_S3_URI, ATTACH_DIR is required again.
+    [IO.File]::WriteAllLines($configPath,@($s3Settings | Where-Object { $_ -notlike 'ATTACH_S3_URI=*' }))
+    $refused = $false
+    try { & $job -ConfigFile $configPath } catch { $refused = "$_" -like '*Missing ATTACH_DIR*' }
+    if (!$refused) { throw 'ATTACH_DIR not required without ATTACH_S3_URI' }
+    Write-Output 'Windows configuration, archive bytes, upload, retention and attachments from S3 passed.'
 } finally {
     Remove-Module RecoveryFixture
     if ([IO.Path]::GetDirectoryName($testRoot) -eq [IO.Path]::GetTempPath().TrimEnd('\') -and

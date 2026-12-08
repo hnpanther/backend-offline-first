@@ -880,7 +880,7 @@ setting changes, or every old photo answers «missing».
 3. Open «تنظیمات» → the attachment sweep card. **«رکورد بدون فایل» must be 0.** It is computed
    against the bucket, a listing per day folder. A number above zero is rows whose object is not
    there: copy again before anyone relies on those photos.
-4. Keep the old directory until a backup of the bucket exists ([backup.md](backup.md)).
+4. Keep the old directory until a backup of the bucket exists ([backup.md §6a](backup.md#s3-attachments)).
 
 Rehearsed on the measurement installation: 279 rows copied to SeaweedFS, «رکورد بدون فایل» 0;
 one object deleted by hand, 1; put back, 0.
