@@ -1023,6 +1023,37 @@ outside Docker. The security half of this pass is [security.md](security.md), *L
 
 ---
 
+# 4l. Measured: attachments in an S3 bucket (2026-12-08)
+
+The measurement installation's 279 attachment rows, each file copied to a bucket under
+`logsheet/attachments/`, the application on the same machine as the store.
+
+| What | Before | After |
+|---|---|---|
+| «تنظیمات» opening (counts rows whose file is missing), SeaweedFS 4.48 | 1.5–2.1 s — one `HEAD` per row | ≈0.5 s — one `ListObjectsV2` per day folder |
+| The same against file-management 2.19.0's `/s3` (279 keys, none present) | — | ≈2.1 s |
+| A download while the store is paused (`docker pause`) | 120 s, then 500 (SDK retries × read timeout) | 15 s, then 500 |
+| Readiness while the store is paused | — | 503 in 3 s |
+| A 300 KB PNG upload, SeaweedFS | — | 139 ms (file-management: 719 ms) |
+
+**What changed to get there.** The missing-file count reads keys `ORDER BY storage_key` 500 at a
+time and asks the store once per page (`BlobStore.existing`). The filesystem still checks each
+path, which costs microseconds; S3 groups the page by folder, and the key layout
+(`yyyy/MM/dd/<uuid>.<ext>`) makes one folder a day, so the ordering is what keeps a page to a
+handful of listings. A call that moves no body has a 5 s attempt and 15 s total limit; reading a
+download's body has none beyond `read-timeout` of silence, so a slow tablet on a 16 s read is not
+cut (`S3BlobStoreContractTest`).
+
+**A `Range` request reads only its range.** Spring serves a range by `skip` and read; the S3
+resource turns a skip before the first read into `Range: bytes=N-` and aborts the connection when
+the response is closed early, so a video seek does not pull the file from the start.
+
+**Not measured:** a store on another host over the plant network; a bucket with millions of
+objects (the sweep lists every object under the prefix, at 1,000 a page); a 50 MB video through
+both stores at once.
+
+---
+
 # 5. Standing limits recorded elsewhere
 
 | Subject | Where |

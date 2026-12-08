@@ -71,8 +71,45 @@
         -->
         <tomcat.version>11.0.29</tomcat.version>
 
+        <!--
+            The AWS SDK for an S3-compatible attachment store (app.storage.type=s3): SeaweedFS,
+            MinIO, Ceph RGW, file-management's /s3 or S3 itself. The version file-management
+            uses, so both repositories talk to one store through the same client.
+        -->
+        <aws.sdk.version>2.55.8</aws.sdk.version>
+
     </properties>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${aws.sdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
     <dependencies>
+        <!--
+            S3 over the synchronous Apache 5 client only. The Netty client is the SDK's
+            asynchronous transport, which nothing here uses; excluded, it cannot be picked by
+            accident or ship a second HTTP stack.
+        -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>software.amazon.awssdk</groupId>
+                    <artifactId>netty-nio-client</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>apache5-client</artifactId>
+        </dependency>
         <!--
             JSON log encoding, used only when app.log.format=json. The default text format
             needs nothing from this; it exists so logs can be shipped to Filebeat/Logstash

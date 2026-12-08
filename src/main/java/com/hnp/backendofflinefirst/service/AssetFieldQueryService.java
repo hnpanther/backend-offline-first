@@ -9,6 +9,7 @@ import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.LikePatterns;
 import com.hnp.backendofflinefirst.repository.PlantWideAssetSearchQuery;
 import com.hnp.backendofflinefirst.repository.ScopeTemplateAssetQuery;
 import com.hnp.backendofflinefirst.repository.FieldDefinitionRepository;
@@ -197,10 +198,10 @@ public class AssetFieldQueryService {
         List<AssetEntry> rows = unitIds == null
                 ? (term.isEmpty()
                     ? assetEntryRepository.pageActiveAfter(0, PageRequest.of(0, size))
-                    : assetEntryRepository.search(term, PageRequest.of(0, size)).getContent())
+                    : assetEntryRepository.search(LikePatterns.escape(term), PageRequest.of(0, size)).getContent())
                 : (term.isEmpty()
                     ? assetEntryRepository.pageActiveVisibleAfter(unitIds, 0, PageRequest.of(0, size))
-                    : assetEntryRepository.searchVisibleByUnitIds(unitIds, term, PageRequest.of(0, size)).getContent());
+                    : assetEntryRepository.searchVisibleByUnitIds(unitIds, LikePatterns.escape(term), PageRequest.of(0, size)).getContent());
         return activeOnly(rows);
     }
 
@@ -223,7 +224,7 @@ public class AssetFieldQueryService {
         String q = term.isEmpty() ? "" : term;
         Map<Long, AssetEntry> hits = new LinkedHashMap<>();
         addAll(hits, assetEntryRepository.searchActiveOnExplicitTemplates(
-                unrestricted, units, q, PageRequest.of(0, size)));
+                unrestricted, units, LikePatterns.escape(q), PageRequest.of(0, size)));
         if (hits.size() < size) {
             addAll(hits, scopeTemplateAssets.search(unrestricted, units, q, size - hits.size()));
         }

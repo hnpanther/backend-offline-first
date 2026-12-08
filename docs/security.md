@@ -1360,20 +1360,36 @@ recurses through child locations from there. Use the queries in
 
 ---
 
-## F8 — `%` and `_` are wildcards in the unit-scoped asset search (2026-12-08, open)
+## F8 — `%` and `_` were wildcards in the unit-scoped asset search (2026-12-08, fixed)
 
-**Status: open; scope is not affected.** Found by the live run below. The plant-wide search (V56)
-escapes what a user types, and so does the alarm search. The unit-scoped arms of an asset field's
-search do not: `AssetEntryRepository.search`, `searchVisibleByUnitIds` and the template arms build
-`LIKE CONCAT('%', :q, '%')` from the raw text, so `_` matches any one character and `%` matches
+**Status: fixed the same day; scope was never affected.** Found by the live run below. The
+plant-wide search (V56) and the alarm search escaped what a user typed; the other asset searches
+did not. `AssetEntryRepository.search`, `searchVisible`, `searchVisibleByUnitIds`,
+`searchReportableByUnitIds`, the register's four `filter*` statements and both template arms
+(`searchActiveOnExplicitTemplates`, `ScopeTemplateAssetQuery.search`) built
+`LIKE CONCAT('%', :q, '%')` from the raw text, so `_` matched any one character and `%` matched
 anything. A one-character term is below the plant-wide minimum and lands there, so typing `%`
 returned the first assets of the caller's units.
 
-Nothing outside the caller's scope is reached: every arm keeps its unit predicate, and `%` returns
-what an empty query already returns. The cost is wrong matches: a code typed with `_` also finds
-codes with `-` or any other character in that place. The fix is the one the alarm search uses
-(`PlantWideAssetSearchQuery.escapeLike` on the term and an `ESCAPE` clause in each statement), applied to
-every arm at once and pinned by a test that searches `F_202` and `P%1`.
+Nothing outside the caller's scope was reached: every arm kept its unit predicate, and `%` returned
+what an empty query already returns. The cost was wrong matches: a code typed with `_` also found
+codes with `-` or any other character in that place.
+
+**The fix.** `LikePatterns.escape` (repository package; `PlantWideAssetSearchQuery.escapeLike` now
+delegates to it) puts a backslash before `\`, `%` and `_`, and every one of those statements says
+`ESCAPE '\'` after each `LIKE`. The services escape the term once, at the call
+(`AssetAccessService`, `AssetFieldQueryService`, `MasterDataOptionsService`);
+`ScopeTemplateAssetQuery.search` escapes its own. Pinned by
+`AssetUnitScopeQueryIntegrationTest.underscoreAndPercentAreLettersInEveryAssetSearch` (each
+statement, `F_202` beside `F-202`, `P%1` beside `PX1`),
+`ScopeTemplateDirectoryIntegrationTest.theFieldSearchTakesUnderscoreAndPercentLiterallyInEveryArm`
+(the field search under `HIERARCHY`, `TEMPLATES` and `BOTH`), `AssetAccessServiceTest` and
+`LikePatternsTest`.
+
+**Still raw, deliberately.** The administrative list filters of other tables (users, roles, units,
+locations, devices, lookup lists and the like) still read `%` and `_` as wildcards. They sit behind
+administrative permissions, each keeps its own scope, and a wildcard there widens nothing; the same
+helper is the fix when one of them matters.
 
 ## Live checks on 235,000 assets (2026-12-08)
 
@@ -1401,7 +1417,7 @@ unit-1 supervisor and a plant-wide administrator. Every check held:
 | Alarm list with `page=-3`, `size=100000` and a 5,000-character search | 200, 38 KB |
 | A script in the register's alarm filter or in the alarm search text | not reflected unescaped |
 
-Two things surfaced. F8 above. And signing in as the same user from a second place expired the
+Two things surfaced. F8 above, since fixed. And signing in as the same user from a second place expired the
 first panel session (`/login?expired`) in the middle of a load run, which is the one-session rule
 working, not a fault.
 
@@ -2061,6 +2077,7 @@ to chance.
 | **Log files** | Not web-served. `LogSanitizer` masks any field name **containing** password/token/secret/credential, plus `apiKey`/`presentedKey`/`authorization`/`jwt`. `/api/**` request-boundary lines log types and status codes, never payloads. `key` is deliberately not a masked word — it would swallow `fieldKey` and every parameter's `key`, i.e. the readings. Note it does **not** mask `nationalCode` or `phoneNumber`. |
 | **Nothing sensitive in a URL** | The PWA's nginx writes every request's full URL, **query string included**, into its access log and into its error log, where nothing masks it; headers and bodies it never writes (verified on a running container, 2026-11-20 — PWA `docker/DEPLOY.md` §7a «Nothing sensitive in a URL»). Those logs are kept for months and readable by whoever has the host, outside every rule in this file. So a token, a key, the enrolment code, or a name or personnel/national code someone typed must travel in a header or a `POST` body — **an endpoint must never take one as a path segment or a query parameter.** Today none does (tokens are `Authorization`, the enrolment code and request number are in the body). The way this is most likely to break is a server-side search of a reference list with personal data (§31): make it a `POST`, or mask the parameter in both nginx logs. |
 | **Session revocation** | Deactivating or deleting a user closes their live sessions immediately — mobile (`api_sessions`, reason `USER_DEACTIVATED` / `USER_DELETED`) and browser. A **role change deliberately does not**; the users page warns instead. See §8. |
+| **Attachments in an S3 bucket** | Off by default (`APP_STORAGE_TYPE=filesystem`). When on ([deployment.md](deployment.md#attachments-in-an-s3-bucket)), access is unchanged: every download and delete passes the same `AttachmentService` checks first, and the bucket is never exposed to a client — no presigned URL, no redirect, the bytes stream through the application. The access and secret key come from the service's environment (`APP_STORAGE_S3_ACCESS_KEY` / `_SECRET_KEY`), never from a committed file; `StorageProperties` has no `toString` that includes them, startup logs the bucket and prefix only, and a refused key is reported by name of the setting, never by value. Give the key only `Get`/`Put`/`Delete`/`List` on the bucket (or the folder) the installation uses. A key is checked before it reaches the store: blank, a leading `/`, a backslash or an empty, `.` or `..` segment is refused, so a stored key can never name an object outside `<prefix>attachments/` (`aKeyWithABackslashOrAnEmptySegmentIsRefused`, `aKeyThatWouldLeaveTheRootIsRefused`). Use `https://` with the plant CA in the JVM truststore for a store on another host; the bundled client fetches nothing from the internet. |
 | **Bootstrap admin** | `admin` / `admin123`, created only when no ADMIN user exists, and flagged `must_change_password` (V50, issue R-12). At every start `ShippedAdminPasswordProbe` flags any active local administrator — an active LOCAL or HYBRID account whose roles grant `POST:/users/{id}/change-password` (asked by permission, never by role name, so a copy of ADMIN under another name is found too) — whose password still matches the shipped one, which covers installations that ran before V50. A flagged account's panel session sees only `/account/password` (`PasswordChangeRequiredInterceptor`, marked in the session at sign-in, so pages cost no extra query). Its tablet login is refused with 403 and code `PASSWORD_CHANGE_REQUIRED`, and the PWA shows the server's message. The new password must differ from the current one, and any password change clears the flag. `/account/password` is open to every signed-in local user, with no permission code: it changes only the caller's own password, after the current one is typed again. An Active Directory account is told to change its password in the domain. The switch `app.security.shipped-admin-password.force-change` (default on) exists for the test profile, whose integration tests sign in as the bootstrap account; `ShippedPasswordChangeIntegrationTest` covers the rule with it on. |
 
 ---

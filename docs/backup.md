@@ -31,6 +31,8 @@ These rules apply to every case:
 - The client tools (`pg_dump`, `pg_restore`, `psql`, `createdb`) must be the same major version as the server.
 - On two machines, open the database port only to the application host, and set `pg_hba.conf` to that host. The Compose file in this repository does not turn on database TLS. If you add TLS, the client needs `PGSSLMODE=verify-full` and `PGSSLROOTCERT`.
 
+**When attachments are in an S3 bucket** (`APP_STORAGE_TYPE=s3`, [deployment.md](deployment.md#attachments-in-an-s3-bucket)), the attachments directory is empty and `attachments.tar` carries nothing. The bytes are under `<prefix>attachments/` in the bucket. Either copy that prefix into the backup directory as part of the same job (`rclone copy s3store:plant-files/logsheet/attachments/ "$WORK/attachments"`, then archive it as `attachments.tar` so the restore below is unchanged), or turn on the store's own versioning or replication for that prefix and record in `source.txt` the time of the dump. A restore then needs the objects as they were at that time. A bucket copy that is newer than the dump is safe: rows name only keys that existed. A copy that is older is missing every file uploaded in between. Restoring into a bucket is the same copy in the other direction, before the application starts.
+
 <a id="prepare"></a>
 
 ## 2. Prepare once

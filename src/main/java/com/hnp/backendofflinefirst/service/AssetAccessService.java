@@ -2,6 +2,7 @@ package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.LikePatterns;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.ui.WebListSupport;
 import lombok.RequiredArgsConstructor;
@@ -82,7 +83,7 @@ public class AssetAccessService {
             return Page.empty(pageable);
         }
         if (WebListSupport.hasSearch(q)) {
-            String term = WebListSupport.searchTerm(q);
+            String term = LikePatterns.escape(WebListSupport.searchTerm(q));
             if (unitIds == null) {
                 return assetEntryRepository.searchVisible(null, term, pageable);
             }
@@ -117,7 +118,8 @@ public class AssetAccessService {
      * narrows the same scope; it never widens it: an asset outside the caller's units stays
      * outside whatever its alarms say.
      */
-    public Page<AssetEntry> findVisibleFiltered(String q, Long classId, boolean liveAlarmOnly, Pageable pageable) {
+    public Page<AssetEntry> findVisibleFiltered(String text, Long classId, boolean liveAlarmOnly, Pageable pageable) {
+        String q = LikePatterns.escape(text);
         Set<Long> unitIds = visibleUnitIds();
         if (unitIds == null) {
             return liveAlarmOnly
@@ -193,7 +195,7 @@ public class AssetAccessService {
             return Page.empty(pageable);
         }
         if (WebListSupport.hasSearch(q)) {
-            String term = WebListSupport.searchTerm(q);
+            String term = LikePatterns.escape(WebListSupport.searchTerm(q));
             if (unitIds == null) {
                 return assetEntryRepository.searchVisible(null, term, pageable);
             }

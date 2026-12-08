@@ -8219,7 +8219,7 @@ Ship in three increments: (1) inventory, manual specifications, custody and audi
 
 <a id="documents-readonly-storage"></a>
 
-# 61. Reference documents (PDF) on a template, a form and an asset; read-only fields; S3 storage — **the recommended path, not built (2026-12-08)**
+# 61. Reference documents (PDF) on a template, a form and an asset; read-only fields; S3 storage — **the recommended path; C (S3 for attachments) built, A and B not (2026-12-08)**
 
 *Asked on 2026-12-08: attach PDF files to a log-sheet template, a form or an asset so an operator
 can read them when the network is up; read-only fields (descriptions, calculated values); and
@@ -8298,7 +8298,34 @@ no arithmetic), then the calculated field's preview, then its stamp. A tablet bu
 know a layout item must not be able to start a new filing of a form that has one — a missed safety
 instruction is worse than a refused start (§58 C, rollout).
 
-## C. S3-compatible storage, chosen in `application.properties`
+## C. S3-compatible storage, chosen in `application.properties` — **built for attachments (2026-12-08)**
+
+**What was built.** One interface, `storage.BlobStore` (`put`, `open` returning a lazy resource
+whose `skip` becomes a ranged GET, `exists`, a batched `existing`, `delete`, `forEach` over its own
+prefix, `reachable`), with `FilesystemBlobStore` (today's code moved, keys unchanged) and
+`S3BlobStore` (AWS SDK v2, Apache HTTP client, endpoint override and path-style, so SeaweedFS,
+MinIO or Ceph on the plant network works; the SDK is in the JAR). `AttachmentStorageService`
+keeps its content rules and delegates the bytes. The operator procedure is
+[deployment.md «Attachments in an S3 bucket»](deployment.md#attachments-in-an-s3-bucket).
+
+**Where it departs from the plan below, and why:**
+
+- **Attachments only.** Import files are transient and template guides have no upload yet; each
+  moves when it has a reason to (reference documents in §61 A would be the first new owner).
+- **No `dual` mode.** Switching an installation is a copy of the directory into the bucket with
+  the keys unchanged, a check that «رکورد بدون فایل» is 0 in «تنظیمات» (computed against the
+  bucket), then the setting. Rollback is the same copy back. A dual writer is the remaining
+  answer for a zero-downtime switch of a large store, and stays §58 E's plan.
+- **No conditional writes.** Every upload builds a fresh UUID key, so two writers never name one
+  object; the database row is still the only thing a reader trusts.
+- **An S3 failure is never «missing».** `exists` answers false only for a 404; a timeout or a
+  refused key is an error, so the sweep stops rather than reporting every file gone.
+
+Tested against SeaweedFS 4.48 in the suite (the whole attachment API suite runs twice, once per
+store) and by hand against file-management's `/s3`, which cannot hold WebP photos until its upload
+catalogue gains six types ([deployment.md](deployment.md#attachments-in-an-s3-bucket)).
+
+*The plan as written, kept for the parts not built:*
 
 §12 and §58 E already hold the decision and the migration; this is the configuration they lead to.
 One interface, `BlobStore` (`put`, `open` with an optional byte range, `exists`, `delete`, a
@@ -8309,7 +8336,7 @@ the plant has no public internet, and the SDK is bundled in the JAR like every o
 files, each under its own prefix.
 
 ```properties
-# filesystem (default) | dual | s3 — see roadmap §12 for the five phases between them
+# filesystem (default) | s3 — built; `dual` was not (see above)
 app.storage.type=${APP_STORAGE_TYPE:filesystem}
 app.storage.s3.endpoint=${APP_STORAGE_S3_ENDPOINT:}           # https://minio.plant.local:9000
 app.storage.s3.region=${APP_STORAGE_S3_REGION:us-east-1}

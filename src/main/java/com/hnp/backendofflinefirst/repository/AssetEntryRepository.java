@@ -19,9 +19,9 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
 
     @Query("""
             SELECT a FROM AssetEntry a
-            WHERE LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%'))
-                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%'))
-                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%'))
+            WHERE LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
             """)
     Page<AssetEntry> search(@Param("q") String q, Pageable pageable);
 
@@ -46,10 +46,10 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     @Query("""
             SELECT a FROM AssetEntry a
             WHERE (:classId IS NULL OR a.classId = :classId)
-              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%'))
-                   OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%'))
-                   OR LOWER(COALESCE(a.assetNameFa, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%'))
-                   OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')))
+              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
+                   OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.assetNameFa, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\')
             """)
     Page<AssetEntry> filterList(@Param("q") String q,
                                 @Param("classId") Long classId,
@@ -73,19 +73,19 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
             SELECT a.* FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
             WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
-              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')))
+              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\')
             """,
             countQuery = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
             SELECT count(*) FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
             WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
-              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')))
+              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\')
             """,
             nativeQuery = true)
     Page<AssetEntry> filterVisibleByUnitIds(@Param("unitIds") Collection<Long> unitIds,
@@ -105,10 +105,10 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
             WHERE (:classId IS NULL OR a.classId = :classId)
               AND a.id IN (SELECT al.assetId FROM Alarm al
                            WHERE al.state <> com.hnp.backendofflinefirst.domain.AlarmState.CLOSED)
-              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%'))
-                   OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%'))
-                   OR LOWER(COALESCE(a.assetNameFa, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%'))
-                   OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')))
+              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
+                   OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.assetNameFa, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\')
             """)
     Page<AssetEntry> filterListWithLiveAlarm(@Param("q") String q,
                                              @Param("classId") Long classId,
@@ -120,20 +120,20 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
             WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
               AND a.id IN (SELECT al.asset_id FROM alarms al WHERE al.state <> 'CLOSED')
-              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')))
+              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\')
             """,
             countQuery = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
             SELECT count(*) FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
             WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
               AND a.id IN (SELECT al.asset_id FROM alarms al WHERE al.state <> 'CLOSED')
-              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
-                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')))
+              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
+                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\')
             """,
             nativeQuery = true)
     Page<AssetEntry> filterVisibleByUnitIdsWithLiveAlarm(@Param("unitIds") Collection<Long> unitIds,
@@ -152,9 +152,9 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     @Query("""
             SELECT a FROM AssetEntry a
             WHERE (:subFunctionIds IS NULL OR a.subFunctionId IN :subFunctionIds)
-              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%'))
-                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%'))
-                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')))
+              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\')
             """)
     Page<AssetEntry> searchVisible(@Param("subFunctionIds") Collection<Long> subFunctionIds,
                                      @Param("q") String q,
@@ -182,16 +182,16 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     @Query(value = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
             SELECT a.* FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
-            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%'))
-               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%'))
-               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%'))
+            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
             """,
             countQuery = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
             SELECT count(*) FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
-            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%'))
-               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%'))
-               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%'))
+            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
             """,
             nativeQuery = true)
     Page<AssetEntry> searchVisibleByUnitIds(@Param("unitIds") Collection<Long> unitIds,
@@ -427,16 +427,16 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     @Query(value = AssetUnitScopeSql.REPORTABLE_ASSETS_CTE + """
             SELECT a.* FROM asset_entries a
             INNER JOIN reportable_assets r ON a.id = r.id
-            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%'))
-               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%'))
-               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%'))
+            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
             """,
             countQuery = AssetUnitScopeSql.REPORTABLE_ASSETS_CTE + """
             SELECT count(*) FROM asset_entries a
             INNER JOIN reportable_assets r ON a.id = r.id
-            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%'))
-               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%'))
-               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%'))
+            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
             """,
             nativeQuery = true)
     Page<AssetEntry> searchReportableByUnitIds(@Param("unitIds") Collection<Long> unitIds,
@@ -524,9 +524,9 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
                   AND t.assetSelectionMode = com.hnp.backendofflinefirst.domain.AssetSelectionMode.EXPLICIT
                   AND (:unrestricted = TRUE OR t.operationalUnitId IN :unitIds)
               )
-              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%'))
-                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%'))
-                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')))
+              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\')
             ORDER BY a.assetCode, a.id
             """)
     List<AssetEntry> searchActiveOnExplicitTemplates(@Param("unrestricted") boolean unrestricted,
@@ -560,9 +560,9 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
             SELECT a FROM AssetEntry a
             WHERE a.active = true
               AND a.id IN (SELECT ta.assetId FROM LogSheetTemplateAsset ta WHERE ta.templateId IN :templateIds)
-              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%'))
-                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%'))
-                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')))
+              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\')
             ORDER BY a.assetCode
             """)
     List<AssetEntry> searchActiveOnTemplates(@Param("templateIds") Collection<Long> templateIds,

@@ -1,48 +1,46 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.AttachmentKind;
+import com.hnp.backendofflinefirst.storage.BlobStore;
+import com.hnp.backendofflinefirst.storage.FilesystemBlobStore;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
-import java.util.Comparator;
+import java.util.Collection;
 import java.util.HexFormat;
-import java.util.Iterator;
-import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Predicate;
-import java.util.stream.Stream;
 
 /**
- * Reads and writes attachment bytes on the filesystem.
+ * Reads and writes attachment bytes, in whichever {@link BlobStore} {@code app.storage.type}
+ * chose: the filesystem under {@code app.attachments.storage-dir} (the default) or an
+ * S3-compatible bucket. Keys are date-sharded ({@code 2026/08/06/<uuid>.<ext>}) so no directory
+ * ever accumulates a year of uploads — some filesystems and most file managers degrade badly past
+ * a few tens of thousands of entries in one folder — and they are the same in both stores.
  *
- * <p>The storage root comes from {@code app.attachments.storage-dir}. Files are date-sharded
- * ({@code 2026/08/06/<uuid>.<ext>}) so no directory ever accumulates a year of uploads —
- * some filesystems and most file managers degrade badly past a few tens of thousands of
- * entries in one folder.
- *
- * <p>Two rules here are security, not tidiness:
+ * <p>Three rules here are security, not tidiness:
  * <ul>
  *   <li><b>The declared content type is never trusted.</b> {@link #detectMimeType} reads the
  *       file's magic bytes. A client can label a {@code .exe} as {@code image/webp}; only the
  *       first few bytes tell the truth, and serving it back later with the claimed type would
  *       be the exploit.</li>
  *   <li><b>Storage keys are never taken from input.</b> They are generated here from the
- *       attachment id, and {@link #resolveWithinRoot} re-checks that the resolved path is
- *       still inside the root before any read or delete — otherwise a crafted key like
- *       {@code ../../etc/passwd} would escape it.</li>
+ *       attachment id, and each store re-checks a key before any read or delete — the filesystem
+ *       that the resolved path is still inside the root, S3 that the key has no {@code ..} or
+ *       empty segment — otherwise a crafted key like {@code ../../etc/passwd} would escape it.</li>
+ *   <li><b>Every key keeps an extension.</b> An object store that files by type
+ *       (file-management's {@code /s3}) refuses a key without one, and checks the bytes against
+ *       it; {@link #extensionFor} names one for every type {@link #detectMimeType} accepts.</li>
  * </ul>
  */
 @Slf4j
@@ -52,141 +50,100 @@ public class AttachmentStorageService {
     /** Longest magic-byte prefix any signature below needs. */
     private static final int SNIFF_BYTES = 32;
 
-    private final Path root;
+    private final BlobStore store;
 
-    public AttachmentStorageService(@Value("${app.attachments.storage-dir}") String storageDir) {
-        this.root = Paths.get(storageDir).toAbsolutePath().normalize();
+    @Autowired
+    public AttachmentStorageService(BlobStore store) {
+        this.store = store;
     }
 
-    /** Absolute storage root — surfaced so startup logging and tests can report it. */
-    public Path getRoot() {
-        return root;
+    /** On the filesystem under this directory — for tests that need no Spring context. */
+    public AttachmentStorageService(String storageDir) {
+        this(new FilesystemBlobStore(Path.of(storageDir)));
     }
 
     /**
      * Writes the bytes and returns the storage key to record on the row.
      *
-     * <p>Writes to a temporary file and then moves it into place: a half-written file that a
-     * later read would treat as valid is worse than no file, and the move is atomic on the
-     * same filesystem.
+     * <p>The bytes are written before the row is inserted; a transaction that then rolls back leaves
+     * a file no row names, which the orphan sweep removes after its grace period.
      */
     public String store(String attachmentId, byte[] content, String mimeType) throws IOException {
         String key = buildStorageKey(attachmentId, mimeType);
-        Path target = resolveWithinRoot(key);
-        Files.createDirectories(target.getParent());
-
-        Path temp = Files.createTempFile(target.getParent(), "upload-", ".part");
-        try {
-            Files.write(temp, content);
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) {
-            Files.deleteIfExists(temp);
-            throw e;
-        }
+        store.put(key, content, mimeType);
         return key;
     }
 
     public byte[] read(String storageKey) throws IOException {
-        return Files.readAllBytes(resolveWithinRoot(storageKey));
+        try (InputStream in = store.open(storageKey).getInputStream()) {
+            return in.readAllBytes();
+        }
     }
 
     /**
      * The stored file as a {@link Resource} to stream, never read into memory (issue B-15).
      * Returned as a response body, Spring copies it in chunks and answers a {@code Range} request
-     * with {@code 206} itself — which is what lets a browser seek in a video. The key goes through
-     * {@link #resolveWithinRoot} exactly as every other access does.
+     * with {@code 206} itself — which is what lets a browser seek in a video.
      */
-    public Resource resource(String storageKey) {
-        return new FileSystemResource(resolveWithinRoot(storageKey));
+    public Resource resource(String storageKey) throws IOException {
+        return store.open(storageKey);
     }
 
+    /**
+     * Whether the key holds bytes. A key that is not a valid key holds none; a store that does not
+     * answer is an {@link UncheckedIOException}, never a {@code false} — a missing-file count must
+     * not report every row because the bucket was down for a minute.
+     */
     public boolean exists(String storageKey) {
         try {
-            return Files.isRegularFile(resolveWithinRoot(storageKey));
+            return store.exists(storageKey);
         } catch (IllegalArgumentException e) {
             return false;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Which of these keys hold bytes, asked of the store as one batch — on S3 a listing per day
+     * folder instead of a request per row. A store that does not answer throws, as {@link #exists}.
+     */
+    public Set<String> existing(Collection<String> storageKeys) {
+        try {
+            return store.existing(storageKeys);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
         }
     }
 
     /** Best-effort delete; a missing file is not an error, the row is the source of truth. */
     public void delete(String storageKey) {
         try {
-            Files.deleteIfExists(resolveWithinRoot(storageKey));
+            store.delete(storageKey);
         } catch (IOException | IllegalArgumentException e) {
             log.warn("Could not delete attachment file {}: {}", storageKey, e.getMessage());
         }
     }
 
-    /** One file found under the storage root, described by the key a row would reference. */
+    /** One stored file, described by the key a row would reference. */
     public record StoredFile(String storageKey, long sizeBytes, long lastModifiedMs) {}
 
     /**
-     * Every file currently under the storage root, keyed the way {@code attachments.storage_key}
-     * would reference it.
+     * Every stored file, keyed the way {@code attachments.storage_key} would reference it — on S3,
+     * only this installation's attachment prefix.
      *
-     * <p>Used only by the orphan sweep. It streams rather than collecting a {@code File[]} per
-     * directory so a root holding a year of uploads does not have to fit in memory as paths.
-     * A missing root is not an error — it simply means nothing has been uploaded yet.
+     * <p>Used only by the orphan sweep. Streamed, never collected, so a store holding a year of
+     * uploads does not have to fit in memory as keys.
      *
-     * @param consumer called once per regular file; the walk stops early if it returns false
+     * @param consumer called once per file; the walk stops early if it returns false
      */
     public void forEachStoredFile(Predicate<StoredFile> consumer) throws IOException {
-        if (!Files.isDirectory(root)) {
-            return;
-        }
-        try (Stream<Path> walk = Files.walk(root)) {
-            Iterator<Path> it = walk.filter(Files::isRegularFile).iterator();
-            while (it.hasNext()) {
-                Path path = it.next();
-                StoredFile file;
-                try {
-                    // Separators are normalised to '/' because that is how keys are generated
-                    // and stored; on Windows the relative path would otherwise use backslashes
-                    // and never match a single row.
-                    String key = root.relativize(path).toString().replace(File.separatorChar, '/');
-                    file = new StoredFile(key, Files.size(path), Files.getLastModifiedTime(path).toMillis());
-                } catch (IOException e) {
-                    // A file that vanished mid-walk, or one we cannot stat. Skipping is right:
-                    // the sweep must never fail wholesale because of one unreadable entry.
-                    log.warn("Skipping unreadable attachment file {}: {}", path, e.getMessage());
-                    continue;
-                }
-                if (!consumer.test(file)) {
-                    return;
-                }
-            }
-        }
+        store.forEach(blob -> consumer.test(new StoredFile(blob.key(), blob.sizeBytes(), blob.lastModifiedMs())));
     }
 
-    /** Removes directories left empty by a sweep, so the date shards do not accumulate forever. */
+    /** Removes directories left empty by a sweep; an object store has none. */
     public int pruneEmptyDirectories() throws IOException {
-        if (!Files.isDirectory(root)) {
-            return 0;
-        }
-        List<Path> directories;
-        try (Stream<Path> walk = Files.walk(root)) {
-            directories = walk.filter(Files::isDirectory)
-                    .filter(p -> !p.equals(root))
-                    // Deepest first, so emptying a day also lets its month go.
-                    .sorted(Comparator.comparingInt(Path::getNameCount).reversed())
-                    .toList();
-        }
-        int removed = 0;
-        for (Path dir : directories) {
-            try (Stream<Path> entries = Files.list(dir)) {
-                if (entries.findAny().isPresent()) continue;
-            } catch (IOException e) {
-                continue;
-            }
-            try {
-                Files.delete(dir);
-                removed++;
-            } catch (IOException e) {
-                // Raced with a concurrent upload creating today's shard. Harmless.
-                log.debug("Could not remove empty attachment directory {}: {}", dir, e.getMessage());
-            }
-        }
-        return removed;
+        return store.pruneEmptyDirectories();
     }
 
     public static String sha256Hex(byte[] content) {
@@ -302,7 +259,7 @@ public class AttachmentStorageService {
         return id;
     }
 
-    private static String extensionFor(String mimeType) {
+    static String extensionFor(String mimeType) {
         if (mimeType == null) return "";
         return switch (mimeType) {
             case "image/webp" -> ".webp";
@@ -317,23 +274,6 @@ public class AttachmentStorageService {
             case "video/mp4" -> ".mp4";
             default -> "";
         };
-    }
-
-    /**
-     * Resolves a storage key under the root, refusing anything that escapes it.
-     *
-     * <p>Keys are generated by this class, so an escaping key means either corruption or an
-     * attempt — either way the only safe response is to refuse rather than to normalise.
-     */
-    private Path resolveWithinRoot(String storageKey) {
-        if (storageKey == null || storageKey.isBlank()) {
-            throw new IllegalArgumentException("Attachment storage key is required.");
-        }
-        Path resolved = root.resolve(storageKey).normalize();
-        if (!resolved.startsWith(root)) {
-            throw new IllegalArgumentException("Attachment storage key escapes the storage root.");
-        }
-        return resolved;
     }
 
     private static int u(byte b) {

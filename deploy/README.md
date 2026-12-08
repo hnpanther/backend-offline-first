@@ -173,7 +173,7 @@ sudo chmod 750 /srv/logsheet/*
 
 | Container path | What it holds | If you bind mount it |
 |---|---|---|
-| `/data/attachments` | Operators' photographs, voice notes, video. **The volume that must be backed up with the database** | `chown 10001:10001` |
+| `/data/attachments` | Operators' photographs, voice notes, video. **The volume that must be backed up with the database** — empty when `APP_STORAGE_TYPE=s3` puts them in a bucket ([deployment.md](../docs/deployment.md#attachments-in-an-s3-bucket)); pass the `APP_STORAGE_S3_*` variables in the service's `environment` | `chown 10001:10001` |
 | `/data/imports` | Uploaded Excel files waiting for an import job | `chown 10001:10001` |
 | `/data/template-guides` | Template guide documents | `chown 10001:10001` |
 | `/logs` | Logback's rotating files | `chown 10001:10001` |

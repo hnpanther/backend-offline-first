@@ -2061,6 +2061,10 @@ All values below can be set in `application.properties` or overridden with **env
 | `app.integration.default-page-size` | `APP_INTEGRATION_DEFAULT_PAGE_SIZE` | `50` — rows returned when a caller sends no `size` |
 | `app.integration.max-page-size` | `APP_INTEGRATION_MAX_PAGE_SIZE` | `200` — the most one integration request may take; a larger `size` is clamped, not refused. Itself capped at `1000` (see [Tuning the page limits](#tuning-the-page-limits)) |
 | `app.attachments.storage-dir` | `APP_ATTACHMENTS_STORAGE_DIR` | `./data/attachments` — root for captured photos/voice notes; **back it up with the database** (see [Attachments](#attachments-photo-voice-note--video-fields)) |
+| `app.storage.type` | `APP_STORAGE_TYPE` | `filesystem` — or `s3` to keep attachment bytes in one bucket of an S3-compatible store (SeaweedFS, MinIO, Ceph); [deployment.md «Attachments in an S3 bucket»](docs/deployment.md#attachments-in-an-s3-bucket) |
+| `app.storage.s3.endpoint` / `.region` / `.bucket` / `.prefix` / `.path-style` | `APP_STORAGE_S3_ENDPOINT` … `APP_STORAGE_S3_PATH_STYLE` | blank / `us-east-1` / blank / `logsheet/` / `true` — objects are `<prefix>attachments/<storage_key>`; read only when the type is `s3` |
+| `app.storage.s3.access-key` / `.secret-key` | `APP_STORAGE_S3_ACCESS_KEY` / `APP_STORAGE_S3_SECRET_KEY` | from the service's environment, never committed |
+| `app.storage.s3.connect-timeout` / `.read-timeout` / `.max-connections` | `APP_STORAGE_S3_CONNECT_TIMEOUT` … | `5s` / `30s` (of silence, not a whole transfer) / `32` |
 | `app.attachments.max-file-size-bytes` | `APP_ATTACHMENTS_MAX_FILE_SIZE_BYTES` | `26214400` (25 MB) — outer ceiling; per-kind caps below are what normally apply |
 | `app.attachments.max-image-bytes` | `APP_ATTACHMENTS_MAX_IMAGE_BYTES` | `5242880` (5 MB) |
 | `app.attachments.max-audio-bytes` | `APP_ATTACHMENTS_MAX_AUDIO_BYTES` | `5242880` (5 MB) |
@@ -2633,10 +2637,18 @@ Files are date-sharded as `2026/08/07/<uuid>.<ext>` so no single directory ever 
 year of uploads. **Back this directory up alongside the database** — the two are only meaningful
 together: a row without its file cannot be shown, and a file without its row is unreachable.
 
+**Or in an S3 bucket.** `APP_STORAGE_TYPE=s3` keeps the same keys under
+`<prefix>attachments/` in one bucket of an S3-compatible store on the plant network (SeaweedFS,
+MinIO, Ceph). Uploads, downloads (with `Range`), deletes and the orphan sweep behave the same;
+the client sees no difference and the bucket is never exposed to it. Switching an installation
+that has files is a copy, then a check that «رکورد بدون فایل» in «تنظیمات» is 0 — see
+[deployment.md «Attachments in an S3 bucket»](docs/deployment.md#attachments-in-an-s3-bucket),
+which also says why file-management's `/s3` cannot hold photos yet.
+
 The `attachments` table records `id` (a UUID minted by the client), `log_sheet_id`, `asset_id`,
 `field_key`, `kind`, `mime_type`, `size_bytes`, `sha256`, `width`/`height`/`duration_ms`,
 `storage_key`, `uploaded_at` and `created_by_user_id`. `storage_key` is the indirection that
-would let object storage (S3/MinIO) replace the filesystem later without a schema change.
+lets an S3 bucket replace the filesystem without a schema change — it now does, by setting.
 
 ### Limits, and where they are set
 

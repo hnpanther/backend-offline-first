@@ -2338,8 +2338,10 @@ The tablet mints the id offline, stores the blob under it locally, and uploads l
 server-generated id would mean the device could not name its own file until it had a network,
 which is exactly the situation this system is built for.
 
-**Files live on disk, not in the database.** `storage_key` is the path; the bytes are under
-`app.attachments.storage-path`. `sha256` lets an upload be verified and a duplicate detected.
+**Files live outside the database.** `storage_key` is the path relative to
+`app.attachments.storage-dir` (`yyyy/MM/dd/<uuid>.<ext>`), or, with `app.storage.type=s3`, the
+object name after `<prefix>attachments/` — the same string either way, so switching stores moves
+files and never rewrites a row ([deployment.md](deployment.md#attachments-in-an-s3-bucket)). `sha256` lets an upload be verified and a duplicate detected.
 
 `idx_attachments_asset_field` is composite on exactly the render query: all media for one
 asset's one field on one sheet.

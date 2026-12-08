@@ -6,6 +6,7 @@
 | Windows JAR service | [WinSW](#windows--winsw) |
 | Container build, offline transfer and Compose installation | [Docker deployment README](../deploy/README.md) |
 | Back up, schedule, restore or rehearse recovery on either OS | [Backup and restore](backup.md) |
+| Keep attachments in an S3-compatible bucket, or move an installation's files there | [Attachments in an S3 bucket](#attachments-in-an-s3-bucket) |
 
 The PWA half of the deployment (nginx, certificates, tablets) is in
 [the PWA's `docs/deployment.md`](../../offline-first-pwa/docs/deployment.md). Read
@@ -807,6 +808,85 @@ supervisors run reports at the same time and the server has few cores, set it in
 | Service starts then stops immediately, no log | Almost always the working directory: it cannot create `ProdLog`. Check `AppDirectory` / `WorkingDirectory` |
 | Readiness 503, `/api/health` 200 | The database is unreachable. That difference is the whole point of using readiness for the probe |
 | Starts, but tablets get CORS errors | `APP_CORS_ALLOWED_ORIGINS` does not include the PWA's origin, scheme and port included |
+| Stops at start with `S3 attachment storage: …` | `APP_STORAGE_TYPE=s3` and the bucket is missing, the key is refused or the store cannot be reached — the message says which ([Attachments in an S3 bucket](#attachments-in-an-s3-bucket)) |
+| Readiness 503 with S3 storage, the database up | The bucket did not answer a `HeadBucket` within 3 s (`attachmentStorage` in the readiness group) |
+
+---
+
+## Attachments in an S3 bucket
+
+Photos, voice notes, videos and signatures are stored on the server's disk under
+`APP_ATTACHMENTS_STORAGE_DIR` unless `APP_STORAGE_TYPE=s3` sends them to one bucket of an
+S3-compatible store. Tested against **SeaweedFS 4.48** (the suite runs every attachment API test
+against it) and **file-management's `/s3`** (2.19.0, by hand, with the limits below). MinIO, Ceph RGW
+and S3 itself speak the same protocol through the same client. The store must be on the plant
+network: nothing is fetched from the internet, and the AWS SDK is inside the JAR.
+
+**When to use it.** Only for one of these: a second application instance (roadmap §19), a disk the
+server cannot grow, or an object store the plant already runs and backs up. A single server with a
+growing disk is served as well by the filesystem, with one fewer system to keep alive.
+
+**Only attachment bytes move.** Import job files (`APP_IMPORT_STORAGE_PATH`) are transient and stay
+on the local disk; the template guide directory has no upload feature and stays where it is.
+
+```properties
+APP_STORAGE_TYPE=s3
+APP_STORAGE_S3_ENDPOINT=http://seaweedfs.plant.local:8333   # blank only for AWS itself
+APP_STORAGE_S3_REGION=us-east-1
+APP_STORAGE_S3_BUCKET=plant-files
+APP_STORAGE_S3_PREFIX=logsheet/                              # objects: logsheet/attachments/<key>
+APP_STORAGE_S3_PATH_STYLE=true
+APP_STORAGE_S3_ACCESS_KEY=…                                  # in /etc/logsheet.env or the WinSW
+APP_STORAGE_S3_SECRET_KEY=…                                  # definition, never in Git
+APP_STORAGE_S3_CONNECT_TIMEOUT=5s
+APP_STORAGE_S3_READ_TIMEOUT=30s                              # of silence, not of a whole transfer
+APP_STORAGE_S3_MAX_CONNECTIONS=32                            # downloads streaming at once
+```
+
+Each object is `<prefix>attachments/<storage_key>` — the key the row records, e.g.
+`logsheet/attachments/2026/12/08/<id>.webp`. The sweep lists only `<prefix>attachments/`, so a
+bucket may be shared with other systems or installations, each under its own prefix.
+
+**What the start checks.** A missing bucket, missing settings or a refused key stop the start with
+the reason (`S3 attachment storage: the bucket … does not exist`). It cannot know whether existing
+files were copied — that is the check below. The readiness group includes `attachmentStorage`: a
+`HeadBucket` within 3 s, always up on the filesystem.
+
+**When the store stops answering.** A call that moves no body (the `HEAD` before every download, a
+listing, a delete, the wait for a download's first byte) gives up after 5 s an attempt and 15 s with
+retries: a download answers 500 within 15 s, and an upload fails and is retried by the tablet,
+which keeps the file. Measured with SeaweedFS paused: 120 s before the limits, 15 s after.
+
+### The bucket
+
+| Store | What to do once |
+|---|---|
+| SeaweedFS | An identity with `Read`, `Write`, `List` on the bucket in `s3.json`; create the bucket (`aws s3 mb s3://plant-files --endpoint-url …` or `weed shell` → `s3.bucket.create -name plant-files`) |
+| MinIO | `mc mb local/plant-files`; a user whose policy allows `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:ListBucket` on it |
+| file-management `/s3` | A **regular** top-level folder is the bucket (not «Profiles», which takes no folders below it); an S3 key («سازگار با S3») with «خواندن و نوشتن» on it, «ساخت پوشه‌هایی که در مسیر فایل وجود ندارند» and «حذف فایل» checked. **Not usable for photos yet:** its upload catalogue has no `.webp`, `.weba`, `.ogg`, `.m4a`, `.wav` or `.webm`, and a tablet photo is WebP — a WebP upload is refused with `file type .webp is not allowed` (400) and the tablet keeps retrying. PNG, JPEG, MP4 and MP3 work end to end (upload, download, `Range` → 206, listing, delete). The catalogue needs those six types, each with its content check, before this pairing is deployed |
+
+### Switching an installation that already has files
+
+The rows keep their keys, so the bucket must hold an object at every one of them **before** the
+setting changes, or every old photo answers «missing».
+
+1. Copy the directory to the bucket under `<prefix>attachments/`, keys unchanged, while the
+   application still runs on the filesystem:
+   `rclone copy /opt/logsheet/data/attachments s3store:plant-files/logsheet/attachments/`
+   (or `aws s3 sync … --endpoint-url …`, or `mc mirror`). Both are single binaries that run on the
+   plant network.
+2. Stop the service, copy again (only what arrived in between moves), set `APP_STORAGE_TYPE=s3` and
+   the settings above, start.
+3. Open «تنظیمات» → the attachment sweep card. **«رکورد بدون فایل» must be 0.** It is computed
+   against the bucket, a listing per day folder. A number above zero is rows whose object is not
+   there: copy again before anyone relies on those photos.
+4. Keep the old directory until a backup of the bucket exists ([backup.md](backup.md)).
+
+Rehearsed on the measurement installation: 279 rows copied to SeaweedFS, «رکورد بدون فایل» 0;
+one object deleted by hand, 1; put back, 0.
+
+**Rolling back** is the same copy in the other direction: everything uploaded while on S3 is only
+in the bucket.
 
 ---
 

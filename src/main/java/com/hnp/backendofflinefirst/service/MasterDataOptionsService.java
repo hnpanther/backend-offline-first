@@ -8,6 +8,7 @@ import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.entity.PlantSystem;
 import com.hnp.backendofflinefirst.entity.SubFunction;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.LikePatterns;
 import com.hnp.backendofflinefirst.repository.LocationRepository;
 import com.hnp.backendofflinefirst.repository.MainFunctionRepository;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
@@ -182,7 +183,7 @@ public class MasterDataOptionsService {
         }
         int size = clamp(limit);
         Page<AssetEntry> page = hasQuery(q)
-                ? assetEntryRepository.searchVisibleByUnitIds(Set.of(unitId), q.trim(), PageRequest.of(0, size))
+                ? assetEntryRepository.searchVisibleByUnitIds(Set.of(unitId), LikePatterns.escape(q.trim()), PageRequest.of(0, size))
                 : assetEntryRepository.findVisibleByUnitIds(Set.of(unitId), PageRequest.of(0, size, descId()));
         return page.getContent().stream()
                 .filter(AssetEntry::isActive)
@@ -199,7 +200,7 @@ public class MasterDataOptionsService {
     public List<SelectOptionDto> searchActiveAssets(String q, int limit) {
         int size = clamp(limit);
         Page<AssetEntry> page = hasQuery(q)
-                ? assetEntryRepository.search(q.trim(), PageRequest.of(0, size))
+                ? assetEntryRepository.search(LikePatterns.escape(q.trim()), PageRequest.of(0, size))
                 : assetEntryRepository.findAll(PageRequest.of(0, size, descId()));
         return page.getContent().stream()
                 .filter(AssetEntry::isActive)

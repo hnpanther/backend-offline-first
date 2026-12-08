@@ -21,6 +21,8 @@ import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
 import com.hnp.backendofflinefirst.service.AssetHierarchyService;
 import com.hnp.backendofflinefirst.service.LogSheetGenerationService;
 import com.hnp.backendofflinefirst.service.AttachmentStorageService;
+import com.hnp.backendofflinefirst.storage.BlobStore;
+import com.hnp.backendofflinefirst.storage.FilesystemBlobStore;
 import com.hnp.backendofflinefirst.service.AttachmentSweepService;
 import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,6 +54,7 @@ class AttachmentSweepIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Autowired AttachmentSweepService sweepService;
     @Autowired AttachmentStorageService storageService;
+    @Autowired BlobStore blobStore;
     @Autowired AttachmentRepository attachmentRepository;
     @Autowired OperationalUnitRepository operationalUnitRepository;
     @Autowired LocationRepository locationRepository;
@@ -68,7 +71,7 @@ class AttachmentSweepIntegrationTest extends AbstractPostgresIntegrationTest {
     @BeforeEach
     void setUp() throws IOException {
         seedSheet();
-        root = storageService.getRoot();
+        root = ((FilesystemBlobStore) blobStore).root();
         Files.createDirectories(root);
         attachmentRepository.deleteAll();
         // A shared build-local root across tests: clear it so counts are about this test only.

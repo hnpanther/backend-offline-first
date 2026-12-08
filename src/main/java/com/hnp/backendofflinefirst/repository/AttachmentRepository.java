@@ -64,7 +64,13 @@ public interface AttachmentRepository extends JpaRepository<Attachment, String> 
      * (gotcha 9b-2); it only looks harmless here because the table is small today. A key is a
      * short string and a page of them is bounded, so the sweep's memory no longer tracks the
      * plant's photo count.
+     *
+     * <p>In key order, not id order: a key starts with its upload day, so a page is a run of
+     * neighbouring days, and an S3 store answers «which of these exist» with one listing per day
+     * rather than one request per row ({@code BlobStore.existing}). The id is a random UUID, so
+     * id order scattered every page across the whole history. {@code uk_attachments_storage_key}
+     * serves the order.
      */
-    @Query("SELECT a.storageKey FROM Attachment a ORDER BY a.id")
+    @Query("SELECT a.storageKey FROM Attachment a ORDER BY a.storageKey")
     Page<String> findAllStorageKeys(Pageable pageable);
 }

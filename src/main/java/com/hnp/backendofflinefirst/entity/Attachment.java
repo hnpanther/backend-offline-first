@@ -93,7 +93,10 @@ public class Attachment {
     @Column(name = "duration_ms")
     private Long durationMs;
 
-    /** Path relative to {@code app.attachments.storage-dir}. */
+    /**
+     * Path relative to {@code app.attachments.storage-dir}, or the object name after
+     * {@code <prefix>attachments/} when attachments are in an S3 bucket. Read it, never rebuild it.
+     */
     @Column(name = "storage_key", nullable = false)
     private String storageKey;
 

@@ -92,6 +92,34 @@ class ScopeTemplateDirectoryIntegrationTest extends AbstractPostgresIntegrationT
         assertThat(assets.covers("asset", coverage, Set.of(), middle)).isFalse();
     }
 
+    /**
+     * security.md F8, through the asset field's own search: neither the hierarchy arm nor the
+     * two template arms read an underscore or a percent sign as a wildcard.
+     */
+    @Test
+    void theFieldSearchTakesUnderscoreAndPercentLiterallyInEveryArm() {
+        long now = System.currentTimeMillis();
+        OperationalUnit unit = unit("OU-LIKE", now);
+        AssetClass pump = assetClass("LikePump", now);
+        Location loc = location(unit, "LOC-LIKE", now);
+        MainFunction main = main(loc, "MF-LIKE", now);
+        AssetEntry underscore = asset("Q_1", pump.getId(), sub(main, "SF-LIKE-1", now), now);
+        asset("Q-1", pump.getId(), sub(main, "SF-LIKE-2", now), now);
+        scope(unit, loc, pump, "scope-like", now);
+        Set<Long> unitIds = Set.of(unit.getId());
+
+        for (String coverage : List.of("HIERARCHY", "TEMPLATES", "BOTH")) {
+            Map<String, Object> validation = Map.of("capture", "OFFLINE", "assetCoverage", coverage);
+            assertThat(assets.search("asset", validation, unitIds, "Q_1", 20))
+                    .as(coverage).extracting(AssetFieldQueryService.AssetHit::assetId)
+                    .containsExactly(underscore.getId());
+            assertThat(assets.search("asset", validation, unitIds, "%", 20)).as(coverage).isEmpty();
+            assertThat(assets.search("asset", validation, unitIds, "_", 20))
+                    .as(coverage).extracting(AssetFieldQueryService.AssetHit::assetId)
+                    .containsExactly(underscore.getId());
+        }
+    }
+
     private OperationalUnit unit(String code, long now) {
         OperationalUnit unit = new OperationalUnit();
         unit.setCode(code);

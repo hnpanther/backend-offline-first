@@ -1229,9 +1229,7 @@ class AttachmentApiIntegrationTest extends AbstractPostgresIntegrationTest {
         mockMvc.perform(upload(f, id, "pump_photo", png(64), f.assetId())).andExpect(status().isOk());
 
         // Simulate the file being lost underneath us (restore, disk swap, manual tidy-up).
-        Path onDisk = storageService.getRoot()
-                .resolve(attachmentRepository.findById(id).orElseThrow().getStorageKey());
-        Files.delete(onDisk);
+        storageService.delete(attachmentRepository.findById(id).orElseThrow().getStorageKey());
 
         // 409, not 500: the row is intact and the fix is a re-upload, which is worth telling
         // the client rather than hiding behind a generic failure.

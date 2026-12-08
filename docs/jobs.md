@@ -280,7 +280,15 @@ a stale submit.
 | **Trigger** | `@Scheduled(cron = "${app.attachments.sweep.cron:0 0 2 * * *}", zone = "${app.attachments.sweep.zone:Asia/Tehran}")` |
 | **Admin UI** | Settings → attachment maintenance (run on demand, watch progress, cancel) |
 
-Deletes attachment files on disk that no database row refers to.
+Deletes attachment files that no database row refers to — on disk, or under
+`<prefix>attachments/` in the bucket when `APP_STORAGE_TYPE=s3`
+([deployment.md](deployment.md#attachments-in-an-s3-bucket)).
+
+**In S3 mode** the sweep lists only that prefix, 1,000 objects a page, so a bucket shared with
+other systems or installations is safe; it uses the object's `LastModified` as its age, and there
+are no directories to prune. **A store that cannot be reached fails the sweep** — the run ends with
+an error on the Settings card — rather than counting every file as missing: `exists` is false only
+for a 404 (AGENTS.md #271).
 
 ```properties
 app.attachments.sweep.enabled=${APP_ATTACHMENTS_SWEEP_ENABLED:true}

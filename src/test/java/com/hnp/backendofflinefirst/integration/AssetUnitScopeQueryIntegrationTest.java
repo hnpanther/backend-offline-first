@@ -5,6 +5,7 @@ import com.hnp.backendofflinefirst.entity.Location;
 import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.entity.SubFunction;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.LikePatterns;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
 import com.hnp.backendofflinefirst.service.AssetHierarchyService;
 import com.hnp.backendofflinefirst.service.AssetReportService;
@@ -87,6 +88,47 @@ class AssetUnitScopeQueryIntegrationTest extends AbstractPostgresIntegrationTest
         assertThat(page.getContent()).extracting(AssetEntry::getId)
                 .containsExactly(f.assetInA().getId());
         assertThat(page.getTotalElements()).isEqualTo(1);
+    }
+
+    /**
+     * security.md F8: an underscore or a percent sign typed into the search is a character of
+     * the code, not a wildcard, in every statement an asset search reaches.
+     */
+    @Test
+    void underscoreAndPercentAreLettersInEveryAssetSearch() {
+        Fixture f = seedTwoUnitFixture();
+        long now = System.currentTimeMillis();
+        AssetEntry underscore = saveAsset("F_202", "Feed", subFunctionIn(f.locA(), "SF-LIKE-1", now), now + 10);
+        saveAsset("F-202", "Feed spare", subFunctionIn(f.locA(), "SF-LIKE-2", now), now + 11);
+        AssetEntry percent = saveAsset("P%1", "Pressure", subFunctionIn(f.locA(), "SF-LIKE-3", now), now + 12);
+        saveAsset("PX1", "Pressure spare", subFunctionIn(f.locA(), "SF-LIKE-4", now), now + 13);
+        Set<Long> unitA = Set.of(f.unitA().getId());
+        PageRequest page = PageRequest.of(0, 20);
+
+        for (String typed : List.of("F_202", "f_202")) {
+            String q = LikePatterns.escape(typed);
+            assertThat(assetEntryRepository.searchVisibleByUnitIds(unitA, q, page).getContent())
+                    .extracting(AssetEntry::getId).containsExactly(underscore.getId());
+            assertThat(assetEntryRepository.search(q, page).getContent())
+                    .extracting(AssetEntry::getId).containsExactly(underscore.getId());
+            assertThat(assetEntryRepository.searchVisible(null, q, page).getContent())
+                    .extracting(AssetEntry::getId).containsExactly(underscore.getId());
+            assertThat(assetEntryRepository.searchReportableByUnitIds(unitA, q, page).getContent())
+                    .extracting(AssetEntry::getId).containsExactly(underscore.getId());
+            assertThat(assetEntryRepository.filterList(q, null, page).getContent())
+                    .extracting(AssetEntry::getId).containsExactly(underscore.getId());
+            assertThat(assetEntryRepository.filterVisibleByUnitIds(unitA, q, null, page).getContent())
+                    .extracting(AssetEntry::getId).containsExactly(underscore.getId());
+        }
+        String percentTerm = LikePatterns.escape("P%1");
+        assertThat(assetEntryRepository.searchVisibleByUnitIds(unitA, percentTerm, page).getContent())
+                .extracting(AssetEntry::getId).containsExactly(percent.getId());
+        assertThat(assetEntryRepository.searchVisibleByUnitIds(unitA, percentTerm, page).getTotalElements())
+                .isEqualTo(1);
+        assertThat(assetEntryRepository.searchVisibleByUnitIds(unitA, LikePatterns.escape("%"), page).getContent())
+                .extracting(AssetEntry::getId).containsExactly(percent.getId());
+        assertThat(assetEntryRepository.searchVisibleByUnitIds(unitA, LikePatterns.escape("\\"), page).getContent())
+                .isEmpty();
     }
 
     @Test
@@ -213,6 +255,17 @@ class AssetUnitScopeQueryIntegrationTest extends AbstractPostgresIntegrationTest
         AssetEntry assetB = saveAsset("AST-B-ONLY", "Other pump", sfB.getId(), now + 2);
 
         return new Fixture(unitA, unitB, locA, assetA, assetAChild, assetB);
+    }
+
+    private Long subFunctionIn(Location location, String code, long now) {
+        SubFunction sf = new SubFunction();
+        sf.setCode(code + "-" + now);
+        sf.setName(code);
+        sf.setTag("TAG-" + code + "-" + now);
+        sf.setCreatedAt(now);
+        sf.setUpdatedAt(now);
+        hierarchyService.applySubFunctionParent(sf, AssetHierarchyService.SCOPE_LOCATION, location.getId());
+        return hierarchyService.saveSubFunction(sf).getId();
     }
 
     private AssetEntry saveAsset(String code, String name, Long subFunctionId, long now) {

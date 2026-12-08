@@ -79,15 +79,7 @@ public class PlantWideAssetSearchQuery {
 
     /** {@code %} and {@code _} typed by an operator are letters, not wildcards. */
     static String escapeLike(String value) {
-        StringBuilder out = new StringBuilder(value.length() + 4);
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c == '\\' || c == '%' || c == '_') {
-                out.append('\\');
-            }
-            out.append(c);
-        }
-        return out.toString();
+        return LikePatterns.escape(value);
     }
 
     static String sql(boolean contains) {

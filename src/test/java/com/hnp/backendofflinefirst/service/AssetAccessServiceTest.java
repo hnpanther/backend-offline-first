@@ -100,6 +100,25 @@ class AssetAccessServiceTest {
     }
 
     @Test
+    void findVisibleAssets_passesTheTypedTermWithItsWildcardsEscaped() {
+        when(unitScopeService.getAccessibleUnitIds(1L)).thenReturn(Set.of(10L));
+        when(assetEntryRepository.searchVisibleByUnitIds(eq(Set.of(10L)), eq("F\\_202"), any()))
+                .thenReturn(Page.empty());
+        when(assetEntryRepository.filterVisibleByUnitIds(eq(Set.of(10L)), eq("P\\%1"), isNull(), any()))
+                .thenReturn(Page.empty());
+
+        try (var security = org.mockito.Mockito.mockStatic(com.hnp.backendofflinefirst.security.SecurityUtils.class)) {
+            security.when(com.hnp.backendofflinefirst.security.SecurityUtils::isUnitScopedOnly).thenReturn(true);
+            security.when(com.hnp.backendofflinefirst.security.SecurityUtils::currentUserId).thenReturn(1L);
+
+            assetAccessService.findVisibleAssets("F_202", PageRequest.of(0, 10));
+            assetAccessService.findVisibleFiltered("P%1", null, PageRequest.of(0, 10));
+            verify(assetEntryRepository).searchVisibleByUnitIds(eq(Set.of(10L)), eq("F\\_202"), any());
+            verify(assetEntryRepository).filterVisibleByUnitIds(eq(Set.of(10L)), eq("P\\%1"), isNull(), any());
+        }
+    }
+
+    @Test
     void findVisibleAssets_emptyUnitScopeReturnsEmptyWithoutQuery() {
         when(unitScopeService.getAccessibleUnitIds(1L)).thenReturn(Set.of());
 

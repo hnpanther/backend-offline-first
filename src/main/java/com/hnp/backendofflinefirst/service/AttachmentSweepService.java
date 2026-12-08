@@ -125,8 +125,12 @@ public class AttachmentSweepService {
         long missing = 0;
         Page<String> page = attachmentRepository.findAllStorageKeys(PageRequest.of(0, LOOKUP_BATCH));
         while (true) {
+            // The page as one question, not one per row: an object store answers it with a listing
+            // per day folder (performance.md §4l).
+            Set<String> present = storageService.existing(
+                    page.getContent().stream().filter(java.util.Objects::nonNull).toList());
             for (String key : page.getContent()) {
-                if (key == null || !storageService.exists(key)) {
+                if (key == null || !present.contains(key)) {
                     missing++;
                 }
             }

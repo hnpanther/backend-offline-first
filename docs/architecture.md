@@ -57,7 +57,7 @@ flowchart TB
     end
 
     db[("<b>PostgreSQL</b><br/><i>system of record</i><br/>users · roles · permissions<br/>hierarchy · assets<br/>log sheets · form filings<br/>audit")]
-    files[("<b>Attachment storage</b><br/>photos · voice notes · video<br/>on disk, referenced by DB rows")]
+    files[("<b>Attachment storage</b><br/>photos · voice notes · video<br/>on disk or an S3 bucket, referenced by DB rows")]
 
     browser["🖥️ Admin / supervisor<br/>browser"]
 
@@ -171,8 +171,12 @@ cold-cache case rare; see [deployment.md](deployment.md).
 ## PostgreSQL is the system of record, and the disk holds the media
 
 Everything authoritative is in the database. Attachments are the one exception: the *bytes* live
-on disk under `app.attachments.storage-path` and the row that names them lives in the database,
-because a 25 MB photo in a JSONB column is a query nobody can run twice.
+on disk under `app.attachments.storage-dir` — or, with `app.storage.type=s3`, in one bucket of an
+S3-compatible store on the plant network — and the row that names them lives in the database,
+because a 25 MB photo in a JSONB column is a query nobody can run twice. One `storage.BlobStore`
+bean is the only code that touches the bytes; `AttachmentStorageService` keeps the content rules
+above it, and the access checks stay in `AttachmentService`. The store is in the readiness probe
+(`attachmentStorage`) ([deployment.md](deployment.md#attachments-in-an-s3-bucket)).
 
 Details: [`docs/schema.md`](schema.md).
 

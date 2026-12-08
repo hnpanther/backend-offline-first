@@ -1,0 +1,161 @@
+package com.hnp.backendofflinefirst.storage;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Comparator;
+import java.util.Iterator;
+import java.util.List;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
+
+/**
+ * Attachment bytes under a directory, {@code app.attachments.storage-dir} — the default store and
+ * the behaviour this application always had: date-sharded keys, a write that is a temporary file
+ * moved into place, and every key resolved inside the root before it is touched.
+ */
+@Slf4j
+public class FilesystemBlobStore implements BlobStore {
+
+    private final Path root;
+
+    public FilesystemBlobStore(Path root) {
+        this.root = root.toAbsolutePath().normalize();
+    }
+
+    /** The absolute storage root. */
+    public Path root() {
+        return root;
+    }
+
+    /**
+     * Writes to a temporary file and then moves it into place: a half-written file that a later
+     * read would treat as valid is worse than no file, and the move is atomic on one filesystem.
+     */
+    @Override
+    public void put(String key, byte[] content, String contentType) throws IOException {
+        Path target = resolveWithinRoot(key);
+        Files.createDirectories(target.getParent());
+        Path temp = Files.createTempFile(target.getParent(), "upload-", ".part");
+        try {
+            Files.write(temp, content);
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            Files.deleteIfExists(temp);
+            throw e;
+        }
+    }
+
+    @Override
+    public Resource open(String key) {
+        return new FileSystemResource(resolveWithinRoot(key));
+    }
+
+    @Override
+    public boolean exists(String key) {
+        return Files.isRegularFile(resolveWithinRoot(key));
+    }
+
+    @Override
+    public void delete(String key) throws IOException {
+        Files.deleteIfExists(resolveWithinRoot(key));
+    }
+
+    /**
+     * Streams the walk rather than collecting a {@code File[]} per directory, so a root holding a
+     * year of uploads does not have to fit in memory as paths. A missing root means nothing has
+     * been uploaded yet, not an error.
+     */
+    @Override
+    public void forEach(Predicate<StoredBlob> consumer) throws IOException {
+        if (!Files.isDirectory(root)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            Iterator<Path> it = walk.filter(Files::isRegularFile).iterator();
+            while (it.hasNext()) {
+                Path path = it.next();
+                StoredBlob blob;
+                try {
+                    // '/' whatever the platform: keys are generated and stored that way, and a
+                    // Windows relative path would otherwise use backslashes and match no row.
+                    String key = root.relativize(path).toString().replace(File.separatorChar, '/');
+                    blob = new StoredBlob(key, Files.size(path), Files.getLastModifiedTime(path).toMillis());
+                } catch (IOException e) {
+                    // A file that vanished mid-walk, or one that cannot be read. The sweep must
+                    // never fail wholesale because of one entry.
+                    log.warn("Skipping unreadable attachment file {}: {}", path, e.getMessage());
+                    continue;
+                }
+                if (!consumer.test(blob)) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Removes directories left empty by a sweep, deepest first, so the date shards do not pile up. */
+    @Override
+    public int pruneEmptyDirectories() throws IOException {
+        if (!Files.isDirectory(root)) {
+            return 0;
+        }
+        List<Path> directories;
+        try (Stream<Path> walk = Files.walk(root)) {
+            directories = walk.filter(Files::isDirectory)
+                    .filter(p -> !p.equals(root))
+                    .sorted(Comparator.comparingInt(Path::getNameCount).reversed())
+                    .toList();
+        }
+        int removed = 0;
+        for (Path dir : directories) {
+            try (Stream<Path> entries = Files.list(dir)) {
+                if (entries.findAny().isPresent()) {
+                    continue;
+                }
+            } catch (IOException e) {
+                continue;
+            }
+            try {
+                Files.delete(dir);
+                removed++;
+            } catch (IOException e) {
+                // Raced with an upload creating today's shard. Harmless.
+                log.debug("Could not remove empty attachment directory {}: {}", dir, e.getMessage());
+            }
+        }
+        return removed;
+    }
+
+    /** Always: a root that does not exist yet is created by the first upload, as it always was. */
+    @Override
+    public boolean reachable() {
+        return true;
+    }
+
+    @Override
+    public String describe() {
+        return "the filesystem, under " + root;
+    }
+
+    /**
+     * Resolves a key under the root, refusing anything that escapes it. Keys are generated by the
+     * application, so an escaping key is corruption or an attempt; refusing is the only safe answer.
+     */
+    private Path resolveWithinRoot(String key) {
+        if (key == null || key.isBlank()) {
+            throw new IllegalArgumentException("Attachment storage key is required.");
+        }
+        Path resolved = root.resolve(key).normalize();
+        if (!resolved.startsWith(root)) {
+            throw new IllegalArgumentException("Attachment storage key escapes the storage root.");
+        }
+        return resolved;
+    }
+}

@@ -140,7 +140,7 @@ public class ScopeTemplateAssetQuery {
     public List<AssetEntry> search(boolean unrestricted, Collection<Long> unitIds, String term, int limit) {
         Query query = entityManager.createNativeQuery(SEARCH_IDS, AssetEntry.class);
         bind(query, unrestricted, unitIds);
-        query.setParameter("q", term == null ? "" : term);
+        query.setParameter("q", term == null ? "" : LikePatterns.escape(term));
         query.setParameter("pageLimit", limit);
         return query.getResultList();
     }
@@ -210,9 +210,9 @@ public class ScopeTemplateAssetQuery {
 
     private static String searchPredicate() {
         return """
-                  AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%'))
-                    OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%'))
-                    OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')))
+                  AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+                    OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+                    OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\')
                 """;
     }
 
