@@ -95,6 +95,7 @@ public class FormSubmissionWebController {
     private final AppSettingsService appSettingsService;
     private final AssetFieldQueryService assetFieldQueryService;
     private final AssetAccessService assetAccessService;
+    private final com.hnp.backendofflinefirst.service.FormSubmissionExportService submissionExportService;
 
     private static final String FORM_PRESENT_MARKER = "fd_present";
     private static final String FORM_FIELD_PREFIX = "fd_";
@@ -124,6 +125,27 @@ public class FormSubmissionWebController {
                               @RequestParam(required = false) Integer size,
                               Model model) {
         return renderList(formId, status, page, size, model);
+    }
+
+    /**
+     * The list as an Excel file, under the same two authorities as the two list pages: every form
+     * needs {@code GET:/form-submissions/all}, one form {@code GET:/form-submissions} (security.md §4).
+     * One form's file carries its answers, one column per question.
+     */
+    @GetMapping(value = "/export", params = "!formId")
+    @PreAuthorize("hasAuthority('GET:/form-submissions/all')")
+    public void exportAll(@RequestParam(required = false) String status,
+                          jakarta.servlet.http.HttpServletResponse response) throws IOException {
+        submissionExportService.export(SecurityUtils.currentUserId(), null, parseStatus(status), response);
+    }
+
+    @GetMapping(value = "/export", params = "formId")
+    @PreAuthorize("hasAuthority('GET:/form-submissions')")
+    public void exportForm(@RequestParam Long formId,
+                           @RequestParam(required = false) String status,
+                           jakarta.servlet.http.HttpServletResponse response) throws IOException {
+        formDefinitionService.require(formId);
+        submissionExportService.export(SecurityUtils.currentUserId(), formId, parseStatus(status), response);
     }
 
     private String renderList(Long formId, String status, int page, Integer size, Model model) {

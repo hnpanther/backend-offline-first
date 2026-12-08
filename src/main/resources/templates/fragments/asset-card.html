@@ -93,23 +93,42 @@
         <div th:if="${#lists.isEmpty(card.recentRounds())}" class="small text-muted">
             دور پذیرفته‌شده‌ای از این تجهیز پیش از این لاگ‌شیت ثبت نشده است.
         </div>
+        <!--/* One row per parameter, one column per round (newest first): every parameter is on
+             screen, and older rounds scroll sideways past the sticky parameter name. */-->
         <div th:unless="${#lists.isEmpty(card.recentRounds())}" class="table-responsive">
             <table class="table table-sm table-bordered small mb-1 asset-card-history">
                 <caption class="caption-top small">آخرین دورهای پذیرفته‌شده</caption>
                 <thead>
                 <tr>
-                    <th scope="col">زمان</th>
-                    <th scope="col" th:each="column : ${columns}" th:text="${column.label()}">پارامتر</th>
+                    <th scope="col" class="asset-card-history-param">پارامتر</th>
+                    <th scope="col" th:each="round : ${card.recentRounds()}" class="text-center text-nowrap"
+                        th:with="stamp=${@dateUtils.format(round.acceptedAt())}"
+                        th:title="${stamp}"
+                        th:attr="data-round-severity=${round.maxSeverity() != null ? round.maxSeverity() : 'OK'}">
+                        <span th:if="${round.maxSeverity() == 'DANGER' or round.maxSeverity() == 'WARNING'}"
+                              class="asset-card-history-dot"
+                              th:classappend="${round.maxSeverity() == 'DANGER'} ? 'bg-danger' : 'bg-warning'"
+                              th:attr="aria-label=${@assetCardView.severityLabel(round.maxSeverity())}"></span>
+                        <span th:text="${#strings.substringBefore(stamp, ' ')}">۱۴۰۵/۰۹/۱۷</span>
+                        <span class="d-block text-muted" th:text="${#strings.substringAfter(stamp, ' ')}">۱۴:۰۰</span>
+                    </th>
                 </tr>
                 </thead>
                 <tbody>
-                <tr th:each="round : ${card.recentRounds()}"
-                    th:classappend="${round.maxSeverity() == 'DANGER'} ? 'table-danger'
-                                   : (${round.maxSeverity() == 'WARNING'} ? 'table-warning' : '')">
-                    <td class="text-nowrap" th:text="${@dateUtils.format(round.acceptedAt())}"></td>
-                    <td th:each="column : ${columns}"
-                        th:classappend="${@assetCardView.breached(round, column.key())} ? 'fw-semibold text-danger'"
-                        th:text="${@assetCardView.valueOf(round, column.key())}"></td>
+                <tr th:each="column : ${columns}" th:attr="data-history-field=${column.key()}"
+                    th:with="alarm=${@assetCardView.alarmOf(card, column.key())}">
+                    <th scope="row" class="asset-card-history-param">
+                        <i th:if="${alarm != null}" class="bi bi-exclamation-triangle-fill"
+                           th:classappend="${alarm == 'DANGER'} ? 'text-danger' : 'text-warning'"
+                           title="هشدار باز روی این پارامتر" aria-label="هشدار باز روی این پارامتر"></i>
+                        <span th:text="${column.label()}">فشار</span>
+                    </th>
+                    <td th:each="round : ${card.recentRounds()}" class="text-center"
+                        th:with="value=${@assetCardView.valueOf(round, column.key())},
+                                 hit=${@assetCardView.breached(round, column.key())}"
+                        th:classappend="${hit} ? 'asset-card-history-breach'"
+                        th:attr="data-breached=${hit ? 'true' : null}"><bdi dir="ltr"
+                        th:text="${value.isEmpty() ? '—' : value}">5.2</bdi></td>
                 </tr>
                 </tbody>
             </table>

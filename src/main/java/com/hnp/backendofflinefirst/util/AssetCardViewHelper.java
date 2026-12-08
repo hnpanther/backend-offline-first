@@ -80,7 +80,9 @@ public class AssetCardViewHelper {
     }
 
     /**
-     * The parameters any shown round answered, in the round's field order and with its labels.
+     * The parameters any shown round answered, in the round's field order and with its labels:
+     * the rows of the history table, which puts parameters down and rounds across so that every
+     * parameter is on screen (a column per parameter showed only the first on a narrow screen).
      * A key no field names any more is still shown, under its own key, after the named ones: a
      * reading does not vanish from history because its field was renamed.
      */
@@ -112,6 +114,28 @@ public class AssetCardViewHelper {
         }
         String value = round.values().get(key);
         return value == null ? "" : value;
+    }
+
+    /**
+     * The worst live alarm on one parameter ({@code DANGER}, {@code WARNING}), or null, for the
+     * mark on its history row. A restricted alarm counts: another unit's details stay hidden, but
+     * the parameter still deserves care.
+     */
+    public String alarmOf(AssetCardDto card, String key) {
+        if (card == null || card.alarms() == null || key == null) {
+            return null;
+        }
+        String worst = null;
+        for (AssetCardDto.LiveAlarm alarm : card.alarms()) {
+            if (!key.equals(alarm.fieldKey())) {
+                continue;
+            }
+            if ("DANGER".equals(alarm.severity())) {
+                return "DANGER";
+            }
+            worst = "WARNING";
+        }
+        return worst;
     }
 
     public boolean breached(AssetCardDto.RecentRound round, String key) {

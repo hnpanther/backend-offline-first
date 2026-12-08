@@ -44,6 +44,7 @@ public class ReportWebController {
     private final ExcelExportService excelExportService;
     private final OperationalUnitRepository operationalUnitRepository;
     private final DateUtils dateUtils;
+    private final com.hnp.backendofflinefirst.service.ManagementReportExportService reportExportService;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/reports')")
@@ -321,8 +322,56 @@ public class ReportWebController {
         long from = ManagementReportService.defaultWindowStart(clampDays(days));
         model.addAttribute("activePage", "reports-actions");
         model.addAttribute("days", clampDays(days));
-        model.addAttribute("rows", managementReportService.actionReasons(from, null, 300));
+        model.addAttribute("rows", managementReportService.actionReasons(from, null, ACTION_ROWS));
         return "reports/actions";
+    }
+
+    /** The actions report's length, on the page and in its file. */
+    private static final int ACTION_ROWS = 300;
+
+    // ── The management reports as Excel files ────────────────────────────────
+    //
+    // Each takes the page's own parameters and calls the same service methods, so the file holds
+    // the page's numbers. They reuse GET:/reports, like every report page (security.md §4).
+
+    @GetMapping("/overview/export")
+    @PreAuthorize("hasAuthority('GET:/reports')")
+    public void exportOverview(@RequestParam(defaultValue = "30") int days, HttpServletResponse response) throws IOException {
+        reportExportService.overview(ManagementReportService.defaultWindowStart(clampDays(days)), clampDays(days), response);
+    }
+
+    @GetMapping("/compliance/export")
+    @PreAuthorize("hasAuthority('GET:/reports')")
+    public void exportCompliance(@RequestParam(defaultValue = "30") int days, HttpServletResponse response) throws IOException {
+        reportExportService.compliance(ManagementReportService.defaultWindowStart(clampDays(days)), response);
+    }
+
+    @GetMapping("/exceptions/export")
+    @PreAuthorize("hasAuthority('GET:/reports')")
+    public void exportExceptions(@RequestParam(defaultValue = "7") int days,
+                                 @RequestParam(defaultValue = "false") boolean dangerOnly,
+                                 @RequestParam(required = false) Long unitId,
+                                 HttpServletResponse response) throws IOException {
+        reportExportService.exceptions(ManagementReportService.defaultWindowStart(clampDays(days)),
+                dangerOnly, unitId, response);
+    }
+
+    @GetMapping("/data-quality/export")
+    @PreAuthorize("hasAuthority('GET:/reports')")
+    public void exportDataQuality(@RequestParam(defaultValue = "30") int days, HttpServletResponse response) throws IOException {
+        reportExportService.dataQuality(ManagementReportService.defaultWindowStart(clampDays(days)), response);
+    }
+
+    @GetMapping("/workforce/export")
+    @PreAuthorize("hasAuthority('GET:/reports')")
+    public void exportWorkforce(@RequestParam(defaultValue = "30") int days, HttpServletResponse response) throws IOException {
+        reportExportService.workforce(ManagementReportService.defaultWindowStart(clampDays(days)), response);
+    }
+
+    @GetMapping("/actions/export")
+    @PreAuthorize("hasAuthority('GET:/reports')")
+    public void exportActions(@RequestParam(defaultValue = "90") int days, HttpServletResponse response) throws IOException {
+        reportExportService.actions(ManagementReportService.defaultWindowStart(clampDays(days)), ACTION_ROWS, response);
     }
 
     /** Keeps a hand-edited query string from turning a report into a full-table scan. */

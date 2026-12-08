@@ -295,16 +295,37 @@ public class AssetConditionService {
         }
         counts.put(AssetConditionState.NORMAL, Math.max(0, total - notNormal));
 
-        List<String> states = filter == null || filter == AssetConditionState.NORMAL
-                ? java.util.Arrays.stream(AssetConditionState.values())
-                        .filter(state -> state != AssetConditionState.NORMAL).map(Enum::name).toList()
-                : List.of(filter.name());
+        List<String> states = listedStates(filter);
         List<AssetCondition> rows = unitIds == null
                 ? conditionRepository.pageByState(states, limit, offset)
                 : conditionRepository.pageByStateInUnits(unitIds, states, limit, offset);
         long rowCount = unitIds == null ? conditionRepository.countByStates(states)
                 : conditionRepository.countByStatesInUnits(unitIds, states);
         return new Dashboard(counts, total, rows, rowCount);
+    }
+
+    /**
+     * The dashboard's rows for its Excel file: the same states, scope and order as the page,
+     * from the first row up to {@code limit}. NORMAL is never listed, here as on the page.
+     */
+    @Transactional(readOnly = true)
+    public List<AssetCondition> exportRows(AssetConditionState filter, int limit) {
+        Set<Long> unitIds = assetAccessService.visibleUnitIds();
+        if (unitIds != null && unitIds.isEmpty()) {
+            return List.of();
+        }
+        List<String> states = listedStates(filter);
+        return unitIds == null
+                ? conditionRepository.pageByState(states, limit, 0)
+                : conditionRepository.pageByStateInUnits(unitIds, states, limit, 0);
+    }
+
+    /** Every state but NORMAL, which is the remainder and never listed; or the one chosen. */
+    private static List<String> listedStates(AssetConditionState filter) {
+        return filter == null || filter == AssetConditionState.NORMAL
+                ? java.util.Arrays.stream(AssetConditionState.values())
+                        .filter(state -> state != AssetConditionState.NORMAL).map(Enum::name).toList()
+                : List.of(filter.name());
     }
 
     private void event(Long assetId, String type, AssetConditionState before, AssetConditionState after,

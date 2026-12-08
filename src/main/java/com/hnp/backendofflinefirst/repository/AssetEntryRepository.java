@@ -93,6 +93,54 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
                                              @Param("classId") Long classId,
                                              Pageable pageable);
 
+    /**
+     * {@link #filterList} narrowed to assets with a live alarm — the register's «فقط دارای آلارم
+     * باز». A separate statement rather than a flag inside {@code filterList}, for the reason that
+     * query and its scoped twin are separate: the default page keeps its measured plan. The
+     * subquery reads {@code ux_alarms_one_live_per_asset_and_field}, a partial index over live alarms
+     * only, so it costs the number of live alarms, never the size of the alarm history.
+     */
+    @Query("""
+            SELECT a FROM AssetEntry a
+            WHERE (:classId IS NULL OR a.classId = :classId)
+              AND a.id IN (SELECT al.assetId FROM Alarm al
+                           WHERE al.state <> com.hnp.backendofflinefirst.domain.AlarmState.CLOSED)
+              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%'))
+                   OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%'))
+                   OR LOWER(COALESCE(a.assetNameFa, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%'))
+                   OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')))
+            """)
+    Page<AssetEntry> filterListWithLiveAlarm(@Param("q") String q,
+                                             @Param("classId") Long classId,
+                                             Pageable pageable);
+
+    /** {@link #filterVisibleByUnitIds} narrowed to assets with a live alarm. */
+    @Query(value = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
+            SELECT a.* FROM asset_entries a
+            INNER JOIN scoped_sf s ON a.sub_function_id = s.id
+            WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
+              AND a.id IN (SELECT al.asset_id FROM alarms al WHERE al.state <> 'CLOSED')
+              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
+                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
+                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
+                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')))
+            """,
+            countQuery = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
+            SELECT count(*) FROM asset_entries a
+            INNER JOIN scoped_sf s ON a.sub_function_id = s.id
+            WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
+              AND a.id IN (SELECT al.asset_id FROM alarms al WHERE al.state <> 'CLOSED')
+              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
+                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
+                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%'))
+                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')))
+            """,
+            nativeQuery = true)
+    Page<AssetEntry> filterVisibleByUnitIdsWithLiveAlarm(@Param("unitIds") Collection<Long> unitIds,
+                                                         @Param("q") String q,
+                                                         @Param("classId") Long classId,
+                                                         Pageable pageable);
+
     /** Unrestricted listing (admin). Prefer {@link #findVisibleByUnitIds} for unit-scoped users. */
     @Query("""
             SELECT a FROM AssetEntry a
@@ -245,18 +293,26 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
      * unit" through that binding — passing null silently matches nothing, which is how the
      * whole section came back empty for an admin. {@code findReportableAssets} splits the two
      * cases the same way for the same reason.
+     *
+     * <p>The three unrestricted queries read the last reading with one grouped pass over the
+     * accepted entries, joined by hash, rather than a {@code LATERAL} probe per asset: on 234,411
+     * active assets the probe cost about 0.8 s a query and the page ran two of them, while the
+     * grouped pass took 0.14 s on 169,000 entries (docs/performance.md §4k). Both read every
+     * accepted entry; the grouped one skips an index probe for each of the many assets never read.
+     * The scoped queries keep the probe, which suits a unit of a few thousand assets better than
+     * aggregating the whole plant.
      */
     @Query(value = """
             SELECT a.id, a.asset_code, a.asset_name, a.sub_function_id, last_read.last_at
             FROM asset_entries a
-            LEFT JOIN LATERAL (
-                SELECT MAX(COALESCE(ls.completed_at, ls.submitted_at)) AS last_at
+            LEFT JOIN (
+                SELECT e.asset_id, MAX(COALESCE(ls.completed_at, ls.submitted_at)) AS last_at
                 FROM log_sheet_entries e
                 INNER JOIN log_sheets ls ON ls.id = e.log_sheet_id
-                WHERE e.asset_id = a.id
-                  AND ls.status IN ('SUBMITTED', 'APPROVED')
+                WHERE ls.status IN ('SUBMITTED', 'APPROVED')
                   AND e.max_severity IS NOT NULL
-            ) last_read ON TRUE
+                GROUP BY e.asset_id
+            ) last_read ON last_read.asset_id = a.id
             WHERE a.active = TRUE
               AND (last_read.last_at IS NULL OR last_read.last_at < :since)
             ORDER BY last_read.last_at ASC NULLS FIRST, a.id ASC
@@ -316,17 +372,22 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
             """, nativeQuery = true)
     long countSilentAssets(@Param("unitIds") Collection<Long> unitIds, @Param("since") long since);
 
+    /**
+     * No {@code count(*) OVER ()} here, although it would save the separate count: the window
+     * forces a full sort of every silent asset instead of a top-N heapsort of one page, and on
+     * 234,411 assets the page went from 0.39 s to 2.6 s (docs/performance.md §4k).
+     */
     @Query(value = """
             SELECT a.id, a.asset_code, a.asset_name, a.sub_function_id, last_read.last_at
             FROM asset_entries a
-            LEFT JOIN LATERAL (
-                SELECT MAX(COALESCE(ls.completed_at, ls.submitted_at)) AS last_at
+            LEFT JOIN (
+                SELECT e.asset_id, MAX(COALESCE(ls.completed_at, ls.submitted_at)) AS last_at
                 FROM log_sheet_entries e
                 INNER JOIN log_sheets ls ON ls.id = e.log_sheet_id
-                WHERE e.asset_id = a.id
-                  AND ls.status IN ('SUBMITTED', 'APPROVED')
+                WHERE ls.status IN ('SUBMITTED', 'APPROVED')
                   AND e.max_severity IS NOT NULL
-            ) last_read ON TRUE
+                GROUP BY e.asset_id
+            ) last_read ON last_read.asset_id = a.id
             WHERE a.active = TRUE
               AND (last_read.last_at IS NULL OR last_read.last_at < :since)
             ORDER BY last_read.last_at ASC NULLS FIRST, a.id ASC
@@ -339,14 +400,14 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     @Query(value = """
             SELECT count(*)
             FROM asset_entries a
-            LEFT JOIN LATERAL (
-                SELECT MAX(COALESCE(ls.completed_at, ls.submitted_at)) AS last_at
+            LEFT JOIN (
+                SELECT e.asset_id, MAX(COALESCE(ls.completed_at, ls.submitted_at)) AS last_at
                 FROM log_sheet_entries e
                 INNER JOIN log_sheets ls ON ls.id = e.log_sheet_id
-                WHERE e.asset_id = a.id
-                  AND ls.status IN ('SUBMITTED', 'APPROVED')
+                WHERE ls.status IN ('SUBMITTED', 'APPROVED')
                   AND e.max_severity IS NOT NULL
-            ) last_read ON TRUE
+                GROUP BY e.asset_id
+            ) last_read ON last_read.asset_id = a.id
             WHERE a.active = TRUE
               AND (last_read.last_at IS NULL OR last_read.last_at < :since)
             """, nativeQuery = true)

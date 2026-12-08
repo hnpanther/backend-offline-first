@@ -63,6 +63,10 @@
                 <!-- Any filter change goes back to the first page; keeping the old page number
                      would drop the user onto an empty one whenever the result set shrank. -->
                 <input type="hidden" name="page" value="0">
+                <!--/* The same window and filters as the page (reports.md §10). */-->
+                <div class="col-auto ms-auto">
+                    <a th:replace="~{fragments/list-toolbar :: exportLink('/reports/exceptions/export')}"></a>
+                </div>
             </form>
         </div>
     </div>

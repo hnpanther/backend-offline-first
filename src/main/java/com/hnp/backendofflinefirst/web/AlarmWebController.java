@@ -1,7 +1,7 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.domain.AlarmListFilter;
 import com.hnp.backendofflinefirst.domain.AlarmState;
-import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.entity.Alarm;
 import com.hnp.backendofflinefirst.entity.AlarmEvent;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
@@ -12,10 +12,12 @@ import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
 import com.hnp.backendofflinefirst.repository.UserRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
+import com.hnp.backendofflinefirst.service.OperationalListExportService;
 import com.hnp.backendofflinefirst.service.alarm.AlarmService;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.ui.WebListSupport;
 import com.hnp.backendofflinefirst.ui.WebRedirectSupport;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -30,8 +32,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,6 +60,7 @@ public class AlarmWebController {
     private final OperationalUnitRepository operationalUnitRepository;
     private final UserRepository userRepository;
     private final AlarmWebhookDeliveryRepository deliveryRepository;
+    private final OperationalListExportService exportService;
 
     /**
      * Whether the queue offers «دیدم — در حال پیگیری» on each row. Off (2026-11-18): an alarm is
@@ -68,39 +71,46 @@ public class AlarmWebController {
     static final boolean LIST_ACKNOWLEDGE_ENABLED = false;
 
     /**
-     * @param state {@code LIVE} (default: open and acknowledged), {@code OPEN}, {@code ACKNOWLEDGED},
-     *              {@code CLOSED} or {@code ALL}. Anything else falls back to the default — a bad
-     *              query parameter on a list page must not be an error page.
+     * The queue. Every filter — {@code state}, {@code severity}, {@code assetId} and the text
+     * search {@code q} — is read by {@link AlarmListFilter}, the same object the export reads, and
+     * a bad value falls back to the default: a mistyped query parameter is not an error page.
      */
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/alarms')")
-    public String list(@RequestParam(required = false) String state,
-                       @RequestParam(required = false) String severity,
-                       @RequestParam(required = false) Long assetId,
+    public String list(@RequestParam Map<String, String> params,
                        @RequestParam(defaultValue = "0") int page,
                        @RequestParam(required = false) Integer size,
                        Model model) {
-        String stateFilter = normaliseState(state);
-        FieldValidationSeverity severityFilter = parseSeverity(severity);
+        AlarmListFilter filter = AlarmListFilter.fromParameters(params);
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
-        Page<Alarm> result = alarmService.findVisible(statesFor(stateFilter), severityFilter, assetId,
-                WebListSupport.unsortedPageable(page, pageSize));
+        Page<Alarm> result = alarmService.findVisible(filter, WebListSupport.unsortedPageable(page, pageSize));
 
         model.addAttribute("activePage", "alarms");
         model.addAttribute("listAcknowledge", LIST_ACKNOWLEDGE_ENABLED);
         model.addAttribute("alarms", result.getContent());
-        model.addAttribute("stateFilter", stateFilter);
-        model.addAttribute("severityFilter", severityFilter == null ? "" : severityFilter.name());
+        model.addAttribute("stateFilter", filter.state());
+        model.addAttribute("severityFilter", filter.severityName());
+        model.addAttribute("textFilter", filter.q() == null ? "" : filter.q());
         // The asset's name comes from a row the reader could already see, never from a lookup:
         // a filter on an asset with no visible alarm names nothing.
-        model.addAttribute("assetFilter", assetId);
-        model.addAttribute("assetFilterName", assetId == null || result.isEmpty()
+        model.addAttribute("assetFilter", filter.assetId());
+        model.addAttribute("assetFilterName", filter.assetId() == null || result.isEmpty()
                 ? null : result.getContent().getFirst().getAssetName());
         model.addAttribute("openCount", alarmService.countVisible(AlarmState.OPEN));
         model.addAttribute("acknowledgedCount", alarmService.countVisible(AlarmState.ACKNOWLEDGED));
         WebListSupport.addPagination(model, result, null, page, pageSize);
         addLookups(model, result.getContent(), List.of());
         return "alarms";
+    }
+
+    /**
+     * The queue as an Excel file: exactly the rows the page shows for the same parameters, in the
+     * same order and scope, up to the export ceiling. Reuses {@code GET:/alarms} (security.md §4).
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/alarms')")
+    public void export(@RequestParam Map<String, String> params, HttpServletResponse response) throws IOException {
+        exportService.exportAlarms(AlarmListFilter.fromParameters(params), response);
     }
 
     @GetMapping("/{id}")
@@ -164,41 +174,6 @@ public class AlarmWebController {
      */
     static String safeReturn(String returnTo, Long id) {
         return WebRedirectSupport.safeReturn(returnTo, "/alarms/" + id);
-    }
-
-    private static String normaliseState(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return "LIVE";
-        }
-        String value = raw.trim().toUpperCase(java.util.Locale.ROOT);
-        return switch (value) {
-            case "LIVE", "OPEN", "ACKNOWLEDGED", "CLOSED", "ALL" -> value;
-            default -> "LIVE";
-        };
-    }
-
-    private static Collection<AlarmState> statesFor(String filter) {
-        return switch (filter) {
-            case "OPEN" -> List.of(AlarmState.OPEN);
-            case "ACKNOWLEDGED" -> List.of(AlarmState.ACKNOWLEDGED);
-            case "CLOSED" -> List.of(AlarmState.CLOSED);
-            case "ALL" -> null;
-            default -> List.of(AlarmState.OPEN, AlarmState.ACKNOWLEDGED);
-        };
-    }
-
-    private static FieldValidationSeverity parseSeverity(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String value = raw.trim().toUpperCase(java.util.Locale.ROOT);
-        if (value.equals("WARNING")) {
-            return FieldValidationSeverity.WARNING;
-        }
-        if (value.equals("DANGER")) {
-            return FieldValidationSeverity.DANGER;
-        }
-        return null;
     }
 
     /** One query per dimension for the whole page — never one per row. */

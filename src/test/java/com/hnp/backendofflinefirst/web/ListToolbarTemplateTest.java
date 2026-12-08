@@ -6,7 +6,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
+import com.hnp.backendofflinefirst.util.PaginationViewHelper;
+import org.springframework.context.support.StaticApplicationContext;
 import org.thymeleaf.context.WebContext;
+import org.thymeleaf.spring6.expression.ThymeleafEvaluationContext;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templatemode.TemplateMode;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
@@ -45,6 +48,7 @@ class ListToolbarTemplateTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
         var application = JakartaServletWebApplication.buildApplication(servletContext);
         WebContext context = new WebContext(application.buildExchange(request, response));
+        withPaginationBean(context);
 
         context.setVariable("basePath", "/users");
         context.setVariable("pageSize", 10);
@@ -126,9 +130,29 @@ class ListToolbarTemplateTest {
         var application = JakartaServletWebApplication.buildApplication(servletContext);
         WebContext context = new WebContext(application.buildExchange(
                 new MockHttpServletRequest(servletContext), new MockHttpServletResponse()));
+        withPaginationBean(context);
         context.setVariable("basePath", "/users");
         context.setVariable("pageSize", page.getSize());
         context.setVariable("listPage", page);
         return engine.process("fragments/list-toolbar", Set.of("pagination"), context);
+    }
+
+    /** The pager reads {@code @pagination}; outside Spring the bean has to be offered by hand. */
+    private static void withPaginationBean(WebContext context) {
+        StaticApplicationContext beans = new StaticApplicationContext();
+        beans.registerSingleton("pagination", PaginationViewHelper.class);
+        beans.refresh();
+        context.setVariable(ThymeleafEvaluationContext.THYMELEAF_EVALUATION_CONTEXT_CONTEXT_VARIABLE_NAME,
+                new ThymeleafEvaluationContext(beans, null));
+    }
+
+    @Test
+    void aPagerOfThousandsOfPagesLoopsOnlyOverTheNumbersItShows() {
+        // 205,000 alarms is 8,201 pages. Looping over all of them and hiding most with th:if
+        // left 300 KB of blank lines in the page (performance.md §4k).
+        String html = renderPager(new PageImpl<>(List.of(1), PageRequest.of(4_000, 25), 205_012));
+        assertThat(pagerSequence(html))
+                .containsExactly("»", "قبلی", "1", "…", "3999", "4000", "4001", "4002", "4003", "…", "8201", "بعدی", "»");
+        assertThat(html.length()).isLessThan(20_000);
     }
 }

@@ -15,9 +15,14 @@
 
     <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
         <h1 class="h4 page-title mb-0"><i class="bi bi-heart-pulse me-2" aria-hidden="true"></i>وضعیت سلامت تجهیزات</h1>
-        <span class="text-muted small">
-            <span th:text="${totalAssets}">0</span> تجهیز فعال در محدوده شما
-        </span>
+        <div class="d-flex align-items-center gap-2">
+            <span class="text-muted small">
+                <span th:text="${totalAssets}">0</span> تجهیز فعال در محدوده شما
+            </span>
+            <th:block sec:authorize="hasAuthority('GET:/asset-conditions')">
+                <a th:replace="~{fragments/list-toolbar :: exportLink('/asset-conditions/export')}"></a>
+            </th:block>
+        </div>
     </div>
 
     <div class="operations-note">
@@ -31,12 +36,14 @@
         <div class="col-6 col-md-4 col-xl-2" th:each="s : ${states}">
             <a class="card border-0 shadow-sm text-decoration-none h-100"
                th:href="${s.name() == 'NORMAL'} ? @{/asset-conditions} : @{/asset-conditions(state=${s.name()})}"
-               th:attr="data-condition-count=${s.name()}">
+               th:attr="data-condition-count=${s.name()}" th:title="${s.meaningFa()}">
                 <div class="card-body py-2">
                     <div class="small text-muted" th:text="${s.labelFa()}">نرمال</div>
                     <div class="h5 mb-0" th:text="${counts.get(s)}"
                          th:classappend="${s.name() == 'CRITICAL' or s.name() == 'DANGER'} ? 'text-danger'
                                         : (${s.name() == 'WARNING'} ? 'text-warning' : '')">0</div>
+                    <!--/* What the state means, so nobody has to ask (2026-12-08). */-->
+                    <div class="asset-condition-meaning text-muted" th:text="${s.meaningFa()}">بدون آلارم باز</div>
                 </div>
             </a>
         </div>

@@ -14,6 +14,7 @@ import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -145,5 +146,59 @@ class ReportPageRenderIntegrationTest extends AbstractPostgresIntegrationTest {
         mockMvc.perform(get("/reports/data-quality"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(model().attributeDoesNotExist("silentPage"));
+    }
+    // ------------------------------------------------------------------ the Excel files (reports.md §10)
+
+    @Test
+    @WithAppUser(authorities = "GET:/reports")
+    void everyManagementReportOffersItsFileWithThePagesParameters() throws Exception {
+        java.util.Map<String, java.util.List<String>> sheets = java.util.Map.of(
+                "overview", java.util.List.of("خلاصه", "روند ماهانه"),
+                "compliance", java.util.List.of("به تفکیک واحد", "به تفکیک قالب", "به تفکیک دسته"),
+                "exceptions", java.util.List.of("قرائت‌های خارج از محدوده"),
+                "data-quality", java.util.List.of("نحوه ثبت", "خرابی NFC باز", "بدون قرائت اخیر"),
+                "workforce", java.util.List.of("اپراتورها", "واحدها"),
+                "actions", java.util.List.of("اقدامات"));
+        for (var report : sheets.entrySet()) {
+            mockMvc.perform(get("/reports/" + report.getKey()).param("days", "90"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("/reports/" + report.getKey() + "/export?days=90")));
+            byte[] file = mockMvc.perform(get("/reports/" + report.getKey() + "/export").param("days", "90"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Content-Disposition", containsString("report-" + report.getKey() + ".xlsx")))
+                    .andReturn().getResponse().getContentAsByteArray();
+            try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(file))) {
+                java.util.List<String> names = new java.util.ArrayList<>();
+                workbook.forEach(sheet -> names.add(sheet.getSheetName()));
+                org.assertj.core.api.Assertions.assertThat(names).as(report.getKey()).isEqualTo(report.getValue());
+            }
+        }
+    }
+
+    @Test
+    @WithAppUser(authorities = "GET:/reports")
+    void theOverviewFileHoldsThePagesNumbersAsNumbers() throws Exception {
+        var summary = (com.hnp.backendofflinefirst.dto.ManagementReportRows.OverviewSummary) mockMvc
+                .perform(get("/reports/overview").param("days", "365"))
+                .andReturn().getModelAndView().getModel().get("summary");
+        byte[] file = mockMvc.perform(get("/reports/overview/export").param("days", "365"))
+                .andReturn().getResponse().getContentAsByteArray();
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(file))) {
+            var sheet = workbook.getSheet("خلاصه");
+            org.assertj.core.api.Assertions.assertThat(sheet.getRow(1).getCell(1).getNumericCellValue()).isEqualTo(365d);
+            org.assertj.core.api.Assertions.assertThat(sheet.getRow(2).getCell(0).getStringCellValue()).isEqualTo("تولیدشده");
+            org.assertj.core.api.Assertions.assertThat(sheet.getRow(2).getCell(1).getNumericCellValue())
+                    .isEqualTo((double) summary.generated());
+        }
+    }
+
+    @Test
+    @WithAppUser(authorities = "GET:/reports")
+    void aUnitOutsideTheReadersScopeGivesAnEmptyFileNotAWiderOne() throws Exception {
+        byte[] file = mockMvc.perform(get("/reports/exceptions/export").param("unitId", "987654321"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(file))) {
+            org.assertj.core.api.Assertions.assertThat(workbook.getSheetAt(0).getLastRowNum()).isZero();
+        }
     }
 }

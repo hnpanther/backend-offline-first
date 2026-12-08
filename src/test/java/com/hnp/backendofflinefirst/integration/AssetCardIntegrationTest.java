@@ -45,6 +45,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -222,7 +223,7 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
         alarm(pump, 102L, "amp", "جریان", "WARNING", "OPEN", mine.getId(), "41", "x");
         alarm(other, 103L, "vib", "ارتعاش", "WARNING", "OPEN", mine.getId(), "7", "x");
 
-        var page = alarmService.findVisible(null, null, pump.getId(),
+        var page = alarmService.findVisible(new com.hnp.backendofflinefirst.domain.AlarmListFilter("LIVE", null, pump.getId(), null),
                 org.springframework.data.domain.PageRequest.of(0, 20));
         assertThat(page.getContent()).extracting(com.hnp.backendofflinefirst.entity.Alarm::getFieldKey)
                 .containsExactly("amp");
@@ -284,7 +285,45 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         mvc.perform(get("/asset-entries").param("q", pump.getAssetCode()))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("data-alarm-level=\"DANGER\"")));
+                .andExpect(content().string(containsString("data-alarm-level=\"DANGER\"")))
+                // No GET:/alarms: the badge is a plain badge, never a link the viewer cannot follow.
+                .andExpect(content().string(not(containsString("/alarms?assetId=" + pump.getId()))));
+    }
+
+    @Test
+    void theRegisterFilterKeepsOnlyAssetsWithALiveAlarmInAUnitScope() throws Exception {
+        assertLiveAlarmFilter();
+    }
+
+    @Test
+    @WithAppUser(authorities = {"GET:/asset-entries", "GET:/alarms", "CAP:SCOPE_PLANT_WIDE"})
+    void theRegisterFilterKeepsOnlyAssetsWithALiveAlarmPlantWide() throws Exception {
+        String html = assertLiveAlarmFilter();
+        // With GET:/alarms the badge itself is the link to this asset's alarms.
+        assertThat(html).contains("/alarms?assetId=" + pump.getId());
+    }
+
+    /** A live alarm on {@code pump}, a closed one on {@code other}: only the pump is listed. */
+    private String assertLiveAlarmFilter() throws Exception {
+        alarm(pump, 101L, "temp", "دما", "WARNING", "ACKNOWLEDGED", mine.getId(), "95", "x");
+        alarm(other, 101L, "temp", "دما", "DANGER", "CLOSED", mine.getId(), "95", "x");
+        String shared = pump.getAssetCode().substring("P-".length());
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+
+        String all = mvc.perform(get("/asset-entries").param("q", shared))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(all).contains(pump.getAssetCode()).contains(other.getAssetCode());
+
+        String live = mvc.perform(get("/asset-entries").param("q", shared).param("alarm", "live"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(live).contains(pump.getAssetCode()).doesNotContain(other.getAssetCode())
+                .contains("value=\"live\" selected=\"selected\"");
+
+        // An unknown value is the whole register, never an error.
+        mvc.perform(get("/asset-entries").param("q", shared).param("alarm", "nonsense"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(other.getAssetCode())));
+        return live;
     }
 
     // ------------------------------------------------------------------ fixture

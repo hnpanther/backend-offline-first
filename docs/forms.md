@@ -159,7 +159,10 @@ those. A need a person has started, finished or cancelled is never touched by th
 **The need's own life** is on «نیازهای نگهداری» (`/maintenance-needs`): `OPEN` → `IN_PROGRESS` →
 `DONE`, or `CANCELLED` from either live state. Finishing and cancelling require a note; a closed
 need is final. Every step is a line in the need's timeline. Who may see and move a need is
-[security.md](security.md) §7b.
+[security.md](security.md) §7b. «خروجی اکسل» on the list (`GET /maintenance-needs/export`, reusing
+`GET:/maintenance-needs`) writes the list's rows — the same `state` and `assetId`, scope and order,
+every page of them — with the need's type, description, unit, who raised it and when, its state,
+start and closure, and the filing number.
 
 **The condition.** A live `HIGH` need suggests `MONITORING` for its asset's condition («وضعیت سلامت
 تجهیزات», `/asset-conditions`) unless an alarm suggests worse. The condition is recomputed when a
@@ -313,6 +316,27 @@ The client-provided time is a business rule reference, **not proof of when work 
 It does not control access, lifecycle, server timestamps or audit attribution. An arbitrary
 JSON client can claim another device time; preventing that would conflict with accepting
 unattested offline recording time and needs a separate trusted-device design.
+
+## The filing list as an Excel file (2026-12-08)
+
+«خروجی اکسل» on «همهٔ ارسال‌های فرم» and on each form's own list
+(`GET /form-submissions/export`, with or without `formId`) writes the list's rows — the same form,
+status, scope and order (`updated_at DESC, id DESC`), every page of them up to the export
+ceiling — under the same authority as the page it sits on: `GET:/form-submissions/all` without a
+form, `GET:/form-submissions` with one ([security.md](security.md) §4).
+
+- **One form's file carries the answers**, one column per question in the form's order and with
+  today's labels. A key the form no longer has keeps a column of its own after them (by key), so an
+  old filing's answer is never dropped. Answers are written as a reader sees them
+  (`AnswerText`, shared with the asset parameter report): an asset as its label and code, a
+  reference-list answer as its label and code, a multi-choice joined with «، », a line group as
+  «N ردیف», attachments as «N پیوست» and a signature as «امضا» — never a raw map.
+- **Every form at once has the list's columns only** (id, form, status, reporter, both units,
+  final submission, last change): different forms share no questions.
+- **The answers are read apart from the list.** The list query never reads `form_data` (issue
+  R-20); the file must, so it reads the listed filings by id in chunks of 500 and clears the
+  persistence context between chunks — a large file does not keep every filing's jsonb in memory
+  as entities.
 
 ## Filing-unit enforcement
 

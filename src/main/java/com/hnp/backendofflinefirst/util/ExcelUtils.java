@@ -126,6 +126,54 @@ public final class ExcelUtils {
         }
     }
 
+    /**
+     * One sheet of a report file. A {@link Number} cell is written as a number, so a column can be
+     * summed or charted in Excel; anything else as text, {@code null} as an empty cell.
+     */
+    public record ReportSheet(String name, String[] headers, List<Object[]> rows) {
+    }
+
+    /**
+     * A report as one workbook of several sheets — a report page with several tables keeps them
+     * apart rather than stacked in one grid. Each sheet stops at {@code maxRows} with the same
+     * first-row note as {@link #writeWorkbook(HttpServletResponse, String, String, String[], List, int, String)}.
+     */
+    public static void writeReport(HttpServletResponse response,
+                                   String filename,
+                                   List<ReportSheet> sheets,
+                                   int maxRows,
+                                   String truncatedMessage) throws IOException {
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader("Content-Disposition", "attachment; filename=\"" + filename + "\"");
+        try (SXSSFWorkbook wb = new SXSSFWorkbook(EXPORT_ROW_WINDOW)) {
+            for (ReportSheet data : sheets) {
+                Sheet sheet = wb.createSheet(data.name());
+                boolean truncated = data.rows().size() > maxRows;
+                int rowIdx = 0;
+                if (truncated) {
+                    sheet.createRow(rowIdx++).createCell(0).setCellValue(truncatedMessage);
+                }
+                Row headerRow = sheet.createRow(rowIdx++);
+                for (int i = 0; i < data.headers().length; i++) {
+                    headerRow.createCell(i).setCellValue(data.headers()[i]);
+                }
+                List<Object[]> limited = truncated ? data.rows().subList(0, maxRows) : data.rows();
+                for (Object[] values : limited) {
+                    Row row = sheet.createRow(rowIdx++);
+                    for (int i = 0; i < values.length; i++) {
+                        Object value = values[i];
+                        if (value instanceof Number number) {
+                            row.createCell(i).setCellValue(number.doubleValue());
+                        } else {
+                            row.createCell(i).setCellValue(value == null ? "" : value.toString());
+                        }
+                    }
+                }
+            }
+            wb.write(response.getOutputStream());
+        }
+    }
+
     public static void writeTemplate(HttpServletResponse response, String filename, String[] headers)
             throws IOException {
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");

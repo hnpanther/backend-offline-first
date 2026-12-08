@@ -202,7 +202,7 @@
                         <a class="page-link"
                            th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, page=${listPage.number - 1}, size=${pageSize})}">قبلی</a>
                     </li>
-                    <li th:each="p : ${#numbers.sequence(0, listPage.totalPages - 1)}"
+                    <li th:each="p : ${@pagination.window(listPage.number, listPage.totalPages, 1)}"
                         th:if="${p == 0 or p == listPage.totalPages - 1 or (p >= listPage.number - 1 and p <= listPage.number + 1)}"
                         th:class="'page-item' + (${p == listPage.number} ? ' active' : '')">
                         <a class="page-link"

@@ -604,6 +604,17 @@ keeps the card without history). It is bounded because it multiplies: every roun
 every asset that round names. The history is read through V47's `idx_entries_accepted_history`, one
 bounded index scan per asset.
 
+**How the history is drawn (2026-12-08): a row per parameter, a column per round.** The panel and
+the tablet put the parameters down the side (in the form's order, with its labels; a key the form no
+longer names keeps a row under its own key) and the rounds across, newest first, each headed by its
+date and time with a red or amber dot for its worst severity. The parameter's name stays in view
+while older rounds scroll sideways; only a breached reading is coloured; a parameter with a live
+alarm carries the warning mark. A row per round with a column per parameter, as it was first built,
+showed only the first parameter on a handheld — the rest were off screen, and a red row looked empty
+because its breached reading was one of them. A form has more parameters than a card has rounds, so
+the long axis goes down the page. The wire is unchanged; the layout is `historyGrid` in the PWA's
+`assetCard.ts` and `AssetCardViewHelper.columns` / `alarmOf` on the panel.
+
 **More history, online only.** `GET /api/log-sheets/{id}/assets/{assetId}/history?beforeAt=&beforeSheetId=&limit=`
 returns `{rounds, next}`: older accepted rounds of the asset in the same shape, `limit` 1–50
 (default 20), a keyset cursor (`next` is absent on the last page), never the round itself, and

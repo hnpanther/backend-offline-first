@@ -26,6 +26,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import com.hnp.backendofflinefirst.service.OperationalListExportService;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -52,6 +55,7 @@ public class AssetConditionWebController {
     private final AssetAccessService assetAccessService;
     private final AssetEntryRepository assetEntryRepository;
     private final UserRepository userRepository;
+    private final OperationalListExportService exportService;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/asset-conditions')")
@@ -76,6 +80,17 @@ public class AssetConditionWebController {
         model.addAttribute("assetById", assets(dashboard.rows().stream().map(AssetCondition::getAssetId).toList()));
         WebListSupport.addPagination(model, result, null, page, pageSize);
         return "asset-conditions";
+    }
+
+    /**
+     * The dashboard's list as an Excel file: the same {@code state} filter (NORMAL is never
+     * listed), scope and order. Reuses {@code GET:/asset-conditions} (security.md §4).
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/asset-conditions')")
+    public void export(@RequestParam(required = false) String state, HttpServletResponse response) throws IOException {
+        AssetConditionState filter = AssetConditionState.parse(state);
+        exportService.exportConditions(filter == AssetConditionState.NORMAL ? null : filter, response);
     }
 
     @GetMapping("/{assetId}")

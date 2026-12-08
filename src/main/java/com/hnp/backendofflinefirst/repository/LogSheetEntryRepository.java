@@ -289,9 +289,14 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
      *
      * <p>{@code dangerOnly} is passed as a boolean rather than building two queries so the
      * caller cannot accidentally use a different scope predicate for the two cases.
+     *
+     * <p>Returns {@code [entry, sheetId]}, not the sheet: a sheet carries its frozen schema
+     * (about 17 KB on the measurement database), and selecting it beside every entry sent that
+     * schema once per breached entry — 170 MB for the 10,000-entry Excel file, 2.4 s on the wire
+     * alone. The caller loads each distinct sheet once (docs/performance.md §4k).
      */
     @Query("""
-            SELECT e, s FROM LogSheetEntry e, LogSheet s
+            SELECT e, s.id FROM LogSheetEntry e, LogSheet s
             WHERE e.logSheetId = s.id
               AND s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED, com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED)
               AND (e.maxSeverity = 'DANGER' OR (:dangerOnly = FALSE AND e.maxSeverity = 'WARNING'))

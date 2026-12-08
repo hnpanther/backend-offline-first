@@ -302,31 +302,10 @@ public class AssetParameterReportService {
         return rows;
     }
 
+    /** The shared rule (AnswerText), so this report and the form-filing export print alike. */
     private static String formatValue(Object value) {
-        if (value == null) {
-            return "—";
-        }
-        // A reference is not a reading to print: «{type=attachment, ids=[…]}» told a reader
-        // nothing, and a signature's map would print an internal user id (roadmap §32).
-        if (com.hnp.backendofflinefirst.service.AttachmentReferences.looksLikeAttachmentValue(value)) {
-            int count = com.hnp.backendofflinefirst.service.AttachmentReferences.idsOf(value).size();
-            return com.hnp.backendofflinefirst.domain.SignatureValues.isSignatureValue(value)
-                    ? "امضا" : count + " پیوست";
-        }
-        // A reference-list answer (roadmap §31) reads as its recorded label and code — a map
-        // printed raw would show «{code=…, label=…, state=…}».
-        String lookup = com.hnp.backendofflinefirst.domain.LookupValues.displayOfValue(value);
-        if (lookup != null) {
-            return lookup;
-        }
-        if (value instanceof Iterable<?> iterable) {
-            List<String> parts = new ArrayList<>();
-            for (Object item : iterable) {
-                parts.add(String.valueOf(item));
-            }
-            return String.join("، ", parts);
-        }
-        return String.valueOf(value);
+        String text = AnswerText.of(value);
+        return text == null ? "—" : text;
     }
 
     private static Double toDouble(Object value) {

@@ -19,6 +19,10 @@
             <span th:if="${lockedForm != null}" th:text="${lockedForm.title}">فرم</span>
             <span th:unless="${lockedForm != null}">همهٔ ارسال‌های فرم</span>
         </h4>
+        <!--/* Whoever sees this list may take it as a file; one form's file carries its answers. */-->
+        <div class="d-flex flex-wrap gap-2 ms-auto">
+            <a th:replace="~{fragments/list-toolbar :: exportLink('/form-submissions/export')}"></a>
+        </div>
         <div class="d-flex flex-wrap gap-2" sec:authorize="hasAuthority('POST:/form-submissions/draft')">
             <!--/* A form menu files only that form. The picker of every form lives on the all-submissions page. */-->
             <a th:if="${lockedForm != null}" class="btn btn-primary"

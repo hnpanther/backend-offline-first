@@ -370,10 +370,41 @@ same card puts a warning mark beside each alarmed parameter in the form ([log-sh
 §3, *The asset card beside each asset*).
 
 **One asset's alarms.** `/alarms?assetId=` narrows the queue to one asset, inside the same scope
-(`AlarmRepository.search`, served by `idx_alarms_asset_field_last_reading`). The asset register
-links to it beside each asset that has a live alarm («آلارم‌ها», for holders of `GET:/alarms`), and
-the filter shows as a chip with «همهٔ تجهیزها» ("all assets") to clear it. An asset outside the
-viewer's scope gives an empty queue, never another unit's rows.
+(`AlarmListQuery`, served by `idx_alarms_asset_field_last_reading`). In the asset register the
+alarm badge beside an asset with a live alarm («خطر» / «هشدار») **is** the link to it, for holders
+of `GET:/alarms` (a plain badge for anyone else); the register's «آلارم» filter, «فقط دارای آلارم
+باز» (`/asset-entries?alarm=live`), lists only assets with a live alarm, inside the register's own
+scope. The queue's filter shows as a chip with «همهٔ تجهیزها» ("all assets") to clear it. An asset
+outside the viewer's scope gives an empty queue, never another unit's rows.
+
+**Searching the queue (2026-12-08).** «جستجو» (`q`) matches the **asset's code** — read through the
+register, because an alarm keeps the asset's name but not its code — the name the alarm was raised
+with, and the parameter's label and key, case-insensitively, as a substring. `%` and `_` typed by a
+user are letters, not wildcards. It combines with every other filter and narrows the scope, never
+widens it: an asset code that another unit's asset also matches finds only the viewer's alarms.
+Over 100 characters the text is cut, not refused.
+
+What a search costs, measured on 205,000 alarms and 235,000 assets (performance.md §4k): no index
+serves a substring, so PostgreSQL reads the register once for the code (a hashed subplan, about
+80 ms) and then every alarm the scope and state leave. The live queue is a few thousand rows and
+costs little; a search over **all** states reads the whole history — about 0.6 s of SQL there, 1.2 s
+for the page alone and much more when many people search at once. At the planned alarm rate the
+history stays a small fraction of that for years; a trigram index (as V56 built for the register) is
+the remedy if it does not.
+
+**One query built from the filters given.** `AlarmListQuery` adds a predicate only for a filter that
+is set (AGENTS.md #259). It replaced `AlarmRepository.search`, which kept every filter as
+`:x IS NULL OR …` — a shape a generic plan cannot narrow ([performance.md](performance.md) §4k).
+The total is a second, separate count, skipped when the first page is not full. It is deliberately
+not `count(*) over ()` on the rows: the window makes PostgreSQL sort every matching alarm instead
+of keeping the top page, and the unfiltered history went from 0.19 s to 20 s (AGENTS.md #267).
+
+**The queue as an Excel file.** «خروجی اکسل» (`GET /alarms/export`, reusing `GET:/alarms`) carries
+the page's own query string and reads through the same `AlarmListFilter` and the same query, so the
+file holds exactly the rows of the screen — every page of them, up to the export ceiling — in the
+same order. Columns: id, severity, priority, asset code and name, criticality, parameter, last value
+and its unit, breach cause, repeats, unit, first and last reading, state, return to normal, who
+acknowledged and their note, and the closure time, reason and note.
 
 **On the landing dashboard** (`/`), a holder of `GET:/alarms` sees three counts — **تعیین تکلیف
 نشده**, **در حال پیگیری**, **باز در محدوده خطر** — each a link to the queue already filtered to what

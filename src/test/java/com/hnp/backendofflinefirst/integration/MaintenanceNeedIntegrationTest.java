@@ -429,6 +429,88 @@ class MaintenanceNeedIntegrationTest extends AbstractPostgresIntegrationTest {
     // ------------------------------------------------------------------ the panel
 
     @Test
+    void theNeedsAndConditionsFilesHoldWhatTheirPagesShow() throws Exception {
+        Long filing = submit(pump, List.of("روانکاری"), "زیاد", "صدای یاتاقان");
+        submit(fan, List.of("تعویض بیرینگ"), "کم", "لرزش");
+        AssetMaintenanceNeed lubrication = need(filing, "روانکاری");
+        conditionService.review(fan.getId(), AssetConditionState.CRITICAL, "ترک بدنه", ADMIN_ID);
+        entityManager.flush();
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+
+        mvc.perform(get("/maintenance-needs"))
+                .andExpect(content().string(containsString("/maintenance-needs/export")));
+        List<List<String>> needs = xlsx(mvc.perform(get("/maintenance-needs/export")
+                        .param("assetId", String.valueOf(pump.getId())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertThat(needs.getFirst()).startsWith("شناسه", "اولویت", "کد تجهیز");
+        assertThat(needs).hasSize(2);
+        assertThat(needs.get(1)).startsWith(String.valueOf(lubrication.getId()), "زیاد", pump.getAssetCode());
+        assertThat(needs.get(1)).contains("روانکاری", "صدای یاتاقان", "باز");
+        // Closed needs are not in the default (live) list, so not in its file either.
+        assertThat(xlsx(mvc.perform(get("/maintenance-needs/export").param("state", "DONE"))
+                .andReturn().getResponse().getContentAsByteArray())).hasSize(1);
+
+        mvc.perform(get("/asset-conditions"))
+                .andExpect(content().string(containsString("/asset-conditions/export")))
+                // Each tile says what its state means; CRITICAL is an engineer's decision.
+                .andExpect(content().string(containsString("تصمیم مهندسی: نیاز به توقف یا اقدام فوری")))
+                .andExpect(content().string(containsString("نیاز نگهداری با اولویت زیاد ثبت شده، آلارم باز ندارد")));
+        List<List<String>> critical = xlsx(mvc.perform(get("/asset-conditions/export").param("state", "CRITICAL"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertThat(critical).hasSize(2);
+        assertThat(critical.get(1)).startsWith(fan.getAssetCode(), "فن خنک‌کن");
+        assertThat(critical.get(1)).contains("بحرانی", "ترک بدنه");
+        // NORMAL is the remainder, never listed: the file is the not-normal list, as on the page.
+        List<List<String>> normal = xlsx(mvc.perform(get("/asset-conditions/export").param("state", "NORMAL"))
+                .andReturn().getResponse().getContentAsByteArray());
+        assertThat(normal.stream().skip(1).map(row -> row.get(3))).doesNotContain("عادی", "نرمال");
+    }
+
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {"GET:/form-submissions", "GET:/form-submissions/all",
+            Capabilities.SCOPE_PLANT_WIDE, Capabilities.SUPERVISE_ANY_UNIT})
+    void oneFormsFileCarriesItsAnswersInTheFormsOrder() throws Exception {
+        Long filing = submit(pump, List.of("روانکاری", "تعویض بیرینگ"), "زیاد", "صدای یاتاقان");
+        entityManager.flush();
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+
+        mvc.perform(get("/form-submissions").param("formId", String.valueOf(form.getId())))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("/form-submissions/export?formId=" + form.getId())));
+        List<List<String>> rows = xlsx(mvc.perform(get("/form-submissions/export")
+                        .param("formId", String.valueOf(form.getId())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertThat(rows.getFirst()).containsSubsequence("شناسه", "فرم", "وضعیت", "تجهیز", "نوع نیاز", "اولویت", "شرح");
+        List<String> row = rows.stream().filter(r -> r.getFirst().equals(String.valueOf(filing))).findFirst().orElseThrow();
+        int asset = rows.getFirst().indexOf("تجهیز");
+        assertThat(row.get(2)).isEqualTo("ثبت نهایی");
+        assertThat(row.get(asset)).contains(pump.getAssetCode()).doesNotContain("{");
+        assertThat(row.get(asset + 1)).isEqualTo("روانکاری، تعویض بیرینگ");
+        assertThat(row.get(asset + 2)).isEqualTo("زیاد");
+        assertThat(row.get(asset + 3)).isEqualTo("صدای یاتاقان");
+
+        // Every form at once: the list's own columns, no answers (there are no common questions).
+        List<List<String>> all = xlsx(mvc.perform(get("/form-submissions/export"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertThat(all.getFirst()).hasSize(8).doesNotContain("تجهیز");
+    }
+
+    private static List<List<String>> xlsx(byte[] bytes) throws Exception {
+        List<List<String>> rows = new java.util.ArrayList<>();
+        var formatter = new org.apache.poi.ss.usermodel.DataFormatter();
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(bytes))) {
+            for (var row : workbook.getSheetAt(0)) {
+                List<String> cells = new java.util.ArrayList<>();
+                for (int i = 0; i < row.getLastCellNum(); i++) {
+                    cells.add(row.getCell(i) == null ? "" : formatter.formatCellValue(row.getCell(i)));
+                }
+                rows.add(cells);
+            }
+        }
+        return rows;
+    }
+
+    @Test
     void thePanelPagesRenderAndTheTransitionPostsThroughTheForm() throws Exception {
         Long filing = submit(pump, List.of("روانکاری"), "زیاد", "شرح");
         AssetMaintenanceNeed need = need(filing, "روانکاری");

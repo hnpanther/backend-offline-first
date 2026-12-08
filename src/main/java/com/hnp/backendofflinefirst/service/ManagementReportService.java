@@ -208,14 +208,9 @@ public class ManagementReportService {
         Set<Long> unitIds = assetAccessService.visibleUnitIds();
         if (isNoAccess(unitIds)) return OutOfRangePage.empty(page, size);
 
-        Set<Long> effectiveUnits = unitIds;
-        if (unitId != null) {
-            // Intersect, never replace: a chosen unit the caller cannot see must yield nothing,
-            // not a widened query.
-            if (unitIds != null && !unitIds.contains(unitId)) {
-                return OutOfRangePage.empty(page, size);
-            }
-            effectiveUnits = Set.of(unitId);
+        Set<Long> effectiveUnits = narrowToUnit(unitIds, unitId);
+        if (effectiveUnits != null && effectiveUnits.isEmpty()) {
+            return OutOfRangePage.empty(page, size);
         }
 
         int safeSize = Math.min(Math.max(size, 1), OUT_OF_RANGE_ROW_LIMIT);
@@ -228,6 +223,36 @@ public class ManagementReportService {
                 effectiveUnits, from, to, dangerOnly, PageRequest.of(safePage, safeSize));
         List<OutOfRangeRow> rows = expandBreachRows(raw, dangerOnly);
         return new OutOfRangePage(rows, totalEntries, safePage, safeSize);
+    }
+
+    /**
+     * The same breached readings as {@link #outOfRangePage} — same window, filters, scope and
+     * order — from the first up to {@code maxEntries} entries, for the report's Excel file. The
+     * page's 1,000-entry ceiling is the screen's; the file's is the export ceiling.
+     */
+    public List<OutOfRangeRow> outOfRangeForExport(Long from, Long to, boolean dangerOnly, Long unitId,
+                                                   int maxEntries) {
+        Set<Long> unitIds = assetAccessService.visibleUnitIds();
+        if (isNoAccess(unitIds)) return List.of();
+        Set<Long> effectiveUnits = narrowToUnit(unitIds, unitId);
+        if (effectiveUnits != null && effectiveUnits.isEmpty()) return List.of();
+        List<Object[]> raw = logSheetEntryRepository.findBreachedEntries(
+                effectiveUnits, from, to, dangerOnly, PageRequest.of(0, Math.max(1, maxEntries)));
+        return expandBreachRows(raw, dangerOnly);
+    }
+
+    /**
+     * Intersect, never replace: a chosen unit the caller cannot see yields an empty set, not a
+     * widened query. {@code null} in, no unit chosen: {@code null} (unrestricted) stays null.
+     */
+    private static Set<Long> narrowToUnit(Set<Long> unitIds, Long unitId) {
+        if (unitId == null) {
+            return unitIds;
+        }
+        if (unitIds != null && !unitIds.contains(unitId)) {
+            return Set.of();
+        }
+        return Set.of(unitId);
     }
 
     /** A page of breach lines with the counts a pager needs. */
@@ -254,11 +279,13 @@ public class ManagementReportService {
 
         List<LogSheetEntry> entries = raw.stream().map(r -> (LogSheetEntry) r[0]).toList();
         Map<Long, AssetEntry> assets = assetsByIdFor(entries);
+        Map<Long, LogSheet> sheets = sheetsById(raw.stream().map(r -> (Long) r[1]).distinct().toList());
 
         List<OutOfRangeRow> rows = new ArrayList<>();
         for (Object[] r : raw) {
             LogSheetEntry entry = (LogSheetEntry) r[0];
-            LogSheet sheet = (LogSheet) r[1];
+            LogSheet sheet = sheets.get((Long) r[1]);
+            if (sheet == null) continue;
             FieldValidationSeverity severity = severityOf(entry);
             if (severity == null) continue;
 
@@ -311,6 +338,17 @@ public class ManagementReportService {
         } catch (IllegalArgumentException ignored) {
             return null;
         }
+    }
+
+    /** Each distinct sheet once, in chunks that stay under PostgreSQL's bind-parameter limit. */
+    private Map<Long, LogSheet> sheetsById(List<Long> ids) {
+        Map<Long, LogSheet> byId = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += LABEL_CHUNK) {
+            for (LogSheet sheet : logSheetRepository.findAllById(ids.subList(i, Math.min(i + LABEL_CHUNK, ids.size())))) {
+                byId.put(sheet.getId(), sheet);
+            }
+        }
+        return byId;
     }
 
     private Map<String, FieldDefinitionSnapshot> definitionsFor(LogSheet sheet, LogSheetEntry entry) {
@@ -455,14 +493,7 @@ public class ManagementReportService {
         List<Object[]> rows = unitIds == null
                 ? assetEntryRepository.findSilentAssetsUnrestricted(since, safeLimit)
                 : assetEntryRepository.findSilentAssets(unitIds, since, safeLimit);
-        return rows.stream()
-                .map(r -> new SilentAssetRow(
-                        r[0] == null ? null : ((Number) r[0]).longValue(),
-                        (String) r[1],
-                        (String) r[2],
-                        r[3] == null ? null : referenceLabelService.subFunctionLabel(((Number) r[3]).longValue()),
-                        r[4] == null ? null : ((Number) r[4]).longValue()))
-                .toList();
+        return toSilentAssetRows(rows);
     }
 
     /**
@@ -476,6 +507,20 @@ public class ManagementReportService {
      * would answer a different question on every page, and counting fetched rows silently stops
      * growing once the cap is reached — the mistake this report family has made before.
      */
+    /**
+     * Every silent asset, in the page's order, up to {@code limit} — for the report's Excel file.
+     * One query: the same ranking, from the first row.
+     */
+    public List<SilentAssetRow> assetsWithoutRecentReadingsForExport(long since, int limit) {
+        Set<Long> unitIds = assetAccessService.visibleUnitIds();
+        if (isNoAccess(unitIds)) return List.of();
+        int safeLimit = Math.max(1, limit);
+        List<Object[]> rows = unitIds == null
+                ? assetEntryRepository.findSilentAssetsPageUnrestricted(since, safeLimit, 0)
+                : assetEntryRepository.findSilentAssetsPage(unitIds, since, safeLimit, 0);
+        return toSilentAssetRows(rows);
+    }
+
     public SilentAssetPage assetsWithoutRecentReadingsPage(long since, int page, int size) {
         // Clamped before anything else, including the no-access return. The page it produces is
         // what the view renders its size selector from, so an empty page carrying the caller's
@@ -495,17 +540,37 @@ public class ManagementReportService {
                 ? assetEntryRepository.findSilentAssetsPageUnrestricted(since, safeSize, offset)
                 : assetEntryRepository.findSilentAssetsPage(unitIds, since, safeSize, offset);
 
-        return new SilentAssetPage(rows.stream().map(this::toSilentAssetRow).toList(),
-                total, safePage, safeSize);
+        return new SilentAssetPage(toSilentAssetRows(rows), total, safePage, safeSize);
     }
 
-    private SilentAssetRow toSilentAssetRow(Object[] r) {
-        return new SilentAssetRow(
-                r[0] == null ? null : ((Number) r[0]).longValue(),
-                (String) r[1],
-                (String) r[2],
-                r[3] == null ? null : referenceLabelService.subFunctionLabel(((Number) r[3]).longValue()),
-                r[4] == null ? null : ((Number) r[4]).longValue());
+    /** Ids per label query: PostgreSQL binds at most 65,535 parameters in one statement. */
+    private static final int LABEL_CHUNK = 1000;
+
+    /**
+     * Rows with their sub-function labels resolved in batches. Each row used to call
+     * {@code subFunctionLabel(id)} — one {@code findById} per silent asset, so the report's Excel
+     * file of 10,000 rows issued up to 10,000 queries and took 18.7 s on 235,000 assets
+     * (docs/performance.md §4k).
+     */
+    private List<SilentAssetRow> toSilentAssetRows(List<Object[]> rows) {
+        List<Long> subFunctionIds = rows.stream()
+                .map(r -> r[3] == null ? null : ((Number) r[3]).longValue())
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, String> labels = new java.util.HashMap<>();
+        for (int i = 0; i < subFunctionIds.size(); i += LABEL_CHUNK) {
+            labels.putAll(referenceLabelService.subFunctionLabelsFor(
+                    subFunctionIds.subList(i, Math.min(i + LABEL_CHUNK, subFunctionIds.size()))));
+        }
+        return rows.stream()
+                .map(r -> new SilentAssetRow(
+                        r[0] == null ? null : ((Number) r[0]).longValue(),
+                        (String) r[1],
+                        (String) r[2],
+                        r[3] == null ? null : labels.get(((Number) r[3]).longValue()),
+                        r[4] == null ? null : ((Number) r[4]).longValue()))
+                .toList();
     }
 
     /** A page of silent assets with the counts a pager needs. */
@@ -704,8 +769,15 @@ public class ManagementReportService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         if (ids.isEmpty()) return Map.of();
-        return assetEntryRepository.findAllById(ids).stream()
-                .collect(Collectors.toMap(AssetEntry::getId, a -> a, (a, b) -> a));
+        List<Long> ordered = List.copyOf(ids);
+        Map<Long, AssetEntry> byId = new HashMap<>();
+        for (int i = 0; i < ordered.size(); i += LABEL_CHUNK) {
+            for (AssetEntry asset : assetEntryRepository.findAllById(
+                    ordered.subList(i, Math.min(i + LABEL_CHUNK, ordered.size())))) {
+                byId.putIfAbsent(asset.getId(), asset);
+            }
+        }
+        return byId;
     }
 
     private static long num(Object value) {

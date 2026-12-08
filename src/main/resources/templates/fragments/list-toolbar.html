@@ -100,8 +100,11 @@
              first, so a leading `…` rendered before page 1 rather than between 1 and 10, and the
              trailing one after the last page rather than before it. What the pager actually
              showed was «… ۱ ۱۰ ۱۱ ۱۲ ۱۳ ۱۴ ۲۳ …» — pages missing before the first, and more
-             after the last. A gap belongs between the two numbers it separates. -->
-        <th:block th:each="p : ${#numbers.sequence(0, listPage.totalPages - 1)}">
+             after the last. A gap belongs between the two numbers it separates.
+             The loop runs over the shown numbers only (@pagination.window): looping over every
+             page and hiding most with th:if left 300 KB of blank lines on an 8,201-page list
+             (docs/performance.md §4k). The th:if below is kept as the same rule, now a no-op. -->
+        <th:block th:each="p : ${@pagination.window(listPage.number, listPage.totalPages, 2)}">
             <li class="page-item disabled enterprise-pagination-gap" aria-hidden="true"
                 th:if="${(p == listPage.number - 2 and p > 1)
                           or (p == listPage.totalPages - 1 and p > listPage.number + 3)}">
@@ -132,6 +135,18 @@
 <!-- Compact count badge when paginated -->
 <span th:fragment="count(label)" class="badge bg-secondary fs-6"
       th:text="${listPage != null ? listPage.totalElements : #lists.size(items)} + ' ' + ${label}"></span>
+
+<!-- «خروجی اکسل» for a list or report: th:replace="~{fragments/list-toolbar :: exportLink('/alarms/export')}"
+     inside a th:block that carries the page's sec:authorize (th:replace runs before sec:authorize on
+     one element, AGENTS.md #261).
+
+     It carries the page's OWN query string (ListFilterAdvice's filterQuery, minus page and size),
+     never a hand-written list of names, so a filter added to the page later is a filter the file
+     honours too (AGENTS.md #105). -->
+<a th:fragment="exportLink(path)" data-export-link class="btn btn-outline-secondary btn-sm"
+   th:href="@{${path}} + (${filterQuery == null or #strings.isEmpty(filterQuery)} ? '' : '?' + ${#strings.substring(filterQuery, 1)})">
+    <i class="bi bi-download me-1" aria-hidden="true"></i>خروجی اکسل
+</a>
 
 </body>
 </html>

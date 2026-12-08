@@ -24,6 +24,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import com.hnp.backendofflinefirst.service.OperationalListExportService;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -50,6 +53,7 @@ public class MaintenanceNeedWebController {
     private final MaintenanceNeedService needService;
     private final OperationalUnitRepository unitRepository;
     private final UserRepository userRepository;
+    private final OperationalListExportService exportService;
 
     /**
      * @param state {@code LIVE} (default: open and in progress), a single state, or {@code ALL};
@@ -78,6 +82,18 @@ public class MaintenanceNeedWebController {
         model.addAttribute("unitById", units(result.getContent()));
         WebListSupport.addPagination(model, result, null, page, pageSize);
         return "maintenance-needs";
+    }
+
+    /**
+     * The list as an Excel file: the same {@code state} and {@code assetId}, scope and order as the
+     * page. Reuses {@code GET:/maintenance-needs} (security.md §4).
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/maintenance-needs')")
+    public void export(@RequestParam(required = false) String state,
+                       @RequestParam(required = false) Long assetId,
+                       HttpServletResponse response) throws IOException {
+        exportService.exportNeeds(statesFor(normaliseState(state)), assetId, response);
     }
 
     @GetMapping("/{id}")

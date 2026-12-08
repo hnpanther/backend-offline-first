@@ -313,7 +313,8 @@ This project implements a periodic industrial inspection ("round") system where:
   maintenance needs, condition and its last accepted rounds (3 by default, «تنظیمات», 0–10), with
   «به‌روز تا» saying how old the card is. An alarmed parameter is marked in the form itself. Another
   unit's alarm or need shows only the parameter or type and how serious it is. Online, «سوابق
-  بیشتر» pages further back through the asset's history.
+  بیشتر» pages further back through the asset's history. The history is a row per parameter and a
+  column per round, so every parameter is on a handheld's screen and only a breached value is red.
 - ✅ **Searching every asset in the plant from a form field** (`V56`; [docs/forms.md](docs/forms.md)).
   An asset field can be ticked «جستجوی آنلاین در همهٔ تجهیزات فعال کارخانه»: while the site server is
   reachable, a filer in one unit can find and name any active asset in the plant (exact code, prefix,
@@ -327,8 +328,10 @@ This project implements a periodic industrial inspection ("round") system where:
   only work nobody had started. Each asset has one condition at «وضعیت سلامت تجهیزات»: suggested by
   the system from live alarms and urgent needs, and reviewable by an engineer, with a note, to any of
   six states. It is not a CMMS: no planning, parts or cost.
-- ✅ **One asset's alarms, and editing an asset in place.** The asset register links each alarmed
-  asset to the alarm queue filtered to it (`/alarms?assetId=`) and shows its condition. Editing an
+- ✅ **One asset's alarms, and editing an asset in place.** In the asset register an alarmed asset's
+  «خطر» / «هشدار» badge is the link to the alarm queue filtered to it (`/alarms?assetId=`), the
+  «آلارم» filter lists only assets with an open alarm, and the condition shows beside it. The alarm
+  queue searches by asset code, asset name or parameter. Editing an
   asset opens its form in a dialog over the list, which keeps its filters, page and scroll; without
   JavaScript the old full-page edit still works.
 - ✅ **A deadline change says what it changed.** Extending or reopening a round writes «مهلت تکمیل از X به Y تغییر کرد.» as the first line of the action's comment, with the supervisor's own explanation from the next line — so a later reader does not have to reconstruct the previous deadline from surrounding rows.
@@ -336,6 +339,11 @@ This project implements a periodic industrial inspection ("round") system where:
 - ✅ **Full audit trail** (field-level entity change history) with async writes and configurable retention/cleanup (manual or background).
 - ✅ **Business event logging** separated from system logs (`business.log`).
 - ✅ **Excel import/export** for master data, users, and assets (Apache POI).
+- ✅ **«خروجی اکسل» on every operational list and report** (2026-12-08;
+  [docs/reports.md](docs/reports.md) §10): the alarm queue, maintenance needs, asset conditions, the
+  form-filing lists (one form's file carries its answers, a column per question) and the six
+  management reports (one sheet per table, numbers as numeric cells). Each file is exactly what its
+  page shows — the same filters, scope and order, every page of it, up to the export ceiling.
 - ✅ **Async batch Excel import** — central UI (`/batch-import`) for large files: background processing, live progress, per-row error reporting, cancel/delete jobs.
 - ✅ **Integration API for third-party systems** — a read-only, API-key-authenticated surface
   (`/integration/v1/**`) that returns **finished** log sheets by date range and one sheet in full

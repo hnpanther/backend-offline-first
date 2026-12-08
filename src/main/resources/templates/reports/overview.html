@@ -32,6 +32,10 @@
                         <option value="365" th:selected="${days == 365}">یک سال</option>
                     </select>
                 </div>
+                <!--/* The same window and filters as the page (reports.md §10). */-->
+                <div class="col-auto ms-auto">
+                    <a th:replace="~{fragments/list-toolbar :: exportLink('/reports/overview/export')}"></a>
+                </div>
             </form>
         </div>
     </div>

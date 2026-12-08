@@ -787,6 +787,14 @@ CREATE DATABASE offline_first_db OWNER logsheet;
 
 Flyway creates the schema on first boot. Nothing else needs to be run by hand.
 
+**Parallel query, on a small server.** Measured on 8 logical CPUs (performance.md §4k): with
+PostgreSQL's default of two parallel workers per query, five people searching the alarm history at
+once got 3.7 answers a second; with `max_parallel_workers_per_gather = 0` they got 9.8, while one
+search alone was 25 ms slower. Every parallel scan starts two more processes, and a few at once
+oversubscribe the cores. Leave the default until the plant server is measured; if several
+supervisors run reports at the same time and the server has few cores, set it in
+`postgresql.conf` (or `ALTER ROLE logsheet SET max_parallel_workers_per_gather = 0`) and measure again.
+
 ---
 
 ## When it will not start

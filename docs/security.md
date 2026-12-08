@@ -1139,7 +1139,24 @@ Five more from the 2026-12-07 work reuse in the same way:
 | `GET:/asset-conditions/{assetId}` | `GET:/asset-conditions` | One row of the dashboard |
 | `POST:/forms/{id}/maintenance-need-mapping` | `POST:/forms/{id}` | Choosing which fields raise a need is editing the form |
 
-The third also repeats `assertCanEditOrDelete` in the service and validates the posted asset ids
+The Excel files of 2026-12-08 follow the export rule above — each reuses the authority of the
+page it copies, and each reads **through the page's own scoped service call**, so a file can never
+hold a row the page would not show:
+
+| Endpoint | Reuses | Scope comes from |
+|---|---|---|
+| `GET:/alarms/export` | `GET:/alarms` | `AlarmService.findVisible` — the alarm's unit; the text search and every filter narrow it, none widens it |
+| `GET:/maintenance-needs/export` | `GET:/maintenance-needs` | `MaintenanceNeedService.findVisible` |
+| `GET:/asset-conditions/export` | `GET:/asset-conditions` | `AssetConditionService.exportRows` — the asset's location, as the dashboard |
+| `GET:/reports/{overview,compliance,exceptions,data-quality,workforce,actions}/export` | `GET:/reports` | `ManagementReportService`, the same calls as each page; an `exceptions` `unitId` outside the reader's scope gives an empty file, not a wider one |
+| `GET:/form-submissions/export` (no `formId`) | `GET:/form-submissions/all` | `FormSubmissionService.pageVisible`, as «همهٔ ارسال‌های فرم» |
+| `GET:/form-submissions/export?formId=…` | `GET:/form-submissions` | the same, for one form — the file adds that form's answers, which the reader can already open one filing at a time |
+
+The register's new «فقط دارای آلارم باز» filter (`/asset-entries?alarm=live`) is a parameter of
+an existing page, not an endpoint: it narrows `AssetAccessService.findVisibleFiltered`, so an
+asset outside the reader's units stays outside whatever its alarms say.
+
+The third of the V5 endpoints also repeats `assertCanEditOrDelete` in the service and validates the posted asset ids
 through the same `validateExplicitAssets` that create and update use, so a unit-scoped
 supervisor cannot reach an asset through this door that the ordinary form would refuse them.
 The first two do not, and that is F1 below rather than an oversight — they behave exactly as the
@@ -1342,6 +1359,51 @@ recurses through child locations from there. Use the queries in
 [§2](#-everything-below-the-unit-hangs-off-location_units) to find unattached locations.
 
 ---
+
+## F8 — `%` and `_` are wildcards in the unit-scoped asset search (2026-12-08, open)
+
+**Status: open; scope is not affected.** Found by the live run below. The plant-wide search (V56)
+escapes what a user types, and so does the alarm search. The unit-scoped arms of an asset field's
+search do not: `AssetEntryRepository.search`, `searchVisibleByUnitIds` and the template arms build
+`LIKE CONCAT('%', :q, '%')` from the raw text, so `_` matches any one character and `%` matches
+anything. A one-character term is below the plant-wide minimum and lands there, so typing `%`
+returned the first assets of the caller's units.
+
+Nothing outside the caller's scope is reached: every arm keeps its unit predicate, and `%` returns
+what an empty query already returns. The cost is wrong matches: a code typed with `_` also finds
+codes with `-` or any other character in that place. The fix is the one the alarm search uses
+(`PlantWideAssetSearchQuery.escapeLike` on the term and an `ESCAPE` clause in each statement), applied to
+every arm at once and pinned by a test that searches `F_202` and `P%1`.
+
+## Live checks on 235,000 assets (2026-12-08)
+
+The access rules the integration tests pin were run once against the measurement installation
+(port 8091, `logsheet_perf`: 234,981 assets, 205,000 alarms, 169,000 entries), as the owner asked
+and as performance.md §4j had deferred. The script logs in as an operator (units 1 and 2), a
+unit-1 supervisor and a plant-wide administrator. Every check held:
+
+| Check | Answer |
+|---|---|
+| API without a token, or with a forged one | 401 |
+| Card history of a forged asset id | 403 |
+| Card history with a hostile cursor and `limit=100000` | 200, capped at 50 rows |
+| Card history of an asset on a round of the operator's unit that is not theirs | 200 — **by design**: the rule is a round *visible* to the caller that names the asset (§4), the same as its bundle |
+| Plant-wide search for an inactive asset's exact code | not returned |
+| Search and alarm search with SQL text (`' OR 1=1 --`, `'); DROP TABLE alarms; --`) | answered as text |
+| A tablet token on a panel file (`/alarms/export`) | redirected to sign-in; no file |
+| A report file with no session | redirected to sign-in |
+| Unit-1 supervisor: another unit's asset in `/alarms?assetId=`, or found by alarm search | no rows |
+| Unit-1 supervisor: `/reports/exceptions?unitId=2`, its page and its file | empty |
+| Unit-1 supervisor: another unit's asset parameter file | refused |
+| Unit-1 supervisor: another unit's maintenance need, opened or moved | refused («این نیاز نگهداری در محدوده واحدهای شما نیست.»); the state in the database did not change |
+| A state change posted without the CSRF token | refused by `WebAccessDeniedHandler` (`Invalid CSRF Token`); no change |
+| The live alarm file of the unit-1 supervisor against the administrator's | 252 KB against 484 KB — the file follows the page's scope |
+| Alarm list with `page=-3`, `size=100000` and a 5,000-character search | 200, 38 KB |
+| A script in the register's alarm filter or in the alarm search text | not reflected unescaped |
+
+Two things surfaced. F8 above. And signing in as the same user from a second place expired the
+first panel session (`/login?expired`) in the middle of a load run, which is the one-session rule
+working, not a fault.
 
 # 6. How to re-audit
 

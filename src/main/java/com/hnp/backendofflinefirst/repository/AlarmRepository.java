@@ -65,52 +65,7 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
 
     List<Alarm> findByAlarmRuleIdAndStateIn(Long alarmRuleId, Collection<AlarmState> states);
 
-    /**
-     * One page of alarms in scope, most urgent first: unacknowledged before acknowledged before
-     * closed, then priority, then severity, then the newest reading.
-     *
-     * <p>{@code unitIds == null} is unrestricted, the {@code visibleUnitIds()} convention. An alarm
-     * with no unit is therefore visible only to an unrestricted reader — it cannot be placed in
-     * anybody's scope, and guessing would show it to the wrong supervisor.
-     *
-     * <p>{@code assetId} narrows to one asset — the link from an asset's alarm badge. It never
-     * widens: the unit filter still applies, so an asset shared with another unit lists only the
-     * alarms this reader could already see. Served by {@code idx_alarms_asset_field_last_reading}
-     * (V18), which leads on {@code asset_id}.
-     */
-    @Query(value = """
-            SELECT a FROM Alarm a
-            WHERE (:unitIds IS NULL OR a.operationalUnitId IN :unitIds)
-              AND (:states IS NULL OR a.state IN :states)
-              AND (:severity IS NULL OR a.severity = :severity)
-              AND (:assetId IS NULL OR a.assetId = :assetId)
-            ORDER BY
-              CASE a.state
-                WHEN com.hnp.backendofflinefirst.domain.AlarmState.OPEN THEN 0
-                WHEN com.hnp.backendofflinefirst.domain.AlarmState.ACKNOWLEDGED THEN 1
-                ELSE 2 END,
-              CASE a.priority
-                WHEN com.hnp.backendofflinefirst.domain.AlarmPriority.HIGH THEN 0
-                WHEN com.hnp.backendofflinefirst.domain.AlarmPriority.MEDIUM THEN 1
-                ELSE 2 END,
-              CASE a.severity
-                WHEN com.hnp.backendofflinefirst.domain.FieldValidationSeverity.DANGER THEN 0
-                ELSE 1 END,
-              a.lastReadingAt DESC,
-              a.id DESC
-            """,
-            countQuery = """
-            SELECT COUNT(a) FROM Alarm a
-            WHERE (:unitIds IS NULL OR a.operationalUnitId IN :unitIds)
-              AND (:states IS NULL OR a.state IN :states)
-              AND (:severity IS NULL OR a.severity = :severity)
-              AND (:assetId IS NULL OR a.assetId = :assetId)
-            """)
-    Page<Alarm> search(@Param("unitIds") Collection<Long> unitIds,
-                       @Param("states") Collection<AlarmState> states,
-                       @Param("severity") com.hnp.backendofflinefirst.domain.FieldValidationSeverity severity,
-                       @Param("assetId") Long assetId,
-                       Pageable pageable);
+    // The queue's page query is AlarmListQuery: it adds only the filters given (AGENTS.md #259).
 
     @Query("""
             SELECT COUNT(a) FROM Alarm a

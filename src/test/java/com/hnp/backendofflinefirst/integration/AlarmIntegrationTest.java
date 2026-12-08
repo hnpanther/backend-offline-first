@@ -763,7 +763,7 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(alarmService.requireVisible(id).getId()).isEqualTo(id);
 
         as(f.otherSupervisor(), "SUPERVISOR");
-        assertThat(alarmService.findVisible(List.of(AlarmState.OPEN), null,
+        assertThat(alarmService.findVisible(new com.hnp.backendofflinefirst.domain.AlarmListFilter("OPEN", null, null, null),
                 org.springframework.data.domain.PageRequest.of(0, 200)).getContent())
                 .extracting(Alarm::getId).doesNotContain(id);
         assertThat(alarmService.dashboardPanel().openCount()).isZero();

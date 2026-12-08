@@ -32,6 +32,21 @@ public enum AssetConditionState {
         return rank;
     }
 
+    /**
+     * What the state means, in one line for the dashboard's tile. The first four say what the
+     * system saw; the last two say who decided, because only an engineer's review sets them.
+     */
+    public String meaningFa() {
+        return switch (this) {
+            case NORMAL -> "بدون آلارم باز و بدون نیاز نگهداری فوری";
+            case MONITORING -> "نیاز نگهداری با اولویت زیاد ثبت شده، آلارم باز ندارد";
+            case WARNING -> "دست‌کم یک آلارم هشدار باز";
+            case DANGER -> "دست‌کم یک آلارم خطر باز";
+            case CRITICAL -> "تصمیم مهندسی: نیاز به توقف یا اقدام فوری";
+            case UNKNOWN -> "تصمیم مهندسی: وضعیت قابل تشخیص نیست";
+        };
+    }
+
     public boolean isSuggestable() {
         return this != CRITICAL && this != UNKNOWN;
     }

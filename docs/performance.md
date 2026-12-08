@@ -903,7 +903,123 @@ the needs list and the condition dashboard with tens of thousands of rows, admin
 viewer; and the live security checks (history for an asset outside the round, another unit's need
 and review, a forged asset id, no token, no CSRF). The integration tests cover each of those security
 rules; what is deferred is running them against the live 235,000-asset installation. The perf
-database keeps the forms (`PERF-INSP`, `PERF-SAFE`) and the filings above for that pass.
+database keeps the forms (`PERF-INSP`, `PERF-SAFE`) and the filings above for that pass. **Done on 2026-12-08: §4k** for the load, history and reports;
+the security checks are in [security.md](security.md), *Live checks on 235,000 assets*.
+
+# 4k. Measured: load and history on 235,000 assets, and what it fixed (2026-12-08)
+
+The pass §4j deferred, widened at the owner's request from the alarm list to the asset history and
+every report. Same installation as §4j (`logsheet_perf`, PostgreSQL 18 in Docker Desktop on a
+Windows workstation with 8 logical CPUs, the JAR on the same machine on port 8091), with two seeded
+volumes, both marked and removed afterwards:
+
+- **History:** 3,000 accepted rounds of the 51-asset round, one every 12 hours going back four
+  years — 153,000 entries, so every asset on that round has about 3,200 accepted readings (169,138
+  entries in all; 49,254 warnings and 447 dangers).
+- **Alarms:** 199,987 closed and 4,998 open alarms (205,012 in all), then cut to 20,012 to see a
+  volume the plant will actually reach.
+
+The load generator is a Node script on the same machine: N requests, C at a time, one signed-in
+session per user (an operator through the API, a plant-wide administrator and a unit-1 supervisor
+through the panel). Times are the client's, end to end. **Concurrency figures on this machine are
+pessimistic**: the generator, the JVM and Docker share the CPUs, and PostgreSQL in Docker reached
+about 3.5 cores at most.
+
+## What was slow, and why
+
+| Item | Before (alone) | Cause | After (alone) |
+|---|---|---|---|
+| Data-quality report, 365 days | 1.7 s | the silent-asset section ran a `LATERAL` probe per active asset (234,411), twice (page and count) | **0.39 s** |
+| Its Excel file | **18.7 s** | the same, plus one `findById` per row for the sub-function label: up to 10,000 queries | **0.78 s** |
+| Exceptions Excel file, 365 days | 5.3 s | `SELECT e, s` sent each entry's whole sheet with it — 17 KB of frozen schema × 10,000 entries = 170 MB on the wire (2.4 s) for a 0.06 s query | **1.1 s** |
+| Exceptions page | 0.9 s at 20 users | the same join, on 50 entries | 0.20 s alone |
+| Any list with thousands of pages | 391 KB for 25 alarms; the register 571 KB | the pager looped over every page and hid all but seven with `th:if`, leaving the indentation of each hidden one | 87 KB; the register 223 KB |
+
+What changed:
+
+- **Silent assets** (`AssetEntryRepository`, the three unrestricted queries): one grouped pass over
+  the accepted entries joined by hash, instead of a probe per asset. Same expression
+  (`MAX(COALESCE(completed_at, submitted_at))` over `SUBMITTED`/`APPROVED`, readings only), same
+  order, same rows: 0.13–0.15 s against 0.73–0.87 s for the query. The scoped queries keep the
+  probe — a unit of a few thousand assets is cheaper probed than the whole plant aggregated.
+  Labels are resolved in batches of 1,000 (`subFunctionLabelsFor`).
+- **Breached entries** (`findBreachedEntries`) return `[entry, sheetId]`; each distinct sheet is
+  loaded once (`sheetsById`, chunked), and so is each asset (`assetsByIdFor`, now chunked too, so a
+  200,000-row file cannot exceed PostgreSQL's 65,535 bind parameters).
+- **Pager**: `@pagination.window(number, totalPages, radius)` returns exactly the numbers the old
+  `th:if` kept (pinned for every position by `PaginationViewHelperTest`). AGENTS.md #268.
+
+Two attempts were **reverted**, and are recorded so they are not tried again (AGENTS.md #267):
+taking the total from `count(*) OVER ()` on the page's own rows. It removes the second query but
+turns PostgreSQL's top-N heapsort into a full sort of every matching row: the unfiltered alarm
+history went from 0.15 s + 0.04 s (rows + count) to **20 s**, and the silent-asset page from
+0.39 s to 2.6 s.
+
+## Under load, 20 users at once (C=20, N=200)
+
+| Request | p50 | p95 | per second |
+|---|---|---|---|
+| Tablet: card history, first page | 138 ms | 244 ms | 132 |
+| Tablet: card history four years back (`beforeAt`) | 116 ms | 174 ms | 161 |
+| Tablet: round bundle, 51 assets with cards, each with 3,200 readings | 675 ms | 1,290 ms | 26 |
+| Tablet: plant-wide asset search, prefix / contains / Persian | 257 / 172 / 163 ms | 441 / 239 / 232 ms | 72–117 |
+| Alarm queue, live (administrator / unit supervisor) | 326 / 336 ms | 505 / 460 ms | 57 |
+| Register filtered to assets with a live alarm | 556 ms | 885 ms | 34 |
+| Landing dashboard | 166 ms | 233 ms | 113 |
+| Maintenance needs / asset condition dashboard | 210 / 795 ms | 318 / 1,361 ms | 90 / 23 |
+| Report: asset history (panel) | 594 ms | 985 ms | 32 |
+| Report: asset parameters, 90 days | 1,005 ms | 1,807 ms | 18 |
+| Report: overview / exceptions, 365 days | 902 / 1,125 ms | 1,280 / 1,586 ms | 21 / 18 |
+| Report: compliance / workforce / actions, 365 days | 146 / 109 / 75 ms | 215 / 150 / 131 ms | 130–236 |
+| Log-sheet detail, 51 assets (725 KB) | 1,022 ms | 1,485 ms | 19 |
+
+At five at a time, the Excel files: exceptions 2.0 s, data quality 2.2 s, overview 0.26 s,
+compliance 0.10 s, workforce 0.08 s, actions 0.05 s, needs 0.15 s, conditions 0.07 s, filings 0.10 s,
+the asset-parameter file over four years 0.39 s.
+
+**The data-quality report under 20 users is still slow (p50 12.7 s)** although it takes 0.39 s alone:
+every request aggregates all accepted entries, and 20 of those at once saturate the database. A
+report is opened by a few people, not twenty at once; if that changes, the answer is a maintained
+"last reading per asset" (a column the accepted-entry trigger of V47 can keep), not a faster scan.
+
+## The alarm history: what a search over all states costs
+
+The live queue reads the few thousand open alarms through `idx_alarms_unit_state` and stays fast at
+any history size. Choosing «همه» ("all") reads the whole history, and a text search cannot use an
+index: no index serves a substring, so PostgreSQL scans the register once for the asset code (a
+hashed subplan of 235,000 rows, about 80 ms) and then every alarm the scope leaves.
+
+| Alarms in history | Request | Alone | 5 at once | 20 at once |
+|---|---|---|---|---|
+| 205,012 | all, no text | 0.39 s | — | p50 13.3 s |
+| 205,012 | all, code search | 1.2 s | — | p50 48 s |
+| 20,012 | all, no text | 77 ms | 124 ms | p50 1.0 s |
+| 20,012 | all, code search | 161 ms | 1.5 s | p50 6.2 s |
+
+At 20,000 alarms the search cost is the register scan, not the alarms. `pgbench` on the same SQL,
+with no application involved, reproduced each figure (4.9 queries a second alone and 1.6 with
+20 clients at 205,000 alarms), so the limit is the database's CPU, not the application.
+
+**Parallel query hurts here.** With `max_parallel_workers_per_gather = 0`, five concurrent searches
+ran at 9.8 a second instead of 3.7 (latency 0.51 s instead of 1.36 s); alone, a search was 25 ms
+slower. Each parallel search starts two more processes, and five of them oversubscribe the cores.
+This is a server setting, not a code change, and it depends on the server's cores: measure on the
+plant server before changing it (deployment.md, PostgreSQL settings).
+
+**Not changed, and the conditions that would change it.** At the alarm rate the plant is designed
+for (ISA-18.2: a handful an hour at most), 20,000 alarms is years of history. If the history passes
+about 50,000, or an all-states search takes more than a second on the plant server, the remedies in
+order are: (1) store the asset code on the alarm at raise time, as the name already is, so the search
+reads one table and never the register — one migration and a backfill; (2) a trigram index over the
+alarm's text, the way V56 indexed the register, kept optional for the same reason; (3) an expression
+index matching the queue's order, so «همه» without text reads 25 rows instead of sorting the history.
+
+## Not measured
+
+The PWA rendering the transposed card history on a handheld (the grid is 51 rows × up to 30 columns
+at most per page); the panel pages in a browser (§4c is the method); a plant server with PostgreSQL
+outside Docker. The security half of this pass is [security.md](security.md), *Live checks on
+235,000 assets*.
 
 ---
 

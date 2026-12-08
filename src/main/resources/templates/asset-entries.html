@@ -32,9 +32,10 @@
 
     <!-- The class filter rides the toolbar's extraFilters slot, so search, paging and clearing
          all keep working exactly as they do on every other list. -->
-    <th:block th:with="extraFilters=~{:: assetClassFilter}">
+    <th:block th:with="extraFilters=~{:: assetFilters}">
         <div th:replace="~{fragments/list-toolbar :: search(basePath='/asset-entries')}"></div>
-        <div th:fragment="assetClassFilter" class="col-md-3">
+        <th:block th:fragment="assetFilters">
+        <div class="col-md-3">
             <label class="form-label small mb-1"><i class="bi bi-diagram-3 me-1"></i>کلاس دارایی</label>
             <select name="classId" class="form-select form-select-sm">
                 <option value="" th:selected="${filterClassId == null}">همه کلاس‌ها</option>
@@ -44,6 +45,15 @@
                         th:selected="${filterClassId != null and filterClassId == c.id}"></option>
             </select>
         </div>
+        <!--/* One choice, not a column: the badge beside the name already answers it per row. */-->
+        <div class="col-md-2">
+            <label class="form-label small mb-1"><i class="bi bi-exclamation-triangle me-1"></i>آلارم</label>
+            <select name="alarm" class="form-select form-select-sm">
+                <option value="" th:selected="${!filterLiveAlarm}">همه تجهیزات</option>
+                <option value="live" th:selected="${filterLiveAlarm}">فقط دارای آلارم باز</option>
+            </select>
+        </div>
+        </th:block>
     </th:block>
 
     <div class="card shadow-sm enterprise-data-card" data-bulk-delete>
@@ -74,15 +84,27 @@
                                   class="badge bg-secondary-subtle text-secondary-emphasis status-badge ms-1"
                                   th:text="${T(com.hnp.backendofflinefirst.domain.AssetCriticality).labelOf(ae.criticality)}"></span>
                             <!--/* Only an open alarm is worth a badge; «عادی» on every row is noise. */-->
+                            <!--/* One element: the badge is the link to this asset's alarms for whoever may
+                                 open them, and a plain badge for anyone else. */-->
+                            <!--/* Nested, not one block: th:if runs before th:with (AGENTS.md #227). */-->
                             <th:block th:with="level=${assetAlarmLevels.get(ae.id)}">
-                                <span th:if="${level == 'DANGER' or level == 'WARNING'}"
+                            <th:block th:if="${level == 'DANGER' or level == 'WARNING'}">
+                                <a sec:authorize="hasAuthority('GET:/alarms')"
+                                   class="badge status-badge ms-1 text-decoration-none"
+                                   th:classappend="${level == 'DANGER'} ? 'text-bg-danger' : 'text-bg-warning'"
+                                   th:attr="data-alarm-level=${level}"
+                                   th:href="@{/alarms(assetId=${ae.id})}" title="آلارم‌های باز این تجهیز">
+                                    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                                    <span th:text="${@assetCardView.alarmLevelLabel(level)}">خطر</span>
+                                </a>
+                                <span sec:authorize="!hasAuthority('GET:/alarms')"
                                       class="badge status-badge ms-1"
                                       th:classappend="${level == 'DANGER'} ? 'text-bg-danger' : 'text-bg-warning'"
-                                      th:attr="data-alarm-level=${level}" title="هشدار باز روی این تجهیز"
-                                      th:text="${@assetCardView.alarmLevelLabel(level)}"></span>
-                                <a th:if="${level == 'DANGER' or level == 'WARNING'}"
-                                   sec:authorize="hasAuthority('GET:/alarms')" class="small ms-1"
-                                   th:href="@{/alarms(assetId=${ae.id})}" title="آلارم‌های باز این تجهیز">آلارم‌ها</a>
+                                      th:attr="data-alarm-level=${level}" title="هشدار باز روی این تجهیز">
+                                    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                                    <span th:text="${@assetCardView.alarmLevelLabel(level)}">خطر</span>
+                                </span>
+                            </th:block>
                             </th:block>
                             <!--/* The condition (V58) only when it is not NORMAL; a missing row is NORMAL. */-->
                             <th:block th:with="cond=${assetConditions.get(ae.id)}">

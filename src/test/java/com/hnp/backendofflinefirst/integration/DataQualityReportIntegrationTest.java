@@ -205,7 +205,14 @@ class DataQualityReportIntegrationTest extends AbstractPostgresIntegrationTest {
                 .contains(skipped.getId());
         assertThat(silent).filteredOn(r -> r.assetId().equals(skipped.getId()))
                 .singleElement()
-                .satisfies(r -> assertThat(r.lastReadingAt()).isNull());
+                .satisfies(r -> assertThat(r.lastReadingAt()).isNull())
+                // Labels are resolved in one batch per page now, not one findById per row
+                // (performance.md §4k); the page, the list and the file must still name it.
+                .satisfies(r -> assertThat(r.subFunctionTag()).isEqualTo("DQ Sub DQ-SIL"));
+        assertThat(managementReportService.assetsWithoutRecentReadingsForExport(now - 86_400_000L, 10_000))
+                .filteredOn(r -> r.assetId().equals(skipped.getId()))
+                .singleElement()
+                .satisfies(r -> assertThat(r.subFunctionTag()).isEqualTo("DQ Sub DQ-SIL"));
     }
 
     @Test
@@ -278,6 +285,29 @@ class DataQualityReportIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(firstPage.totalPages()).isGreaterThanOrEqualTo(3);
         assertThat(firstPage.hasPrevious()).isFalse();
         assertThat(firstPage.hasNext()).isTrue();
+    }
+
+    /**
+     * The unrestricted page and its count are two queries over the grouped join (performance.md
+     * §4k). They must agree on every page and past the last, or the pager offers pages that do
+     * not exist.
+     */
+    @Test
+    void theUnrestrictedTotalIsTheSameOnEveryPageAndPastTheLast() {
+        for (int i = 0; i < 3; i++) {
+            untouchedEntry(submittedSheet(), asset("DQ-TOTAL-" + i, true));
+        }
+        long since = now - 86_400_000L;
+        long counted = assetEntryRepository.countSilentAssetsUnrestricted(since);
+
+        var first = managementReportService.assetsWithoutRecentReadingsPage(since, 0, 2);
+        var second = managementReportService.assetsWithoutRecentReadingsPage(since, 1, 2);
+        var beyond = managementReportService.assetsWithoutRecentReadingsPage(since, 1_000_000, 2);
+
+        assertThat(counted).isGreaterThanOrEqualTo(3);
+        assertThat(List.of(first.totalElements(), second.totalElements(), beyond.totalElements()))
+                .containsOnly(counted);
+        assertThat(beyond.rows()).isEmpty();
     }
 
     @Test

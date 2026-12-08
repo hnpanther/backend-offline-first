@@ -560,6 +560,24 @@ true now.
 | `NORMAL` | the active assets in scope **minus** every non-`NORMAL` row counted above. An asset with no row is `NORMAL` by definition; a row reviewed to `NORMAL` is too |
 | The list | non-`NORMAL` rows of active assets, worst first (`CRITICAL`, `DANGER`, `WARNING`, `MONITORING`, `UNKNOWN`), newest change first within a state; a tile filters it to one state |
 
+**What each state means** — printed under each tile since 2026-12-08 (`AssetConditionState.meaningFa`),
+because «بحرانی» and «تحت پایش» were read as two kinds of alarm:
+
+| State | Set by | Means |
+|---|---|---|
+| `NORMAL` «نرمال» | the system, or a review | no live alarm and no live `HIGH` need — or an engineer reviewed it to normal |
+| `MONITORING` «تحت پایش» | the system | a live maintenance need of **`HIGH`** priority (raised from a form filing) and **no** live alarm. Nothing has breached; somebody reported a defect that should be watched |
+| `WARNING` «هشدار» | the system | at least one live warning alarm (and no danger alarm) |
+| `DANGER` «خطر» | the system | at least one live danger alarm |
+| `CRITICAL` «بحرانی» | **an engineer's review only** | the machine must be stopped or acted on now. The system never suggests it, and closing an alarm does not clear it — only another review does |
+| `UNKNOWN` «نامشخص» | **an engineer's review only** | the condition cannot be told (no access, no reading); ranks below `NORMAL` so it never reads as «better than fine» |
+
+**The list as an Excel file.** «خروجی اکسل» (`GET /asset-conditions/export`, reusing
+`GET:/asset-conditions`) writes the rows of the list — the same state filter, scope and order, every
+page of them up to the export ceiling, `NORMAL` never listed — with the asset's code, name and
+criticality, the state, the suggestion and its reason, the review, its note, reviewer and time, and
+the last change.
+
 **Scope is the asset's location, not the round's unit.** The counts use `AssetUnitScopeSql` — the
 assets in the locations the viewer's units own — because a condition belongs to the equipment, not
 to the round that raised an alarm. An alarm is scoped by its round's unit (alarms.md §6), so an
@@ -571,6 +589,38 @@ viewer sees every active asset.
 that ever had a live alarm, a live `HIGH` need or a review) plus one count of active assets. It never
 opens a reading or a filing, and nothing is computed when it opens: the suggestion is written when
 an alarm or a need changes (schema.md, *Maintenance needs and asset condition*).
+
+## 10. Excel files of the reports and the operational lists (2026-12-08)
+
+Every management report (§2–§6 and the overview) has «خروجی اکسل» in its filter bar, at
+`GET /reports/{overview,compliance,exceptions,data-quality,workforce,actions}/export`, reusing
+`GET:/reports`. The button carries the page's own query string, and the file is built from **the
+same `ManagementReportService` calls with the same window and filters** — nothing in an export
+computes a number of its own, so a figure in the file is the figure on the screen
+(`ReportPageRenderIntegrationTest.theOverviewFileHoldsThePagesNumbersAsNumbers`).
+
+| Report | Sheets |
+|---|---|
+| overview | «خلاصه» — every tile as a label and a value, plus the window in days; «روند ماهانه» — the twelve months |
+| compliance | «به تفکیک واحد», «به تفکیک قالب», «به تفکیک دسته» — the page's three tables |
+| exceptions | «قرائت‌های خارج از محدوده» — every breached reading of the window, not only the page's 1,000 entries, up to the export ceiling; `dangerOnly` and `unitId` as on the page, a `unitId` outside the reader's scope gives an empty sheet |
+| data-quality | «نحوه ثبت», «خرابی NFC باز» (every asset with an open fault, read in pages of 250), «بدون قرائت اخیر» (every silent asset, one query) |
+| workforce | «اپراتورها», «واحدها» |
+| actions | «اقدامات» — the page's 300 rows, not more: the page is defined as the latest 300 |
+
+**Cells.** Counts and rates are numeric cells, so a column can be summed or charted; a rate is the
+page's percentage rounded to one decimal. A duration is the page's Persian wording («۲ روز و ۴
+ساعت»). Headers are the page's column titles in Persian: these files are read by people, and none is
+imported back (the master-data exports, which are import templates, keep their English keys).
+
+**The ceiling.** Every sheet stops at `excel.export.max-rows` (at most 200,000) with a first-row note
+when it was cut (`ExcelUtils.writeReport`). Rows are gathered before the streaming workbook writes
+them (AGENTS.md #260), which is why the ceiling exists.
+
+The operational lists have the same button and the same rule — the file is the page, every page of
+it, through the page's own scoped query: the alarm queue ([alarms.md](alarms.md) §6), maintenance needs
+([forms.md](forms.md), *Maintenance needs raised from a form*), the condition list (§9) and the
+form-filing list ([forms.md](forms.md), *The filing list as an Excel file*).
 
 ## Report performance at scale
 

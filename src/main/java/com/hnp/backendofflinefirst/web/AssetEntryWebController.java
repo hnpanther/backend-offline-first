@@ -65,6 +65,7 @@ public class AssetEntryWebController {
     public String list(@RequestParam(required = false) Long editId,
                        @RequestParam(required = false) String q,
                        @RequestParam(required = false) Long classId,
+                       @RequestParam(required = false) String alarm,
                        @RequestParam(defaultValue = "0") int page,
                        @RequestParam(required = false) Integer size,
                        Model model) {
@@ -76,8 +77,10 @@ public class AssetEntryWebController {
         // did; for a unit-scoped one it narrows to their units instead of handing them the
         // whole register. Nobody is unit-scoped here today — see security.md F1 — and that is
         // the point: the filter has to exist BEFORE the permission is granted, not after.
+        // «فقط دارای آلارم باز»: any other value of alarm is the whole register, never a refusal.
+        boolean liveAlarmOnly = "live".equals(alarm);
         var result = assetAccessService.findVisibleFiltered(
-                WebListSupport.searchTerm(q), classId, pageable);
+                WebListSupport.searchTerm(q), classId, liveAlarmOnly, pageable);
         List<AssetEntry> entries = result.getContent();
         model.addAttribute("activePage", "asset-entries");
         model.addAttribute("assetEntries", entries);
@@ -88,6 +91,7 @@ public class AssetEntryWebController {
         model.addAttribute("assetConditions", assetConditionService.conditionsFor(
                 entries.stream().map(AssetEntry::getId).toList()));
         model.addAttribute("filterClassId", classId);
+        model.addAttribute("filterLiveAlarm", liveAlarmOnly);
         WebListSupport.addPagination(model, result, q, page, pageSize);
         // Every class, parents and sub-classes alike — the label map below has to
         // resolve a sub-class's name too, and a sub-class is a legitimate choice here.

@@ -22,6 +22,9 @@
             <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
                 <span th:text="${inProgressCount}">0</span> در حال انجام
             </span>
+            <th:block sec:authorize="hasAuthority('GET:/maintenance-needs')">
+                <a th:replace="~{fragments/list-toolbar :: exportLink('/maintenance-needs/export')}"></a>
+            </th:block>
         </div>
     </div>
 

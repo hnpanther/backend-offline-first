@@ -109,16 +109,29 @@ public class AssetAccessService {
      * (security.md F1).
      */
     public Page<AssetEntry> findVisibleFiltered(String q, Long classId, Pageable pageable) {
+        return findVisibleFiltered(q, classId, false, pageable);
+    }
+
+    /**
+     * The register's filter, optionally narrowed to assets with a live alarm. The alarm filter
+     * narrows the same scope; it never widens it: an asset outside the caller's units stays
+     * outside whatever its alarms say.
+     */
+    public Page<AssetEntry> findVisibleFiltered(String q, Long classId, boolean liveAlarmOnly, Pageable pageable) {
         Set<Long> unitIds = visibleUnitIds();
         if (unitIds == null) {
-            return assetEntryRepository.filterList(q, classId, pageable);
+            return liveAlarmOnly
+                    ? assetEntryRepository.filterListWithLiveAlarm(q, classId, pageable)
+                    : assetEntryRepository.filterList(q, classId, pageable);
         }
         // Not the same as null: a unit-scoped user mapped to no unit sees nothing, and binding
         // an empty collection into `IN (:unitIds)` is a SQL syntax error rather than a no-match.
         if (unitIds.isEmpty()) {
             return Page.empty(pageable);
         }
-        return assetEntryRepository.filterVisibleByUnitIds(unitIds, q, classId, pageable);
+        return liveAlarmOnly
+                ? assetEntryRepository.filterVisibleByUnitIdsWithLiveAlarm(unitIds, q, classId, pageable)
+                : assetEntryRepository.filterVisibleByUnitIds(unitIds, q, classId, pageable);
     }
 
     public Optional<AssetEntry> findVisibleByAssetCode(String assetCode) {

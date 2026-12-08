@@ -19,7 +19,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm.)
 - **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -8214,3 +8214,130 @@ Ship in three increments: (1) inventory, manual specifications, custody and audi
 **Point-of-use behavior.** The manager sees the printable number only after server acknowledgement. The operator compares task, equipment, unit and validity to the work in front of them. Disconnection, stale screen or verification failure clears any previous positive result and allows a retry. If starting work is also recorded in the application, revalidate under lock and record the issuance version and time in the same transaction as that action. A lookup displayed minutes ago cannot close a revoke/start race. The site server can operate entirely inside the plant network.
 
 **Delivery and tests.** First agree policy, numbering, who may approve and what a verifier may see. Then ship schema and service, panel issuance/revocation, mobile exact lookup and audit reporting. Pilot one permit type before enabling certificate or receipt profiles. Exercise draft and unapproved submissions, future and boundary-time expiry, unit/equipment mismatch, unauthorized and unknown numbers, duplicate approvals, old QR after reissue, simultaneous revoke/start, network loss after a positive lookup, account switching and retry after a lost reply. Verify unchanged offline drafts and indexed exact-number plans on representative history.
+
+---
+
+<a id="documents-readonly-storage"></a>
+
+# 61. Reference documents (PDF) on a template, a form and an asset; read-only fields; S3 storage — **the recommended path, not built (2026-12-08)**
+
+*Asked on 2026-12-08: attach PDF files to a log-sheet template, a form or an asset so an operator
+can read them when the network is up; read-only fields (descriptions, calculated values); and
+S3 storage instead of local disk, chosen in `application.properties`.* This section picks a path
+through three plans that already exist (§12 and §58 E for storage, §51 for the asset catalogue,
+§55 and §58 C–D for fields) and the groundwork table `log_sheet_template_guides`, which has had
+no endpoint or page since it was created ([schema.md](schema.md)).
+
+## A. Reference documents — one module with several owners
+
+**The decision: one document library with an owner link, not a table per owner.** A procedure
+PDF can belong to a template («how to walk this round»), a form («how to fill a permit»), an
+asset or a whole asset class («the pump's manual», which 300 identical pumps share). Three
+tables would be three upload pages, three permission rules and three sweepers.
+
+| Table | What it holds |
+|---|---|
+| `reference_documents` | One published file: `id`, `title`, `description`, `file_name`, `mime_type` (`application/pdf` only in phase 1), `size_bytes`, `sha256`, `storage_key`, `revision`, `active`, `uploaded_by_user_id`, `uploaded_at`. A replacement is a new row that supersedes the old one, so a link never points at bytes that changed under it. |
+| `reference_document_links` | `document_id`, `owner_type` (`TEMPLATE`, `FORM`, `ASSET`, `ASSET_CLASS`), `owner_id`, `sort_order`. A unique key on the four. |
+
+`log_sheet_template_guides` is folded into it by the migration that creates these tables (it has
+no rows on any installation that has not written them by hand; check before migrating).
+
+**Who may read a document is who may read its owner.** A template's documents follow the round
+being walked (the same check as the asset history endpoint: the round is open and the caller may
+fill it); a form's documents follow `GET`/fill on the form; an asset's and its class's follow the
+asset's visibility. No document has an access rule of its own, so none can be wider than the thing
+it explains. Editing is one new authority, `POST:/reference-documents`, granted with master-data
+editing (security.md §4 must list it).
+
+**Online viewing, as asked — and the one technical fact that decides the viewer.** Chrome on
+Android does not render a PDF inside the page; it downloads it. The tablet therefore needs a
+viewer **bundled with the app** (pdf.js and its worker in the PWA build, with scripting, forms and
+external links disabled), not the browser's. The panel can use the same bundled viewer, so both
+behave alike and nothing is fetched from the internet.
+
+- **Endpoint:** `GET /api/reference-documents/{id}/content?owner=…` — streamed, `Range` supported
+  (a 40 MB manual must open on page 1 before it finishes), `Content-Type: application/pdf`,
+  `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`, `Cache-Control: private,
+  no-store` in phase 1.
+- **The bundle carries a list, never the bytes:** per round, the template's documents; per asset,
+  its own and its class's — `id`, `title`, `size`, `revision`. A few hundred bytes, so the list is
+  there offline and the tablet can say what exists.
+- **Offline, the button says so instead of failing:** «این سند فقط با اتصال به سرور باز می‌شود»
+  (CLAUDE.md: a server-only action shows its connectivity requirement). Opening a document never
+  touches the operator's unsaved answers.
+- **Phase 2, only if asked:** «ذخیره برای استفاده آفلاین» per document — a byte budget per device,
+  a Dexie store keyed by document id and revision, digest verification before use, and removal on
+  sign-out (the §31 lease pattern). Not in phase 1: a 40 MB PDF in every bundle would make every
+  sync slow for a document most rounds never open.
+
+**Uploads:** size limit as a setting (default 50 MB, the existing multipart limit), PDF signature
+check (`%PDF-` and Tika detection, as attachments do), SHA-256 recorded, one storage root of their
+own (`app.reference-documents.storage-dir`) so backups and the sweep treat them apart from
+evidence. Never rendered on the server: no thumbnail, no text extraction, nothing that parses an
+uploaded PDF in the application's process.
+
+**Where it shows:** the round header («مستندات قالب»), the asset card («مستندات تجهیز»), the form
+filling page and the panel's template, form and asset pages. §51's catalogue text and pictures
+remain the place for a short note; a PDF is this module.
+
+**Cost:** about 4–6 days — migration and module with upload and the panel (2), the bundle lists
+and the streamed endpoint with its access rule (1), the bundled viewer and the three entry points
+in the PWA (1–2), documentation and an offline test of the operator flow (1).
+
+## B. Read-only fields — three different things under one name
+
+| What the plant means | The right shape | Where it is designed |
+|---|---|---|
+| **A description or instruction between questions** («پیش از قرائت فشار، شیر را ببندید») | A **layout item** with no answer key, not a field type: it is never stored in `form_data`, never required, never counted in completion and never exported as a column | §58 C — publish an ordered `layout` beside the fields and freeze it into the filing's snapshot, so an old filing reprints with the text it was filled under |
+| **A value computed from other answers** (outlet − inlet pressure) | A **closed formula** — sum, subtract, multiply, divide, min, max over sibling numeric fields of the same header or the same line row — previewed on both clients and **computed and stamped by the server only** | §55 and §58 D. Never a free formula box: two clients and a server would each need the same parser and rounding |
+| **A reference value shown beside a reading** (the motor's rated current from its nameplate) | Not a field at all: an asset attribute shown read-only on the asset card and beside the reading, as the band already is (§50) | Needs asset attributes (§37, §51); until then the field hint (V54) carries a fixed text |
+
+The order matters: the layout item first (the safety instruction is the common request and needs
+no arithmetic), then the calculated field's preview, then its stamp. A tablet build that does not
+know a layout item must not be able to start a new filing of a form that has one — a missed safety
+instruction is worse than a refused start (§58 C, rollout).
+
+## C. S3-compatible storage, chosen in `application.properties`
+
+§12 and §58 E already hold the decision and the migration; this is the configuration they lead to.
+One interface, `BlobStore` (`put`, `open` with an optional byte range, `exists`, `delete`, a
+paginated `list` under a prefix), with a filesystem implementation (today's code, unchanged keys)
+and an S3 one (AWS SDK v2 with an endpoint override, so MinIO or Ceph on the plant network works —
+the plant has no public internet, and the SDK is bundled in the JAR like every other dependency).
+**Every owner of bytes uses it**: attachments, reference documents, template guides and import
+files, each under its own prefix.
+
+```properties
+# filesystem (default) | dual | s3 — see roadmap §12 for the five phases between them
+app.storage.type=${APP_STORAGE_TYPE:filesystem}
+app.storage.s3.endpoint=${APP_STORAGE_S3_ENDPOINT:}           # https://minio.plant.local:9000
+app.storage.s3.region=${APP_STORAGE_S3_REGION:us-east-1}
+app.storage.s3.bucket=${APP_STORAGE_S3_BUCKET:}
+app.storage.s3.prefix=${APP_STORAGE_S3_PREFIX:logsheet/}      # one installation per prefix
+app.storage.s3.path-style=${APP_STORAGE_S3_PATH_STYLE:true}   # MinIO and most on-premises stores
+app.storage.s3.access-key=${APP_STORAGE_S3_ACCESS_KEY:}       # from the service's environment,
+app.storage.s3.secret-key=${APP_STORAGE_S3_SECRET_KEY:}       # never committed
+app.storage.s3.connect-timeout=${APP_STORAGE_S3_CONNECT_TIMEOUT:5s}
+app.storage.s3.read-timeout=${APP_STORAGE_S3_READ_TIMEOUT:30s}
+app.storage.s3.max-connections=${APP_STORAGE_S3_MAX_CONNECTIONS:32}
+```
+
+Four rules that §58 E explains and that the first implementation must not skip: `filesystem`
+starts with no S3 setting and no network; switching an installation that already has files goes
+through `dual` with a verified backfill (size **and** the recorded `sha256`), never by flipping
+straight to `s3`; the sweep lists only its own prefix, page by page, and never a shared bucket;
+and backup.md changes in the same release, because a database backup without its objects is
+not a backup.
+
+**Is it worth it now?** Only for one of: more than one application instance (§19 — local disk is
+the obstacle there), a disk the server cannot grow, or an object store the plant already runs and
+backs up. A single server with a growing disk is served as well by the filesystem, with one fewer
+system to keep alive at 3 a.m.
+
+## What would make each urgent
+
+- **Documents:** operators carry printed procedures to the round, or call the control room to ask
+  a setting a manual answers.
+- **Layout items:** a safety instruction is being put in a field's hint, where it is easy to miss.
+- **S3:** a second instance, or a disk alarm on the server's data volume.

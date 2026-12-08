@@ -45,6 +45,10 @@
                 <!-- Changing the window or the page size goes back to the first page: page five of
                      the old filter is a different set of assets under the new one. -->
                 <input type="hidden" name="page" value="0">
+                <!--/* The same window and filters as the page (reports.md §10). */-->
+                <div class="col-auto ms-auto">
+                    <a th:replace="~{fragments/list-toolbar :: exportLink('/reports/data-quality/export')}"></a>
+                </div>
             </form>
         </div>
     </div>

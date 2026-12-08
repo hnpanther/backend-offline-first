@@ -2,11 +2,13 @@ package com.hnp.backendofflinefirst.service.alarm;
 
 import com.hnp.backendofflinefirst.domain.AlarmCloseReason;
 import com.hnp.backendofflinefirst.domain.AlarmEventType;
+import com.hnp.backendofflinefirst.domain.AlarmListFilter;
 import com.hnp.backendofflinefirst.domain.AlarmState;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.entity.Alarm;
 import com.hnp.backendofflinefirst.entity.AlarmEvent;
 import com.hnp.backendofflinefirst.repository.AlarmEventRepository;
+import com.hnp.backendofflinefirst.repository.AlarmListQuery;
 import com.hnp.backendofflinefirst.repository.AlarmRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.service.OperationalUnitScopeService;
@@ -47,6 +49,7 @@ public class AlarmService {
 
     private final AlarmRepository alarmRepository;
     private final AlarmEventRepository eventRepository;
+    private final AlarmListQuery alarmListQuery;
     private final OperationalUnitScopeService unitScopeService;
     private final AlarmLifecycle lifecycle;
 
@@ -74,23 +77,16 @@ public class AlarmService {
         return unitScopeService.getAccessibleUnitIds(SecurityUtils.currentUserId());
     }
 
+    /**
+     * One page of the queue in the reader's scope. Every filter — state, severity, one asset, the
+     * text search — narrows that scope; none widens it. An alarm with no unit is visible only to
+     * an unrestricted reader: it cannot be placed in anybody's scope, and guessing would show it
+     * to the wrong supervisor.
+     */
     @Transactional(readOnly = true)
-    public Page<Alarm> findVisible(Collection<AlarmState> states, FieldValidationSeverity severity,
-                                   Pageable pageable) {
-        return findVisible(states, severity, null, pageable);
-    }
-
-    /** As above, narrowed to one asset when {@code assetId} is given; never wider than scope. */
-    @Transactional(readOnly = true)
-    public Page<Alarm> findVisible(Collection<AlarmState> states, FieldValidationSeverity severity,
-                                   Long assetId, Pageable pageable) {
-        Collection<Long> unitIds = visibleUnitIdsOrNull();
-        if (unitIds != null && unitIds.isEmpty()) {
-            // An empty IN () is not portable; a reader with no units sees nothing.
-            return Page.empty(pageable);
-        }
-        return alarmRepository.search(unitIds, states == null || states.isEmpty() ? null : states,
-                severity, assetId, pageable);
+    public Page<Alarm> findVisible(AlarmListFilter filter, Pageable pageable) {
+        // An empty scope sees nothing; AlarmListQuery answers it without a query.
+        return alarmListQuery.page(visibleUnitIdsOrNull(), filter, pageable);
     }
 
     @Transactional(readOnly = true)
