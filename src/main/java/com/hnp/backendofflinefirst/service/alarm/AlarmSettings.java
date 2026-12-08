@@ -40,6 +40,15 @@ public class AlarmSettings {
     @Value("${app.alarm.evaluation.after-commit:true}")
     private boolean evaluateAfterCommit;
 
+    /**
+     * Whether an event — an evaluation that changed an alarm, a receiver saved or resumed — wakes
+     * the webhook thread at once ({@link AlarmWebhookDispatcher#nudgeForEvent()}). Off only in
+     * tests, for the reason {@link #evaluateAfterCommit} is: a test that evaluated a round then
+     * raced a delivery it had not asked for. The scheduled nudge ({@code poll-ms}) is unaffected.
+     */
+    @Value("${app.alarm.webhook.immediate:true}")
+    private boolean webhookImmediate;
+
     /** Pre-V21 address — read by the one-time import only. */
     @Value("${app.alarm.webhook.url:}")
     private String legacyWebhookUrl;

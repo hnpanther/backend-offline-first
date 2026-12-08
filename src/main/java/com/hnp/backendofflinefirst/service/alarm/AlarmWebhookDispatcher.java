@@ -130,6 +130,16 @@ public class AlarmWebhookDispatcher {
         nudge();
     }
 
+    /**
+     * The nudge an event sends: an evaluation that changed an alarm, a receiver saved or resumed.
+     * Skipped when {@code app.alarm.webhook.immediate} is off (tests only); the schedule still runs.
+     */
+    public void nudgeForEvent() {
+        if (settings.isWebhookImmediate()) {
+            nudge();
+        }
+    }
+
     /** Asks the background thread to deliver what is due. Never throws, never blocks. */
     public void nudge() {
         try {

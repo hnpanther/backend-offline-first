@@ -93,7 +93,7 @@ public class AlarmEvaluationProcessor {
                 }
             }
             if (succeeded > 0) {
-                dispatcher.ifAvailable(AlarmWebhookDispatcher::nudge);
+                dispatcher.ifAvailable(AlarmWebhookDispatcher::nudgeForEvent);
             }
             return succeeded;
         } finally {

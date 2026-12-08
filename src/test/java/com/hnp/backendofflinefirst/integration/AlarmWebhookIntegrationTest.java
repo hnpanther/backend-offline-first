@@ -173,6 +173,7 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired LogSheetFieldDefinitionsService fieldDefinitionsService;
     @Autowired AlarmRuleService ruleService;
     @Autowired AlarmQueue alarmQueue;
+    @Autowired AlarmSettings alarmSettings;
     @Autowired AlarmEvaluationProcessor processor;
     @Autowired AlarmWebhookDispatcher dispatcher;
     @Autowired AlarmRepository alarmRepository;
@@ -402,23 +403,31 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void theWholeChainRunsByItselfOnceTheRoundCommits() throws Exception {
-        rule("DANGER");
-        TransactionTemplate tx = new TransactionTemplate(transactionManager);
-        Long sheetId = tx.execute(status -> {
-            Long id = saveRound(1, 120);
-            // Exactly what a completion path does inside its own transaction.
-            alarmQueue.request(id, "COMPLETED");
-            return id;
-        });
+        // The one test that wants the event nudge. Everywhere else in this class it stays off
+        // (application-test.properties): `round()` evaluates synchronously, and a webhook thread
+        // woken by that evaluation once delivered before a test could delete its receiver.
+        org.springframework.test.util.ReflectionTestUtils.setField(alarmSettings, "webhookImmediate", true);
+        try {
+            rule("DANGER");
+            TransactionTemplate tx = new TransactionTemplate(transactionManager);
+            Long sheetId = tx.execute(status -> {
+                Long id = saveRound(1, 120);
+                // Exactly what a completion path does inside its own transaction.
+                alarmQueue.request(id, "COMPLETED");
+                return id;
+            });
 
-        long deadline = System.currentTimeMillis() + 20_000;
-        while (RECEIVED.isEmpty() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(100);
+            long deadline = System.currentTimeMillis() + 20_000;
+            while (RECEIVED.isEmpty() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(100);
+            }
+            assertThat(RECEIVED).as("evaluated and delivered after commit with no test code in between")
+                    .hasSize(1);
+            JsonNode body = JSON.readTree(RECEIVED.get(0).body());
+            assertThat(body.get("logSheet").get("id").asLong()).isEqualTo(sheetId);
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(alarmSettings, "webhookImmediate", false);
         }
-        assertThat(RECEIVED).as("evaluated and delivered after commit with no test code in between")
-                .hasSize(1);
-        JsonNode body = JSON.readTree(RECEIVED.get(0).body());
-        assertThat(body.get("logSheet").get("id").asLong()).isEqualTo(sheetId);
     }
 
     // ── V21: receivers registered in the panel ───────────────────────────────

@@ -506,6 +506,7 @@ app.alarm.webhook.connect-timeout-ms=5000
 app.alarm.webhook.request-timeout-ms=10000
 app.alarm.webhook.max-attempts=10
 app.alarm.webhook.poll-ms=15000
+app.alarm.webhook.immediate=true   # an evaluation that changed an alarm, or a receiver saved, wakes the sender at once; false only in tests
 # Deprecated — read once, by AlarmWebhookLegacyImportRunner (docs/jobs.md):
 app.alarm.webhook.url / api-key / include-contact-details
 ```

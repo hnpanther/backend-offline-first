@@ -1041,6 +1041,7 @@ synchronisation active) the refresh runs immediately.
 | `app.alarm.evaluation.after-commit` | `true` | Evaluate a round's alarms right after it commits (off only in tests) |
 | `app.alarm.evaluation.poll-ms` | `60000` | The scheduled alarm-evaluation nudge |
 | `app.alarm.evaluation.initial-delay-ms` | `30000` | Its first run after startup |
+| `app.alarm.webhook.immediate` | `true` | Wake the webhook thread when an evaluation changes an alarm or a receiver is saved or resumed (off only in tests; the scheduled nudge still runs) |
 | `app.alarm.webhook.url` | *(empty = off)* | Where alarm events are POSTed. Configuration, never data |
 | `app.alarm.webhook.api-key` | *(empty)* | Sent as `X-API-Key`. Never logged |
 | `app.alarm.webhook.include-contact-details` | `true` | Supervisors' phone numbers in the payload |

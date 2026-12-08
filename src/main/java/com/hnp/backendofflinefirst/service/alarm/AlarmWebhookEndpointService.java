@@ -323,11 +323,11 @@ public class AlarmWebhookEndpointService {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    dispatcher.nudge();
+                    dispatcher.nudgeForEvent();
                 }
             });
         } else {
-            dispatcher.nudge();
+            dispatcher.nudgeForEvent();
         }
     }
 

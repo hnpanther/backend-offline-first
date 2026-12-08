@@ -9,6 +9,8 @@
 > When one of these is built, move the content into the reference documents it belongs to
 > (`hierarchy.md`, `security.md`, `log-sheets.md`, `schema.md`) and delete the section here.
 
+**The current priority (decided 2026-12-08): [§62, one review of sync, offline work and data loss for log sheets and forms](#sync-review-priority).** Nothing else here is started before its data-loss findings are closed. Recorded the same day, after it: [§63, every stored file through one path](#one-storage-path), [§64, the read-only and calculated field delivery plan](#read-only-calculated-plan) and [§65, an asset's history from another system](#external-asset-history).
+
 **Implementation plans added on 2026-12-03.** [Plant-wide online asset search](#global-asset-picker), [field hints](#field-hints), [read-only instructions](#form-instructions), [calculated fields](#calculated-field-delivery), [local and S3 attachment storage](#attachment-store-delivery), and [future online backup design](#online-backup-followup).
 
 **Mobile fleet management.** [Physical devices, unit custody, installed versions and enrolment history](#mobile-fleet-register).
@@ -19,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61) — nothing in the description is running. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §63, §64, §65) — nothing in the description is running. §62 is a review to be done, not a feature. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not.)
 - **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -2649,6 +2651,8 @@ status = 'RUNNING', owner = :instanceId WHERE id = :id AND status = 'PENDING'` w
 as the decision, plus an instance identity so recovery only touches rows this instance owns.
 
 ## 19b. Three stores on the pod's local disk
+
+*Since 2026-12-08 attachments can live in S3 (§61 C), the template guides became reference documents (V60, `app.reference-documents.storage-dir`), and [§63](#one-storage-path) plans to move all three through one `BlobStore`. What follows is the original inventory.*
 
 ```properties
 app.attachments.storage-dir=./data/attachments
@@ -8100,6 +8104,8 @@ Checked on the panel and the tablet: Persian multiline text, a blank clear, a 50
 
 ## C. Ordered read-only instructions on an ad-hoc form
 
+*Extended to rounds, and placed in a phased plan, by [§64](#read-only-calculated-plan) (2026-12-08).*
+
 1. **Use a layout item.** Keep `FormDefinition.description` for the overall form description. Add ordered instruction blocks with stable IDs, plain-text body and display order. A block can precede the first question or sit between two questions. Example: place a safety instruction before the pressure reading. A block has no answer key, required flag, selectable value or input control. Start with form-level layout; each repeated line continues to use its field hints.
 2. **Store and publish.** Add an owner-scoped block table (ID, form FK, body, sort order, retirement and version/timestamps). Save drag/reorder operations for blocks and fields atomically using the expected builder version. Publish an ordered `layout` array with typed field references and instruction items alongside the existing answer-field list. Include both in immutable schema identity. Extend the schema publisher and filing snapshot/revision read path so a historical filing resolves the exact original order and text even after a block is edited or retired. Missing layout falls back to existing field display order. Preserve existing legacy field-list matching for versions that actually predate layout; an ambiguous legacy payload needs reconciliation.
 3. **Render and validate.** Web, PWA, detail and print walk the same frozen ordering. Only field references enter input registration, required/progress counts, signatures' answer payloads, reports, attachments and form exports of answers. Reject unknown answer keys using the existing schema validation. Bound body length and block count at publication (initial proposal: 2,000 characters and 20 blocks). Escape text and preserve line breaks. Render blocks offline from the pinned schema.
@@ -8108,6 +8114,8 @@ Checked on the panel and the tablet: Persian multiline text, a blank clear, a 50
 <a id="calculated-field-delivery"></a>
 
 ## D. Calculated fields under the closed formula model in §55
+
+*Superseded in one point by [§64](#read-only-calculated-plan) D3 (2026-12-08): the server's result is stored inside `form_data` as a typed `calculated` value, following the signature's precedent, not in a separate derived-results snapshot as step 4 proposes. §64 also extends the plan to rounds.*
 
 1. **Authoring and schema.** Provide a read-only numeric result with a stable output key, label, unit, scale and a versioned formula object. Example: outlet pressure minus inlet pressure in bar. The builder chooses a closed operation (`sum`, `subtract`, `multiply`, `divide`, `min`, `max`) and numeric siblings from the same header or same repeated row. Validate arity, operand identity, compatible units for addition/comparison, result scale and explicit units for products/ratios. For v1 accept only directly entered numeric operands, which prevents cycles and ambiguous evaluation order. Reject removed operands on publication; retain their references in earlier snapshots. No expression language, scripts, live catalogue lookups or references across rows/filings.
 2. **Define arithmetic before building the UI.** Publish decimal-string test vectors shared by Java and TypeScript. Proposed v1: bound input precision, compute using decimal arithmetic, specify an intermediate precision and HALF_UP rounding, then round once to the configured output scale. Define division at the specified intermediate precision. Normalize localized digits in the input layer; exchange canonical decimals. Missing operands, zero divisor and overflow yield an unavailable result with a reason; true zero is a value. Include negative values, ties, high precision, and unit changes in tests.
@@ -8324,6 +8332,8 @@ in the PWA (1–2), documentation and an offline test of the operator flow (1).
 | **A value computed from other answers** (outlet − inlet pressure) | A **closed formula** — sum, subtract, multiply, divide, min, max over sibling numeric fields of the same header or the same line row — previewed on both clients and **computed and stamped by the server only** | §55 and §58 D. Never a free formula box: two clients and a server would each need the same parser and rounding |
 | **A reference value shown beside a reading** (the motor's rated current from its nameplate) | Not a field at all: an asset attribute shown read-only on the asset card and beside the reading, as the band already is (§50) | Needs asset attributes (§37, §51); until then the field hint (V54) carries a fixed text |
 
+**The delivery plan, phase by phase and for rounds as well as forms, is [§64](#read-only-calculated-plan).**
+
 The order matters: the layout item first (the safety instruction is the common request and needs
 no arithmetic), then the calculated field's preview, then its stamp. A tablet build that does not
 know a layout item must not be able to start a new filing of a form that has one — a missed safety
@@ -8399,3 +8409,551 @@ system to keep alive at 3 a.m.
   a setting a manual answers.
 - **Layout items:** a safety instruction is being put in a field's hint, where it is easy to miss.
 - **S3:** a second instance, or a disk alarm on the server's data volume.
+
+---
+
+<a id="sync-review-priority"></a>
+
+# 62. The next priority — one review of sync, offline work and data loss, for log sheets **and forms** — **decided 2026-12-08, not started**
+
+**Decided by the owner on 2026-12-08: this review comes before any other item in this file**,
+§63–§65 included. It is a review with fixes, not a feature. Nothing else is to be started until its
+data-loss findings are closed. Its output goes into the PWA's `docs/issue.md` as `S-xx`
+entries, in the same shape as P-xx and F-xx.
+
+## Why now, and why as one piece
+
+Every protection the system has against losing an operator's work was built and reviewed **one
+issue at a time**:
+
+- the purge and delivery rules (P-01 … P-15; backend V24, V25);
+- wipe on revoke and the offline-session lock (V28);
+- frozen form versions (V34);
+- delivery receipts (V44);
+- the accepted-history projection and attachment quarantine (V47);
+- the form path's own review (F-01 … F-12, 2026-11-24 to 2026-12-06).
+
+Each was tested against its own scenario. Nobody has yet walked the whole path end to end, with
+every fix present at once, under failure. The form path is the younger of the two (V29–V34) and is
+**to be reviewed as completely as the log-sheet path**, not as an afterthought to it.
+
+The live test of 2026-12-08 already found one cross-cutting fact no single-issue test could see.
+`serverReachable` is **sticky** on an idle tablet. Once a request fails, nothing probes the server
+again until some other request succeeds. Every server-only action that disables itself on that
+flag stays disabled after the site server returns. That covers «سوابق بیشتر», plant-wide asset
+search and the form list's online actions. Reference documents were changed not to depend on it
+(PWA `AGENTS.md`, *The bundled PDF viewer*). The rest is input to this review.
+
+## Scope — both paths, every stage
+
+| Stage | Log sheets | Forms |
+|---|---|---|
+| Capture | entry save (`applyOperatorEntrySave`, `locallyEditedAt`), round questions, media capture and the id list (`fieldReferenceFor`), signatures | header and line answers, asset and lookup fields, media, signatures, the pinned schema version (F-02) |
+| Local storage | Dexie transactions (`updateLogSheetFrom`), the work-version counter, recovery rows (P-12), storage persistence (P-09) | form mutation atomicity (2026-11-24), parent caches, recovery rows |
+| Queue and push | the submit batch in twenties (P-04), progress, attachment upload and re-mint (P-06) | the draft lane, the final lane, media order, re-mint (F-05) |
+| Server acceptance | idempotency (`clientActionId`, V44 receipts), `wouldBlankUnseenAnswer`, late and expired work (V25), void submissions and their media (V14, V15), the clock guard (B-17) | draft upsert, final submit, the version pin, filing unit (F-04, F-09, F-12), concurrency and receipts (F-07, F-08) |
+| Acknowledgement and cleanup | markers cleared, `isUndeliveredRound` (P-05), retention (V24) | delivered retention, failed-final safety (F-11), cancellation on the wire (P-15) |
+| Ownership changes | reassign, takeover, the user archive and restore, reopen | reopen with revisions, another operator's draft, history merge (F-06) |
+| Session and device | sign-out on a shared tablet, wipe on revoke, the offline-session lock, session end at token expiry (V55), an app update with work pending (P-14) | the same, plus the lookup lease and the asset directory |
+
+## The invariants the review checks
+
+Each invariant becomes at least one regression test. A test that already exists is cited, not
+rewritten.
+
+1. **The only copy is never deleted before the server has confirmed it holds it.** This covers
+   readings, round answers, form answers, and every attachment they name.
+2. **An acknowledged write survives** a reopen, a reassign and return, a reload, an app update and a
+   sign-out with sign-in.
+3. **A retry never duplicates and never overwrites newer work.** This holds on either side and
+   after a lost response.
+4. **A refusal is visible and correctable.** A deterministic refusal never loops silently. A
+   transient failure never becomes `failed`.
+5. **No merge from the server takes an unsynced local edit away.** That means entries, round
+   answers, form drafts and signature baselines alike.
+6. **Every server-only action states its connectivity requirement and recovers when the server
+   returns.** The sticky flag above violates the second half today.
+
+## Method
+
+1. **Inventory first.** One table listing every place a piece of operator work exists: the Dexie
+   store, the server table, the file store. For each, say who may delete it and under what
+   condition. A deletion with no server-confirmed condition is a finding by itself.
+2. **Fault-injection matrix**, run on both paths:
+   - the server down in the middle of a batch;
+   - the response lost after the server committed;
+   - the same delivery twice;
+   - the tab killed between two IndexedDB writes;
+   - storage quota exceeded;
+   - device clock skew in both directions;
+   - the same user on two tablets;
+   - a reassign while the operator is offline;
+   - sign-out with work pending;
+   - an app update with work pending;
+   - revoke and wipe with work pending;
+   - the round or form changed on the panel while a draft is open.
+3. **Live, as `CLAUDE.md` requires.** Disconnect the site server, reopen stored work, reconnect, and
+   verify delivery. Do this in the browser delivery **and** the APK, on a real Android tablet, for a
+   round and for a form with lines, media and a signature.
+4. **Findings** go to `docs/issue.md` as `S-xx`, each with severity, reproduction, fix and its
+   regression test. Data-loss findings are fixed first. Everything else is ordered by what an
+   operator would feel.
+
+## Done means
+
+- The inventory table is published in the PWA's `docs/sync.md`.
+- Every invariant has a named test.
+- The matrix has been run and its results recorded, with date, build and device.
+- Every data-loss finding is closed.
+- `docs/issue.md` says which findings remain open and why.
+
+**Estimate:** 4–6 days for the review and the matrix. Fixes depend on what it finds.
+
+## What would make it more urgent
+
+It is already the top priority. One more trigger: a report from the field of a reading, answer or
+photo the operator entered and the server never received.
+
+---
+
+<a id="one-storage-path"></a>
+
+# 63. Every stored file through one path — disk or S3, chosen once — **not built; decided 2026-12-08**
+
+*Asked as: all documents and files must be stored in one place — on disk or in S3 — that is, they
+must all go through one path.*
+
+**The decision.** Every file the application keeps goes through **one `BlobStore`**. That store is
+chosen once per installation by `app.storage.type` (`filesystem` | `s3`). Each kind of file has its
+own **namespace** in it. Nothing outside `storage/` opens a path or an S3 client.
+
+Today only attachments do this. Phase 1 follows §62.
+
+## What stores files today
+
+| What | Where | Through `BlobStore`? | Lifetime |
+|---|---|---|---|
+| Attachments: photos, audio, video, signature drawings, for rounds, forms and voided syncs | `app.attachments.storage-dir`, or `<prefix>attachments/` in the bucket | **yes** (2026-12-08) | permanent; orphan sweep with quarantine (V47) |
+| Reference documents (V60) | `app.reference-documents.storage-dir`, through `ReferenceDocumentStorage` | **no** — local disk whatever `app.storage.type` says | permanent; a replacement is a new row, the old file is kept |
+| Import-job uploads (master-data Excel) | `app.import.storage-path`; **the absolute path** is stored in `import_jobs.file_path` | **no** | until the job ends (`ImportJobService` deletes it) |
+| Lookup import previews (V22) | `<app.import.storage-path>/<preview dir>`, swept on expiry | **no** | minutes, keyed by a preview token |
+| Request temporaries: multipart buffering, POI's `SXSSF` export rows, Tika detection | the JVM temp directory | no, **and should stay so** | one request |
+| Backups (recovery sets) | the scripts under `deploy/backup` | outside the application | the backup schedule |
+
+Three of these are the local-disk blockers §19 lists for running more than one instance.
+
+## The shape
+
+- **One backend, several namespaces.** `BlobStoreConfig` builds one store per owner from the same
+  backend:
+
+  | Owner | Namespace |
+  |---|---|
+  | `AttachmentStorageService` | `attachments/` |
+  | `ReferenceDocumentStorage` | `reference-documents/` |
+  | `ImportFileStorageService` and the lookup preview | `imports/` |
+
+  In S3 each namespace is a folder under the installation's prefix. `<prefix>attachments/` is
+  already how attachments are laid out.
+- **On the filesystem, each namespace keeps the directory it has today.** That means
+  `app.attachments.storage-dir`, `app.reference-documents.storage-dir` and
+  `app.import.storage-path`. An upgrade moves no file. A single `app.storage.root` with
+  subdirectories can be the default for a new installation later. It is never forced on an
+  existing one.
+- **A sweep lists only its own namespace.** This is the rule that must not be broken. The
+  attachment orphan sweep deletes any object no `attachments` row names. If it could see
+  `reference-documents/`, it would delete every published manual. A contract test puts an object
+  in each namespace and runs each sweep.
+- **Keys stay owner-generated and relative.** For example, `2026/12/08/<uuid>.pdf`.
+  `import_jobs.file_path` becomes a key. A migration adds `storage_key`, and the runner falls back
+  to the old absolute path for a row written before it. The owner's own checks stay in the owner,
+  before `put`: PDF signature and size for documents, MIME and Tika for attachments.
+- **A streaming `put`.** `BlobStore.put(key, byte[], …)` holds the file in memory, which is fine for
+  a photo. A 50 MB manual and an Excel import need
+  `put(key, InputStream, length, contentType)`: a file copy on disk, a sized `PutObject` or a
+  multipart upload in S3. Peak heap is measured with the largest allowed file.
+- **Reading an import.** POI needs random access to an `.xlsx`. The runner copies the object to a
+  request temporary, reads that, and deletes it. That is the one place a temp file stays.
+- **Failures are told apart.** Today a store that fails surfaces as an `IOException`, and the
+  panel answers 500 «خطای نامشخص.» (AGENTS.md #274). This change makes a store that does not answer
+  503 «فضای ذخیره‌سازی در دسترس نیست», and a missing object 404, for every namespace, attachments
+  included.
+- **Backups follow the namespaces.** The recovery set copies `reference-documents/` beside
+  `attachments/`, from disk or from the bucket, as 88ea3a5 does for attachments. In-flight imports
+  are recorded as not needed for recovery. [backup.md](backup.md) changes in the same release.
+
+## Switching an installation
+
+Use the same rule as attachments: **a copy is the switch** (no `dual` mode).
+
+1. Stop writes.
+2. Copy each namespace's directory under its folder in the bucket.
+3. Verify every row by size and recorded `sha256`. `reference_documents.sha256` is nullable,
+   because a guide carried over from V1 may have none. Such a row is hashed from its source before
+   the copy, and the hash is recorded.
+4. Change `app.storage.type`, then start.
+
+The paired restore drill in [backup.md](backup.md) runs before the old directories are removed.
+
+## Acceptance
+
+- The `BlobStore` contract suite runs per namespace on both backends.
+- The sweep-isolation test passes.
+- An upgrade starts with no file moved.
+- A 50 MB PDF uploads and streams with bounded heap.
+- An import job and a lookup preview work from S3.
+- An S3 outage answers 503 on a document, not 404.
+- `GET /actuator/health` names each namespace without a secret.
+- [deployment.md](deployment.md) and [backup.md](backup.md) are updated.
+
+**Estimate:** 3–5 days.
+
+## What would make it urgent
+
+Any one of:
+
+- a second instance (§19);
+- a disk alarm on the data volume;
+- an installation that moves attachments to S3 and now keeps manuals on a disk nobody backs up
+  with the bucket.
+
+---
+
+<a id="read-only-calculated-plan"></a>
+
+# 64. Read-only instructions and calculated fields — the delivery plan for forms **and rounds** — **not built; planned 2026-12-08**
+
+This is the plan §61 B asks for. It builds on §58 C (instruction blocks on a form) and §58 D (the
+closed formula of §55), **extends both to log-sheet rounds**, and **amends one decision of §58 D**
+(D3 below: where the computed value is stored).
+
+Order: after §62. Each phase ships on its own. Migration numbers are taken at implementation time.
+
+## What the plan rests on — the system today
+
+| Fact | Where |
+|---|---|
+| Fields have **three owners**, each frozen differently. A class parameter (`field_definitions`; per-asset overrides V5) is frozen into a round's `field_definitions_snapshot` and `field_overrides_snapshot`. A round question (`log_sheet_fields`, V9) is frozen into `sheet_field_definitions_snapshot`. A form field is published in `form_schema_versions.fields` (V34) and copied into the filing's `field_definitions_snapshot`. A line column lives inside `validation.columns` | [schema.md](schema.md) |
+| `dataType` is a string. Writes are whitelisted by `FieldDataTypes.isValid`, and readers tolerate an unknown type. The PWA's `FieldDataType` union is pinned to the Java list by `FieldDataTypesTest` | `domain/FieldDataTypes.java` |
+| **An older tablet draws a type it does not know as an editable text box** (`DynamicFormField`, `default:` branch). It would also ignore a `layout` property it does not know | PWA `components/forms/DynamicFormField.tsx` |
+| `FieldValidationSupport.build` rebuilds `validation` on every save, from all six editors. A new key that does not go through it is silently dropped (§40 found this twice) | AGENTS.md #210–#212 |
+| Server-stamped **typed values inside `form_data`** already exist. A signature is `{type:"signature",…}` (`SignatureValues.stamp`), a lookup `{code,label,state}`, a date `{type,epochMs}`. An unchanged stamp is byte-identical, so a re-save writes no revision | [schema.md](schema.md) «signatureScope» |
+| The signature hash covers **every non-signature field** of its scope (`SignatureValues`, the `canonicalValue` per `dataType`) | `domain/SignatureValues.java` |
+| Severity is judged per field by `FieldValidationSupport.evaluateValue(dataType, value, validation, formData)` in `EntrySeverityEvaluator`. Numeric readers branch on `"number"`: `ParameterSampleHistory`, `RateOfChangeApplier`, `AssetParameterReportService`, `FormParameterReadingService`, `LineAnswerService` | the classes named |
+| The only read-only text today is the field hint (V54): plain text, at most 500 characters, beside one control | §58 B |
+
+## The decisions
+
+**D1. An instruction is a layout item, never a field.** This keeps §58 C's decision. An
+instruction has no key, no answer, no `required` flag and no column. If it were a `dataType`,
+every reader of a field list would have to learn to skip it:
+
+- completion and progress counts;
+- required checks;
+- Excel and integration exports;
+- alarm parameter lists;
+- the asset card's `cardColumns`;
+- the signature canonicalisation.
+
+The first reader that forgets produces an empty column or a required question nobody can answer.
+
+**D2. A calculated value is a field: `dataType: "calculated"`**, with its formula in
+`validation.calculation`. Unlike an instruction it has a key, a label and a value, and it can be
+shown, printed, exported and, in phase 5, banded.
+
+```json
+{"calculation": {"v": 1, "op": "subtract", "operands": ["outlet_pressure", "inlet_pressure"],
+                 "scale": 2, "unit": "bar"}}
+```
+
+`op` is one of `sum`, `subtract`, `multiply`, `divide`, `min`, `max`. `subtract` and `divide`
+take exactly two operands, the others two to eight. Operands are keys of **`number` fields of the
+same form**, meaning:
+
+- the same asset entry, for a class parameter;
+- the same round's questions, for a round question;
+- the same header, or the **same line row**, for a form.
+
+In v1 there is no operand that is itself calculated, no other row, no other asset, no other filing,
+no history and no constant. A constant is a later, separately reviewed addition: «×1.5», say.
+
+**D3. The server stamps the result into `form_data` as a typed value.** This amends §58 D step 4,
+which proposed a separate derived-results snapshot.
+
+```json
+{"type": "calculated", "value": "0.85", "state": "OK", "formulaHash": "sha256:…"}
+{"type": "calculated", "state": "UNAVAILABLE", "reason": "MISSING_OPERAND", "formulaHash": "sha256:…"}
+```
+
+The value is a decimal string, never a float. The reasons are `MISSING_OPERAND`,
+`DIVIDE_BY_ZERO`, `OVERFLOW` and `INVALID_OPERAND`.
+
+Why inside `form_data`:
+
+- It is the signature's precedent.
+- Revisions, void submissions (V14), reopen, print and export carry it with **no new column on
+  six tables**: entries, sheets, filings, both revision tables, void submissions.
+- Every numeric reader selects `"number"`, so none of them sees the value until phase 5 wires one
+  deliberately. Phase 0 proves that for each reader.
+
+The stamp is deterministic from the operands and the frozen formula. Re-saving unchanged inputs
+therefore writes the same bytes and no revision, as a signature does.
+
+**D4. The server is the only writer.** A value a client sends under a calculated key is
+**discarded and recomputed, not refused**. That way an older tablet that drew the key as a text box
+still delivers its round. The discard is counted in the log at `DEBUG`, never with the value.
+
+**D5. One arithmetic, defined before any screen.**
+
+- Operands: at most 15 significant digits and scale at most 6. Persian and Arabic digits are
+  normalised at input, and canonical decimals are exchanged.
+- Java: `BigDecimal`.
+- PWA: scaled `BigInt`. No new dependency: `BigInt` is in every Chrome the fleet runs.
+- Division is computed at scale 12. The result is rounded once to `scale`, `HALF_UP`.
+- Overflow beyond 15 integer digits is `UNAVAILABLE`.
+- Missing and zero are different things: a true zero is a value.
+- **One JSON fixture of vectors** is owned by the backend under `src/test/resources`, copied into
+  the PWA and run by both suites. It covers negatives, ties, high precision, divide by zero and
+  localised digits. The release checklist compares the two copies.
+
+**D6. Never `required`, never an operand of a signature.**
+
+- A calculated field cannot be marked required. Required-ness belongs to its operands.
+- It is **excluded from the signature hash**: it is a function of answers the hash already covers.
+  Excluding it means rolling this out leaves every existing signature `VALID`.
+
+**D7. Per-asset overrides (V5) cannot change a formula.** An asset whose own parameters **remove
+an operand** of a live calculated field is refused on save, naming the calculated field. The
+alternative would be a field that is `UNAVAILABLE` on that one machine forever, which nobody would
+notice.
+
+**D8. A tablet that cannot show it does not get the work.**
+
+- Every PWA request carries `X-Client-Features: layout-v1,calculated-v1` (comma-separated, only
+  what the build supports).
+- **Forms.** A form whose published version uses a feature the request does not declare is listed
+  in the catalogue with `upgradeRequired: true`, and a **new** filing of it is refused with
+  `409 CLIENT_UPGRADE_REQUIRED`, «برای این فرم نسخهٔ جدید برنامه لازم است».
+- **Rounds.** The bundle of a round frozen with such a feature answers the same 409, and the inbox
+  shows the message.
+- **Work already on the device is always deliverable.** A round or filing started before the
+  feature existed has none of it in its frozen definition. A missed safety instruction is worse
+  than a refused start (§58 C).
+
+## Phases
+
+| Phase | What ships | Migration | Estimate |
+|---|---|---|---|
+| **0. Groundwork** | `X-Client-Features` (D8); the reader inventory below, each reader with a test proving a calculated field and an instruction leave it unchanged; the arithmetic fixture (D5) | none | 2–3 days |
+| **1. Instructions on a form** | §58 C as written: `form_instruction_blocks`, an ordered `layout` in `form_schema_versions`, panel builder, web and PWA rendering, print | one | 4–5 days |
+| **2. Instructions on a round** | the same blocks owned by a template, a custom sheet or a class (polymorphic owner, like `reference_document_links`), frozen into a new `log_sheets.layout_snapshot` at generation, carried in the bundle, shown above the round's questions and inside each asset's form | one | 4–6 days |
+| **3. Calculated preview** | `calculated` in `FieldDataTypes` and the PWA union; the editor through `FieldValidationSupport.build`; publication checks (D2, D7); a read-only preview on panel and tablet, recomputed as operands change and on reopen, the reason shown when unavailable; the server discards client values (D4); **nothing stored yet** | none | 5–7 days |
+| **4. Server stamp** | `CalculatedValues.stamp` on every write path: per-asset save, round questions, batch sync, form draft and final, line rows, a revision's correction, a supervisor's edit. Stamped inside the same transaction, before severity and before the signature hash. Shown on detail, print, Excel and the integration API as its own type | none | 4–6 days |
+| **5. Bands and alarms** | a class parameter of type `calculated` may carry warning/danger bands and an alarm rule. `evaluateValue`, `ParameterSampleHistory` and the alarm sampler learn to read the stamped value. A form's calculated value binds to a parameter key only through §58 D step 5's reviewed binding | none | 5–8 days |
+
+Phase 1 and phase 3 do not depend on each other and may be built in either order after phase 0.
+The order above puts the safety instruction first, the common request.
+
+## Readers the inventory must cover (phase 0)
+
+Backend:
+
+- `EntrySeverityEvaluator` and `FieldValidationSupport.evaluateValue`;
+- `SignatureValues`;
+- the alarm evaluation and `ParameterSampleHistory`;
+- `RateOfChangeApplier`;
+- the accepted-history projection (V47) and the asset card;
+- `AssetParameterReportService`, `FormParameterReadingService`, `LineAnswerService`;
+- the integration API (log-sheets §7);
+- every Excel export of answers;
+- the data-quality and exceptions reports;
+- completion and progress counts, and required checks (`validateFilledEntry`);
+- the attachment reference scans;
+- the lookup delete guard (`anyAnswerNamesCode`).
+
+PWA:
+
+- `cardColumns`;
+- progress counts;
+- required checks;
+- `toBatchPayload` and the form payloads;
+- the signature baseline.
+
+## Acceptance, every phase
+
+- **Offline, per `CLAUDE.md`.** Fill on the tablet with the site server disconnected, reopen,
+  reconnect, and check delivery and the stamped value.
+- **Older tablet.** An older build is refused new work (D8) and still delivers work it holds.
+- **Reprints.** A reprint after the formula or the text was edited shows what the filing was made
+  under.
+- **Lifecycle.** A correction writes one revision. Void, reopen and restore keep the stamp
+  consistent.
+- **Forged value.** A forged client value is discarded.
+- **Fixtures.** The arithmetic fixture passes on both sides.
+
+## What would make it urgent
+
+As §61 «What would make each urgent» says:
+
+- a safety instruction kept in a field hint, where it is easy to miss;
+- operators adding the same two numbers by hand on every round, where a mistake becomes a plant
+  decision.
+
+---
+
+<a id="external-asset-history"></a>
+
+# 65. An asset's history from another system — a web service the server calls while online — **not built; recorded 2026-12-08**
+
+*Asked as: an asset, while online, may need to call a web service for its history and bring back
+information for the user to see.*
+
+Examples: the maintenance work orders of a CMMS (SAP PM, Maximo), a historian's trend (PI), a lab
+result, an inspection system's last findings. In ISA-95 terms (§13) this is a **level-3/4 system
+read on demand from the level-2 world of the round**. It is the inbound twin of §48, which
+publishes outward.
+
+## What exists today
+
+| Fact | Where |
+|---|---|
+| The asset card's «سوابق بیشتر» is online only: `GET /api/log-sheets/{id}/assets/{assetId}/history`, keyset-paged, nothing stored on the device. It is refused unless the round is visible to the caller **and names the asset** | [security.md](security.md) §4, [log-sheets.md](log-sheets.md) §3 |
+| The server already calls out, and has a guard for it: alarm webhook receivers (V21) with `AlarmWebhookTargetPolicy` and `app.alarm.webhook.allowed-hosts` (the SSRF guard), their own key and secret, and no response body ever kept | [alarms.md](alarms.md) |
+| The tablet reaches **only the site server** (nginx). The plant has no internet. A device-side call to another system would need that system on the tablets' network, CORS, and its credentials on every tablet | [deployment.md](deployment.md) |
+| The integration API (`/integration/v1/**`) is the opposite direction: other systems pull from us | [integration-api.md](integration-api.md) |
+
+## The decision — the server is the only caller
+
+The tablet and the panel ask **our** server. Our server calls the other system, checks the answer
+and returns a bounded, typed result. The tablet never calls another system directly. Four reasons:
+
+- **Network.** Only the site server can be given a route to the CMMS.
+- **Credentials.** The other system's key stays on one server, never on a tablet that may be lost.
+- **Access.** Who may see what stays **our** rule: the round must be visible and must name the
+  asset. It is never «whoever can reach the URL».
+- **Audit.** One log of who asked about which asset, when, and what came back (status and size,
+  never the body).
+
+## The shape
+
+**A source, registered in the panel** («منابع سوابق بیرونی», ADMIN by default). Table
+`external_history_sources`:
+
+- name;
+- `base_url`, checked by the same SSRF guard, generalised from `AlarmWebhookTargetPolicy` into one
+  outbound policy, with its own `app.external-history.allowed-hosts`;
+- `auth_type`: `NONE`, `API_KEY` (header name and value), `BEARER` or `BASIC`. The secret is
+  write-only in the panel and stored as the V21 receiver's is;
+- timeouts;
+- `enabled`;
+- which assets it applies to: classes and/or explicit assets;
+- `asset_ref_mode`: `ASSET_CODE` (default), `NFC_TAG` or `MAPPED`.
+
+For `MAPPED`, `external_asset_refs (source_id, asset_id, external_ref)` is filled by an Excel
+import, because a CMMS often numbers equipment differently.
+
+**One contract, defined by us — not a mapping language.** The other side, or a small adapter
+written at the site, answers:
+
+```
+GET {base_url}/assets/{ref}/history?limit=50&cursor=…&from=…&to=…
+Accept: application/json        X-Request-Id: <uuid>        <auth header>
+```
+
+```json
+{"version": 1, "asOf": 1796700000000,
+ "columns": [{"key": "type", "label": "نوع کار", "type": "text"},
+             {"key": "hours", "label": "ساعت کار", "type": "number", "unit": "h"}],
+ "rows": [{"time": 1796600000000, "title": "تعویض سیل", "severity": "WARNING",
+           "values": {"type": "PM", "hours": 3.5}, "link": "https://cmms.plant.local/wo/123"}],
+ "nextCursor": "…"}
+```
+
+Bounds:
+
+| Item | Limit |
+|---|---|
+| Columns | at most 20 |
+| Rows per page | at most 50 |
+| A string | at most 500 characters |
+| The body | at most 256 KB |
+| `type` | one of `text`, `number`, `date`, `status` |
+| `severity` | `OK`, `WARNING` or `DANGER` |
+
+Unknown properties are ignored. Anything outside the bounds is «پاسخ سامانه … قابل نمایش نیست»,
+and the reason is logged.
+
+A configurable JSON-path mapping in the panel was considered and **declined** for the reason §55
+declines a free formula: it is a program. A named product (PI Web API, SAP PM OData) may later get
+a **built-in adapter**: one Java class behind the same `ExternalHistoryProvider` interface, chosen
+per source, still returning the v1 shape.
+
+**Our endpoints:**
+
+| Endpoint | Access |
+|---|---|
+| Tablet: `GET /api/log-sheets/{id}/assets/{assetId}/external-history/{sourceId}?cursor=…` | exactly the existing history endpoint's check: the round is visible and names the asset |
+| Panel: the same, as an asset-card fragment beside «سوابق بیشتر» | the panel's asset visibility |
+
+There is one new authority per endpoint, granted *derived from* the bundle and history grant, so a
+duplicated role inherits it ([security.md](security.md) §4 lists it). A source can also be
+switched off on its own.
+
+**Resilience:**
+
+- connect 2 s, read 5 s, 8 s overall;
+- no redirect is followed;
+- at most four calls in flight per source;
+- a circuit breaker: after repeated failures the source answers «سامانه … در دسترس نیست» for
+  60 s without being called;
+- an in-memory cache of 60 s per (source, ref, cursor), bounded to 500 entries.
+
+The call is made **only when the user presses «دریافت»**. It is never made on opening the card,
+never during generation, never in the bundle and never in a report. A round of 51 assets must not
+turn into 51 calls to the CMMS.
+
+**On the device and on screen:**
+
+- Nothing is stored: not in IndexedDB, not in the bundle, not in our database. The result lives
+  in memory, as «سوابق بیشتر» does.
+- Offline, the section says «این سوابق فقط با اتصال به سرور دریافت می‌شود» and the button
+  follows the lesson §62 records: disabled only when there is no network, never on a server
+  merely believed unreachable.
+- Every value is rendered as text, never HTML.
+- A `link` is shown only for an allowed host, and on the tablet as text if the tablet cannot
+  reach it.
+- What came from another system says so, with its name and `asOf`, so nobody mistakes a CMMS row
+  for a reading taken on this round.
+
+**Operations:**
+
+- «آزمایش اتصال» on the source page, with a sample asset;
+- per-source metrics (calls, latency, failures, breaker state) on `/actuator/metrics`;
+- [deployment.md](deployment.md) lists the allowed hosts and the CA trust needed for an
+  on-premises TLS endpoint;
+- the response may carry personal data (a technician's name). It is shown and not kept, and the
+  access log records the asset and the source, not the content.
+
+## Phases
+
+| Phase | What ships | Estimate |
+|---|---|---|
+| 1 | one or more sources with `ASSET_CODE` or `NFC_TAG`, the v1 contract, the tablet and panel section, on demand, everything above under «Resilience» | 5–7 days |
+| 2 | `MAPPED` with its Excel import | 2 days |
+| 3 | a built-in adapter, only when a named product has to be read without a site adapter | 3–5 days per product |
+| 4 (optional, later) | a small summary on the card itself, such as «۲ دستور کار باز». It needs a short-lived server cache and a decision about staleness, because the card is offline-first and this would not be | separate decision |
+
+## Alternatives weighed
+
+- **The tablet calls the other system directly** — declined: network, CORS, credentials on every
+  tablet, and our access rule bypassed.
+- **A nightly import of the other system's history into our database** — only if that system
+  cannot answer online. It creates a stale second copy and a second owner of the data, and our
+  backups then carry somebody else's records.
+- **A generic JSON mapping in the panel** — declined, as above.
+
+## What would make it urgent
+
+- Operators or supervisors phone the CMMS team or the control room to ask when a machine was last
+  serviced.
+- A CBM decision needs a historian trend beside the round's readings.
