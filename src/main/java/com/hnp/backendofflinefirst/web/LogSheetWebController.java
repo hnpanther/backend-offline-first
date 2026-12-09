@@ -344,7 +344,9 @@ public class LogSheetWebController {
         // The round's own questions and the corrections to their answers. The questions come off
         // the sheet's frozen snapshot, so the first is free; the second is one query for the
         // whole sheet, not one per row — there is one round-level form, not one per asset.
-        putRoundLayout(model, sheet, entries, fieldsByAsset);
+        // The read-only instruction texts are not part of this view: a reviewer is looking at
+        // the recorded values, and the fill page is where those texts are shown.
+        model.addAttribute("sheetQuestions", sheetFieldService.resolveForSheet(sheet));
         List<LogSheetRevision> sheetRevisions = sheetRevisionService.findForSheet(id);
         model.addAttribute("sheetRevisions", sheetRevisions);
         // Issue R-19: every person and class the page names, resolved in one query each. The

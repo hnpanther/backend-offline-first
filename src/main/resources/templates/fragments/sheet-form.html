@@ -104,8 +104,8 @@
             </span>
         </div>
         <div class="card-body">
-            <div th:each="row : ${sheetFillRows}" th:if="${sheetFillRows != null and row.instruction}"
-                 class="alert alert-secondary" style="white-space: pre-wrap" th:text="${row.body}"></div>
+            <!--/* Answers only. The instruction text stays on the fill page, where the person
+                 answering can still read it; this card is the recorded result. */-->
             <!--/* `tableAll`, not `table`: an unanswered question must read «ثبت نشده» rather
                  than vanish, because "not answered" and "not asked on this round" are the two
                  things a reviewer most needs to tell apart. */-->

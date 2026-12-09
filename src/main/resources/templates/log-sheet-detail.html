@@ -653,11 +653,9 @@
                                      exactly like parameters the class does not have. The toolbar
                                      above hides the unanswered rows again for anyone who wants
                                      only the readings. */-->
-                                <th:block th:if="${entryLayouts != null and entryLayouts.containsKey(entry.assetId)}">
-                                    <div th:each="row : ${entryLayouts.get(entry.assetId)}"
-                                         th:if="${row.instruction}"
-                                         class="alert alert-secondary py-2 mb-2" style="white-space: pre-wrap" th:text="${row.body}"></div>
-                                </th:block>
+                                <!--/* Readings only. A read-only instruction is for the person filling
+                                     the round; repeating it above every asset's values on this
+                                     page adds nothing a reviewer came here to see. */-->
                                 <div th:replace="~{fragments/form-data-display :: tableAll(${entry.formData}, ${fieldsByAsset.get(entry.assetId)}, ${attachmentsById}, ${logSheet.id}, ${previousByAsset.get(entry.assetId)})}"></div>
                                 <!--/* Superseded readings.
                                      Rendered only where something was actually replaced: a first
