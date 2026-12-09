@@ -46,7 +46,22 @@
                  `fd_present_<id>` for exactly this reason. */-->
             <input type="hidden" name="sfd_present" value="1">
 
-            <div class="row g-3">
+            <div class="row g-3" th:if="${sheetFillRows != null}">
+                <div th:each="row : ${sheetFillRows}" th:class="${row.instruction} ? 'col-12' : 'col-md-6'">
+                    <div th:if="${row.instruction}" class="alert alert-secondary mb-0" style="white-space: pre-wrap" th:text="${row.body}"></div>
+                    <th:block th:unless="${row.instruction}">
+                        <label class="form-label fw-semibold" th:text="${row.field.label} ?: ${row.field.key}"></label>
+                        <span class="text-muted small ms-1"
+                              th:if="${row.field.unit != null and !#strings.isEmpty(row.field.unit)}"
+                              th:text="${row.field.unit}"></span>
+                        <div th:replace="~{fragments/fill-field-input :: field(field=${row.field},
+                                             fname='sfd_' + ${row.field.key},
+                                             current=${logSheet.sheetFormData != null ? logSheet.sheetFormData[row.field.key] : null},
+                                             assetId=null)}"></div>
+                    </th:block>
+                </div>
+            </div>
+            <div class="row g-3" th:if="${sheetFillRows == null}">
                 <div class="col-md-6" th:each="q : ${questions}">
                     <label class="form-label fw-semibold" th:text="${q.label} ?: ${q.key}"></label>
                     <!--/* NOT th:if="${q.unit}". Thymeleaf's truthiness calls a non-null String
@@ -89,6 +104,8 @@
             </span>
         </div>
         <div class="card-body">
+            <div th:each="row : ${sheetFillRows}" th:if="${sheetFillRows != null and row.instruction}"
+                 class="alert alert-secondary" style="white-space: pre-wrap" th:text="${row.body}"></div>
             <!--/* `tableAll`, not `table`: an unanswered question must read «ثبت نشده» rather
                  than vanish, because "not answered" and "not asked on this round" are the two
                  things a reviewer most needs to tell apart. */-->

@@ -447,8 +447,9 @@
                 </div>
                 <span class="log-detail-count" th:text="${#lists.size(relatedAlarms)}">0</span>
             </header>
-            <div class="table-responsive log-detail-table-wrap" th:if="${!#lists.isEmpty(relatedAlarms)}">
-                <table class="table log-detail-table mb-0">
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(relatedAlarms)}">
+                <table class="table log-detail-table mb-0 enterprise-data-table" data-enterprise-table-key="3">
                     <thead>
                     <tr>
                         <th>شناسه</th>
@@ -649,6 +650,9 @@
                                      exactly like parameters the class does not have. The toolbar
                                      above hides the unanswered rows again for anyone who wants
                                      only the readings. */-->
+                                <div th:each="row : ${entryLayouts.get(entry.assetId)}"
+                                     th:if="${entryLayouts != null and row.instruction}"
+                                     class="alert alert-secondary py-2 mb-2" style="white-space: pre-wrap" th:text="${row.body}"></div>
                                 <div th:replace="~{fragments/form-data-display :: tableAll(${entry.formData}, ${fieldsByAsset.get(entry.assetId)}, ${attachmentsById}, ${logSheet.id}, ${previousByAsset.get(entry.assetId)})}"></div>
                                 <!--/* Superseded readings.
                                      Rendered only where something was actually replaced: a first

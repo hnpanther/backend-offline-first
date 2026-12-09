@@ -45,6 +45,8 @@ public class AssetClassWebController {
     private final ExcelExportService excelExportService;
     private final ExcelImportService excelImportService;
     private final MasterDataUniquenessValidator uniquenessValidator;
+    private final com.hnp.backendofflinefirst.service.InstructionBlockService instructionBlockService;
+    private final InstructionBlockEditor instructionBlockEditor;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/asset-classes')")
@@ -321,7 +323,56 @@ public class AssetClassWebController {
         // The lists a lookup field may draw from (roadmap §31 Phase 2) — active first; the editor
         // offers active ones plus whichever list the field being edited already names.
         model.addAttribute("lookupLists", lookupListService.findAllForPicker());
+        boolean canEditFields = may("POST:/asset-classes/{classId}/fields");
+        model.addAttribute("instructionEditor", true);
+        model.addAttribute("canManage", canEditFields);
+        model.addAttribute("instructionBlocks",
+                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_CLASS, classId));
+        model.addAttribute("questionsBasePath", "/asset-classes/" + classId + "/fields");
         return "field-definitions";
+    }
+
+    @PostMapping("/{classId}/fields/instructions")
+    @PreAuthorize("hasAuthority('POST:/asset-classes/{classId}/fields')")
+    public String addInstruction(@PathVariable Long classId,
+                                 @RequestParam String body,
+                                 @RequestParam(required = false) String order,
+                                 RedirectAttributes ra) {
+        if (assetClassRepository.findById(classId).isEmpty()) {
+            ra.addFlashAttribute("errorMessage", "کلاس دارایی یافت نشد.");
+            return "redirect:/asset-classes";
+        }
+        return instructionBlockEditor.add(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_CLASS, classId, body, order,
+                "/asset-classes/" + classId + "/fields", ra);
+    }
+
+    @PostMapping("/{classId}/fields/instructions/{blockId}")
+    @PreAuthorize("hasAuthority('POST:/asset-classes/{classId}/fields')")
+    public String updateInstruction(@PathVariable Long classId,
+                                    @PathVariable Long blockId,
+                                    @RequestParam String body,
+                                    @RequestParam(required = false) String order,
+                                    RedirectAttributes ra) {
+        return instructionBlockEditor.update(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_CLASS, classId, blockId, body, order,
+                "/asset-classes/" + classId + "/fields", ra);
+    }
+
+    @PostMapping("/{classId}/fields/instructions/{blockId}/retire")
+    @PreAuthorize("hasAuthority('POST:/asset-classes/{classId}/fields')")
+    public String retireInstruction(@PathVariable Long classId,
+                                    @PathVariable Long blockId,
+                                    RedirectAttributes ra) {
+        return instructionBlockEditor.retire(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_CLASS, classId, blockId,
+                "/asset-classes/" + classId + "/fields", ra);
+    }
+
+    private static boolean may(String authority) {
+        var authentication = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(granted -> authority.equals(granted.getAuthority()));
     }
 
     @GetMapping("/{classId}/fields/export")

@@ -56,6 +56,8 @@ public class LogSheetTemplateService {
     private final LogSheetCategoryService categoryService;
     private final LogSheetRepository logSheetRepository;
     private final LogSheetGenerationService generationService;
+    /** Null in a unit test that builds this service without the instruction store. */
+    private final com.hnp.backendofflinefirst.repository.InstructionBlockRepository instructionBlocks;
 
     @Transactional
     public void saveParameterRules(Long id, long revision, TemplateParameterRules rules) {
@@ -477,6 +479,10 @@ public class LogSheetTemplateService {
                 throw new IllegalStateException("This log sheet template has raised log sheets and cannot be deleted.");
             }
             businessEventLogger.templateDeleted(id, e.getName());
+            if (instructionBlocks != null) {
+                instructionBlocks.deleteByOwnerTypeAndOwnerId(
+                        com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_TEMPLATE, id);
+            }
             templateRepository.deleteById(id);
             referenceDocumentLinkCleaner.unlinkOwner(
                     com.hnp.backendofflinefirst.domain.ReferenceDocumentOwnerType.TEMPLATE, id);

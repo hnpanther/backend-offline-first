@@ -1,6 +1,8 @@
 package com.hnp.backendofflinefirst.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
+import com.hnp.backendofflinefirst.domain.FormLayout;
 import com.hnp.backendofflinefirst.entity.FormDefinition;
 import lombok.Builder;
 import lombok.Data;
@@ -28,6 +30,18 @@ public class FormDefinitionDto {
      * online. Additive.
      */
     private List<ReferenceDocumentDto> referenceDocuments;
+    /**
+     * Field references and read-only instructions, in display order. Absent when the form has no
+     * instruction; the tablet then keeps drawing {@link #fields} in field order.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private List<FormLayout.Item> layout;
+    /**
+     * True when {@link #layout} contains an instruction. A tablet that does not send
+     * {@code X-Client-Features: layout-v1} is refused a new filing of this form.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean upgradeRequired;
 
     public static FormDefinitionDto from(FormDefinition form, Set<Long> subjectUnitIds,
                                          List<FieldDefinitionSnapshot> fields,

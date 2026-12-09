@@ -44,21 +44,23 @@
                             کادر قرمز یا زرد زیر یک مقدار با عبارت «مقدار واردشده …» فقط عددی را می‌سنجد که اکنون وارد می‌کنید.
                         </p>
                         <div class="row g-3">
-                            <div class="col-12 col-md-6 fill-field-column"
-                                 th:each="field : ${fieldDefs}">
-                                <div class="fill-field-box">
+                            <div class="col-12 fill-field-column"
+                                 th:each="row : ${fieldRows}"
+                                 th:classappend="${row.instruction} ? '' : 'col-md-6'">
+                                <div th:if="${row.instruction}" class="alert alert-secondary mb-0" style="white-space: pre-wrap" th:text="${row.body}"></div>
+                                <div th:unless="${row.instruction}" class="fill-field-box">
                                     <label class="form-label fill-field-label">
-                                        <span th:text="${field.label}">فیلد</span>
-                                        <span th:if="${field.unit != null and !field.unit.isEmpty()}"
-                                              class="fill-field-unit" th:text="${field.unit}"></span>
-                                        <span th:if="${field.required}" class="fill-required-mark" title="این فیلد الزامی است">*</span>
-                                        <th:block th:replace="~{fragments/asset-card :: fieldAlarm(${assetCards.get(entry.assetId)}, ${field.key})}"></th:block>
+                                        <span th:text="${row.field.label}">فیلد</span>
+                                        <span th:if="${row.field.unit != null and !row.field.unit.isEmpty()}"
+                                              class="fill-field-unit" th:text="${row.field.unit}"></span>
+                                        <span th:if="${row.field.required}" class="fill-required-mark" title="این فیلد الزامی است">*</span>
+                                        <th:block th:replace="~{fragments/asset-card :: fieldAlarm(${assetCards.get(entry.assetId)}, ${row.field.key})}"></th:block>
                                     </label>
-                                    <div th:replace="~{fragments/fill-field-input :: forEntry(field=${field}, entry=${entry})}"></div>
+                                    <div th:replace="~{fragments/fill-field-input :: forEntry(field=${row.field}, entry=${entry})}"></div>
                                 </div>
                             </div>
                             <div class="col-12"
-                                 th:if="${fieldDefs == null or #lists.isEmpty(fieldDefs)}">
+                                 th:if="${fieldRows == null or #lists.isEmpty(fieldRows)}">
                                 <div class="fill-no-fields">
                                     <i class="bi bi-info-circle" aria-hidden="true"></i>
                                     برای این تجهیز در این لاگ‌شیت پارامتری برای ثبت وجود ندارد.

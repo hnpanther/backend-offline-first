@@ -34,6 +34,7 @@ public class FormDefinitionService {
     private final FormDefinitionUnitRepository unitLinkRepository;
     private final FormSubmissionRepository submissionRepository;
     private final OperationalUnitRepository unitRepository;
+    private final com.hnp.backendofflinefirst.repository.InstructionBlockRepository instructionBlocks;
 
     @Transactional(readOnly = true)
     public FormDefinition require(Long id) {
@@ -137,6 +138,8 @@ public class FormDefinitionService {
                     "Form definition cannot be deleted while submissions exist; deactivate it instead.");
         }
         unitLinkRepository.deleteByFormDefinitionId(id);
+        instructionBlocks.deleteByOwnerTypeAndOwnerId(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_FORM, id);
         formRepository.delete(form);
         referenceDocumentLinkCleaner.unlinkOwner(
                 com.hnp.backendofflinefirst.domain.ReferenceDocumentOwnerType.FORM, id);

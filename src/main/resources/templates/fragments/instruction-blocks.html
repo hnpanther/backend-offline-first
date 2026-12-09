@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<section th:fragment="editor"
+         th:if="${instructionEditor == true and (canManage == true or (instructionBlocks != null and !#lists.isEmpty(instructionBlocks)))}"
+         class="card shadow-sm mb-3">
+    <div class="card-header fw-semibold">متن فقط‌خواندنی</div>
+    <div class="card-body">
+        <p class="small text-muted mb-3">این متن پاسخ نیست، اجباری نیست و در شمارش تکمیل نمی‌آید. با همان ترتیب، بین فیلدها نشان داده می‌شود. کارهایی که قبلاً ذخیره یا ساخته شده‌اند متن امروز را نمی‌بینند.</p>
+        <div th:each="block : ${instructionBlocks}" class="border rounded p-3 mb-3">
+            <form th:if="${canManage}" th:action="${questionsBasePath + '/instructions/' + block.id}" method="post" class="mb-2">
+                <label class="form-label">متن</label>
+                <textarea name="body" class="form-control" rows="3" maxlength="2000" required th:text="${block.body}"></textarea>
+                <label class="form-label mt-2">ترتیب</label>
+                <input type="number" name="order" class="form-control" th:value="${block.sortOrder}" required>
+                <button type="submit" class="btn btn-sm btn-primary mt-2">ذخیره متن</button>
+            </form>
+            <p th:unless="${canManage}" class="mb-0" style="white-space: pre-wrap" th:text="${block.body}"></p>
+            <form th:if="${canManage}" th:action="${questionsBasePath + '/instructions/' + block.id + '/retire'}" method="post">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">برداشتن</button>
+            </form>
+        </div>
+        <form th:if="${canManage}" th:action="${questionsBasePath + '/instructions'}" method="post">
+            <label class="form-label">متن تازه</label>
+            <textarea name="body" class="form-control" rows="3" maxlength="2000" required></textarea>
+            <label class="form-label mt-2">ترتیب</label>
+            <input type="number" name="order" class="form-control" placeholder="خالی یعنی بعد از آخرین متن">
+            <button type="submit" class="btn btn-sm btn-primary mt-2">افزودن متن</button>
+        </form>
+    </div>
+</section>
+</body>
+</html>

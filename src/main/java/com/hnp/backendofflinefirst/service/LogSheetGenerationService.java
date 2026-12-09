@@ -67,6 +67,8 @@ public class LogSheetGenerationService {
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
     private final LogSheetFieldService sheetFieldService;
     private final LogSheetCategoryService categoryService;
+    /** Null in a unit test that builds this service without the instruction store. */
+    private final InstructionBlockService instructionBlocks;
 
     /** One constant for the whole application — see {@link DateUtils#TEHRAN}. */
     private static final ZoneId ZONE = DateUtils.TEHRAN;
@@ -165,6 +167,16 @@ public class LogSheetGenerationService {
         List<FieldDefinitionSnapshot> sheetQuestions = sheetFieldService.captureForTemplate(template.getId());
         if (!sheetQuestions.isEmpty()) {
             sheet.setSheetFieldDefinitionsSnapshot(sheetQuestions);
+        }
+        if (instructionBlocks != null) {
+            List<FieldDefinitionSnapshot> layoutFields = snapshot != null && !snapshot.isEmpty()
+                    ? snapshot : sheet.getFieldDefinitionsSnapshot();
+            com.hnp.backendofflinefirst.domain.RoundLayout layout = instructionBlocks.freezeForRound(
+                    com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_TEMPLATE, template.getId(),
+                    sheetQuestions, layoutFields, assets);
+            if (layout != null) {
+                sheet.setLayoutSnapshot(layout);
+            }
         }
 
         logSheetRepository.save(sheet);

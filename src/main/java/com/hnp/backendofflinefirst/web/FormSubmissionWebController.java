@@ -1,6 +1,8 @@
 package com.hnp.backendofflinefirst.web;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
+import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
+import com.hnp.backendofflinefirst.domain.FormLayout;
 import com.hnp.backendofflinefirst.domain.FormSubmissionActionType;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import com.hnp.backendofflinefirst.dto.AttachmentDto;
@@ -21,6 +23,7 @@ import com.hnp.backendofflinefirst.service.AttachmentService;
 import com.hnp.backendofflinefirst.service.FormAccessService;
 import com.hnp.backendofflinefirst.service.FormDefinitionService;
 import com.hnp.backendofflinefirst.service.FormFieldService;
+import com.hnp.backendofflinefirst.service.InstructionBlockService;
 import com.hnp.backendofflinefirst.service.FormSubmissionActionLogger;
 import com.hnp.backendofflinefirst.service.FormSubmissionRevisionService;
 import com.hnp.backendofflinefirst.service.FormSubmissionService;
@@ -97,6 +100,7 @@ public class FormSubmissionWebController {
     private final AssetAccessService assetAccessService;
     private final com.hnp.backendofflinefirst.service.FormSubmissionExportService submissionExportService;
     private final com.hnp.backendofflinefirst.service.ReferenceDocumentService referenceDocumentService;
+    private final InstructionBlockService instructionBlockService;
 
     private static final String FORM_PRESENT_MARKER = "fd_present";
     private static final String FORM_FIELD_PREFIX = "fd_";
@@ -202,6 +206,8 @@ public class FormSubmissionWebController {
         model.addAttribute("activePage", "form-submissions-" + formId);
         model.addAttribute("form", form);
         model.addAttribute("fields", fields);
+        model.addAttribute("fillRows", FormLayout.rows(fields, instructionBlockService.layoutFor(
+                formId, fields.stream().map(FieldDefinitionSnapshot::from).toList())));
         model.addAttribute("formData", Map.of());
         model.addAttribute("submission", null);
         model.addAttribute("formSubmission", null);
@@ -226,6 +232,7 @@ public class FormSubmissionWebController {
         model.addAttribute("activePage", "form-submissions-" + form.getId());
         model.addAttribute("form", form);
         model.addAttribute("fields", fields);
+        model.addAttribute("fillRows", FormLayout.rows(fields, submission.getLayoutSnapshot()));
         model.addAttribute("formData", submission.getFormData() != null ? submission.getFormData() : Map.of());
         model.addAttribute("submission", submission);
         model.addAttribute("formSubmission", submission);
@@ -329,6 +336,7 @@ public class FormSubmissionWebController {
         model.addAttribute("submission", submission);
         model.addAttribute("form", form);
         model.addAttribute("fields", fields);
+        model.addAttribute("instructionTexts", FormLayout.instructionBodies(submission.getLayoutSnapshot()));
         model.addAttribute("attachmentsById", attachmentsById);
         // One label: subject mirrors reporter on every write path.
         model.addAttribute("reporterUnitLabel", labels.operationalUnitCodeAndName(submission.getReporterUnitId()));

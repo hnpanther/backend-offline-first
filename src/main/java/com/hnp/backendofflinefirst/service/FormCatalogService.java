@@ -2,11 +2,14 @@ package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
+import com.hnp.backendofflinefirst.domain.FormLayout;
 import com.hnp.backendofflinefirst.domain.LookupValues;
 import com.hnp.backendofflinefirst.dto.FormDefinitionDto;
 import com.hnp.backendofflinefirst.dto.LogSheetContextDto.RequiredLookup;
 import com.hnp.backendofflinefirst.entity.FormDefinition;
+import com.hnp.backendofflinefirst.entity.InstructionBlock;
 import com.hnp.backendofflinefirst.repository.FormDefinitionUnitRepository;
+import com.hnp.backendofflinefirst.repository.InstructionBlockRepository;
 import com.hnp.backendofflinefirst.repository.FormFieldRepository;
 import com.hnp.backendofflinefirst.repository.LookupListRepository;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +36,7 @@ public class FormCatalogService {
     private final LookupListRepository lookups;
     private final FormSchemaService schemas;
     private final ReferenceDocumentService referenceDocuments;
+    private final InstructionBlockRepository instructionBlocks;
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public List<FormDefinitionDto> fillable(Long userId, Long formId) {
@@ -46,7 +50,14 @@ public class FormCatalogService {
             snapshots.get(field.getFormDefinitionId()).add(FieldDefinitionSnapshot.from(field.toFieldDefinition()));
         }
         snapshots.values().forEach(list -> list.sort(FieldDefinitionSnapshot.displayOrder()));
-        var versions = schemas.publishAll(snapshots);
+        Map<Long, List<InstructionBlock>> blocksByForm = new HashMap<>();
+        for (var block : instructionBlocks.findByOwnerTypeAndOwnerIdInAndRetiredFalseOrderBySortOrderAscIdAsc(
+                InstructionBlock.OWNER_FORM, ids)) {
+            blocksByForm.computeIfAbsent(block.getOwnerId(), ignored -> new ArrayList<>()).add(block);
+        }
+        Map<Long, List<FormLayout.Item>> layouts = new HashMap<>();
+        snapshots.forEach((id, list) -> layouts.put(id, FormLayout.compose(list, blocksByForm.get(id))));
+        var versions = schemas.publishAll(snapshots, layouts);
         Map<Long, Set<Long>> unitIds = new HashMap<>();
         for (var link : units.findByFormDefinitionIdIn(ids)) {
             unitIds.computeIfAbsent(link.getFormDefinitionId(), ignored -> new HashSet<>()).add(link.getOperationalUnitId());
@@ -78,6 +89,11 @@ public class FormCatalogService {
             var dto = FormDefinitionDto.from(form, unitIds.getOrDefault(id, Set.of()), snapshots.get(id), required);
             dto.setSchemaVersionId(versions.get(id));
             dto.setReferenceDocuments(documentsByForm.getOrDefault(id, List.of()));
+            var layout = FormLayout.stored(layouts.get(id));
+            dto.setLayout(layout);
+            if (layout != null) {
+                dto.setUpgradeRequired(true);
+            }
             return dto;
         }).toList();
     }

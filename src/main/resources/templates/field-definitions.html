@@ -28,6 +28,8 @@
         </div>
     </div>
 
+    <div th:replace="~{fragments/instruction-blocks :: editor}"></div>
+
     <div th:replace="~{fragments/list-toolbar :: search(basePath=@{/asset-classes/{cid}/fields(cid=${assetClass.id})})}"></div>
 
     <div class="card shadow-sm enterprise-data-card">

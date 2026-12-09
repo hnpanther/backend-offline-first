@@ -73,10 +73,38 @@ public class LogSheetBundleService {
     private final ParameterSampleHistory parameterSampleHistory;
     private final AssetCardService assetCardService;
     private final ReferenceDocumentService referenceDocumentService;
+    /** Null in a unit test that builds this service without the instruction store. */
+    private final InstructionBlockService instructionBlocks;
 
     public LogSheetBundleDto buildFullBundle(Long logSheetId) {
         LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(logSheetId);
         return buildFullBundle(sheet);
+    }
+
+    public LogSheetBundleDto buildFullBundle(LogSheet sheet, String clientFeatures) {
+        LogSheetBundleDto bundle = buildFullBundle(sheet);
+        if (bundle.getLayout() != null
+                && !com.hnp.backendofflinefirst.domain.ClientFeatures.supportsLayout(clientFeatures)) {
+            throw new com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException(
+                    "This round needs a newer app.");
+        }
+        return bundle;
+    }
+
+    /**
+     * Refuses to start a round the tablet would show without its safety text. Called before claim
+     * so a refusal does not take the round out of the pool.
+     */
+    public void requireLayoutClient(LogSheet sheet, String clientFeatures) {
+        if (instructionBlocks == null || sheet == null) {
+            return;
+        }
+        com.hnp.backendofflinefirst.domain.RoundLayout layout = instructionBlocks.present(
+                sheet, sheetFieldService.resolveForSheet(sheet));
+        if (layout != null && !com.hnp.backendofflinefirst.domain.ClientFeatures.supportsLayout(clientFeatures)) {
+            throw new com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException(
+                    "This round needs a newer app.");
+        }
     }
 
     public LogSheetBundleDto buildFullBundle(LogSheet sheet) {
@@ -111,6 +139,9 @@ public class LogSheetBundleService {
                 .map(AttachmentDto::from)
                 .toList();
 
+        com.hnp.backendofflinefirst.domain.RoundLayout layout = instructionBlocks == null
+                ? null
+                : instructionBlocks.present(sheet, sheetFieldService.resolveForSheet(sheet));
         return LogSheetBundleDto.builder()
                 .sheet(sheet)
                 .entries(entries)
@@ -119,6 +150,7 @@ public class LogSheetBundleService {
                 .attachments(attachments)
                 .signatureStates(signatureVerificationService.statesFor(sheet, rawEntries))
                 .referenceDocuments(referenceDocumentService.forRound(sheet, rawEntries))
+                .layout(layout)
                 .build();
     }
 

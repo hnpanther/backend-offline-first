@@ -86,6 +86,8 @@ each index exists.
 | V59 | `V59__asset_condition_backfill.sql` | Writes `asset_conditions` (and one `SUGGESTED` event) for every asset that has a live alarm and no row. V58 started the table empty, so an alarm already live at the upgrade left its asset reading NORMAL until that alarm next changed. It is `AssetConditionService.suggest` in SQL and never touches an existing row; `AssetConditionBackfillIntegrationTest` runs it and then the Java refresh, and fails if the refresh would change anything. |
 | V60 | `V60__reference_documents.sql` | **Reference documents** (roadmap §61 A): `reference_documents` (one published PDF; a replacement is a new row) and `reference_document_links` (a document on a template, a form, an asset or an asset class). Folds `log_sheet_template_guides` in — refusing to run if any of its rows is not a PDF — and drops it. Adds `POST:/reference-documents` «مدیریت اسناد مرجع», granted to every role holding `POST:/asset-classes/{id}`. See [§ Reference documents](#reference_documents-and-reference_document_links). |
 | V61 | `V61__log_sheet_alarm_indexes.sql` | Partial indexes `idx_alarms_log_sheet` and `idx_alarm_events_log_sheet` on `log_sheet_id` where it is not null. The log-sheet page lists alarms tied to that round by these two lookups, then loads those ids. |
+| V62 | `V62__form_instruction_blocks.sql` | Read-only instruction text on a form. `instruction_blocks` (owner `FORM`, body at most 2000 characters, at most 20 active, retired rather than deleted). Nullable `form_schema_versions.layout` and `form_submissions.layout_snapshot`. A form with no instruction keeps `layout` null, so an existing schema version is unchanged. |
+| V63 | `V63__instruction_block_owners.sql` | The same texts on a class, an asset, a template and a custom log sheet. Drops the form-only foreign key, widens the owner check to `FORM`, `CLASS`, `ASSET`, `TEMPLATE`, `LOG_SHEET`, and adds nullable `log_sheets.layout_snapshot`. A round with no instruction keeps that column null. |
 
 **The next new change is `V55__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
@@ -3006,13 +3008,22 @@ needed and historical submissions remain self-contained.
 | id | BIGINT identity primary key | Opaque schemaVersionId sent to the client |
 | form_definition_id | BIGINT NOT NULL, FK form_definitions(id), ON DELETE CASCADE | Version owner; cannot use another form's version |
 | fields | JSONB NOT NULL | Ordered FieldDefinitionSnapshot array, including empty definitions |
+| layout | JSONB, nullable (V62) | Field references and read-only instructions, in display order. Null when the form has no instruction, including every version published before V62 |
 | created_at | BIGINT NOT NULL | Server epoch milliseconds |
 
 Index `idx_form_schema_versions_form(form_definition_id, id DESC)` finds the latest publication.
-Catalog reads reuse the latest version when fields are equal; concurrent first readers may
-publish equivalent versions, both valid. Old versions are retained for offline delivery, not
-pruned by time. Version choice does not bypass active-form or filing-unit authorization.
-No new permission is introduced. V1-V33 are unchanged.
+Catalog reads reuse the latest version when the fields **and** the layout are equal; concurrent
+first readers may publish equivalent versions, both valid. Old versions are retained for offline
+delivery, not pruned by time. Version choice does not bypass active-form or filing-unit
+authorization. No new permission is introduced. V1-V33 are unchanged.
+
+An instruction is not a field. It has no key, so it is not an answer, not required, and not part
+of completion, exports, alarms or a signature. The filing copies `layout` into
+`form_submissions.layout_snapshot` at the same moment it freezes `field_definitions_snapshot`.
+A later edit of the text publishes a new version and does not change a filing already saved.
+See [forms.md](forms.md) «Read-only instruction text».
+
+The same table holds a text on a class (`CLASS`), one asset (`ASSET`), a template (`TEMPLATE`) or a custom log sheet (`LOG_SHEET`). V63 drops the form-only foreign key, because one column cannot point at four tables, and widens the owner check. Deleting a form or a template deletes its texts in the same transaction. `log_sheets.layout_snapshot` is the copy frozen when the round is raised: `questions`, `classes` keyed by class id, and `assets` keyed by asset id only when that asset has a text of its own (that copy already includes the class texts). Null when the round has none. A custom sheet's questions stay live until the first answer; the bundle fills that part in and does not write it early. A later edit of the class, the asset or the template does not rewrite a round already raised.
 
 
 ### Form field behaviour JSON (2026-11-25)
@@ -3074,12 +3085,13 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `form_fields` | `id`, `form_definition_id`, `field_key`, `label`, `data_type`, `unit`, `required`, `validation`, `sort_order`, `version`, `deleted`, `created_at`, `updated_at` |
 | `form_history_counters` | `reporter_id`, `position` |
 | `form_parameter_readings` | `id`, `form_submission_id`, `asset_id`, `asset_name`, `field_definition_id`, `field_key`, `field_label`, `field_unit`, `data_type`, `value_text`, `numeric_value`, `severity`, `breach_cause`, `read_at`, `operational_unit_id`, `active`, `superseded` |
-| `form_schema_versions` | `id`, `form_definition_id`, `fields`, `created_at` |
+| `form_schema_versions` | `id`, `form_definition_id`, `fields`, `layout`, `created_at` |
 | `form_submission_action_log` | `id`, `form_submission_id`, `action`, `source`, `actor_user_id`, `action_at`, `recorded_at`, `comment`, `client_action_id` |
 | `form_submission_revisions` | `id`, `form_submission_id`, `form_data`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `submission_status`, `attachment_snapshot` |
-| `form_submissions` | `id`, `form_definition_id`, `status`, `reporter_unit_id`, `subject_unit_id`, `form_data`, `field_definitions_snapshot`, `reported_by_user_id`, `reported_by_name`, `source`, `local_id`, `client_action_id`, `draft_client_action_id`, `created_at`, `updated_at`, `submitted_at`, `synced_at`, `device_time_at`, `approved_at`, `approved_by_user_id`, `last_saved_by_user_id`, `last_saved_by_name`, `history_position` |
+| `form_submissions` | `id`, `form_definition_id`, `status`, `reporter_unit_id`, `subject_unit_id`, `form_data`, `field_definitions_snapshot`, `layout_snapshot`, `reported_by_user_id`, `reported_by_name`, `source`, `local_id`, `client_action_id`, `draft_client_action_id`, `created_at`, `updated_at`, `submitted_at`, `synced_at`, `device_time_at`, `approved_at`, `approved_by_user_id`, `last_saved_by_user_id`, `last_saved_by_name`, `history_position` |
 | `import_job_errors` | `id`, `job_id`, `row_num`, `message_en` |
 | `import_jobs` | `id`, `job_uuid`, `entity_type`, `status`, `file_name`, `file_path`, `file_size`, `total_rows`, `processed_rows`, `success_count`, `error_count`, `submitted_by_user_id`, `error_message`, `created_at`, `started_at`, `completed_at`, `heartbeat_at` |
+| `instruction_blocks` | `id`, `owner_type`, `owner_id`, `body`, `sort_order`, `retired`, `created_at`, `updated_at` |
 | `location_units` | `location_id`, `unit_id` |
 | `locations` | `id`, `code`, `name`, `name_fa`, `parent_id`, `status`, `created_at`, `updated_at` |
 | `log_sheet_action_log` | `id`, `log_sheet_id`, `action`, `actor_user_id`, `from_user_id`, `to_user_id`, `source`, `action_at`, `recorded_at`, `client_action_id`, `payload_hash`, `accepted_replay_key`, `comment` |
@@ -3091,7 +3103,7 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `log_sheet_template_assets` | `template_id`, `asset_id` |
 | `log_sheet_templates` | `id`, `name`, `description`, `scope_type`, `scope_id`, `class_id`, `asset_selection_mode`, `operational_unit_id`, `restrict_scope_to_unit`, `generation_mode`, `recurrence_unit`, `recurrence_every`, `schedule_start_at`, `schedule_active`, `next_run_at`, `last_run_at`, `completion_window_minutes`, `active`, `created_at`, `updated_at`, `scan_mode`, `category_id`, `parameter_rules`, `parameter_revision` |
 | `log_sheet_void_submissions` | `id`, `log_sheet_id`, `submitted_by_user_id`, `completed_at`, `synced_at`, `reason`, `payload`, `sheet_form_data`, `late_progress`, `payload_hash`, `completed_at_reported`, `client_clock_offset_ms` |
-| `log_sheets` | `id`, `template_id`, `template_name`, `scope_summary`, `operational_unit_id`, `status`, `origin`, `assignee_user_id`, `assignment_type`, `assigned_by_user_id`, `completed_by_user_id`, `operator_name`, `notes`, `due_at`, `assigned_at`, `claimed_at`, `started_at`, `completed_at`, `expired_at`, `cancelled_at`, `submitted_at`, `synced_at`, `draft_saved_at`, `sync_status`, `field_definitions_snapshot`, `created_at`, `updated_at`, `draft_saved_by_user_id`, `draft_source`, `approved_at`, `approved_by_user_id`, `field_overrides_snapshot`, `sheet_field_definitions_snapshot`, `sheet_form_data`, `sheet_form_filled_by_user_id`, `sheet_form_updated_at`, `sheet_form_source`, `scan_mode`, `category_id`, `category_name`, `completed_at_reported`, `client_clock_offset_ms`, `entry_schema` |
+| `log_sheets` | `id`, `template_id`, `template_name`, `scope_summary`, `operational_unit_id`, `status`, `origin`, `assignee_user_id`, `assignment_type`, `assigned_by_user_id`, `completed_by_user_id`, `operator_name`, `notes`, `due_at`, `assigned_at`, `claimed_at`, `started_at`, `completed_at`, `expired_at`, `cancelled_at`, `submitted_at`, `synced_at`, `draft_saved_at`, `sync_status`, `field_definitions_snapshot`, `created_at`, `updated_at`, `draft_saved_by_user_id`, `draft_source`, `approved_at`, `approved_by_user_id`, `field_overrides_snapshot`, `sheet_field_definitions_snapshot`, `layout_snapshot`, `sheet_form_data`, `sheet_form_filled_by_user_id`, `sheet_form_updated_at`, `sheet_form_source`, `scan_mode`, `category_id`, `category_name`, `completed_at_reported`, `client_clock_offset_ms`, `entry_schema` |
 | `lookup_downloads` | `id`, `list_id`, `user_id`, `session_jti`, `revision`, `item_count`, `since_updated_at`, `since_id`, `fetched_at` |
 | `lookup_items` | `id`, `list_id`, `code`, `label`, `attributes`, `parent_item_id`, `sort_order`, `active`, `deactivated_at`, `anonymised_at`, `search_text`, `created_at`, `updated_at` |
 | `lookup_list_imports` | `id`, `list_id`, `mode`, `file_name`, `file_sha256`, `rows_read`, `added`, `updated`, `unchanged`, `deactivated`, `reactivated`, `revision_after`, `actor_user_id`, `created_at` |

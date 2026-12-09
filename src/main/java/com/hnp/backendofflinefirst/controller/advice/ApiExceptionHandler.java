@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.controller.advice;
 
+import com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException;
 import com.hnp.backendofflinefirst.dto.ApiErrorResponse;
 import com.hnp.backendofflinefirst.service.AttachmentIdTakenException;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
@@ -64,6 +65,12 @@ public class ApiExceptionHandler {
     public ResponseEntity<ApiErrorResponse> attachmentIdTaken(AttachmentIdTakenException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage()), AttachmentIdTakenException.CODE));
+    }
+
+    @ExceptionHandler(ClientUpgradeRequiredException.class)
+    public ResponseEntity<ApiErrorResponse> clientUpgrade(ClientUpgradeRequiredException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage()), ClientUpgradeRequiredException.CODE));
     }
 
     @ExceptionHandler(IllegalStateException.class)

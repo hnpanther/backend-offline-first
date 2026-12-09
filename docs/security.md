@@ -1139,6 +1139,21 @@ Five more from the 2026-12-07 work reuse in the same way:
 | `GET:/maintenance-needs/{id}` | `GET:/maintenance-needs` | One row of the list |
 | `GET:/asset-conditions/{assetId}` | `GET:/asset-conditions` | One row of the dashboard |
 | `POST:/forms/{id}/maintenance-need-mapping` | `POST:/forms/{id}` | Choosing which fields raise a need is editing the form |
+| `POST:/forms/{id}/fields/instructions` | `POST:/forms/{id}/fields` | Adding a read-only text is editing the form's fields |
+| `POST:/forms/{id}/fields/instructions/{blockId}` | `POST:/forms/{id}/fields` | Changing that text |
+| `POST:/forms/{id}/fields/instructions/{blockId}/retire` | `POST:/forms/{id}/fields` | Retiring that text. The filing that already froze it is unchanged |
+| `POST:/asset-classes/{classId}/fields/instructions` | `POST:/asset-classes/{classId}/fields` | A read-only text on a class is editing that class's fields |
+| `POST:/asset-classes/{classId}/fields/instructions/{blockId}` | `POST:/asset-classes/{classId}/fields` | Changing that text |
+| `POST:/asset-classes/{classId}/fields/instructions/{blockId}/retire` | `POST:/asset-classes/{classId}/fields` | Retiring it. A round already raised keeps its frozen copy |
+| `POST:/asset-entries/{id}/parameters/instructions` | `POST:/asset-entries/{id}` | A read-only text on an asset's own parameters is editing that asset |
+| `POST:/asset-entries/{id}/parameters/instructions/{blockId}` | `POST:/asset-entries/{id}` | Changing that text |
+| `POST:/asset-entries/{id}/parameters/instructions/{blockId}/retire` | `POST:/asset-entries/{id}` | Retiring it. A round already raised keeps its frozen copy |
+| `POST:/log-sheet-templates/{id}/fields/instructions` | `POST:/log-sheet-templates/{id}/fields` | A read-only text among a template's questions |
+| `POST:/log-sheet-templates/{id}/fields/instructions/{blockId}` | `POST:/log-sheet-templates/{id}/fields` | Changing that text |
+| `POST:/log-sheet-templates/{id}/fields/instructions/{blockId}/retire` | `POST:/log-sheet-templates/{id}/fields` | Retiring it. Rounds already raised keep their frozen copy |
+| `POST:/log-sheets/{id}/fields/instructions` | `POST:/log-sheets/{id}/fields` | A read-only text on a custom sheet's own questions |
+| `POST:/log-sheets/{id}/fields/instructions/{blockId}` | `POST:/log-sheets/{id}/fields` | Changing that text, while the sheet's questions are still editable |
+| `POST:/log-sheets/{id}/fields/instructions/{blockId}/retire` | `POST:/log-sheets/{id}/fields` | Retiring it, on the same condition |
 
 The Excel files of 2026-12-08 follow the export rule above — each reuses the authority of the
 page it copies, and each reads **through the page's own scoped service call**, so a file can never

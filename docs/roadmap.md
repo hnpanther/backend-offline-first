@@ -8104,7 +8104,12 @@ Checked on the panel and the tablet: Persian multiline text, a blank clear, a 50
 
 ## C. Ordered read-only instructions on an ad-hoc form
 
-*Extended to rounds, and placed in a phased plan, by [§64](#read-only-calculated-plan) (2026-12-08).*
+*Built for forms in V62 (2026-12-09), and for a class, an asset's own parameters, a template and a custom sheet in V63. See [§64](#read-only-calculated-plan).*
+
+The shipped shape is the layout item below: `instruction_blocks`, `form_schema_versions.layout`,
+the filing's `layout_snapshot`, plain text of at most 2000 characters, at most 20 active blocks,
+and `X-Client-Features: layout-v1` on a new filing. The panel editor uses a numeric order rather
+than drag-and-drop. See [forms.md](forms.md).
 
 1. **Use a layout item.** Keep `FormDefinition.description` for the overall form description. Add ordered instruction blocks with stable IDs, plain-text body and display order. A block can precede the first question or sit between two questions. Example: place a safety instruction before the pressure reading. A block has no answer key, required flag, selectable value or input control. Start with form-level layout; each repeated line continues to use its field hints.
 2. **Store and publish.** Add an owner-scoped block table (ID, form FK, body, sort order, retirement and version/timestamps). Save drag/reorder operations for blocks and fields atomically using the expected builder version. Publish an ordered `layout` array with typed field references and instruction items alongside the existing answer-field list. Include both in immutable schema identity. Extend the schema publisher and filing snapshot/revision read path so a historical filing resolves the exact original order and text even after a block is edited or retired. Missing layout falls back to existing field display order. Preserve existing legacy field-list matching for versions that actually predate layout; an ambiguous legacy payload needs reconciliation.
@@ -8621,7 +8626,9 @@ Any one of:
 
 <a id="read-only-calculated-plan"></a>
 
-# 64. Read-only instructions and calculated fields — the delivery plan for forms **and rounds** — **not built; planned 2026-12-08**
+# 64. Read-only instructions and calculated fields — the delivery plan for forms **and rounds**
+
+**Instructions are built (V62 for a form, V63 for a class, an asset's own parameters, a template and a custom sheet).** A read-only text is a layout item, published for a form in `form_schema_versions.layout` and frozen onto a filing, and frozen onto a round in `log_sheets.layout_snapshot`. A tablet that does not send `X-Client-Features: layout-v1` cannot start a new filing or a new round that carries one. Behaviour is in [forms.md](forms.md), [log-sheets.md](log-sheets.md) and [schema.md](schema.md). **Not built:** calculated fields (phases 3–5). The plan below is unchanged for what is still open.
 
 This is the plan §61 B asks for. It builds on §58 C (instruction blocks on a form) and §58 D (the
 closed formula of §55), **extends both to log-sheet rounds**, and **amends one decision of §58 D**

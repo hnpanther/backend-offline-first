@@ -26,6 +26,7 @@ class FormSubmissionServiceTest {
     @Mock FormFieldService fields;
     @Mock FormSubmissionActionLogger actionLogger;
     @Mock FormAccessService access;
+    @Mock InstructionBlockService instructionBlocks;
     @InjectMocks FormSubmissionService service;
 
     private FormSubmission draft;

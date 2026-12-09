@@ -142,6 +142,30 @@ public final class ErrorTranslator {
         if ("Form schema version does not match the saved draft.".equals(english)) {
             return "تعریف فرم با پیش‌نویس ذخیره‌شده سازگار نیست؛ اطلاعات محلی حفظ شده است.";
         }
+        if ("This form needs a newer app.".equals(english)) {
+            return "برای این فرم نسخهٔ جدید برنامه لازم است.";
+        }
+        if ("This round needs a newer app.".equals(english)) {
+            return "برای این کار نسخهٔ جدید برنامه لازم است.";
+        }
+        if ("Instruction text is required.".equals(english)) {
+            return "متن فقط‌خواندنی را بنویسید.";
+        }
+        if ("Instruction text is too long.".equals(english)) {
+            return "متن فقط‌خواندنی بلندتر از ۲۰۰۰ نویسه است.";
+        }
+        if ("A form can have at most 20 read-only texts.".equals(english)) {
+            return "هر فرم حداکثر ۲۰ متن فقط‌خواندنی دارد.";
+        }
+        if ("At most 20 read-only texts.".equals(english)) {
+            return "حداکثر ۲۰ متن فقط‌خواندنی می‌توان گذاشت.";
+        }
+        if ("Instruction was not found.".equals(english)) {
+            return "این متن فقط‌خواندنی پیدا نشد.";
+        }
+        if ("Instruction order is not a number.".equals(english)) {
+            return "ترتیب متن فقط‌خواندنی باید عدد باشد.";
+        }
         if ("Form schema contains unknown answer fields. Refresh the form definition.".equals(english)) {
             return "پاسخ‌هایی خارج از تعریف فرم وجود دارد؛ اطلاعات را نگه دارید و تعریف فرم را بررسی کنید.";
         }

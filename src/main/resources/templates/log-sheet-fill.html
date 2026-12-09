@@ -282,7 +282,7 @@
     -->
     <div id="entryDialogs">
         <th:block th:unless="${deferEntryDetails}">
-            <th:block th:each="entry, st : ${entries}" th:with="entryNumber=${st.count},fieldDefs=${fieldsByAsset.get(entry.assetId)}">
+            <th:block th:each="entry, st : ${entries}" th:with="entryNumber=${st.count},fieldDefs=${fieldsByAsset.get(entry.assetId)},fieldRows=${entryLayouts.get(entry.assetId)}">
                 <div th:replace="~{fragments/fill-entry-dialog :: dialog}"></div>
             </th:block>
         </th:block>

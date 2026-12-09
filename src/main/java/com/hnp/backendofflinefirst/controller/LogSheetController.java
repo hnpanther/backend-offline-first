@@ -69,8 +69,10 @@ public class LogSheetController {
     /** Full offline bundle for a single log sheet (metadata + entries + scoped context). */
     @GetMapping("/{id}/bundle")
     @PreAuthorize("hasAuthority('GET:/api/log-sheets/{id}/bundle')")
-    public LogSheetBundleDto bundle(@PathVariable Long id, @RequestHeader(name = "X-Entry-Schema", required = false) String schemaVersion) {
-        return bundleService.buildFullBundle(requireCompatible(id, schemaVersion));
+    public LogSheetBundleDto bundle(@PathVariable Long id,
+                                    @RequestHeader(name = "X-Entry-Schema", required = false) String schemaVersion,
+                                    @RequestHeader(name = com.hnp.backendofflinefirst.domain.ClientFeatures.HEADER, required = false) String clientFeatures) {
+        return bundleService.buildFullBundle(requireCompatible(id, schemaVersion), clientFeatures);
     }
 
     /**
@@ -132,10 +134,14 @@ public class LogSheetController {
 
     @PostMapping("/{id}/claim")
     @PreAuthorize("hasAuthority('POST:/api/log-sheets/{id}/claim')")
-    public LogSheetBundleDto claim(@PathVariable Long id, @RequestHeader(name = "X-Entry-Schema", required = false) String schemaVersion) {
+    public LogSheetBundleDto claim(@PathVariable Long id,
+                                   @RequestHeader(name = "X-Entry-Schema", required = false) String schemaVersion,
+                                   @RequestHeader(name = com.hnp.backendofflinefirst.domain.ClientFeatures.HEADER, required = false) String clientFeatures) {
         requireCompatible(id, schemaVersion);
+        LogSheet visible = logSheetAccessService.requireVisibleLogSheet(id);
+        bundleService.requireLayoutClient(visible, clientFeatures);
         LogSheet sheet = assignmentService.claim(id, SecurityUtils.currentUserId(), ActionSource.MOBILE);
-        return bundleService.buildFullBundle(sheet);
+        return bundleService.buildFullBundle(sheet, clientFeatures);
     }
 
     @PostMapping("/{id}/release")

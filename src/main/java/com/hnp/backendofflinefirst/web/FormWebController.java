@@ -12,6 +12,7 @@ import com.hnp.backendofflinefirst.service.AssetFieldQueryService;
 import com.hnp.backendofflinefirst.service.FormAccessService;
 import com.hnp.backendofflinefirst.service.FormDefinitionService;
 import com.hnp.backendofflinefirst.service.FormFieldService;
+import com.hnp.backendofflinefirst.service.InstructionBlockService;
 import com.hnp.backendofflinefirst.service.LookupGrantService;
 import com.hnp.backendofflinefirst.service.LookupListService;
 import com.hnp.backendofflinefirst.service.MasterDataOptionsService;
@@ -55,6 +56,7 @@ public class FormWebController {
     private final MasterDataOptionsService optionsService;
     private final AssetFieldQueryService assetFieldQueryService;
     private final AssetAccessService assetAccessService;
+    private final InstructionBlockService instructionBlockService;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/forms')")
@@ -252,6 +254,8 @@ public class FormWebController {
         model.addAttribute("questionsScopeNote",
                 "نسخهٔ فیلدها در اولین ذخیرهٔ پیش‌نویس روی همان ارسال قفل می‌شود؛ "
                         + "ویرایش بعدی این فهرست، ارسال‌های قبلی یا پیش‌نویس‌های باز را عوض نمی‌کند.");
+        model.addAttribute("instructionEditor", true);
+        model.addAttribute("instructionBlocks", instructionBlockService.activeForForm(id));
         if (editId != null) {
             model.addAttribute("editField",
                     formFieldService.listForForm(id).stream()
@@ -465,6 +469,64 @@ public class FormWebController {
         formFieldService.hardDelete(id, fieldId);
         ra.addFlashAttribute("successMessage", "فیلد حذف شد.");
         return "redirect:/forms/" + id + "/fields";
+    }
+
+    /** A read-only text is part of editing the form's fields. Same authority, no new permission. */
+    @PostMapping("/{id}/fields/instructions")
+    @PreAuthorize("hasAuthority('POST:/forms/{id}/fields')")
+    public String addInstruction(@PathVariable Long id,
+                                 @RequestParam String body,
+                                 @RequestParam(required = false) String order,
+                                 RedirectAttributes ra) {
+        try {
+            instructionBlockService.add(id, body, instructionOrder(order));
+            ra.addFlashAttribute("successMessage", "متن فقط‌خواندنی اضافه شد.");
+        } catch (IllegalArgumentException ex) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(ex.getMessage()));
+        }
+        return "redirect:/forms/" + id + "/fields";
+    }
+
+    @PostMapping("/{id}/fields/instructions/{blockId}")
+    @PreAuthorize("hasAuthority('POST:/forms/{id}/fields')")
+    public String updateInstruction(@PathVariable Long id,
+                                    @PathVariable Long blockId,
+                                    @RequestParam String body,
+                                    @RequestParam(required = false) String order,
+                                    RedirectAttributes ra) {
+        try {
+            instructionBlockService.update(id, blockId, body, instructionOrder(order));
+            ra.addFlashAttribute("successMessage", "متن فقط‌خواندنی ذخیره شد.");
+        } catch (IllegalArgumentException ex) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(ex.getMessage()));
+        }
+        return "redirect:/forms/" + id + "/fields";
+    }
+
+    @PostMapping("/{id}/fields/instructions/{blockId}/retire")
+    @PreAuthorize("hasAuthority('POST:/forms/{id}/fields')")
+    public String retireInstruction(@PathVariable Long id,
+                                    @PathVariable Long blockId,
+                                    RedirectAttributes ra) {
+        try {
+            instructionBlockService.retire(id, blockId);
+            ra.addFlashAttribute("successMessage", "متن فقط‌خواندنی برداشته شد.");
+        } catch (IllegalArgumentException ex) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(ex.getMessage()));
+        }
+        return "redirect:/forms/" + id + "/fields";
+    }
+
+    /** A blank order means «after the last text». A non-number is refused before anything is stored. */
+    private static Integer instructionOrder(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(raw.trim());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Instruction order is not a number.");
+        }
     }
 
     private Map<String, Object> fieldValidation(Long formId, FormField form, String selectOptions,

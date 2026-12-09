@@ -111,6 +111,22 @@
         </div>
     </section>
 
+    <section id="instructions" class="card log-detail-section-card mb-3"
+             th:if="${instructionTexts != null and !#lists.isEmpty(instructionTexts)}">
+        <header class="log-detail-section-header">
+            <div>
+                <span class="log-detail-section-icon"><i class="bi bi-card-text" aria-hidden="true"></i></span>
+                <div>
+                    <h2>متن فقط‌خواندنی</h2>
+                    <p>همان متنی که هنگام ذخیرهٔ این ارسال روی فرم بود</p>
+                </div>
+            </div>
+        </header>
+        <div class="card-body">
+            <div th:each="text : ${instructionTexts}" class="alert alert-secondary" style="white-space: pre-wrap" th:text="${text}"></div>
+        </div>
+    </section>
+
     <section id="answers" class="card log-detail-section-card mb-3 enterprise-data-card">
         <header class="log-detail-section-header">
             <div>

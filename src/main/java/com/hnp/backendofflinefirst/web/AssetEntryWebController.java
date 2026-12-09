@@ -59,6 +59,8 @@ public class AssetEntryWebController {
     private final ReferenceLabelService labels;
     private final com.hnp.backendofflinefirst.service.AssetCardService assetCardService;
     private final com.hnp.backendofflinefirst.service.AssetConditionService assetConditionService;
+    private final com.hnp.backendofflinefirst.service.InstructionBlockService instructionBlockService;
+    private final InstructionBlockEditor instructionBlockEditor;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/asset-entries')")
@@ -216,7 +218,54 @@ public class AssetEntryWebController {
         // The state-gate operators, one list shared with the class field editor. The gate's
         // candidate parameters are the rows themselves, so they need no attribute of their own.
         model.addAttribute("gateOperatorLabels", FieldGateOperators.labels());
+        model.addAttribute("instructionEditor", true);
+        model.addAttribute("canManage", may("POST:/asset-entries/{id}"));
+        model.addAttribute("instructionBlocks",
+                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_ASSET, id));
+        model.addAttribute("questionsBasePath", "/asset-entries/" + id + "/parameters");
         return "asset-entry-parameters";
+    }
+
+    @PostMapping("/{id}/parameters/instructions")
+    @PreAuthorize("hasAuthority('POST:/asset-entries/{id}')")
+    public String addInstruction(@PathVariable Long id,
+                                 @RequestParam String body,
+                                 @RequestParam(required = false) String order,
+                                 RedirectAttributes ra) {
+        assetAccessService.requireVisible(id);
+        return instructionBlockEditor.add(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_ASSET, id, body, order,
+                "/asset-entries/" + id + "/parameters", ra);
+    }
+
+    @PostMapping("/{id}/parameters/instructions/{blockId}")
+    @PreAuthorize("hasAuthority('POST:/asset-entries/{id}')")
+    public String updateInstruction(@PathVariable Long id,
+                                    @PathVariable Long blockId,
+                                    @RequestParam String body,
+                                    @RequestParam(required = false) String order,
+                                    RedirectAttributes ra) {
+        assetAccessService.requireVisible(id);
+        return instructionBlockEditor.update(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_ASSET, id, blockId, body, order,
+                "/asset-entries/" + id + "/parameters", ra);
+    }
+
+    @PostMapping("/{id}/parameters/instructions/{blockId}/retire")
+    @PreAuthorize("hasAuthority('POST:/asset-entries/{id}')")
+    public String retireInstruction(@PathVariable Long id,
+                                    @PathVariable Long blockId,
+                                    RedirectAttributes ra) {
+        assetAccessService.requireVisible(id);
+        return instructionBlockEditor.retire(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_ASSET, id, blockId,
+                "/asset-entries/" + id + "/parameters", ra);
+    }
+
+    private static boolean may(String authority) {
+        var authentication = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(granted -> authority.equals(granted.getAuthority()));
     }
 
     @PostMapping("/{id}/parameters")

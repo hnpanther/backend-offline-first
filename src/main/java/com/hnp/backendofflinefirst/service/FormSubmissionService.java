@@ -1,7 +1,9 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
+import com.hnp.backendofflinefirst.domain.ClientFeatures;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
+import com.hnp.backendofflinefirst.domain.FormLayout;
 import com.hnp.backendofflinefirst.domain.FormDataValidationSupport;
 import com.hnp.backendofflinefirst.domain.FormMediaReferences;
 import com.hnp.backendofflinefirst.domain.FormSubmissionActionType;
@@ -73,6 +75,7 @@ public class FormSubmissionService {
     private final FormParameterReadingService formParameterReadings;
     private final MaintenanceNeedService maintenanceNeeds;
     private final UserRepository userRepository;
+    private final InstructionBlockService instructionBlocks;
 
     @Value("${app.sync.batch-max-items:500}")
     private int batchMaxItems;
@@ -151,11 +154,17 @@ public class FormSubmissionService {
 
     @Transactional
     public FormSubmitResult upsertDraft(Long userId, FormDraftRequest request, ActionSource source) {
+        return upsertDraft(userId, request, source, true);
+    }
+
+    @Transactional
+    public FormSubmitResult upsertDraft(Long userId, FormDraftRequest request, ActionSource source,
+                                        boolean layoutSupported) {
         if (request == null) {
             return FormSubmitResult.fail(null, null, OUTCOME_VALIDATION_ERROR, "Draft request is required.");
         }
         try {
-            FormSubmission saved = upsertDraftInternal(userId, request, source);
+            FormSubmission saved = upsertDraftInternal(userId, request, source, layoutSupported);
             return accepted(saved, OUTCOME_OK);
         } catch (StaleSubmission ex) {
             return FormSubmitResult.fail(ex.submissionId, request.getLocalId(), OUTCOME_CONFLICT, ex.getMessage());
@@ -168,6 +177,12 @@ public class FormSubmissionService {
 
     @Transactional
     public FormSubmitResult submitFinal(Long userId, FormSubmitRequest request, ActionSource source) {
+        return submitFinal(userId, request, source, true);
+    }
+
+    @Transactional
+    public FormSubmitResult submitFinal(Long userId, FormSubmitRequest request, ActionSource source,
+                                        boolean layoutSupported) {
         if (request == null) {
             return FormSubmitResult.fail(null, null, OUTCOME_VALIDATION_ERROR, "Submit request is required.");
         }
@@ -193,7 +208,7 @@ public class FormSubmissionService {
                 if (!clientActionId.equals(target.getClientActionId())) throw new StaleSubmission(target.getId());
                 return accepted(target, OUTCOME_DUPLICATE);
             }
-            FormSubmission saved = submitFinalInternal(userId, request, source, clientActionId);
+            FormSubmission saved = submitFinalInternal(userId, request, source, clientActionId, layoutSupported);
             return accepted(saved, OUTCOME_OK);
         } catch (StaleSubmission ex) {
             return FormSubmitResult.fail(ex.submissionId, request.getLocalId(), OUTCOME_CONFLICT, ex.getMessage());
@@ -306,7 +321,8 @@ public class FormSubmissionService {
         if (submission.getStatus() != required) throw new IllegalStateException(message);
     }
 
-    private FormSubmission upsertDraftInternal(Long userId, FormDraftRequest request, ActionSource source) {
+    private FormSubmission upsertDraftInternal(Long userId, FormDraftRequest request, ActionSource source,
+                                               boolean layoutSupported) {
         FormDefinition form = formDefinitionService.require(request.getFormDefinitionId());
         Long reporterUnitId = request.getReporterUnitId();
         // subject_unit_id mirrors reporter for V30 VIEW / review (no separate subject picker).
@@ -328,6 +344,7 @@ public class FormSubmissionService {
             }
             checkBase(submission, request.getExpectedUpdatedAt());
         } else {
+            ClientFeatures.requireForNewFiling(source, layoutSupported, instructionBlocks.formHasInstruction(form.getId()));
             submission = newDraft(userId, form, reporterUnitId, subjectUnitId, request.getLocalId(), source);
         }
 
@@ -363,7 +380,7 @@ public class FormSubmissionService {
     }
 
     private FormSubmission submitFinalInternal(Long userId, FormSubmitRequest request, ActionSource source,
-                                               String clientActionId) {
+                                               String clientActionId, boolean layoutSupported) {
         FormSubmission submission = resolveTarget(userId, request.getSubmissionId(), request.getLocalId(), request.getExpectedUpdatedAt());
         if (submission != null) {
             if (source == ActionSource.MOBILE && request.getExpectedUpdatedAt() == null && actionLogger.wasReopened(submission.getId())) {
@@ -381,6 +398,7 @@ public class FormSubmissionService {
             form = formDefinitionService.require(request.getFormDefinitionId());
             Long reporterUnitId = request.getReporterUnitId();
             formAccessService.assertCanFill(userId, form, reporterUnitId);
+            ClientFeatures.requireForNewFiling(source, layoutSupported, instructionBlocks.formHasInstruction(form.getId()));
             submission = newDraft(userId, form, reporterUnitId, reporterUnitId,
                     request.getLocalId(), source);
         } else {
@@ -499,12 +517,15 @@ public class FormSubmissionService {
         var frozen = submission.getFieldDefinitionsSnapshot();
         var formId = submission.getFormDefinitionId();
         if (versionId != null) {
-            var published = formSchemaService.findPublished(formId, versionId)
+            var published = formSchemaService.publishedVersion(formId, versionId)
                     .orElseThrow(() -> new IllegalArgumentException("Form schema version is not available."));
-            if (frozen != null && !frozen.equals(published)) {
+            if (frozen != null && !frozen.equals(published.getFields())) {
                 throw new IllegalArgumentException("Form schema version does not match the saved draft.");
             }
-            if (frozen == null) submission.setFieldDefinitionsSnapshot(published);
+            if (frozen == null) {
+                submission.setFieldDefinitionsSnapshot(published.getFields());
+                submission.setLayoutSnapshot(FormLayout.stored(published.getLayout()));
+            }
             return;
         }
         if (frozen != null) {
@@ -515,9 +536,12 @@ public class FormSubmissionService {
         var current = formFieldService.captureSnapshot(formId);
         if (evidence == null || current.equals(evidence)) {
             submission.setFieldDefinitionsSnapshot(current);
+            submission.setLayoutSnapshot(instructionBlocks.layoutFor(formId, current));
         } else {
-            submission.setFieldDefinitionsSnapshot(formSchemaService.matchPublished(formId, evidence)
-                    .orElseThrow(FormSubmissionService::legacySchemaMismatch));
+            var matched = formSchemaService.matchingVersion(formId, evidence)
+                    .orElseThrow(FormSubmissionService::legacySchemaMismatch);
+            submission.setFieldDefinitionsSnapshot(matched.getFields());
+            submission.setLayoutSnapshot(FormLayout.stored(matched.getLayout()));
         }
     }
 

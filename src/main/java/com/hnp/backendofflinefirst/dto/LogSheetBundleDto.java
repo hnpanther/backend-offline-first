@@ -50,4 +50,12 @@ public class LogSheetBundleDto {
      * ignores it, and a round with none carries an empty list.
      */
     private List<ReferenceDocumentDto> referenceDocuments;
+
+    /**
+     * Read-only texts for this round: among its questions, inside each class, and inside an asset
+     * that has a text of its own. Null when the round has none. Absent from a server older than
+     * V63. The effective copy, including a custom sheet's questions that are still being edited.
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private com.hnp.backendofflinefirst.domain.RoundLayout layout;
 }

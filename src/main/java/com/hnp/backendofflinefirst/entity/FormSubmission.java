@@ -2,6 +2,7 @@ package com.hnp.backendofflinefirst.entity;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
+import com.hnp.backendofflinefirst.domain.FormLayout;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -61,6 +62,14 @@ public class FormSubmission {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "field_definitions_snapshot", columnDefinition = "jsonb")
     private List<FieldDefinitionSnapshot> fieldDefinitionsSnapshot;
+
+    /**
+     * The layout frozen with the field snapshot. Null means this filing has no read-only
+     * instruction — including every filing saved before V62.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "layout_snapshot", columnDefinition = "jsonb")
+    private List<FormLayout.Item> layoutSnapshot;
 
     @Column(name = "reported_by_user_id")
     private Long reportedByUserId;

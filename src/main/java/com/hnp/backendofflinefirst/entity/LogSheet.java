@@ -5,6 +5,7 @@ import com.hnp.backendofflinefirst.domain.AssignmentType;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.GenerationMode;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
+import com.hnp.backendofflinefirst.domain.RoundLayout;
 import jakarta.persistence.*;
 import lombok.Data;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -220,6 +221,16 @@ public class LogSheet {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "sheet_field_definitions_snapshot", columnDefinition = "jsonb")
     private List<FieldDefinitionSnapshot> sheetFieldDefinitionsSnapshot;
+
+    /**
+     * Read-only texts frozen with this round (V63). Questions, each class, and an asset that has
+     * a text of its own. Null when the round has none. A later edit of the class, the asset or
+     * the template does not rewrite it. A custom sheet's questions stay live until the first
+     * answer; the bundle fills that part in rather than storing it early.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "layout_snapshot", columnDefinition = "jsonb")
+    private RoundLayout layoutSnapshot;
 
     /**
      * The answers to those questions, keyed by field key.

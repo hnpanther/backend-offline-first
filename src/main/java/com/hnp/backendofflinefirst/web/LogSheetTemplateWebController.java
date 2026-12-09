@@ -53,6 +53,8 @@ public class LogSheetTemplateWebController {
     private final MasterDataUniquenessValidator uniquenessValidator;
     private final DateUtils dateUtils;
     private final com.hnp.backendofflinefirst.service.LogSheetCategoryService categoryService;
+    private final com.hnp.backendofflinefirst.service.InstructionBlockService instructionBlockService;
+    private final InstructionBlockEditor instructionBlockEditor;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/log-sheet-templates')")
@@ -252,6 +254,9 @@ public class LogSheetTemplateWebController {
         model.addAttribute("questionsScopeNote",
                 "هر لاگ شیتی که از این قالب ساخته شود، نسخه‌ای از همین پرسش‌ها را برای خودش ثبت می‌کند؛ "
                         + "تغییر بعدی این فهرست، لاگ شیت‌های قبلی را عوض نمی‌کند.");
+        model.addAttribute("instructionEditor", true);
+        model.addAttribute("instructionBlocks",
+                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_TEMPLATE, id));
         if (editId != null) {
             // Null when the id names a field of another template: the page renders the create
             // form instead of an edit form, which is the honest outcome of a tampered link.
@@ -262,6 +267,42 @@ public class LogSheetTemplateWebController {
         // offers active ones plus whichever list the field being edited already names.
         model.addAttribute("lookupLists", lookupListService.findAllForPicker());
         return "log-sheet-questions";
+    }
+
+    @PostMapping("/{id}/fields/instructions")
+    @PreAuthorize("hasAuthority('POST:/log-sheet-templates/{id}/fields')")
+    public String addInstruction(@PathVariable Long id,
+                                 @RequestParam String body,
+                                 @RequestParam(required = false) String order,
+                                 RedirectAttributes ra) {
+        logSheetTemplateService.assertCanEditOrDelete(logSheetTemplateService.requireVisible(id));
+        return instructionBlockEditor.add(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_TEMPLATE, id, body, order,
+                "/log-sheet-templates/" + id + "/fields", ra);
+    }
+
+    @PostMapping("/{id}/fields/instructions/{blockId}")
+    @PreAuthorize("hasAuthority('POST:/log-sheet-templates/{id}/fields')")
+    public String updateInstruction(@PathVariable Long id,
+                                    @PathVariable Long blockId,
+                                    @RequestParam String body,
+                                    @RequestParam(required = false) String order,
+                                    RedirectAttributes ra) {
+        logSheetTemplateService.assertCanEditOrDelete(logSheetTemplateService.requireVisible(id));
+        return instructionBlockEditor.update(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_TEMPLATE, id, blockId, body, order,
+                "/log-sheet-templates/" + id + "/fields", ra);
+    }
+
+    @PostMapping("/{id}/fields/instructions/{blockId}/retire")
+    @PreAuthorize("hasAuthority('POST:/log-sheet-templates/{id}/fields')")
+    public String retireInstruction(@PathVariable Long id,
+                                    @PathVariable Long blockId,
+                                    RedirectAttributes ra) {
+        logSheetTemplateService.assertCanEditOrDelete(logSheetTemplateService.requireVisible(id));
+        return instructionBlockEditor.retire(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_TEMPLATE, id, blockId,
+                "/log-sheet-templates/" + id + "/fields", ra);
     }
 
     @PostMapping("/{id}/fields")

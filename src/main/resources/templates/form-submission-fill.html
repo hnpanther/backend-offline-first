@@ -85,21 +85,24 @@
 
             <hr class="my-3">
 
-            <div th:each="f : ${fields}" class="mb-3">
-                <label class="form-label fw-semibold">
-                    <span th:text="${f.label != null ? f.label : f.key}">فیلد</span>
-                    <span th:if="${f.required}" class="text-danger">*</span>
-                    <span th:if="${f.unit != null and !#strings.isEmpty(f.unit)}" class="text-muted small"
-                          th:text="' · ' + ${f.unit}"></span>
-                </label>
-                <div th:replace="~{fragments/fill-field-input :: field(
-                        field=${f},
-                        fname='fd_' + ${f.key},
-                        current=${formData != null ? formData[f.key] : null},
-                        assetId=null)}"></div>
+            <div th:each="row : ${fillRows}" class="mb-3">
+                <div th:if="${row.instruction}" class="alert alert-secondary mb-0" style="white-space: pre-wrap" th:text="${row.body}"></div>
+                <th:block th:unless="${row.instruction}">
+                    <label class="form-label fw-semibold">
+                        <span th:text="${row.field.label != null ? row.field.label : row.field.key}">فیلد</span>
+                        <span th:if="${row.field.required}" class="text-danger">*</span>
+                        <span th:if="${row.field.unit != null and !#strings.isEmpty(row.field.unit)}" class="text-muted small"
+                              th:text="' · ' + ${row.field.unit}"></span>
+                    </label>
+                    <div th:replace="~{fragments/fill-field-input :: field(
+                            field=${row.field},
+                            fname='fd_' + ${row.field.key},
+                            current=${formData != null ? formData[row.field.key] : null},
+                            assetId=null)}"></div>
+                </th:block>
             </div>
 
-            <div th:if="${#lists.isEmpty(fields)}" class="alert alert-warning">
+            <div th:if="${fillRows == null or #lists.isEmpty(fillRows)}" class="alert alert-warning">
                 این فرم هنوز فیلدی ندارد. ابتدا فیلدها را در تعریف فرم اضافه کنید.
             </div>
         </div>

@@ -103,6 +103,8 @@ public class LogSheetService {
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
     private final LogSheetEntryRevisionService revisionService;
     private final LogSheetFieldService sheetFieldService;
+    /** Null in a unit test that builds this service without the instruction store. */
+    private final InstructionBlockService instructionBlocks;
     private final LogSheetRevisionService sheetRevisionService;
     private final PlatformTransactionManager transactionManager;
     private final SignatureVerificationService signatureVerificationService;
@@ -1581,6 +1583,9 @@ public class LogSheetService {
         List<FieldDefinitionSnapshot> frozen = sheetFieldService.freeze(resolved);
         if (!frozen.isEmpty()) {
             sheet.setSheetFieldDefinitionsSnapshot(frozen);
+            if (instructionBlocks != null) {
+                instructionBlocks.freezeQuestionsOnto(sheet, frozen);
+            }
         }
     }
 

@@ -133,6 +133,8 @@ public class LogSheetWebController {
     private final com.hnp.backendofflinefirst.service.ParameterSampleHistory parameterSampleHistory;
     private final com.hnp.backendofflinefirst.service.AssetCardService assetCardService;
     private final com.hnp.backendofflinefirst.service.ReferenceDocumentService referenceDocumentService;
+    private final com.hnp.backendofflinefirst.service.InstructionBlockService instructionBlockService;
+    private final InstructionBlockEditor instructionBlockEditor;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/log-sheets')")
@@ -342,7 +344,7 @@ public class LogSheetWebController {
         // The round's own questions and the corrections to their answers. The questions come off
         // the sheet's frozen snapshot, so the first is free; the second is one query for the
         // whole sheet, not one per row — there is one round-level form, not one per asset.
-        model.addAttribute("sheetQuestions", sheetFieldService.resolveForSheet(sheet));
+        putRoundLayout(model, sheet, entries, fieldsByAsset);
         List<LogSheetRevision> sheetRevisions = sheetRevisionService.findForSheet(id);
         model.addAttribute("sheetRevisions", sheetRevisions);
         // Issue R-19: every person and class the page names, resolved in one query each. The
@@ -594,6 +596,9 @@ public class LogSheetWebController {
         model.addAttribute("questionsBackLabel", "لاگ شیت");
         model.addAttribute("questionsBasePath", "/log-sheets/" + id + "/fields");
         model.addAttribute("questionsScopeNote", sheetQuestionsScopeNote(sheet));
+        model.addAttribute("instructionEditor", true);
+        model.addAttribute("instructionBlocks",
+                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_LOG_SHEET, id));
         if (editId != null) {
             // Null when the id names a question of another sheet: the page renders the create
             // form instead of an edit form, which is the honest outcome of a tampered link.
@@ -607,6 +612,45 @@ public class LogSheetWebController {
         // offers active ones plus whichever list the field being edited already names.
         model.addAttribute("lookupLists", lookupListService.findAllForPicker());
         return "log-sheet-questions";
+    }
+
+    @PostMapping("/{id}/fields/instructions")
+    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/fields')")
+    public String addSheetInstruction(@PathVariable Long id,
+                                      @RequestParam String body,
+                                      @RequestParam(required = false) String order,
+                                      RedirectAttributes ra) {
+        customLogSheetService.assertCanEditOwnQuestions(
+                logSheetAccessService.requireVisibleLogSheet(id), SecurityUtils.currentUserId());
+        return instructionBlockEditor.add(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_LOG_SHEET, id, body, order,
+                "/log-sheets/" + id + "/fields", ra);
+    }
+
+    @PostMapping("/{id}/fields/instructions/{blockId}")
+    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/fields')")
+    public String updateSheetInstruction(@PathVariable Long id,
+                                         @PathVariable Long blockId,
+                                         @RequestParam String body,
+                                         @RequestParam(required = false) String order,
+                                         RedirectAttributes ra) {
+        customLogSheetService.assertCanEditOwnQuestions(
+                logSheetAccessService.requireVisibleLogSheet(id), SecurityUtils.currentUserId());
+        return instructionBlockEditor.update(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_LOG_SHEET, id, blockId, body, order,
+                "/log-sheets/" + id + "/fields", ra);
+    }
+
+    @PostMapping("/{id}/fields/instructions/{blockId}/retire")
+    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/fields')")
+    public String retireSheetInstruction(@PathVariable Long id,
+                                         @PathVariable Long blockId,
+                                         RedirectAttributes ra) {
+        customLogSheetService.assertCanEditOwnQuestions(
+                logSheetAccessService.requireVisibleLogSheet(id), SecurityUtils.currentUserId());
+        return instructionBlockEditor.retire(
+                com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_LOG_SHEET, id, blockId,
+                "/log-sheets/" + id + "/fields", ra);
     }
 
     @PostMapping("/{id}/fields")
@@ -1077,7 +1121,7 @@ public class LogSheetWebController {
         model.addAttribute("attachmentLimits", appSettingsService.getAttachmentLimits());
         // The round's own questions. Free when the sheet froze them, which every sheet
         // raised from a template with questions does; one query otherwise.
-        model.addAttribute("sheetQuestions", sheetFieldService.resolveForSheet(sheet));
+        putRoundLayout(model, sheet, entries, fieldsByAsset);
         // Reference documents (V60): the template's in the header, an asset's and its class's in
         // its dialog. Three queries for the whole round.
         model.addAttribute("roundDocuments", referenceDocumentService.forRound(sheet, entries));
@@ -1096,7 +1140,12 @@ public class LogSheetWebController {
                 .orElseThrow(() -> new IllegalArgumentException(FaMessages.logSheetEntryNotFound()));
         model.addAttribute("logSheet", sheet);
         model.addAttribute("entry", entry);
-        model.addAttribute("fieldDefs", fieldDefinitionsService.resolveForEntry(sheet, entry));
+        List<FieldDefinition> fieldDefs = fieldDefinitionsService.resolveForEntry(sheet, entry);
+        model.addAttribute("fieldDefs", fieldDefs);
+        com.hnp.backendofflinefirst.domain.RoundLayout layout = instructionBlockService.present(
+                sheet, sheetFieldService.resolveForSheet(sheet));
+        model.addAttribute("fieldRows", com.hnp.backendofflinefirst.domain.FormLayout.rows(
+                fieldDefs, layout == null ? null : layout.forAsset(entry.getClassId(), entry.getAssetId())));
         model.addAttribute("previousByAsset", previousByAsset(List.of(entry), id));
         model.addAttribute("assetCards", assetCards(List.of(entry), id));
         model.addAttribute("roundDocuments", referenceDocumentService.forRound(sheet, List.of(entry)));
@@ -1241,7 +1290,7 @@ public class LogSheetWebController {
 
         LogSheet saved = logSheetAccessService.requireVisibleLogSheet(id);
         model.addAttribute("logSheet", saved);
-        model.addAttribute("sheetQuestions", sheetFieldService.resolveForSheet(saved));
+        putRoundLayout(model, saved, List.of(), Map.of());
         // The SAME two attributes the page gave the fragment on the full render. Without them a
         // round-level question of a media type blew up here with a 500 — `fill-field-input`
         // reads `attachmentLimits.maxCountFor(...)`, which was null on this path, and the
@@ -1472,6 +1521,27 @@ public class LogSheetWebController {
     private Map<Long, com.hnp.backendofflinefirst.dto.AssetCardDto> assetCards(List<LogSheetEntry> entries,
                                                                               Long sheetId) {
         return assetCardService.cardsFor(entries.stream().map(LogSheetEntry::getAssetId).toList(), sheetId);
+    }
+
+    private void putRoundLayout(Model model, LogSheet sheet, List<LogSheetEntry> entries,
+                                Map<Long, List<FieldDefinition>> fieldsByAsset) {
+        List<FieldDefinition> questions = sheetFieldService.resolveForSheet(sheet);
+        model.addAttribute("sheetQuestions", questions);
+        com.hnp.backendofflinefirst.domain.RoundLayout layout = instructionBlockService.present(sheet, questions);
+        model.addAttribute("sheetFillRows", com.hnp.backendofflinefirst.domain.FormLayout.rows(
+                questions, layout == null ? null : layout.getQuestions()));
+        Map<Long, List<com.hnp.backendofflinefirst.domain.FormLayout.FillRow>> rows = new LinkedHashMap<>();
+        if (entries != null && fieldsByAsset != null) {
+            for (LogSheetEntry entry : entries) {
+                if (entry.getAssetId() == null) {
+                    continue;
+                }
+                List<FieldDefinition> fields = fieldsByAsset.getOrDefault(entry.getAssetId(), List.of());
+                rows.put(entry.getAssetId(), com.hnp.backendofflinefirst.domain.FormLayout.rows(
+                        fields, layout == null ? null : layout.forAsset(entry.getClassId(), entry.getAssetId())));
+            }
+        }
+        model.addAttribute("entryLayouts", rows);
     }
 
     private Map<Long, Map<String, String>> previousByAsset(List<LogSheetEntry> entries, Long sheetId) {

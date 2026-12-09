@@ -191,6 +191,36 @@ log-sheet question, a form field, and a form line column. `asset` and `lines` ar
 parameters and not an asset's own parameters. `lines` is a form field. `asset` is a form
 field, a line column, and a log-sheet question.
 
+## Read-only instruction text (V62)
+
+An instruction is not a field type. On the form's field page («متن فقط‌خواندنی») an
+administrator writes plain text, at most 2000 characters, and a display order. A form holds
+at most 20 active texts. «برداشتن» retires the row; it is not deleted, and a filing that
+already froze the text keeps that copy.
+
+The text is placed by order among the fields. At the same order it is shown immediately
+before the field. It has no key, so it is not an answer, not required, and it does not change
+completion, exports, alarms or a signature. Line breaks are kept and the text is escaped.
+
+The catalogue publishes the order as `layout` on the schema version. A form with no
+instruction leaves `layout` null, and a version that already matched is reused. The first
+save of a filing copies that layout onto `layout_snapshot`. Editing the text afterwards
+publishes a new version and does not change a filing already open.
+
+A tablet declares `X-Client-Features: layout-v1`. A **new** filing of a form that has an
+instruction is refused with `409` and code `CLIENT_UPGRADE_REQUIRED` («برای این فرم نسخهٔ
+جدید برنامه لازم است.») when the header does not include that token. A filing that already
+exists stays deliverable. The panel does not send the header; it always shows the text.
+Calculated fields are not part of this.
+
+The same text can be placed on a class's parameters, on one asset's own parameters
+(`/asset-entries/{id}/parameters`), and among a template's or a custom sheet's questions.
+A round freezes those texts into `log_sheets.layout_snapshot` when it is raised. The bundle
+sends that copy as `layout`. A tablet that does not send `layout-v1` is refused the bundle,
+and a claim, with `409` and the same code («برای این کار نسخهٔ جدید برنامه لازم است.»).
+Work already on the device still delivers. The panel shows the text on the fill page and on
+the round's detail. See [log-sheets.md](log-sheets.md).
+
 ## Line groups
 
 A form keeps its header fields and may add several repeating groups. Each group is one

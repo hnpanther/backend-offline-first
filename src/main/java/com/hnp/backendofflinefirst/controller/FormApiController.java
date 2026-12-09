@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.controller;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
+import com.hnp.backendofflinefirst.domain.ClientFeatures;
 import com.hnp.backendofflinefirst.dto.FormDefinitionDto;
 import com.hnp.backendofflinefirst.dto.FormDraftRequest;
 import com.hnp.backendofflinefirst.dto.FormHistoryPage;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -123,9 +125,10 @@ public class FormApiController {
 
     @PostMapping("/forms/drafts")
     @PreAuthorize("hasAuthority('POST:/api/forms/drafts')")
-    public FormSubmitResult upsertDraft(@RequestBody FormDraftRequest request) {
+    public FormSubmitResult upsertDraft(@RequestBody FormDraftRequest request,
+                                        @RequestHeader(value = ClientFeatures.HEADER, required = false) String features) {
         FormSubmitResult result = formSubmissionService.upsertDraft(
-                SecurityUtils.currentUserId(), request, ActionSource.MOBILE);
+                SecurityUtils.currentUserId(), request, ActionSource.MOBILE, ClientFeatures.supportsLayout(features));
         return localise(result);
     }
 
@@ -148,9 +151,10 @@ public class FormApiController {
 
     @PostMapping("/forms/submit")
     @PreAuthorize("hasAuthority('POST:/api/forms/submit')")
-    public FormSubmitResult submit(@RequestBody FormSubmitRequest request) {
+    public FormSubmitResult submit(@RequestBody FormSubmitRequest request,
+                                   @RequestHeader(value = ClientFeatures.HEADER, required = false) String features) {
         FormSubmitResult result = formSubmissionService.submitFinal(
-                SecurityUtils.currentUserId(), request, ActionSource.MOBILE);
+                SecurityUtils.currentUserId(), request, ActionSource.MOBILE, ClientFeatures.supportsLayout(features));
         return localise(result);
     }
 

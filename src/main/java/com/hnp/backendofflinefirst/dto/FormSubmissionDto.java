@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.dto;
 
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
+import com.hnp.backendofflinefirst.domain.FormLayout;
 import com.hnp.backendofflinefirst.entity.FormSubmission;
 import lombok.Builder;
 import lombok.Data;
@@ -18,6 +19,7 @@ public class FormSubmissionDto {
     private Long subjectUnitId;
     private Map<String, Object> formData;
     private List<FieldDefinitionSnapshot> fieldDefinitionsSnapshot;
+    private List<FormLayout.Item> layoutSnapshot;
     private Long reportedByUserId;
     private String reportedByName;
     private String lastSavedByName;
@@ -40,6 +42,7 @@ public class FormSubmissionDto {
                 .subjectUnitId(s.getSubjectUnitId())
                 .formData(s.getFormData())
                 .fieldDefinitionsSnapshot(s.getFieldDefinitionsSnapshot())
+                .layoutSnapshot(s.getLayoutSnapshot())
                 .reportedByUserId(s.getReportedByUserId())
                 .reportedByName(s.getReportedByName())
                 .lastSavedByName(s.getLastSavedByName())

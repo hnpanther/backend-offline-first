@@ -60,6 +60,8 @@ public class CustomLogSheetService {
     private final LogSheetActionLogger actionLogger;
     private final BusinessEventLogger businessEventLogger;
     private final LogSheetCategoryService categoryService;
+    /** Null in a unit test that builds this service without the instruction store. */
+    private final InstructionBlockService instructionBlocks;
 
     /**
      * Whether this actor may still edit <b>this</b> round's own questions — for the buttons.
@@ -263,6 +265,13 @@ public class CustomLogSheetService {
         // where re-banded assets are most likely to be gathered deliberately.
         sheet.setFieldOverridesSnapshot(fieldDefinitionsService.captureOverrides(assets, snapshot));
         sheet.setEntrySchema(TemplateParameterPlan.resolve(snapshot, assets, null, null).freeze(false));
+        if (instructionBlocks != null) {
+            com.hnp.backendofflinefirst.domain.RoundLayout layout = instructionBlocks.freezeForRound(
+                    null, null, List.of(), snapshot, assets);
+            if (layout != null) {
+                sheet.setLayoutSnapshot(layout);
+            }
+        }
         logSheetRepository.save(sheet);
 
         prepopulateEntries(sheet.getId(), assets);
