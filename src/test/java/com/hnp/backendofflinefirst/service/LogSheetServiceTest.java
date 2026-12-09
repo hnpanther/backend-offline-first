@@ -88,6 +88,7 @@ class LogSheetServiceTest {
      * lookup field. Its behaviour has its own tests against a real database.
      */
     @Mock(lenient = true) LookupAnswerService lookupAnswerService;
+    @Mock(lenient = true) AssetAnswerService assetAnswerService;
 
     /**
      * Issue B-04: a void is recorded only for somebody with a claim on the sheet. Every case
@@ -107,6 +108,7 @@ class LogSheetServiceTest {
     void perItemTransactionsRunTheirCallback() {
         lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         lenient().when(lookupAnswerService.stamp(any(), any(), any())).thenAnswer(i -> i.getArgument(0));
+        lenient().when(assetAnswerService.stamp(any(), any(), any())).thenAnswer(i -> i.getArgument(0));
     }
 
     @org.junit.jupiter.api.BeforeEach

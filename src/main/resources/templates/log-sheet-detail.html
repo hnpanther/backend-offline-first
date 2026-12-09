@@ -436,6 +436,65 @@
             </div>
         </section>
 
+        <section class="card log-detail-section-card mb-3 enterprise-data-card">
+            <header class="log-detail-section-header">
+                <div>
+                    <span class="log-detail-section-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
+                    <div>
+                        <h2>آلارم‌های مرتبط با این لاگ شیت</h2>
+                        <p>آلارمی که آخرین قرائت نقض‌کننده‌اش از این لاگ شیت است، یا رخدادی از آن روی این لاگ شیت ثبت شده</p>
+                    </div>
+                </div>
+                <span class="log-detail-count" th:text="${#lists.size(relatedAlarms)}">0</span>
+            </header>
+            <div class="table-responsive log-detail-table-wrap" th:if="${!#lists.isEmpty(relatedAlarms)}">
+                <table class="table log-detail-table mb-0">
+                    <thead>
+                    <tr>
+                        <th>شناسه</th>
+                        <th>دارایی</th>
+                        <th>پارامتر</th>
+                        <th>آخرین مقدار</th>
+                        <th>وضعیت</th>
+                        <th>آخرین قرائت</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="a : ${relatedAlarms}">
+                        <td class="text-nowrap">
+                            <a sec:authorize="hasAuthority('GET:/alarms/{id}')"
+                               th:href="@{/alarms/{id}(id=${a.id})}" th:text="'#' + ${a.id}"></a>
+                            <span sec:authorize="!hasAuthority('GET:/alarms/{id}')" th:text="'#' + ${a.id}"></span>
+                        </td>
+                        <td>
+                            <span th:text="${a.assetName} ?: ('#' + ${a.assetId})"></span>
+                        </td>
+                        <td>
+                            <span th:text="${a.fieldLabel} ?: ${a.fieldKey}"></span>
+                            <bdi class="text-muted small ms-1" th:if="${a.fieldUnit != null}" th:text="${a.fieldUnit}"></bdi>
+                        </td>
+                        <td><bdi th:text="${a.lastValue} ?: '—'"></bdi></td>
+                        <td>
+                            <span class="badge status-badge"
+                                  th:classappend="${a.state.name() == 'OPEN'} ? 'bg-danger-subtle text-danger-emphasis'
+                                                  : (${a.state.name() == 'ACKNOWLEDGED'} ? 'bg-warning-subtle text-warning-emphasis'
+                                                  : 'bg-secondary-subtle text-secondary-emphasis')"
+                                  th:text="${a.state.name() == 'OPEN'} ? 'تعیین تکلیف نشده'
+                                           : (${a.state.name() == 'ACKNOWLEDGED'} ? 'در حال پیگیری' : 'بسته')}"></span>
+                        </td>
+                        <td th:text="${@dateUtils.format(a.lastReadingAt)}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+                <p th:if="${#lists.size(relatedAlarms) == 50}" class="small text-muted px-3 py-2 mb-0">
+                    ۵۰ آلارم جدیدتر نشان داده می‌شود.
+                </p>
+            </div>
+            <div th:if="${#lists.isEmpty(relatedAlarms)}" class="card-body text-muted">
+                آلارمی برای این لاگ شیت ثبت نشده است.
+            </div>
+        </section>
+
         <!--/* The round's own answers, above the per-asset table because they are about the
              round rather than about any row in it. Renders nothing when the sheet asks no
              questions, which is every sheet raised before the feature and most after it. */-->
@@ -543,7 +602,7 @@
                             <th>روش ثبت</th>
                             <th>ثبت‌کننده</th>
                             <th>داده‌های فرم</th>
-                            <th th:if="${@logSheetView.isCompleted(logSheet.status)}" class="text-center enterprise-operation-column">عملیات</th>
+                            <th class="text-center enterprise-operation-column">عملیات</th>
                         </tr>
                         </thead>
                         <tbody id="detailEntryTableBody">
@@ -628,7 +687,7 @@
                                     </div>
                                 </details>
                             </td>
-                            <td th:if="${@logSheetView.isCompleted(logSheet.status)}" class="text-center text-nowrap enterprise-operation-column">
+                            <td class="text-center text-nowrap enterprise-operation-column">
                                 <a sec:authorize="hasAuthority('GET:/reports')"
                                    th:if="${entry.assetId != null}"
                                    th:href="@{/reports/asset-parameters(assetId=${entry.assetId}, q=${assetCodeById[entry.assetId]})}"
@@ -644,13 +703,13 @@
                             </td>
                         </tr>
                         <tr id="detailEntryNoResults" class="d-none">
-                            <td th:colspan="${@logSheetView.isCompleted(logSheet.status) ? 12 : 11}" class="log-detail-table-empty">
+                            <td colspan="12" class="log-detail-table-empty">
                                 <i class="bi bi-search" aria-hidden="true"></i>
                                 <strong>آیتمی مطابق جست‌وجو یا فیلتر پیدا نشد</strong>
                             </td>
                         </tr>
                         <tr th:if="${#lists.isEmpty(entries)}">
-                            <td th:colspan="${@logSheetView.isCompleted(logSheet.status) ? 12 : 11}" class="log-detail-table-empty">
+                            <td colspan="12" class="log-detail-table-empty">
                                 <i class="bi bi-inbox" aria-hidden="true"></i>
                                 <strong>هیچ آیتمی ثبت نشده است</strong>
                             </td>

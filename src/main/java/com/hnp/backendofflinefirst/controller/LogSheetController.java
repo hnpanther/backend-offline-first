@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.controller;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
+import com.hnp.backendofflinefirst.domain.AssetValues;
 import com.hnp.backendofflinefirst.dto.AssetCardDto;
 import com.hnp.backendofflinefirst.dto.LogSheetAssignRequest;
 import com.hnp.backendofflinefirst.dto.LogSheetBatchRequest;
@@ -15,7 +16,10 @@ import com.hnp.backendofflinefirst.entity.LogSheetEntry;
 import com.hnp.backendofflinefirst.mapper.LogSheetEntryMapper;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
+import com.hnp.backendofflinefirst.service.AssetAccessService;
 import com.hnp.backendofflinefirst.service.AssetCardService;
+import com.hnp.backendofflinefirst.service.AssetFieldQueryService;
+import com.hnp.backendofflinefirst.service.LogSheetFieldService;
 import com.hnp.backendofflinefirst.service.LogSheetAccessService;
 import com.hnp.backendofflinefirst.service.LogSheetAssignmentService;
 import com.hnp.backendofflinefirst.service.LogSheetBundleService;
@@ -43,6 +47,9 @@ public class LogSheetController {
     private final LogSheetBundleService bundleService;
     private final LogSheetEntryRepository logSheetEntryRepository;
     private final AssetCardService assetCardService;
+    private final LogSheetFieldService sheetFieldService;
+    private final AssetFieldQueryService assetFieldQueryService;
+    private final AssetAccessService assetAccessService;
 
     @GetMapping("/inbox")
     @PreAuthorize("hasAuthority('GET:/api/log-sheets/inbox')")
@@ -86,6 +93,31 @@ public class LogSheetController {
         return ResponseEntity.ok()
                 .cacheControl(org.springframework.http.CacheControl.noStore())
                 .body(assetCardService.history(assetId, sheet.getId(), beforeAt, beforeSheetId, limit));
+    }
+
+    /**
+     * Equipment search for one asset question of this round. Reuses the bundle authority.
+     * A blank query returns nothing: this is a search, not a directory download.
+     */
+    @GetMapping("/{id}/fields/{key}/assets")
+    @PreAuthorize("hasAuthority('GET:/api/log-sheets/{id}/bundle')")
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public java.util.List<AssetFieldQueryService.AssetHit> questionAssets(@PathVariable Long id,
+                                                                          @PathVariable String key,
+                                                                          @RequestParam(required = false) String q,
+                                                                          @RequestParam(required = false) Integer limit) {
+        LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(id);
+        var field = sheetFieldService.resolveForSheet(sheet).stream()
+                .filter(item -> key.equals(item.getKey()) && AssetValues.isAssetField(item.getDataType()))
+                .findFirst()
+                .orElseThrow(() -> new org.springframework.security.access.AccessDeniedException(
+                        "Question is not an asset field."));
+        if (q == null || q.isBlank()) {
+            return java.util.List.of();
+        }
+        return assetFieldQueryService.search(field.getDataType(), field.getValidation(),
+                assetAccessService.visibleUnitIds(), q,
+                limit == null ? AssetFieldQueryService.SEARCH_LIMIT : limit);
     }
 
     /** Authoritative asset rows for a log sheet (generated on the server at sheet creation). */

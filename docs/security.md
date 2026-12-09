@@ -1135,6 +1135,7 @@ Five more from the 2026-12-07 work reuse in the same way:
 |---|---|---|
 | `GET:/asset-entries/{id}/edit-form` — the asset edit dialog's form fragment | `POST:/asset-entries/{id}` | Only someone who may save the asset is offered its form; the save itself is unchanged and re-checks everything |
 | `GET:/api/log-sheets/{id}/assets/{assetId}/history` — «سوابق بیشتر» ("more history") on the asset card | `GET:/api/log-sheets/{id}/bundle` | More of the history the bundle already carries, for the same round. Refused unless the round is visible to the caller **and names this asset**, so it cannot page through any asset's history |
+| `GET:/api/log-sheets/{id}/fields/{key}/assets` — search for an asset question on the round | `GET:/api/log-sheets/{id}/bundle` | The same round the bundle already delivers. Refused unless the round is visible and the named question is type `asset`. A blank query returns nothing |
 | `GET:/maintenance-needs/{id}` | `GET:/maintenance-needs` | One row of the list |
 | `GET:/asset-conditions/{assetId}` | `GET:/asset-conditions` | One row of the dashboard |
 | `POST:/forms/{id}/maintenance-need-mapping` | `POST:/forms/{id}` | Choosing which fields raise a need is editing the form |

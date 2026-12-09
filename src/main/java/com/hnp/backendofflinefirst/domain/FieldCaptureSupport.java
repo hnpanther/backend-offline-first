@@ -150,6 +150,51 @@ public final class FieldCaptureSupport {
     }
 
     /**
+     * {@link #applyQuestionAsset} on the map {@code build} returned, including when that map is
+     * null: an asset question with no numeric band still has to store how it is captured.
+     */
+    public static Map<String, Object> questionValidation(Map<String, Object> built,
+                                                         String dataType,
+                                                         String lookupCapture,
+                                                         String assetCapture,
+                                                         String assetCoverage,
+                                                         String includeDefinitionsMarker,
+                                                         Boolean includeDefinitionsChecked,
+                                                         String onlineSearchMarker,
+                                                         Boolean onlineSearchChecked) {
+        Map<String, Object> validation = built == null ? new java.util.LinkedHashMap<>() : built;
+        applyQuestionAsset(validation, dataType, lookupCapture, assetCapture, assetCoverage,
+                includeDefinitionsMarker, includeDefinitionsChecked, onlineSearchMarker, onlineSearchChecked);
+        return validation.isEmpty() ? null : validation;
+    }
+
+    /**
+     * Capture controls of a log-sheet question. {@link #apply} writes a lookup or asset capture
+     * and ignores the control that does not belong to the type, so a hidden input left by a
+     * type change cannot mark a text question as an asset search.
+     */
+    public static Map<String, Object> applyQuestionAsset(Map<String, Object> validation,
+                                                         String dataType,
+                                                         String lookupCapture,
+                                                         String assetCapture,
+                                                         String assetCoverage,
+                                                         String includeDefinitionsMarker,
+                                                         Boolean includeDefinitionsChecked,
+                                                         String onlineSearchMarker,
+                                                         Boolean onlineSearchChecked) {
+        if (validation == null) {
+            return null;
+        }
+        apply(validation, dataType, lookupCapture, assetCapture, assetCoverage,
+                includeDefinitionsMarker, includeDefinitionsChecked);
+        if (!AssetValues.isAssetField(dataType)) {
+            validation.remove(KEY_ONLINE_SEARCH_SCOPE);
+            return validation;
+        }
+        return applyOnlineSearchScope(validation, dataType, onlineSearchMarker, onlineSearchChecked);
+    }
+
+    /**
      * Writes the «search every asset while online» checkbox. The hidden marker says the
      * control was on the page: without it a request that never showed the checkbox (an older
      * editor, a line column posted by script) keeps nothing. Any other type drops the key.

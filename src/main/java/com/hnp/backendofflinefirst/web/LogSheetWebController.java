@@ -2,6 +2,7 @@ package com.hnp.backendofflinefirst.web;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.AssetScanMode;
+import com.hnp.backendofflinefirst.domain.FieldCaptureSupport;
 import com.hnp.backendofflinefirst.domain.FieldDataTypes;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
@@ -51,6 +52,7 @@ import com.hnp.backendofflinefirst.service.LogSheetWebCompletionAccess;
 import com.hnp.backendofflinefirst.service.MasterDataOptionsService;
 import com.hnp.backendofflinefirst.service.MasterDataUniquenessValidator;
 import com.hnp.backendofflinefirst.service.NfcFaultReportService;
+import com.hnp.backendofflinefirst.service.alarm.LogSheetRelatedAlarms;
 import com.hnp.backendofflinefirst.service.OperationalUnitScopeService;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.ui.FaMessages;
@@ -116,6 +118,7 @@ public class LogSheetWebController {
     private final DateUtils dateUtils;
     private final LogSheetVoidSubmissionViewService voidSubmissionViewService;
     private final NfcFaultReportService nfcFaultReportService;
+    private final LogSheetRelatedAlarms logSheetRelatedAlarms;
     private final AttachmentService attachmentService;
     private final AppSettingsService appSettingsService;
     private final LogSheetEntryRevisionService revisionService;
@@ -324,6 +327,7 @@ public class LogSheetWebController {
         List<LogSheetVoidSubmission> voidSubmissions = voidSubmissionRepository.findByLogSheetId(id);
         model.addAttribute("voidSubmissions", voidSubmissions);
         model.addAttribute("nfcFaultReports", nfcFaultReportService.findByLogSheet(id));
+        model.addAttribute("relatedAlarms", logSheetRelatedAlarms.forSheet(id));
         model.addAttribute("attachmentsById", attachmentService.findForLogSheet(id).stream()
                 .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a, LinkedHashMap::new)));
         model.addAttribute("assetNameById", entries.stream()
@@ -581,7 +585,8 @@ public class LogSheetWebController {
         model.addAttribute("activePage", "log-sheets");
         List<LogSheetField> questions = sheetFieldService.editorRowsForSheet(id);
         model.addAttribute("fields", questions);
-        model.addAttribute("dataTypes", FieldDataTypes.labels());
+        model.addAttribute("dataTypes", FieldDataTypes.questionLabels());
+        model.addAttribute("formFieldBehaviour", true);
         model.addAttribute("canManage", canManage);
         model.addAttribute("questionsOwnerName", sheet.getTemplateName());
         model.addAttribute("questionsTitle", "پرسش‌های این لاگ شیت");
@@ -644,10 +649,17 @@ public class LogSheetWebController {
                                    // the marker has its own name (#171), and absent means off.
                                    @RequestParam(name = "lookupAcceptsUnlistedCode", required = false) Boolean lookupAcceptsCodeChecked,
                                    @RequestParam(name = "_lookupAcceptsUnlistedCode", required = false) String lookupAcceptsCodeMarker,
+                                   @RequestParam(name = "lookupCapture", required = false) String lookupCapture,
+                                   @RequestParam(name = "assetCapture", required = false) String assetCapture,
+                                   @RequestParam(name = "assetCoverage", required = false) String assetCoverage,
+                                   @RequestParam(name = "assetIncludeDefinitions", required = false) Boolean includeDefinitionsChecked,
+                                   @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
+                                   @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
+                                   @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
                                    RedirectAttributes ra) {
         customLogSheetService.assertCanEditOwnQuestions(
                 logSheetAccessService.requireVisibleLogSheet(id), SecurityUtils.currentUserId());
-        if (!FieldDataTypes.isValid(form.getDataType())) {
+        if (!FieldDataTypes.isValidQuestionType(form.getDataType())) {
             ra.addFlashAttribute("errorMessage",
                     FaMessages.fieldDefinitionInvalidDataType(form.getDataType()));
             return "redirect:/log-sheets/" + id + "/fields";
@@ -665,7 +677,7 @@ public class LogSheetWebController {
         field.setUnit(trimToNull(form.getUnit()));
         field.setRequired(form.isRequired());
         field.setOrder(form.getOrder());
-        field.setValidation(FieldValidationSupport.build(
+        field.setValidation(FieldCaptureSupport.questionValidation(FieldValidationSupport.build(
                 form.getDataType(), selectOptions, warningMin, warningMax, dangerMin, dangerMax,
                 warningOptions, dangerOptions, scanSources,
                 FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
@@ -673,7 +685,9 @@ public class LogSheetWebController {
                 FieldValidationSupport.FieldBehaviour.fromForm(allowCustomMarker, allowCustomChecked, signatureScope,
                 FieldValidationSupport.EntryLimit.fromForm(entryMin, entryMax, integerOnlyMarker, integerOnlyChecked),
                 lookupListService.listCodeForField(form.getDataType(), lookupList),
-                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)));
+                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)),
+                form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
+                includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked));
         try {
             field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText()));
         } catch (IllegalArgumentException ex) {
@@ -730,6 +744,13 @@ public class LogSheetWebController {
                                       // the marker has its own name (#171), and absent means off.
                                       @RequestParam(name = "lookupAcceptsUnlistedCode", required = false) Boolean lookupAcceptsCodeChecked,
                                       @RequestParam(name = "_lookupAcceptsUnlistedCode", required = false) String lookupAcceptsCodeMarker,
+                                      @RequestParam(name = "lookupCapture", required = false) String lookupCapture,
+                                      @RequestParam(name = "assetCapture", required = false) String assetCapture,
+                                      @RequestParam(name = "assetCoverage", required = false) String assetCoverage,
+                                      @RequestParam(name = "assetIncludeDefinitions", required = false) Boolean includeDefinitionsChecked,
+                                      @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
+                                      @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
+                                      @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
                                       RedirectAttributes ra) {
         customLogSheetService.assertCanEditOwnQuestions(
                 logSheetAccessService.requireVisibleLogSheet(id), SecurityUtils.currentUserId());
@@ -741,7 +762,7 @@ public class LogSheetWebController {
             return "redirect:/log-sheets/" + id + "/fields";
         }
         LogSheetField field = existing.get();
-        if (!FieldDataTypes.isValidFor(form.getDataType(), field.getDataType())) {
+        if (!FieldDataTypes.isValidQuestionFor(form.getDataType(), field.getDataType())) {
             // Refused before `field` is touched: it is attached for the whole request under Open
             // Session In View, so a half-applied edit would still be flushed.
             ra.addFlashAttribute("errorMessage",
@@ -751,7 +772,7 @@ public class LogSheetWebController {
         String key = form.getKey() == null ? null : form.getKey().trim();
         uniquenessValidator.validateLogSheetOwnField(fieldId, id, key);
         // Built before the entity is mutated, for the same reason: it throws on min > max.
-        Map<String, Object> validation = FieldValidationSupport.build(
+        Map<String, Object> validation = FieldCaptureSupport.questionValidation(FieldValidationSupport.build(
                 form.getDataType(), selectOptions, warningMin, warningMax, dangerMin, dangerMax,
                 warningOptions, dangerOptions, scanSources,
                 FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
@@ -759,7 +780,9 @@ public class LogSheetWebController {
                 FieldValidationSupport.FieldBehaviour.fromForm(allowCustomMarker, allowCustomChecked, signatureScope,
                 FieldValidationSupport.EntryLimit.fromForm(entryMin, entryMax, integerOnlyMarker, integerOnlyChecked),
                 lookupListService.listCodeForField(form.getDataType(), lookupList),
-                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta));
+                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)),
+                form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
+                includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked);
         final String helpText;
         try {
             helpText = com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText());

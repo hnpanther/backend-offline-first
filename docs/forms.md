@@ -184,6 +184,13 @@ need is raised, moved or withdrawn, not when a page opens. An engineer may revie
 including `CRITICAL` and `UNKNOWN`, with a note; the review stands until it is changed or cleared,
 and is marked for a second look when the suggestion moves.
 
+## Where a new field type is offered
+
+A type is considered on five surfaces: a class parameter, an asset's own parameters, a
+log-sheet question, a form field, and a form line column. `asset` and `lines` are not class
+parameters and not an asset's own parameters. `lines` is a form field. `asset` is a form
+field, a line column, and a log-sheet question.
+
 ## Line groups
 
 A form keeps its header fields and may add several repeating groups. Each group is one

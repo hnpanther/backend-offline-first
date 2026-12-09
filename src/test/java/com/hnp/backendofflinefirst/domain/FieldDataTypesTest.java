@@ -113,6 +113,18 @@ class FieldDataTypesTest {
     }
 
     @Test
+    void anAssetQuestionIsNotAClassParameterAndALineGroupIsNotAQuestion() {
+        assertThat(FieldDataTypes.isValid("asset")).isFalse();
+        assertThat(FieldDataTypes.isValid("lines")).isFalse();
+        assertThat(FieldDataTypes.labels()).doesNotContainKey("asset").doesNotContainKey("lines");
+        assertThat(FieldDataTypes.isValidQuestionType("asset")).isTrue();
+        assertThat(FieldDataTypes.isValidQuestionType("lines")).isFalse();
+        assertThat(FieldDataTypes.questionLabels()).containsKey("asset").doesNotContainKey("lines");
+        assertThat(FieldDataTypes.isValidQuestionFor("asset", "text")).isTrue();
+        assertThat(FieldDataTypes.isValidFormType("lines")).isTrue();
+    }
+
+    @Test
     void theCreateFormNeverOffersALegacyType() {
         // `labels()` is what the create modal iterates; it must stay the standard set.
         assertThat(FieldDataTypes.labels()).doesNotContainKey("date");

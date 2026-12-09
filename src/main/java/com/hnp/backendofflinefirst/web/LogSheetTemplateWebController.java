@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.domain.FieldCaptureSupport;
 import com.hnp.backendofflinefirst.domain.FieldDataTypes;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.dto.SelectOptionDto;
@@ -223,10 +224,8 @@ public class LogSheetTemplateWebController {
     // who has configured one should recognise the other at a glance. The three differences are
     // all consequences of the owner being a template rather than a class:
     //
-    //   * the data-type list is narrowed (FieldDataTypes.sheetLevelLabels) — an attachment type
-    //     has nowhere to put its bytes when there is no asset;
-    //   * `required` is not offered yet — nothing may block a completion until every tablet
-    //     carries the field (roadmap §24, "the rollout constraint");
+    //   * the data-type list is the class list plus asset (FieldDataTypes.questionLabels).
+    //     lines stays a form type: a round's asset row is already one line;
     //   * the hard delete is guarded by whether any ANSWER names the key, scoped to this
     //     template's own rounds.
     // =====================================================================
@@ -239,7 +238,8 @@ public class LogSheetTemplateWebController {
         LogSheetTemplate template = logSheetTemplateService.requireVisible(id);
         model.addAttribute("activePage", "log-sheet-templates");
         model.addAttribute("fields", logSheetFieldService.editorRowsForTemplate(id));
-        model.addAttribute("dataTypes", FieldDataTypes.labels());
+        model.addAttribute("dataTypes", FieldDataTypes.questionLabels());
+        model.addAttribute("formFieldBehaviour", true);
         model.addAttribute("canManage", logSheetTemplateService.canEditOrDelete());
         // One page serves both owners — a template's questions and a custom sheet's — because
         // the markup is identical and two copies of it would drift. What differs is supplied
@@ -304,10 +304,17 @@ public class LogSheetTemplateWebController {
                            // the marker has its own name (#171), and absent means off.
                            @RequestParam(name = "lookupAcceptsUnlistedCode", required = false) Boolean lookupAcceptsCodeChecked,
                            @RequestParam(name = "_lookupAcceptsUnlistedCode", required = false) String lookupAcceptsCodeMarker,
+                           @RequestParam(name = "lookupCapture", required = false) String lookupCapture,
+                           @RequestParam(name = "assetCapture", required = false) String assetCapture,
+                           @RequestParam(name = "assetCoverage", required = false) String assetCoverage,
+                           @RequestParam(name = "assetIncludeDefinitions", required = false) Boolean includeDefinitionsChecked,
+                           @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
+                           @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
+                           @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
                            RedirectAttributes ra) {
         LogSheetTemplate template = logSheetTemplateService.requireVisible(id);
         logSheetTemplateService.assertCanManageUnit(template.getOperationalUnitId());
-        if (!FieldDataTypes.isValid(form.getDataType())) {
+        if (!FieldDataTypes.isValidQuestionType(form.getDataType())) {
             // A dropdown is not a boundary: the form posts a string, and a typo or a
             // hand-made request would otherwise store a type nothing can render.
             ra.addFlashAttribute("errorMessage",
@@ -330,7 +337,7 @@ public class LogSheetTemplateWebController {
         // submit — so no unanswered question can ever hold up delivered work.
         field.setRequired(form.isRequired());
         field.setOrder(form.getOrder());
-        field.setValidation(FieldValidationSupport.build(
+        field.setValidation(FieldCaptureSupport.questionValidation(FieldValidationSupport.build(
                 form.getDataType(), selectOptions, warningMin, warningMax, dangerMin, dangerMax,
                 warningOptions, dangerOptions, scanSources,
                 FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
@@ -338,7 +345,9 @@ public class LogSheetTemplateWebController {
                 FieldValidationSupport.FieldBehaviour.fromForm(allowCustomMarker, allowCustomChecked, signatureScope,
                 FieldValidationSupport.EntryLimit.fromForm(entryMin, entryMax, integerOnlyMarker, integerOnlyChecked),
                 lookupListService.listCodeForField(form.getDataType(), lookupList),
-                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)));
+                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)),
+                form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
+                includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked));
         try {
             field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText()));
         } catch (IllegalArgumentException ex) {
@@ -395,6 +404,13 @@ public class LogSheetTemplateWebController {
                               // the marker has its own name (#171), and absent means off.
                               @RequestParam(name = "lookupAcceptsUnlistedCode", required = false) Boolean lookupAcceptsCodeChecked,
                               @RequestParam(name = "_lookupAcceptsUnlistedCode", required = false) String lookupAcceptsCodeMarker,
+                              @RequestParam(name = "lookupCapture", required = false) String lookupCapture,
+                              @RequestParam(name = "assetCapture", required = false) String assetCapture,
+                              @RequestParam(name = "assetCoverage", required = false) String assetCoverage,
+                              @RequestParam(name = "assetIncludeDefinitions", required = false) Boolean includeDefinitionsChecked,
+                              @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
+                              @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
+                              @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
                               RedirectAttributes ra) {
         LogSheetTemplate template = logSheetTemplateService.requireVisible(id);
         logSheetTemplateService.assertCanManageUnit(template.getOperationalUnitId());
@@ -406,7 +422,7 @@ public class LogSheetTemplateWebController {
             return "redirect:/log-sheet-templates/" + id + "/fields";
         }
         LogSheetField field = existing.get();
-        if (!FieldDataTypes.isValidFor(form.getDataType(), field.getDataType())) {
+        if (!FieldDataTypes.isValidQuestionFor(form.getDataType(), field.getDataType())) {
             // Refused before `field` is touched: it is attached for the whole request under Open
             // Session In View, so a half-applied edit would still be flushed. `isValidFor`
             // rather than `isValid`: a question carrying a legacy type must stay editable.
@@ -417,7 +433,7 @@ public class LogSheetTemplateWebController {
         String key = form.getKey() == null ? null : form.getKey().trim();
         uniquenessValidator.validateLogSheetField(fieldId, id, key);
         // Built before the entity is mutated, for the same reason: it throws on min > max.
-        Map<String, Object> validation = FieldValidationSupport.build(
+        Map<String, Object> validation = FieldCaptureSupport.questionValidation(FieldValidationSupport.build(
                 form.getDataType(), selectOptions, warningMin, warningMax, dangerMin, dangerMax,
                 warningOptions, dangerOptions, scanSources,
                 FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
@@ -425,7 +441,9 @@ public class LogSheetTemplateWebController {
                 FieldValidationSupport.FieldBehaviour.fromForm(allowCustomMarker, allowCustomChecked, signatureScope,
                 FieldValidationSupport.EntryLimit.fromForm(entryMin, entryMax, integerOnlyMarker, integerOnlyChecked),
                 lookupListService.listCodeForField(form.getDataType(), lookupList),
-                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta));
+                lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)),
+                form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
+                includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked);
         final String helpText;
         try {
             helpText = com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText());

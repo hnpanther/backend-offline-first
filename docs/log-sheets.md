@@ -251,6 +251,16 @@ question next month must not re-describe a round that has already been walked. T
 includes the optional hint (`help_text`, V54): the sentence the operator sees beside the
 question is the one the round was raised with. A hint is plain text, not an answer.
 
+**Where a new field type is offered.** Five surfaces: a class parameter, an asset's own
+parameters, a log-sheet question, a form field, and a form line column. `asset` and `lines`
+are not offered on a class parameter or on an asset's own parameters — that row already
+belongs to one asset. `lines` is a form field only. `asset` is a form field, a form line
+column, and a log-sheet question (`FieldDataTypes.questionLabels`). An asset question is
+stamped on save the same way a form asset field is. While the tablet is connected it searches
+`GET /api/log-sheets/{id}/fields/{key}/assets`, which reuses `GET:/api/log-sheets/{id}/bundle`
+and the question frozen on the round. The tablet does not yet lease an offline directory for
+a round's own asset question, so that search needs the site server.
+
 
 
 **A custom sheet cannot freeze that early**, because it is created *before* its questions are
@@ -767,6 +777,14 @@ Two consequences of reopening, both worth stating before a supervisor uses it:
 The sheet's page lists **every parameter each asset's class defines**, not only the ones somebody
 answered — `FormDataViewHelper.allRows`, driven by the sheet's frozen field-definition snapshot
 rather than by `form_data`'s keys.
+
+Each asset row has an operations cell in every status. «گزارش پارامترها» opens
+`/reports/asset-parameters` for that asset. It is not withheld until the round is completed.
+
+Under the NFC-fault section, «آلارم‌های مرتبط با این لاگ شیت» lists at most 50 alarms. The ids
+come from `alarms.log_sheet_id` and `alarm_events.log_sheet_id` (V61, both partial indexes),
+then those rows are loaded by id. The page does not scan the alarm tables. Opening one needs
+`GET:/alarms/{id}`; without it the id is still shown.
 
 ### The band beside each reading (roadmap §50, step 1)
 
@@ -1855,6 +1873,7 @@ and a delivered one by the server's verdict; the two are never compared with eac
 | GET | `/api/log-sheets/{id}/bundle` | Everything needed to fill the sheet offline |
 | GET | `/api/log-sheets/{id}/entries` | Entries alone |
 | GET | `/api/log-sheets/{id}/assets/{assetId}/history` | Older accepted rounds of one asset of this round, for the asset card's «سوابق بیشتر» — online only, keyset-paged, refused unless the round names the asset (§3, *The asset card beside each asset*) |
+| GET | `/api/log-sheets/{id}/fields/{key}/assets` | Search for an asset question of this round. Reuses the bundle authority. A blank query returns nothing. Refused unless the round is visible and that question is type `asset` |
 | POST | `/api/log-sheets/{id}/claim` | Claim from the pool |
 | POST | `/api/log-sheets/{id}/release` | Return to the pool |
 | POST | `/api/log-sheets/{id}/assign` | Assign (supervisor) |

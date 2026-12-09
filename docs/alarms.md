@@ -437,6 +437,12 @@ validation still requires a closure reason before confirmation, and cancelling r
 Styling
 uses the application's local `operations-pages.css` and bundled Bootstrap; no CDN is involved.
 
+**On the log sheet that raised it.** Under the NFC-fault section, the sheet lists at most 50
+alarms whose current round is this sheet (`alarms.log_sheet_id`) or that have an event naming
+it (`alarm_events.log_sheet_id`). Both columns have a partial index (V61). The page loads
+those ids and then the rows; it does not scan the tables. The link to `/alarms/{id}` needs
+that page's own authority.
+
 ---
 
 ## 7. The webhook

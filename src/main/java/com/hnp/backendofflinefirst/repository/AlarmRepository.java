@@ -83,4 +83,19 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
             """)
     long countLiveInScopeWithSeverity(@Param("unitIds") Collection<Long> unitIds,
                                       @Param("severity") com.hnp.backendofflinefirst.domain.FieldValidationSeverity severity);
+
+    /**
+     * Alarm ids tied to one round: the alarm's current round, or any event that names it.
+     * Indexed on both columns (V61). Capped by the caller. Does not load alarm rows.
+     */
+    @Query(value = """
+            SELECT id FROM (
+                SELECT a.id AS id FROM alarms a WHERE a.log_sheet_id = :sheetId
+                UNION
+                SELECT e.alarm_id AS id FROM alarm_events e WHERE e.log_sheet_id = :sheetId
+            ) related
+            ORDER BY id DESC
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Long> findIdsRelatedToLogSheet(@Param("sheetId") long sheetId, @Param("limit") int limit);
 }

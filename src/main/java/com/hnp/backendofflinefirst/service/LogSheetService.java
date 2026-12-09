@@ -86,6 +86,7 @@ public class LogSheetService {
 
     private final LogSheetRepository logSheetRepository;
     private final LookupAnswerService lookupAnswerService;
+    private final AssetAnswerService assetAnswerService;
     private final LogSheetEntryRepository logSheetEntryRepository;
     private final AssetEntryRepository assetEntryRepository;
     private final LogSheetVoidSubmissionRepository voidSubmissionRepository;
@@ -1541,9 +1542,11 @@ public class LogSheetService {
         // A ROUND-scope signature also covers every asset's readings; they are gathered only if
         // such a signature is actually being stamped. Every caller applies a request's entries
         // before this, so they are the readings that arrived with it.
+        Map<String, Object> stamped = lookupAnswerService.stamp(
+                sheetFieldService.storable(questions, submitted), stored, questions);
+        stamped = assetAnswerService.stamp(stamped, stored, questions);
         Map<String, Object> next = emptyToNull(SignatureValues.stamp(
-                lookupAnswerService.stamp(sheetFieldService.storable(questions, submitted), stored, questions),
-                stored, questions, actorUserId, now,
+                stamped, stored, questions, actorUserId, now,
                 () -> signatureVerificationService.roundAnswers(sheet)));
         if (Objects.equals(stored, next)) {
             return false;

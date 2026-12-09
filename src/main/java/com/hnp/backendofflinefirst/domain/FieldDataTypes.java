@@ -8,6 +8,12 @@ import java.util.Map;
 /**
  * The data types a class field may have — one list, used everywhere one is needed.
  *
+ * <p>A new type is considered on five surfaces: a class parameter, an asset's own parameters,
+ * a log-sheet question, a form field, and a form line column. {@code asset} and {@code lines}
+ * are not class parameters and not an asset's own parameters — those rows already belong to
+ * one asset. {@code lines} is a form field only. {@code asset} is a form field, a form line
+ * column, and a log-sheet question.
+ *
  * <h2>Why this exists</h2>
  *
  * <p>There used to be two hardcoded lists in {@code field-definitions.html}: ten options in the
@@ -90,6 +96,25 @@ public final class FieldDataTypes {
 
     public static boolean isValidFormType(String dataType) {
         return isValid(dataType) || AssetValues.TYPE.equals(dataType) || LineGroups.TYPE.equals(dataType);
+    }
+
+    /**
+     * Types a log-sheet question may have. The class list, plus {@code asset}. Not {@code lines}:
+     * a repeating group belongs to a form, and a round's asset row is already one line.
+     */
+    public static Map<String, String> questionLabels() {
+        Map<String, String> labels = new LinkedHashMap<>(LABELS);
+        labels.put(AssetValues.TYPE, "تجهیز (asset)");
+        return Collections.unmodifiableMap(labels);
+    }
+
+    public static boolean isValidQuestionType(String dataType) {
+        return isValid(dataType) || AssetValues.TYPE.equals(dataType);
+    }
+
+    /** {@link #isValidFor} for a question, so an existing asset question stays editable. */
+    public static boolean isValidQuestionFor(String dataType, String existing) {
+        return isValidQuestionType(dataType) || (dataType != null && dataType.equals(existing));
     }
 
     private FieldDataTypes() {

@@ -85,6 +85,7 @@ each index exists.
 | V58 | `V58__maintenance_needs_and_asset_condition.sql` | Maintenance needs raised from form filings, and one condition per asset ([roadmap §57](roadmap.md)). `form_definitions.maintenance_need_mapping` (jsonb object or null), `asset_maintenance_needs`, `asset_maintenance_need_events`, `asset_conditions`, `asset_condition_events`, and four permissions granted *derived from* `GET:/alarms` and `POST:/alarms/{id}/close`. See [Maintenance needs and asset condition (V58)](#maintenance-needs-and-asset-condition-v58). |
 | V59 | `V59__asset_condition_backfill.sql` | Writes `asset_conditions` (and one `SUGGESTED` event) for every asset that has a live alarm and no row. V58 started the table empty, so an alarm already live at the upgrade left its asset reading NORMAL until that alarm next changed. It is `AssetConditionService.suggest` in SQL and never touches an existing row; `AssetConditionBackfillIntegrationTest` runs it and then the Java refresh, and fails if the refresh would change anything. |
 | V60 | `V60__reference_documents.sql` | **Reference documents** (roadmap §61 A): `reference_documents` (one published PDF; a replacement is a new row) and `reference_document_links` (a document on a template, a form, an asset or an asset class). Folds `log_sheet_template_guides` in — refusing to run if any of its rows is not a PDF — and drops it. Adds `POST:/reference-documents` «مدیریت اسناد مرجع», granted to every role holding `POST:/asset-classes/{id}`. See [§ Reference documents](#reference_documents-and-reference_document_links). |
+| V61 | `V61__log_sheet_alarm_indexes.sql` | Partial indexes `idx_alarms_log_sheet` and `idx_alarm_events_log_sheet` on `log_sheet_id` where it is not null. The log-sheet page lists alarms tied to that round by these two lookups, then loads those ids. |
 
 **The next new change is `V55__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
@@ -2894,6 +2895,7 @@ One row per **condition** — (`asset_id`, `field_definition_id`) since V18 — 
 | `idx_alarms_unit_state` (`operational_unit_id`, `state`) | the queue and the dashboard counts |
 | `idx_alarms_asset_field_last_reading` (`asset_id`, `field_definition_id`, `last_reading_at`) | the watermark lookup, per (asset, parameter) |
 | `idx_alarms_rule_state` (`alarm_rule_id`, `state`) | closing a switched-off rule's live alarms, and «has this rule ever raised anything» before a delete |
+| `idx_alarms_log_sheet` (`log_sheet_id`) WHERE `log_sheet_id IS NOT NULL` (V61) | the alarms whose newest breaching round is this log sheet |
 
 Excluded from `audit_log` (`AuditEntitySupport`): its timeline is `alarm_events`.
 
@@ -2902,7 +2904,8 @@ Excluded from `audit_log` (`AuditEntitySupport`): its timeline is `alarm_events`
 Append-only timeline: `event_type` (`RAISED`, `OCCURRED`, `ESCALATED`, `DEESCALATED`,
 `RETURNED_TO_NORMAL`, `REACTIVATED`, `ACKNOWLEDGED`, `CLOSED`), `occurred_at`, `actor_user_id`
 (NULL = the system), `log_sheet_id` (SET NULL), `severity`, `value_text`, `comment`. CASCADE from
-`alarms`. Index (`alarm_id`, `occurred_at`).
+`alarms`. Index (`alarm_id`, `occurred_at`). Partial index `idx_alarm_events_log_sheet`
+(`log_sheet_id`) WHERE `log_sheet_id IS NOT NULL` (V61) — the events that name one round.
 
 ## `alarm_evaluation_requests`
 
@@ -3115,6 +3118,8 @@ These PostgreSQL definitions cover the queue polling, lookup, filing-history and
 ```sql
 CREATE INDEX idx_alarm_eval_due ON public.alarm_evaluation_requests USING btree (next_attempt_at, id);
 CREATE INDEX idx_alarm_events_alarm ON public.alarm_events USING btree (alarm_id, occurred_at);
+CREATE INDEX idx_alarm_events_log_sheet ON public.alarm_events USING btree (log_sheet_id) WHERE (log_sheet_id IS NOT NULL);
+CREATE INDEX idx_alarms_log_sheet ON public.alarms USING btree (log_sheet_id) WHERE (log_sheet_id IS NOT NULL);
 CREATE INDEX idx_alarm_webhook_deliveries_endpoint ON public.alarm_webhook_deliveries USING btree (endpoint_id) WHERE (endpoint_id IS NOT NULL);
 CREATE INDEX idx_alarm_webhook_due ON public.alarm_webhook_deliveries USING btree (state, next_attempt_at, id);
 CREATE INDEX idx_alarm_webhook_endpoint_rules_rule ON public.alarm_webhook_endpoint_rules USING btree (alarm_rule_id);
