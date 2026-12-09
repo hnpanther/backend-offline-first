@@ -463,9 +463,12 @@
                     <tbody>
                     <tr th:each="a : ${relatedAlarms}">
                         <td class="text-nowrap">
-                            <a sec:authorize="hasAuthority('GET:/alarms/{id}')"
+                            <!--/* The detail page reuses GET:/alarms. A check for GET:/alarms/{id}
+                                 never matches, so the id rendered as plain text and the row
+                                 could not be opened. */-->
+                            <a sec:authorize="hasAuthority('GET:/alarms')"
                                th:href="@{/alarms/{id}(id=${a.id})}" th:text="'#' + ${a.id}"></a>
-                            <span sec:authorize="!hasAuthority('GET:/alarms/{id}')" th:text="'#' + ${a.id}"></span>
+                            <span sec:authorize="!hasAuthority('GET:/alarms')" th:text="'#' + ${a.id}"></span>
                         </td>
                         <td>
                             <span th:text="${a.assetName} ?: ('#' + ${a.assetId})"></span>
@@ -476,12 +479,12 @@
                         </td>
                         <td><bdi th:text="${a.lastValue} ?: '—'"></bdi></td>
                         <td>
+                            <!--/* One line. A newline inside th:text is not an expression, and the
+                                 parse error stops the template before the asset rows are written,
+                                 so the parameters look as if they had disappeared. */-->
                             <span class="badge status-badge"
-                                  th:classappend="${a.state.name() == 'OPEN'} ? 'bg-danger-subtle text-danger-emphasis'
-                                                  : (${a.state.name() == 'ACKNOWLEDGED'} ? 'bg-warning-subtle text-warning-emphasis'
-                                                  : 'bg-secondary-subtle text-secondary-emphasis')"
-                                  th:text="${a.state.name() == 'OPEN'} ? 'تعیین تکلیف نشده'
-                                           : (${a.state.name() == 'ACKNOWLEDGED'} ? 'در حال پیگیری' : 'بسته')}"></span>
+                                  th:classappend="${a.state.name() == 'OPEN' ? 'bg-danger-subtle text-danger-emphasis' : (a.state.name() == 'ACKNOWLEDGED' ? 'bg-warning-subtle text-warning-emphasis' : 'bg-secondary-subtle text-secondary-emphasis')}"
+                                  th:text="${a.state.name() == 'OPEN' ? 'تعیین تکلیف نشده' : (a.state.name() == 'ACKNOWLEDGED' ? 'در حال پیگیری' : 'بسته')}"></span>
                         </td>
                         <td th:text="${@dateUtils.format(a.lastReadingAt)}"></td>
                     </tr>
@@ -650,9 +653,11 @@
                                      exactly like parameters the class does not have. The toolbar
                                      above hides the unanswered rows again for anyone who wants
                                      only the readings. */-->
-                                <div th:each="row : ${entryLayouts.get(entry.assetId)}"
-                                     th:if="${entryLayouts != null and row.instruction}"
-                                     class="alert alert-secondary py-2 mb-2" style="white-space: pre-wrap" th:text="${row.body}"></div>
+                                <th:block th:if="${entryLayouts != null and entryLayouts.containsKey(entry.assetId)}">
+                                    <div th:each="row : ${entryLayouts.get(entry.assetId)}"
+                                         th:if="${row.instruction}"
+                                         class="alert alert-secondary py-2 mb-2" style="white-space: pre-wrap" th:text="${row.body}"></div>
+                                </th:block>
                                 <div th:replace="~{fragments/form-data-display :: tableAll(${entry.formData}, ${fieldsByAsset.get(entry.assetId)}, ${attachmentsById}, ${logSheet.id}, ${previousByAsset.get(entry.assetId)})}"></div>
                                 <!--/* Superseded readings.
                                      Rendered only where something was actually replaced: a first

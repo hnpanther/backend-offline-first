@@ -50,7 +50,10 @@ public class FormDataViewHelper {
      * {@code tone} is {@code warning}, {@code danger}, {@code ok} or {@code none}.
      */
     public record LineReading(String parameter, String value, String unit, String band,
-                              String note, String tone) {
+                              String note, String tone, List<AttachmentView> attachments) {
+        public LineReading {
+            attachments = attachments == null ? List.of() : List.copyOf(attachments);
+        }
     }
 
     public record FormFieldRow(String label, String value, String unit,
@@ -359,7 +362,7 @@ public class FormDataViewHelper {
             return new FormFieldRow(label, text, unit, null, null, List.of(), band, List.of(), help);
         }
         if (fd != null && com.hnp.backendofflinefirst.domain.LineGroups.isLines(fd.getDataType())) {
-            List<LineReading> readings = lineReadings(value, fd, siblings);
+            List<LineReading> readings = lineReadings(value, fd, siblings, attachmentsById, removedIds);
             String summary = readings.isEmpty() ? "—" : readings.size() + " ردیف";
             return new FormFieldRow(label, summary, unit, null, null, List.of(), band, readings, help);
         }
@@ -662,13 +665,16 @@ public class FormDataViewHelper {
         return media.size() + " پیوست";
     }
 
-    private List<LineReading> lineReadings(Object value, FieldDefinition group, Map<String, Object> formData) {
+    private List<LineReading> lineReadings(Object value, FieldDefinition group, Map<String, Object> formData,
+                                           Map<String, Attachment> attachmentsById, Set<String> removedIds) {
         List<Map<String, Object>> rows = LineGroups.parseRows(value);
         if (rows == null || rows.isEmpty()) {
             return List.of();
         }
         Map<String, AssetFieldQueryService.ClassParameter> catalogue = parameterCatalogue(group, formData);
         String valueKey = group == null ? null : LineGroups.valueKey(group.getValidation());
+        Map<String, Attachment> files = attachmentsById == null ? Map.of() : attachmentsById;
+        Set<String> gone = removedIds == null ? Set.of() : removedIds;
         List<LineReading> readings = new ArrayList<>();
         int index = 0;
         for (Map<String, Object> row : rows) {
@@ -684,15 +690,16 @@ public class FormDataViewHelper {
                 reading = row.get(LineGroups.VALUE);
             }
             List<String> notes = new ArrayList<>();
+            List<AttachmentView> media = new ArrayList<>();
             if (reading == null) {
                 for (Map.Entry<String, Object> cell : row.entrySet()) {
                     if (LineGroups.isReservedKey(cell.getKey()) || !answeredCell(cell.getValue())) {
                         continue;
                     }
-                    if (reading == null) {
+                    if (reading == null && !AttachmentReferences.looksLikeAttachmentValue(cell.getValue())) {
                         reading = cell.getValue();
                     } else {
-                        notes.add(cellText(cell.getValue()));
+                        keepCell(cell.getValue(), notes, media, files, gone);
                     }
                 }
             } else {
@@ -701,8 +708,12 @@ public class FormDataViewHelper {
                             || !answeredCell(cell.getValue())) {
                         continue;
                     }
-                    notes.add(cellText(cell.getValue()));
+                    keepCell(cell.getValue(), notes, media, files, gone);
                 }
+            }
+            if (AttachmentReferences.looksLikeAttachmentValue(reading)) {
+                keepCell(reading, notes, media, files, gone);
+                reading = null;
             }
             String unit = textOrNull(row.get(LineGroups.PARAMETER_UNIT));
             AssetFieldQueryService.ClassParameter known = catalogue.get(
@@ -732,9 +743,24 @@ public class FormDataViewHelper {
                     unit == null ? "" : unit,
                     band == null ? "" : band,
                     String.join(" · ", notes),
-                    tone));
+                    tone,
+                    media));
         }
         return List.copyOf(readings);
+    }
+
+    /**
+     * A line cell that holds a file is a thumbnail, not a sentence. {@code String.valueOf} on the
+     * stored object prints {@code {ids=[…], type=attachment}}, which is what a reviewer was seeing
+     * in place of the photograph.
+     */
+    private void keepCell(Object value, List<String> notes, List<AttachmentView> media,
+                          Map<String, Attachment> attachmentsById, Set<String> removedIds) {
+        if (AttachmentReferences.looksLikeAttachmentValue(value)) {
+            media.addAll(resolveAttachments(value, attachmentsById, removedIds));
+            return;
+        }
+        notes.add(cellText(value));
     }
 
     /**

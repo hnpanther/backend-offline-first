@@ -78,7 +78,7 @@
                     <th:block th:if="${row.hasLines()}">
                         <div class="line-reading-caption" th:text="${row.label}"></div>
                         <div th:if="${row.helpText != null}" class="form-text" style="white-space: pre-line" th:text="${row.helpText}"></div>
-                        <div th:replace="~{:: lineReadings(${row})}"></div>
+                        <div th:replace="~{:: lineReadings(${row}, ${formSubmissionId != null ? '/form-submissions/' + formSubmissionId : null})}"></div>
                     </th:block>
                     <div th:if="${row.hasAttachments() and formSubmissionId != null}" class="att-items">
                         <div th:each="att : ${row.attachments}" class="att-item">
@@ -183,7 +183,7 @@
                     <th:block th:if="${row.hasLines()}">
                         <div class="line-reading-caption" th:text="${row.label}"></div>
                         <div th:if="${row.helpText != null}" class="form-text" style="white-space: pre-line" th:text="${row.helpText}"></div>
-                        <div th:replace="~{:: lineReadings(${row})}"></div>
+                        <div th:replace="~{:: lineReadings(${row}, ${logSheetId != null ? '/log-sheets/' + logSheetId : null})}"></div>
                     </th:block>
                     <div th:if="${row.hasAttachments() and logSheetId != null}" class="att-items">
                         <div th:each="att : ${row.attachments}" class="att-item">
@@ -255,7 +255,7 @@
 
 <!-- A grid, not a nested table. A <table> inside the field list's own <table> is adopted by
      the outer one: its column titles then sit on every header field. -->
-<div th:fragment="lineReadings(row)" class="line-reading" th:classappend="${row.hasLineNote()} ? ' has-note'">
+<div th:fragment="lineReadings(row, attachmentBase)" class="line-reading" th:classappend="${row.hasLineNote()} ? ' has-note'">
     <div class="line-reading-head">
         <span>پارامتر</span>
         <span>مقدار</span>
@@ -266,7 +266,25 @@
     </div>
     <div class="line-reading-row" th:each="line : ${row.lines}" th:class="${'is-' + line.tone}">
         <span class="line-reading-name" th:text="${line.parameter}"></span>
-        <span class="line-reading-value"><bdi th:text="${line.value}"></bdi></span>
+        <span class="line-reading-value">
+            <bdi th:text="${line.value}"></bdi>
+            <span th:if="${line.attachments != null and !#lists.isEmpty(line.attachments)}" class="att-items">
+                <span th:each="att : ${line.attachments}" class="att-item">
+                    <span th:if="${att.missing}" class="att-missing">فایل پیوست در دسترس نیست</span>
+                    <span th:if="${att.removed}" class="att-removed">حذف‌شده</span>
+                    <button th:if="${!att.missing and !att.removed and attachmentBase != null}" type="button" class="att-thumb"
+                            th:attr="data-att-kind=${att.kind},
+                                     data-att-url=${attachmentBase + '/attachments/' + att.id},
+                                     data-att-caption=${att.captionLabel()}"
+                            th:title="${att.captionLabel()}">
+                        <img th:if="${att.image}" alt="پیوست تصویری" loading="lazy"
+                             th:src="${attachmentBase + '/attachments/' + att.id}">
+                        <i th:if="${att.audio}" class="bi bi-mic-fill" aria-hidden="true"></i>
+                        <i th:if="${att.video}" class="bi bi-camera-video-fill" aria-hidden="true"></i>
+                    </button>
+                </span>
+            </span>
+        </span>
         <span class="line-reading-unit"><bdi th:text="${line.unit}"></bdi></span>
         <span class="line-reading-band"><bdi th:text="${line.band}"></bdi></span>
         <span>

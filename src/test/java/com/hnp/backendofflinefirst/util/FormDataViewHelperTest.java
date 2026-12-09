@@ -65,6 +65,41 @@ class FormDataViewHelperTest {
     }
 
     @Test
+    void aPhotoOnAParameterRowIsAThumbnailNotTheStoredIdObject() {
+        FieldDefinition group = new FieldDefinition();
+        group.setKey("asset-params");
+        group.setLabel("پارامترها");
+        group.setDataType("lines");
+        group.setValidation(LineGroups.definition(
+                "ASSET_PARAMETERS", "Asset", 0, 20, List.of(Map.of(
+                        "key", "photo", "label", "تصویر", "dataType", "image"))));
+
+        String id = "a98684be-9eea-480a-b38f-225fe6180406";
+        Map<String, Object> formData = new LinkedHashMap<>();
+        formData.put("Asset", Map.of("assetId", 9));
+        Map<String, Object> line = new LinkedHashMap<>();
+        line.put("rowId", "a");
+        line.put("parameterKey", "NDE-Seal-Pressure");
+        line.put("parameterLabel", "NDE-Seal-Pressure");
+        line.put("parameterUnit", "Bar");
+        line.put("parameterValue", 87);
+        line.put("parameterBand", "هشدار: ≤ 70");
+        line.put("parameterSeverity", "WARNING");
+        line.put("photo", Map.of("type", "attachment", "ids", List.of(id)));
+        formData.put("asset-params", List.of(line));
+
+        FormDataViewHelper.FormFieldRow row = helper.rows(
+                formData, List.of(group), Map.of(id, attachment(id, AttachmentKind.IMAGE, 1200, null))).get(1);
+
+        assertThat(row.lines()).singleElement().satisfies(reading -> {
+            assertThat(reading.value()).isEqualTo("87");
+            assertThat(reading.note()).doesNotContain("ids=");
+            assertThat(reading.attachments()).extracting(FormDataViewHelper.AttachmentView::id).containsExactly(id);
+            assertThat(reading.attachments().getFirst().isImage()).isTrue();
+        });
+    }
+
+    @Test
     void rowsIncludeValidationMessageForOutOfRangeNumber() {
         FieldDefinition fd = new FieldDefinition();
         fd.setKey("temp");
