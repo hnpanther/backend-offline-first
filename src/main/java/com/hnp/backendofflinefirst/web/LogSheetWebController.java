@@ -366,6 +366,9 @@ public class LogSheetWebController {
         // `max_severity` as stored, never recomputed here. It was written at submit against
         // the bands this sheet froze, so a range re-tuned since cannot retroactively move a
         // row into or out of this count. EntrySeverityEvaluator is the only writer.
+        // Reference documents (V60): the template's, each class's and each asset's own. Three
+        // queries for the whole round, the same call the fill page makes.
+        model.addAttribute("roundDocuments", referenceDocumentService.forRound(sheet, entries));
         model.addAttribute("breachedEntryCount", entries.stream()
                 .filter(e -> FieldValidationSeverity.WARNING.name().equals(e.getMaxSeverity())
                         || FieldValidationSeverity.DANGER.name().equals(e.getMaxSeverity()))
@@ -599,8 +602,13 @@ public class LogSheetWebController {
         model.addAttribute("questionsBasePath", "/log-sheets/" + id + "/fields");
         model.addAttribute("questionsScopeNote", sheetQuestionsScopeNote(sheet));
         model.addAttribute("instructionEditor", true);
-        model.addAttribute("instructionBlocks",
-                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_LOG_SHEET, id));
+        List<com.hnp.backendofflinefirst.entity.InstructionBlock> sheetTexts =
+                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_LOG_SHEET, id);
+        model.addAttribute("instructionBlocks", sheetTexts);
+        InstructionBlockEditor.putPlacement(model, questions.stream()
+                .filter(f -> !f.isDeleted())
+                .map(f -> com.hnp.backendofflinefirst.domain.FormLayout.Anchor.of(f.getOrder(), f.getLabel()))
+                .toList(), List.of(), sheetTexts);
         if (editId != null) {
             // Null when the id names a question of another sheet: the page renders the create
             // form instead of an edit form, which is the honest outcome of a tampered link.

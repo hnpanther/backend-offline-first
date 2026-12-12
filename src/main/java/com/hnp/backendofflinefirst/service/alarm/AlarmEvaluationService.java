@@ -4,7 +4,6 @@ import com.hnp.backendofflinefirst.domain.AlarmCloseReason;
 import com.hnp.backendofflinefirst.domain.AlarmCondition;
 import com.hnp.backendofflinefirst.domain.AlarmCondition.Reading;
 import com.hnp.backendofflinefirst.domain.AlarmEventType;
-import com.hnp.backendofflinefirst.domain.AlarmRuleScope;
 import com.hnp.backendofflinefirst.domain.AlarmState;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.entity.Alarm;
@@ -35,11 +34,13 @@ import java.util.Set;
 /**
  * Re-judges the alarms of every asset on one round.
  *
- * <h2>Which rule governs a parameter (V18)</h2>
+ * <h2>Which rule governs a parameter (V18, V65)</h2>
  *
- * <p>The {@code FIELDS} rule that lists it — <b>active or not</b>: a specific rule switched off
- * silences its parameters, it does not hand them back to the default. Otherwise the single
- * {@code ALL_FIELDS} default rule, when it is active. Parameters are matched by definition id, which
+ * <p>For (asset, parameter): the asset's own {@code ASSET_FIELDS} rule that lists it; otherwise
+ * nothing, when the asset follows only its own rules ({@code alarm_asset_settings}); otherwise the
+ * {@code FIELDS} rule that lists it; otherwise the single {@code ALL_FIELDS} default rule, when it
+ * is active. A listing rule governs <b>active or not</b>: switched off, it silences its parameters
+ * rather than handing them on to the next level. Parameters are matched by definition id, which
  * survives flattening into a sub-class, against the round's own resolved definitions (the frozen
  * schema with the asset's band override): a parameter the round never asked about cannot raise an
  * alarm from it.
@@ -96,51 +97,6 @@ public class AlarmEvaluationService {
     private final AlarmLifecycle lifecycle;
     private final AlarmWebhookOutbox webhookOutbox;
 
-    /** Who governs which parameter, for one evaluation. */
-    record Governance(Map<Long, AlarmRule> specificByField, AlarmRule defaultRule) {
-
-        static Governance of(List<AlarmRule> rules) {
-            Map<Long, AlarmRule> specific = new HashMap<>();
-            AlarmRule fallback = null;
-            for (AlarmRule rule : rules) {
-                if (rule.getScope() == AlarmRuleScope.ALL_FIELDS) {
-                    if (rule.isActive()) {
-                        fallback = rule;
-                    }
-                } else {
-                    for (Long fieldId : rule.getFieldDefinitionIds()) {
-                        specific.put(fieldId, rule);
-                    }
-                }
-            }
-            return new Governance(specific, fallback);
-        }
-
-        /** The active rule governing this parameter, or null when none does. */
-        AlarmRule ruleFor(FieldDefinition definition) {
-            return definition == null ? null : ruleFor(definition.getId(), definition.getDataType());
-        }
-
-        /** As {@link #ruleFor(FieldDefinition)} for a form sample, which is not a round definition. */
-        AlarmRule ruleFor(Long definitionId, String dataType) {
-            if (definitionId == null) {
-                return null;
-            }
-            AlarmRule specific = specificByField.get(definitionId);
-            if (specific != null) {
-                return specific.isActive() ? specific : null; // listed and switched off: silenced
-            }
-            if (defaultRule != null && dataType != null && AlarmRuleService.ALARMABLE_TYPES.contains(dataType)) {
-                return defaultRule;
-            }
-            return null;
-        }
-
-        boolean isEmpty() {
-            return specificByField.isEmpty() && defaultRule == null;
-        }
-    }
-
     /** As {@link #evaluateSheet(Long, String)} for a completed round. */
     @Transactional
     public void evaluateSheet(Long logSheetId) {
@@ -174,7 +130,7 @@ public class AlarmEvaluationService {
         for (Alarm alarm : alarmRepository.findLiveForAssets(assetIds)) {
             liveByPair.put(pair(alarm.getAssetId(), alarm.getFieldDefinitionId()), alarm);
         }
-        Governance governance = Governance.of(ruleService.all());
+        AlarmGovernance governance = AlarmGovernance.of(ruleService.all(), ruleService.ownRulesOnlyAssets(assetIds));
         if (governance.isEmpty() && liveByPair.isEmpty()) {
             return; // no rule and nothing live: nothing this round can change
         }
@@ -203,7 +159,7 @@ public class AlarmEvaluationService {
                     reconcile(live, logSheetId, null, now);
                     continue;
                 }
-                AlarmRule rule = governance.ruleFor(definition);
+                AlarmRule rule = governance.ruleFor(entry.getAssetId(), definition);
                 if (rule == null) {
                     continue;
                 }
@@ -386,9 +342,10 @@ public class AlarmEvaluationService {
                 byPair.values().stream().map(FormParameterReading::getAssetId).collect(java.util.stream.Collectors.toSet()))) {
             liveByPair.put(pair(alarm.getAssetId(), alarm.getFieldDefinitionId()), alarm);
         }
-        Governance governance = Governance.of(ruleService.all());
-        Map<String, AlarmRuleAssetException> exceptions = exceptionsFor(
-                byPair.values().stream().map(FormParameterReading::getAssetId).collect(java.util.stream.Collectors.toSet()));
+        Set<Long> sampledAssets = byPair.values().stream().map(FormParameterReading::getAssetId)
+                .filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        AlarmGovernance governance = AlarmGovernance.of(ruleService.all(), ruleService.ownRulesOnlyAssets(sampledAssets));
+        Map<String, AlarmRuleAssetException> exceptions = exceptionsFor(sampledAssets);
         boolean withdrawn = !"COMPLETED".equals(reason);
         long now = System.currentTimeMillis();
         for (FormParameterReading sample : byPair.values()) {
@@ -400,7 +357,7 @@ public class AlarmEvaluationService {
             if (withdrawn || !sample.isActive()) {
                 continue;
             }
-            AlarmRule rule = governance.ruleFor(sample.getFieldDefinitionId(), sample.getDataType());
+            AlarmRule rule = governance.ruleFor(sample.getAssetId(), sample.getFieldDefinitionId(), sample.getDataType());
             if (rule == null) {
                 continue;
             }

@@ -7,7 +7,7 @@ $clientSettings = @('PGHOST','PGPORT','PGDATABASE','PGUSER','PGPASSFILE','PGSSLM
 $known = $clientSettings + @('APP_UNIT','APP_CONTAINER','ATTACH_DIR','IMPORT_DIR','GUIDE_DIR','LOG_DIR',
     'DEST','PG_BIN','INCLUDE_COMPOSE','COMPOSE_FILE','INCLUDE_ENV','APP_ENV_FILE','RETENTION_DAYS',
     'S3_ENABLED','S3_PRUNE','S3_BUCKET','S3_PREFIX','S3_ENDPOINT_URL',
-    'ATTACH_S3_URI','ATTACH_S3_ENDPOINT_URL','ATTACH_S3_REGION','ATTACH_S3_PROFILE')
+    'ATTACH_S3_URI','GUIDE_S3_URI','IMPORT_S3_URI','ATTACH_S3_ENDPOINT_URL','ATTACH_S3_REGION','ATTACH_S3_PROFILE')
 foreach ($line in [IO.File]::ReadAllLines((Resolve-Path -LiteralPath $ConfigFile).Path)) {
     if ($line -match '^\s*(#|$)') { continue }
     if ($line -cnotmatch '^([A-Z][A-Z0-9_]*)=(.*)$') { throw 'Invalid backup configuration line' }
@@ -25,10 +25,12 @@ function Enabled([string]$name) {
 foreach ($key in $clientSettings) {
     if ($config.ContainsKey($key)) { [Environment]::SetEnvironmentVariable($key,$config[$key],'Process') }
 }
-foreach ($key in 'DEST','IMPORT_DIR','GUIDE_DIR','LOG_DIR') {
+foreach ($key in 'DEST','LOG_DIR') {
     if (!$config[$key]) { throw "Missing $key" }
 }
 if (!$config.ATTACH_S3_URI -and !$config.ATTACH_DIR) { throw 'Missing ATTACH_DIR' }
+if (!$config.IMPORT_S3_URI -and !$config.IMPORT_DIR) { throw 'Missing IMPORT_DIR' }
+if (!$config.GUIDE_S3_URI -and !$config.GUIDE_DIR) { throw 'Missing GUIDE_DIR' }
 $Destination = $config.DEST
 $ServiceName = $config.APP_UNIT
 $Container = $config.APP_CONTAINER
@@ -82,6 +84,8 @@ function Save-ContainerTar([string]$dir, [string]$outputPath) {
 }
 $dirs = [ordered]@{attachments=$AttachmentDir; imports=$ImportDir; 'template-guides'=$GuideDir; logs=$LogDir}
 if ($config.ATTACH_S3_URI) { $dirs.Remove('attachments') }
+if ($config.IMPORT_S3_URI) { $dirs.Remove('imports') }
+if ($config.GUIDE_S3_URI) { $dirs.Remove('template-guides') }
 foreach ($key in 'PGHOST','PGDATABASE','PGUSER','PGPASSFILE') {
     if (![Environment]::GetEnvironmentVariable($key)) { throw "Missing $key" }
 }
@@ -92,25 +96,34 @@ if ($S3Enabled) {
     $env:AWS_PAGER = ''
     if ($S3EndpointUrl) { $awsArgs += @('--endpoint-url',$S3EndpointUrl) }
 }
-# Attachments kept in an S3 bucket (APP_STORAGE_TYPE=s3): attachments.tar is made from that prefix.
-$AttachS3Uri = $config.ATTACH_S3_URI
-$attachArgs = @()
-if ($AttachS3Uri) {
-    if ($AttachS3Uri -cnotmatch '^s3://[a-z0-9][a-z0-9.-]+/([A-Za-z0-9_.-]+/)*$') {
-        throw 'ATTACH_S3_URI must look like s3://bucket/prefix/attachments/'
+# Files kept in the application's S3 bucket (APP_STORAGE_TYPE=s3, roadmap §63): each namespace's
+# archive is made from its folder of the bucket. ATTACH_S3_ENDPOINT_URL, _REGION and _PROFILE reach
+# the application's store, so they serve every namespace.
+$s3Sources = [ordered]@{}
+foreach ($pair in @(@('attachments','ATTACH_S3_URI'),@('imports','IMPORT_S3_URI'),@('template-guides','GUIDE_S3_URI'))) {
+    $uri = $config[$pair[1]]
+    if (!$uri) { continue }
+    if ($uri -cnotmatch '^s3://[a-z0-9][a-z0-9.-]+/([A-Za-z0-9_.-]+/)*$') {
+        throw "$($pair[1]) must look like s3://bucket/prefix/<namespace>/"
     }
+    $s3Sources[$pair[0]] = $uri
+}
+$attachArgs = @()
+if ($s3Sources.Count) {
     $env:AWS_PAGER = ''
     $region = $config.ATTACH_S3_REGION
     if (!$region) { $region = 'us-east-1' }
     $attachArgs = @('--region',$region)
     if ($config.ATTACH_S3_ENDPOINT_URL) { $attachArgs += @('--endpoint-url',$config.ATTACH_S3_ENDPOINT_URL) }
     if ($config.ATTACH_S3_PROFILE) { $attachArgs += @('--profile',$config.ATTACH_S3_PROFILE) }
-    # The application's sweep deletes what no row names; the job's prune deletes old sets. Keep them apart.
+    # The application's sweeps delete what no row names; the job's prune deletes old sets. Keep them apart.
     $remote = "s3://$S3Bucket/$S3Prefix/"
-    if ($S3Enabled -and [string]$config.ATTACH_S3_ENDPOINT_URL -ceq [string]$S3EndpointUrl -and
-        ($remote.StartsWith($AttachS3Uri,[StringComparison]::Ordinal) -or
-         $AttachS3Uri.StartsWith($remote,[StringComparison]::Ordinal))) {
-        throw 'S3_BUCKET/S3_PREFIX and ATTACH_S3_URI overlap'
+    foreach ($uri in $s3Sources.Values) {
+        if ($S3Enabled -and [string]$config.ATTACH_S3_ENDPOINT_URL -ceq [string]$S3EndpointUrl -and
+            ($remote.StartsWith($uri,[StringComparison]::Ordinal) -or
+             $uri.StartsWith($remote,[StringComparison]::Ordinal))) {
+            throw "S3_BUCKET/S3_PREFIX and $uri overlap"
+        }
     }
 }
 $root = (Get-Item -LiteralPath $Destination -Force).FullName
@@ -154,11 +167,11 @@ try {
             (Get-Service $ServiceName).WaitForStatus('Stopped',[timespan]::FromMinutes(2))
         }
         Run "$PgBin\pg_dump.exe" @('-w','-Fc',"--file=$run\db.dump","--dbname=$env:PGDATABASE")
-        if ($AttachS3Uri) {
-            # Copy the bucket's prefix into the run, archive it like a directory, and drop the copy.
-            $stage = (New-Item -ItemType Directory -Path (Join-Path $run '.attachments')).FullName
-            Run 'aws.exe' ($attachArgs + @('s3','sync',$AttachS3Uri,$stage,'--only-show-errors','--no-progress'))
-            Run 'tar.exe' @('-cf',"$run\attachments.tar",'-C',$stage,'.')
+        foreach ($name in $s3Sources.Keys) {
+            # Copy the namespace's folder into the run, archive it like a directory, and drop the copy.
+            $stage = (New-Item -ItemType Directory -Path (Join-Path $run ".$name")).FullName
+            Run 'aws.exe' ($attachArgs + @('s3','sync',$s3Sources[$name],$stage,'--only-show-errors','--no-progress'))
+            Run 'tar.exe' @('-cf',"$run\$name.tar",'-C',$stage,'.')
             Remove-Item -LiteralPath $stage -Recurse -Force
         }
         foreach ($name in $dirs.Keys) {

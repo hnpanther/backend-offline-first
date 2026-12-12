@@ -11,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
+import com.hnp.backendofflinefirst.storage.StorageUnavailableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -50,8 +51,23 @@ public class WebExceptionHandler {
         return redirectBack(request);
     }
 
+    /**
+     * The file store did not answer (roadmap §63). Said as such, so an administrator retries later
+     * rather than reading «خطای نامشخص» and re-uploading a file the store may well hold.
+     */
+    @ExceptionHandler(StorageUnavailableException.class)
+    public String storageUnavailable(StorageUnavailableException e, HttpServletRequest request, RedirectAttributes ra) {
+        log.warn("File storage unavailable on {}: {}", request.getRequestURI(), e.getMessage());
+        ra.addFlashAttribute("errorMessage", FaMessages.storageUnavailable());
+        return redirectBack(request);
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public String conflict(IllegalStateException e, HttpServletRequest request, RedirectAttributes ra) {
+        var unavailable = StorageUnavailableException.findIn(e);
+        if (unavailable.isPresent()) {
+            return storageUnavailable(unavailable.get(), request, ra);
+        }
         log.warn("Conflict on {}: {}", request.getRequestURI(), e.getMessage());
         ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
         return redirectBack(request);
@@ -103,6 +119,10 @@ public class WebExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public String internalError(Exception e, HttpServletRequest request, RedirectAttributes ra) {
+        var unavailable = StorageUnavailableException.findIn(e);
+        if (unavailable.isPresent()) {
+            return storageUnavailable(unavailable.get(), request, ra);
+        }
         log.error("Unhandled web error on {}", request.getRequestURI(), e);
         ra.addFlashAttribute("errorMessage", FaMessages.genericError());
         return redirectBack(request);

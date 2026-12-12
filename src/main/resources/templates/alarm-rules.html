@@ -24,6 +24,8 @@
         حتی وقتی غیرفعال است؛ پس برای ساکت کردن یک پارامتر، آن را در یک قاعده اختصاصی غیرفعال بگذارید.
         هر پارامتر فقط در یک قاعده می‌آید.
         برای یک دارایی می‌توان روی همان قاعده استثنا گذاشت تا زودتر یا دیرتر از بقیه خبر بدهد.
+        <strong>قاعده تجهیز</strong> فقط برای یک تجهیز است و روی همان تجهیز بر هر دو مقدم است.
+        ترتیب: قاعده تجهیز ← (اگر تجهیز «فقط قواعد خودش» باشد: هیچ) ← قاعده اختصاصی کلاس ← قاعده عمومی.
     </div>
 
     <!-- Webhook status. The receivers and their delivery log are on their own page (V21). -->
@@ -203,6 +205,51 @@
                     <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check2 me-1" aria-hidden="true"></i>ثبت قاعده</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- ── Rules for one asset (V65) ─────────────────────────────────────── -->
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-body">
+            <h6 class="fw-semibold mb-1"><i class="bi bi-cpu me-1" aria-hidden="true"></i>قواعد یک تجهیز</h6>
+            <p class="small text-muted mb-3">
+                برای یک تجهیز خاص می‌توان روی یک یا چند پارامترش قاعده جدا گذاشت، و تعیین کرد که پارامترهای دیگرش
+                از قاعده کلاس و قاعده عمومی هم پیروی کنند یا فقط قاعده‌های خود تجهیز روی آن اجرا شود.
+            </p>
+            <form th:action="@{/alarm-rules/assets}" method="get" class="row g-2 align-items-end mb-3">
+                <div class="col-md-6">
+                    <label class="form-label small fw-semibold text-muted" for="assetRulesAsset">تجهیز</label>
+                    <select class="form-select form-select-sm remote-select" id="assetRulesAsset" name="assetId" required
+                            th:attr="data-remote-url=@{/alarm-rules/options/assets}"
+                            data-placeholder="جستجوی کد یا نام دارایی…" data-empty-label="انتخاب دارایی…">
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <button type="submit" class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-box-arrow-in-left me-1" aria-hidden="true"></i>قواعد این تجهیز
+                    </button>
+                </div>
+            </form>
+            <div th:if="${!#lists.isEmpty(assetRuleViews)}" class="enterprise-table-viewport">
+                <table class="table table-sm mb-0 align-middle enterprise-data-table" data-enterprise-table-key="alarm-asset-rules">
+                    <thead class="table-light"><tr><th>تجهیز</th><th>قاعده</th><th>پارامترها</th><th>وضعیت</th></tr></thead>
+                    <tbody>
+                        <tr th:each="v : ${assetRuleViews}">
+                            <td><a th:href="@{/alarm-rules/assets/{id}(id=${v.assetId()})}" th:text="${v.assetLabel()}">P-101</a></td>
+                            <td th:text="${v.rule().name}">P-101 — دما</td>
+                            <td>
+                                <div class="alarm-rule-chips">
+                                    <span class="alarm-rule-chip" th:each="label : ${v.parameterLabels()}" th:text="${label}"></span>
+                                </div>
+                            </td>
+                            <td>
+                                <span class="badge" th:classappend="${v.rule().active} ? 'bg-success-subtle text-success-emphasis' : 'bg-secondary-subtle text-secondary-emphasis'"
+                                      th:text="${v.rule().active} ? 'فعال' : 'غیرفعال (ساکت)'"></span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
     </div>
 

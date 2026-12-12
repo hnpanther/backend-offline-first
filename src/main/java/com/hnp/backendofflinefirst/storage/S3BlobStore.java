@@ -13,7 +13,9 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -26,7 +28,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
- * Attachment bytes in one bucket of an S3-compatible store — SeaweedFS, MinIO, Ceph RGW,
+ * One namespace's bytes in one bucket of an S3-compatible store — SeaweedFS, MinIO, Ceph RGW,
  * file-management's {@code /s3} or S3 itself — through the AWS SDK and nothing product-specific.
  *
  * <p><b>Every object at its row's key, under one prefix.</b> The object key is
@@ -70,6 +72,8 @@ public class S3BlobStore implements BlobStore, AutoCloseable {
     private final S3Client s3;
     private final String bucket;
     private final String prefix;
+    /** Whether {@link #close} closes the client: false when the namespaces share one (BlobStoreConfig). */
+    private final boolean ownsClient;
 
     /**
      * @param prefix put every key under this; blank for none. A trailing {@code /} is added when
@@ -77,12 +81,21 @@ public class S3BlobStore implements BlobStore, AutoCloseable {
      *               {@code logsheet/} are one prefix.
      */
     public S3BlobStore(S3Client s3, String bucket, String prefix) {
+        this(s3, bucket, prefix, true);
+    }
+
+    /**
+     * @param ownsClient {@code false} when several namespaces share the client and whoever built it
+     *                   closes it once
+     */
+    public S3BlobStore(S3Client s3, String bucket, String prefix, boolean ownsClient) {
         if (bucket == null || bucket.isBlank()) {
             throw new IllegalArgumentException("An S3 store needs a bucket.");
         }
         this.s3 = s3;
         this.bucket = bucket.trim();
         this.prefix = normalisePrefix(prefix);
+        this.ownsClient = ownsClient;
     }
 
     static String normalisePrefix(String prefix) {
@@ -117,16 +130,16 @@ public class S3BlobStore implements BlobStore, AutoCloseable {
             s3.headBucket(request -> request.bucket(bucket).overrideConfiguration(QUICK));
         } catch (S3Exception e) {
             String reason = switch (e.statusCode()) {
-                case 404 -> "the bucket " + bucket + " does not exist; create it first (deployment.md, «Attachments in an S3 bucket»)";
+                case 404 -> "the bucket " + bucket + " does not exist; create it first (deployment.md, «Files in an S3 bucket»)";
                 case 301, 400 -> "the store refused the bucket " + bucket + " (" + e.statusCode()
                         + "); check app.storage.s3.region and app.storage.s3.path-style";
                 case 401, 403 -> "the store refused the access key for the bucket " + bucket
                         + "; check APP_STORAGE_S3_ACCESS_KEY and APP_STORAGE_S3_SECRET_KEY";
                 default -> "the store answered " + e.statusCode() + " for the bucket " + bucket;
             };
-            throw new IllegalStateException("S3 attachment storage: " + reason, e);
+            throw new IllegalStateException("S3 file storage: " + reason, e);
         } catch (SdkClientException e) {
-            throw new IllegalStateException("S3 attachment storage cannot be reached: " + e.getMessage(), e);
+            throw new IllegalStateException("S3 file storage cannot be reached: " + e.getMessage(), e);
         }
     }
 
@@ -138,6 +151,24 @@ public class S3BlobStore implements BlobStore, AutoCloseable {
                             .contentType(contentType == null ? "application/octet-stream" : contentType)
                             .contentLength((long) content.length),
                     RequestBody.fromBytes(content));
+        } catch (SdkException e) {
+            throw failure("write", objectKey, e);
+        }
+    }
+
+    /**
+     * One sized {@code PutObject} read from the file: the SDK streams it and can replay it for a
+     * retry, so a 50 MB manual never sits in the heap.
+     */
+    @Override
+    public void putFile(String key, Path source, String contentType) throws IOException {
+        String objectKey = objectKey(key);
+        long length = Files.size(source);
+        try {
+            s3.putObject(request -> request.bucket(bucket).key(objectKey)
+                            .contentType(contentType == null ? "application/octet-stream" : contentType)
+                            .contentLength(length),
+                    RequestBody.fromFile(source));
         } catch (SdkException e) {
             throw failure("write", objectKey, e);
         }
@@ -212,11 +243,12 @@ public class S3BlobStore implements BlobStore, AutoCloseable {
         }
     }
 
-    /** {@code ListObjectsV2} under the prefix, a page of up to 1000 at a time. */
+    /** {@code ListObjectsV2} under the prefix and the folder, a page of up to 1000 at a time. */
     @Override
-    public void forEach(Predicate<StoredBlob> consumer) throws IOException {
+    public void forEachUnder(String folder, Predicate<StoredBlob> consumer) throws IOException {
+        String listed = folder == null || folder.isBlank() ? prefix : objectKey(folderKey(folder)) + "/";
         try {
-            for (S3Object object : s3.listObjectsV2Paginator(request -> request.bucket(bucket).prefix(prefix)
+            for (S3Object object : s3.listObjectsV2Paginator(request -> request.bucket(bucket).prefix(listed)
                             .overrideConfiguration(QUICK))
                     .contents()) {
                 if (object.key().endsWith("/")) {
@@ -231,8 +263,17 @@ public class S3BlobStore implements BlobStore, AutoCloseable {
                 }
             }
         } catch (SdkException e) {
-            throw failure("list", prefix, e);
+            throw failure("list", listed, e);
         }
+    }
+
+    /** A folder checked as a key would be: relative, no {@code ..}, no empty segment, ending in {@code /}. */
+    private static String folderKey(String folder) {
+        String f = folder.endsWith("/") ? folder.substring(0, folder.length() - 1) : folder;
+        if (f.isEmpty()) {
+            throw new IllegalArgumentException("Storage folder is required.");
+        }
+        return f;
     }
 
     @Override
@@ -242,7 +283,7 @@ public class S3BlobStore implements BlobStore, AutoCloseable {
                     .overrideConfiguration(o -> o.apiCallTimeout(HEALTH_TIMEOUT).apiCallAttemptTimeout(HEALTH_TIMEOUT)));
             return true;
         } catch (SdkException e) {
-            log.warn("S3 attachment bucket {} does not answer: {}", bucket, e.getMessage());
+            log.warn("S3 storage bucket {} does not answer: {}", bucket, e.getMessage());
             return false;
         }
     }
@@ -254,7 +295,9 @@ public class S3BlobStore implements BlobStore, AutoCloseable {
 
     @Override
     public void close() {
-        s3.close();
+        if (ownsClient) {
+            s3.close();
+        }
     }
 
     /** The object's head, or {@code null} when nothing is there. */
@@ -281,22 +324,31 @@ public class S3BlobStore implements BlobStore, AutoCloseable {
      */
     String objectKey(String key) {
         if (key == null || key.isBlank()) {
-            throw new IllegalArgumentException("Attachment storage key is required.");
+            throw new IllegalArgumentException("Storage key is required.");
         }
         if (key.startsWith("/") || key.indexOf('\\') >= 0) {
-            throw new IllegalArgumentException("Attachment storage key escapes the storage root.");
+            throw new IllegalArgumentException("Storage key escapes the storage root.");
         }
         for (String segment : key.split("/", -1)) {
             if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
-                throw new IllegalArgumentException("Attachment storage key escapes the storage root.");
+                throw new IllegalArgumentException("Storage key escapes the storage root.");
             }
         }
         return prefix + key;
     }
 
+    /**
+     * A store that did not answer (no connection, a timeout) or answered with a server error is
+     * {@link StorageUnavailableException}, which the API answers with 503. A 4xx is the store
+     * refusing this request — a type its policy forbids, a key it will not take — and stays a
+     * plain {@link IOException}: retrying later would not help.
+     */
     private IOException failure(String action, String objectKey, SdkException e) {
         String status = e instanceof S3Exception s3e ? " (" + s3e.statusCode() + ")" : "";
-        return new IOException("S3 attachment storage could not " + action + " " + bucket + "/" + objectKey
-                + status + ": " + e.getMessage(), e);
+        String message = "S3 file storage could not " + action + " " + bucket + "/" + objectKey
+                + status + ": " + e.getMessage();
+        boolean unavailable = e instanceof SdkClientException
+                || (e instanceof S3Exception s3e && s3e.statusCode() >= 500);
+        return unavailable ? new StorageUnavailableException(message, e) : new IOException(message, e);
     }
 }

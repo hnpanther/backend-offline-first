@@ -207,6 +207,18 @@ public class ReferenceDocumentService {
         return openLinked(new Owner(ReferenceDocumentOwnerType.FORM, formId), documentId);
     }
 
+    /**
+     * A form's document seen from a filing's detail page: whoever may see that filing (its own read
+     * rule, {@code GET:/form-submissions/{id}} plus its unit scope) may read the documents of the
+     * form it belongs to — the same sentence the filing's fill page showed when it was written.
+     */
+    @Transactional(readOnly = true)
+    public OpenedDocument openForSubmission(Long submissionId, Long documentId) {
+        Long formId = formAccessService.requireVisible(SecurityUtils.currentUserId(), submissionId)
+                .getFormDefinitionId();
+        return openLinked(new Owner(ReferenceDocumentOwnerType.FORM, formId), documentId);
+    }
+
     /** A document seen from its owner's management page, under the owner's read rule. */
     @Transactional(readOnly = true)
     public OpenedDocument openForOwner(Owner owner, Long documentId) {
@@ -450,7 +462,7 @@ public class ReferenceDocumentService {
         document.setTitle(title);
         document.setDescription(description);
         document.setFileName(fileName);
-        document.setMimeType(ReferenceDocumentStorage.PDF);
+        document.setMimeType(stored.mimeType());
         document.setSizeBytes(stored.sizeBytes());
         document.setSha256(stored.sha256());
         document.setStorageKey(stored.storageKey());

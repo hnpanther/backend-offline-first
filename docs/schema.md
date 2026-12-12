@@ -88,6 +88,8 @@ each index exists.
 | V61 | `V61__log_sheet_alarm_indexes.sql` | Partial indexes `idx_alarms_log_sheet` and `idx_alarm_events_log_sheet` on `log_sheet_id` where it is not null. The log-sheet page lists alarms tied to that round by these two lookups, then loads those ids. |
 | V62 | `V62__form_instruction_blocks.sql` | Read-only instruction text on a form. `instruction_blocks` (owner `FORM`, body at most 2000 characters, at most 20 active, retired rather than deleted). Nullable `form_schema_versions.layout` and `form_submissions.layout_snapshot`. A form with no instruction keeps `layout` null, so an existing schema version is unchanged. |
 | V63 | `V63__instruction_block_owners.sql` | The same texts on a class, an asset, a template and a custom log sheet. Drops the form-only foreign key, widens the owner check to `FORM`, `CLASS`, `ASSET`, `TEMPLATE`, `LOG_SHEET`, and adds nullable `log_sheets.layout_snapshot`. A round with no instruction keeps that column null. |
+| V64 | `V64__reference_document_images.sql` | A reference document may be a **JPG or PNG picture** as well as a PDF. Replaces `ck_reference_documents_pdf` with `ck_reference_documents_type` (`application/pdf`, `image/jpeg`, `image/png`). The type is the one the file's signature proved at upload. Every existing row is a PDF and stays valid. See [§ Reference documents](#reference_documents-and-reference_document_links). |
+| V65 | `V65__alarm_rules_for_one_asset.sql` | **An alarm rule for one asset, and whether an asset still follows the general rules** ([alarms.md](alarms.md) §2). `alarm_rules` gains the scope `ASSET_FIELDS` and a nullable `asset_id` (CASCADE), set exactly for that scope (`ck_alarm_rules_asset_scope`), with `uq_alarm_rules_id_asset` as the target of a composite key. `alarm_rule_asset_fields` lists an asset rule's parameters, one asset rule per pair (`uq_alarm_rule_asset_fields_asset_field`). `alarm_asset_settings.own_rules_only` says whether the asset's other parameters raise nothing. No row anywhere is exactly the V18 behaviour, so nothing existing changes meaning. |
 
 **The next new change is `V55__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
@@ -1648,12 +1650,19 @@ CREATE INDEX ix_reference_document_links_document ON reference_document_links (d
 | `uk_reference_document_links` leads with the owner | Every list is «the active documents of these owners» — the bundle reads three owner types in three queries whatever the size of the round. `ix_reference_document_links_document` serves replace and withdraw («which owners show this document»). |
 | `uploaded_by_user_id` is `ON DELETE RESTRICT` and in `UserRepository.isReferencedAnywhere` | A user who published a document is deactivated, never hard-deleted. |
 
-**The bytes** live on local disk under `app.reference-documents.storage-dir` (default: the old
-`APP_TEMPLATE_GUIDES_STORAGE_DIR`, `./data/template-guides`) at the row's `storage_key`, whatever
-`app.storage.type` says for attachments. An upload is streamed to a temporary file, hashed, checked
-for `%PDF-` in its first 1,024 bytes and for `app.reference-documents.max-file-size-bytes`
-(default 50 MB), and only then moved into place; the file is deleted again if the transaction rolls
-back. The server never parses, renders or thumbnails a PDF.
+**The bytes** are in the `reference-documents/` namespace of the file store (roadmap §63): on the
+filesystem under `app.reference-documents.storage-dir` (default: the old
+`APP_TEMPLATE_GUIDES_STORAGE_DIR`, `./data/template-guides`), with `app.storage.type=s3` under
+`<prefix>reference-documents/` of the bucket, at the row's `storage_key`
+(`yyyy/MM/dd/<uuid>.pdf|jpg|png`). An upload is streamed to a request temporary, hashed, checked
+for `app.reference-documents.max-file-size-bytes` (default 50 MB) and for its signature, and only
+then written to the store; the object is deleted again if the transaction rolls back.
+
+**`mime_type`** is `application/pdf`, `image/jpeg` or `image/png` (`ck_reference_documents_type`,
+V64; V60 allowed PDF only). It is what the file's signature proved — `%PDF-` in the first 1,024
+bytes, `FF D8 FF`, or the eight-byte PNG signature at offset 0 — never the declared type or the
+file name, so a PNG named `nameplate.pdf` is stored and served as `image/png`. GIF, WebP and SVG
+are refused (an SVG can carry script). The server never parses, renders or thumbnails a file.
 
 ## `log_sheets`
 
@@ -2472,7 +2481,7 @@ CREATE TABLE import_jobs (
     entity_type          VARCHAR(64)   NOT NULL,
     status               VARCHAR(32)   NOT NULL,
     file_name            VARCHAR(512)  NOT NULL,
-    file_path            VARCHAR(1024) NOT NULL,
+    file_path            VARCHAR(1024) NOT NULL,   -- the key in the imports namespace (below)
     file_size            BIGINT  NOT NULL DEFAULT 0,
     total_rows           INTEGER NOT NULL DEFAULT 0,
     processed_rows       INTEGER NOT NULL DEFAULT 0,
@@ -2498,6 +2507,8 @@ CREATE TABLE import_job_errors (
 );
 CREATE INDEX idx_import_job_errors_job_id ON import_job_errors (job_id);
 ```
+
+`file_path` is the file's key in the `imports/` namespace of the file store (roadmap §63, 2026-12-12): `<job_uuid>-<safe name>.xlsx`, under `app.import.storage-path` on the filesystem or `<prefix>imports/` in the bucket. A row written before then holds the file's absolute path; `ImportFileStorageService.keyOf` turns one inside the import directory into the same key, and one outside it names nothing (the job then fails as «file missing»). The column keeps its name: renaming it would cost a migration for a value that lives minutes. A job reads its file from a request temporary, because POI needs random access.
 
 `status` ∈ `PENDING`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELLED`.
 `entity_type` ∈ `LOCATIONS`, `PLANT_SYSTEMS`, `MAIN_FUNCTIONS`, `SUB_FUNCTIONS`,
@@ -2819,12 +2830,14 @@ This section is the shape and the reasons for it.
 ## `alarm_rules`
 
 One row per rule (V18 shape). A rule is either the **default** (`scope = 'ALL_FIELDS'`, at most one
-— `ux_alarm_rules_one_default`, partial on that value) or **specific** (`scope = 'FIELDS'`), listing
-its parameters in `alarm_rule_fields`.
+— `ux_alarm_rules_one_default`, partial on that value), **specific** (`scope = 'FIELDS'`), listing
+its parameters in `alarm_rule_fields`, or — since V65 — **for one asset** (`scope = 'ASSET_FIELDS'`),
+listing that asset's parameters in `alarm_rule_asset_fields`.
 
 | Column | Notes |
 |---|---|
-| `scope` | `ALL_FIELDS` / `FIELDS` — CHECK; no default, so every writer states it |
+| `scope` | `ALL_FIELDS` / `FIELDS` / `ASSET_FIELDS` — CHECK; no default, so every writer states it |
+| `asset_id` | V65. The asset of an `ASSET_FIELDS` rule, NULL for the other two — `ck_alarm_rules_asset_scope`. FK CASCADE to `asset_entries`. Never changed after insert (`updatable = false`). `uq_alarm_rules_id_asset (id, asset_id)` exists only as the target of the composite key on `alarm_rule_asset_fields`; `idx_alarm_rules_asset` is partial on NOT NULL |
 | `name` | NOT NULL, not blank (CHECK). V18 named every V17 rule after its parameter's label |
 | `trigger_severity` | `WARNING` (warning or worse) or `DANGER` — CHECK |
 | `consecutive_readings`, `clear_after_readings` | 1–20 — CHECK |
@@ -2852,6 +2865,30 @@ declares a JPA association (AGENTS.md #192). `AlarmRuleService.all()` reads the 
 in two statements and attaches each list; the service rewrites a rule's rows **by difference**, so a
 save that keeps a parameter never deletes and re-inserts its key in one flush. Audited, like the rule:
 putting a parameter into a rule, or taking one out, is an administrative decision.
+
+## `alarm_rule_asset_fields` (V65)
+
+The parameters of an asset rule: (`alarm_rule_id`, `asset_id`, `field_definition_id`), PK on
+(`alarm_rule_id`, `field_definition_id`). **`uq_alarm_rule_asset_fields_asset_field`** on
+(`asset_id`, `field_definition_id`) is the asset-level twin of `uq_alarm_rule_fields_field`: a pair
+is listed by at most one asset rule, so «which asset rule governs» is never a tie. The same
+parameter may at the same time be listed by a class-wide rule; the asset rule wins on its asset.
+
+The asset is repeated on the row so the foreign key can be composite:
+**`fk_alarm_rule_asset_fields_rule (alarm_rule_id, asset_id) → alarm_rules (id, asset_id)`** refuses
+a row whose asset is not its rule's, and cascades. The field definition FK cascades too, like
+`alarm_rule_fields`. Mapped as `AlarmRuleAssetField`, written by difference, one audited row at a
+time; that the parameter is one of the asset's effective, alarmable parameters is a service rule
+(`AlarmRuleService.validatedAssetFields`), not DDL.
+
+## `alarm_asset_settings` (V65)
+
+One optional row per asset: (`asset_id` PK, FK CASCADE; `own_rules_only` NOT NULL;
+`updated_by_user_id` without FK; `updated_at`). `own_rules_only = true` means only the asset's own
+rules raise alarms on it; its other parameters raise nothing. **No row means `false`** — the class
+and default rules apply as before V65 — and switching back to «follow the general rules» when no
+row exists writes nothing. Read once per evaluation for the round's assets
+(`findByAssetIdInAndOwnRulesOnlyTrue`).
 
 ## `alarm_rule_asset_exceptions` (V42)
 
@@ -3059,8 +3096,10 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `alarm_evaluation_requests` | `id`, `log_sheet_id`, `form_submission_id`, `reason`, `attempts`, `next_attempt_at`, `last_error`, `created_at` |
 | `alarm_events` | `id`, `alarm_id`, `event_type`, `occurred_at`, `actor_user_id`, `log_sheet_id`, `severity`, `value_text`, `breach_cause`, `comment` |
 | `alarm_rule_asset_exceptions` | `id`, `alarm_rule_id`, `asset_id`, `field_definition_id`, `consecutive_readings`, `clear_after_readings`, `created_at`, `updated_at` |
+| `alarm_asset_settings` | `asset_id`, `own_rules_only`, `updated_by_user_id`, `updated_at` |
+| `alarm_rule_asset_fields` | `alarm_rule_id`, `asset_id`, `field_definition_id` |
 | `alarm_rule_fields` | `alarm_rule_id`, `field_definition_id` |
-| `alarm_rules` | `id`, `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `window_days`, `priority`, `expected_action`, `active`, `created_by_user_id`, `updated_by_user_id`, `created_at`, `updated_at`, `scope`, `name` |
+| `alarm_rules` | `id`, `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `window_days`, `priority`, `expected_action`, `active`, `created_by_user_id`, `updated_by_user_id`, `created_at`, `updated_at`, `scope`, `name`, `asset_id` |
 | `alarm_webhook_deliveries` | `id`, `event_id`, `event_type`, `alarm_id`, `payload`, `state`, `attempts`, `next_attempt_at`, `last_attempt_at`, `last_status_code`, `last_error`, `delivered_at`, `created_at`, `endpoint_id`, `endpoint_name` |
 | `alarm_webhook_endpoint_rules` | `endpoint_id`, `alarm_rule_id` |
 | `alarm_webhook_endpoints` | `id`, `name`, `url`, `api_key`, `signing_secret`, `active`, `include_contact_details`, `event_types`, `rule_scope`, `created_at`, `created_by_user_id`, `updated_at` |

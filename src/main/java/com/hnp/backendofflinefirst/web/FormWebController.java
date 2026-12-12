@@ -255,7 +255,12 @@ public class FormWebController {
                 "نسخهٔ فیلدها در اولین ذخیرهٔ پیش‌نویس روی همان ارسال قفل می‌شود؛ "
                         + "ویرایش بعدی این فهرست، ارسال‌های قبلی یا پیش‌نویس‌های باز را عوض نمی‌کند.");
         model.addAttribute("instructionEditor", true);
-        model.addAttribute("instructionBlocks", instructionBlockService.activeForForm(id));
+        List<com.hnp.backendofflinefirst.entity.InstructionBlock> formTexts = instructionBlockService.activeForForm(id);
+        model.addAttribute("instructionBlocks", formTexts);
+        InstructionBlockEditor.putPlacement(model, formFieldService.listForForm(id).stream()
+                .filter(f -> !f.isDeleted())
+                .map(f -> com.hnp.backendofflinefirst.domain.FormLayout.Anchor.of(f.getOrder(), f.getLabel()))
+                .toList(), List.of(), formTexts);
         if (editId != null) {
             model.addAttribute("editField",
                     formFieldService.listForForm(id).stream()

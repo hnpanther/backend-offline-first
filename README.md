@@ -109,14 +109,18 @@ This project implements a periodic industrial inspection ("round") system where:
 
 - ✅ **Offline-first architecture** with idempotent keys (`local_id`, `client_action_id`) to prevent duplicate data on sync.
 - ✅ **Air-gapped by construction** — the admin panel makes **zero external requests**. Every stylesheet, script, icon and font is served from this application: Bootstrap, Bootstrap Icons and Chart.js as webjars inside the jar, Vazirmatn as three `woff2` files under `static/fonts/`. There is no CDN, no font host and no analytics call, so the panel renders identically on a plant network with no route to the internet.
-- ✅ **Alarms — a reading that needs a person** (`V17`, `V18`; [docs/alarms.md](docs/alarms.md)).
+- ✅ **Alarms — a reading that needs a person** (`V17`, `V18`, `V65`; [docs/alarms.md](docs/alarms.md)).
   Breaches have always been in the exception report; an **alarm** is the ones somebody must act
   on. An administrator writes the rules at «قواعد آلارم و وب‌هوک»: **one default rule for every
   parameter** («an alarm after three dangers in a row») and **specific rules of one or many
   parameters** that override it — picked from a searchable list showing each parameter's class.
   A parameter is in at most one rule; a switched-off specific rule silences its parameters. One
   asset of a ruled parameter can use a different consecutive count — an exception on that same
-  rule, not a second rule — and a live alarm keeps the count it was raised under. One
+  rule, not a second rule — and a live alarm keeps the count it was raised under. **A rule for
+  one asset** (V65) on one or more of its parameters overrides the class and default rules on
+  that asset only, and a per-asset switch decides whether the asset's other parameters still
+  follow the class and default rules or raise nothing; the asset's page («قواعد آلارم این
+  دارایی») shows which rule governs each of its parameters today. One
   live alarm per parameter per asset, kept true as rounds arrive — out of order, voided or
   restored — and cleared when readings return to normal. Supervisors see the counts on their
   dashboard the moment they log in, each a link to the queue filtered to what it counts, and
@@ -318,15 +322,17 @@ This project implements a periodic industrial inspection ("round") system where:
   every reading parameter has a row, «—» where a round left it blank, and the history folds away.
   On the panel's fill page each asset lists «هشدار باز از قبل» (parameters already in alarm) before
   anything is typed, apart from «مقدار واردشده …», the verdict on the value being entered.
-- ✅ **Reference documents — PDF manuals and procedures where the work is done** (`V60`; roadmap
-  §61 A; [docs/log-sheets.md](docs/log-sheets.md), [docs/forms.md](docs/forms.md)). One library of
-  PDF files shown on a log-sheet template, an ad-hoc form, an asset or a whole asset class
+- ✅ **Reference documents — PDF manuals, procedures and pictures where the work is done** (`V60`,
+  JPG/PNG since `V64`; roadmap §61 A; [docs/log-sheets.md](docs/log-sheets.md),
+  [docs/forms.md](docs/forms.md)). One library of PDF, JPG and PNG files shown on a log-sheet template, an ad-hoc form, an asset or a whole asset class
   («اسناد مرجع» on each of those lists; publishing needs `POST:/reference-documents` and the right to
   edit the owner). A document is read only through its owner and only by whoever may read that
   owner. The round header lists «مستندات قالب», each asset «مستندات تجهیز» (its own and its
-  class's), a form «مستندات فرم» — on the panel and on the tablet, where the list shows offline and
-  opening needs the server. Both open in a pdf.js viewer bundled with the application, because
-  Chrome on Android cannot show a PDF inside a page; nothing is fetched from the internet. A
+  class's), a form «مستندات فرم» — on the panel's fill and detail pages and on the tablet, where the
+  list shows offline and opening needs the server. A PDF opens in a pdf.js viewer bundled with the
+  application, because Chrome on Android cannot show a PDF inside a page, and a picture in the same
+  dialog as an image; nothing is fetched from the internet. The type is the one the file's bytes
+  prove — GIF, WebP and SVG are refused. A
   replacement is a new revision; withdrawing keeps the file as the record.
 - ✅ **Searching every asset in the plant from a form field** (`V56`; [docs/forms.md](docs/forms.md)).
   An asset field can be ticked «جستجوی آنلاین در همهٔ تجهیزات فعال کارخانه»: while the site server is
@@ -620,7 +626,7 @@ Bulk/async cascade is **not** implemented yet; prefer operational discipline ove
 - `audit_log` — generic field-level change history for master/operational entities, stored as JSONB.
 
 ### Batch import jobs
-- `import_jobs` — async Excel import job metadata (status, progress, file path on disk under `app.import.storage-path`, default `./data/imports`).
+- `import_jobs` — async Excel import job metadata (status, progress, and `file_path`: the file's key in the imports namespace of the file store — under `app.import.storage-path`, default `./data/imports`, or `<prefix>imports/` with `APP_STORAGE_TYPE=s3`; a row written before 2026-12-12 holds an absolute path, still read).
 - `import_job_errors` — row-level errors per job (up to `app.import.max-stored-errors` rows).
 
 > **Key design note:** every primary key is an auto-incrementing `BIGINT IDENTITY`. Business/natural keys (`code`, `local_id`, `nfc_tag_id`, `client_action_id`, `username`) remain `VARCHAR`. Most master-data codes/tags/names use **case-insensitive unique indexes** on `LOWER(...)`. Asset ↔ **active** sub-function occupancy is enforced both in the service/import layer and with the partial index `ux_asset_entries_active_sub_function`.
@@ -2074,7 +2080,7 @@ All values below can be set in `application.properties` or overridden with **env
 | `app.integration.default-page-size` | `APP_INTEGRATION_DEFAULT_PAGE_SIZE` | `50` — rows returned when a caller sends no `size` |
 | `app.integration.max-page-size` | `APP_INTEGRATION_MAX_PAGE_SIZE` | `200` — the most one integration request may take; a larger `size` is clamped, not refused. Itself capped at `1000` (see [Tuning the page limits](#tuning-the-page-limits)) |
 | `app.attachments.storage-dir` | `APP_ATTACHMENTS_STORAGE_DIR` | `./data/attachments` — root for captured photos/voice notes; **back it up with the database** (see [Attachments](#attachments-photo-voice-note--video-fields)) |
-| `app.storage.type` | `APP_STORAGE_TYPE` | `filesystem` — or `s3` to keep attachment bytes in one bucket of an S3-compatible store (SeaweedFS, MinIO, Ceph); [deployment.md «Attachments in an S3 bucket»](docs/deployment.md#attachments-in-an-s3-bucket) |
+| `app.storage.type` | `APP_STORAGE_TYPE` | `filesystem` — or `s3` to keep every file (attachments, reference documents, import files) in one bucket of an S3-compatible store (SeaweedFS, MinIO, Ceph), each under its own folder; [deployment.md «Files in an S3 bucket»](docs/deployment.md#attachments-in-an-s3-bucket) |
 | `app.storage.s3.endpoint` / `.region` / `.bucket` / `.prefix` / `.path-style` | `APP_STORAGE_S3_ENDPOINT` … `APP_STORAGE_S3_PATH_STYLE` | blank / `us-east-1` / blank / `logsheet/` / `true` — objects are `<prefix>attachments/<storage_key>`; read only when the type is `s3` |
 | `app.storage.s3.access-key` / `.secret-key` | `APP_STORAGE_S3_ACCESS_KEY` / `APP_STORAGE_S3_SECRET_KEY` | from the service's environment, never committed |
 | `app.storage.s3.connect-timeout` / `.read-timeout` / `.max-connections` | `APP_STORAGE_S3_CONNECT_TIMEOUT` … | `5s` / `30s` (of silence, not a whole transfer) / `32` |
@@ -2652,7 +2658,8 @@ together: a row without its file cannot be shown, and a file without its row is 
 
 **Or in an S3 bucket.** `APP_STORAGE_TYPE=s3` keeps the same keys under
 `<prefix>attachments/` in one bucket of an S3-compatible store on the plant network (SeaweedFS,
-MinIO, Ceph). Uploads, downloads (with `Range`), deletes and the orphan sweep behave the same;
+MinIO, Ceph) — and with them every other file the application keeps: reference documents under
+`<prefix>reference-documents/` and import files under `<prefix>imports/` (roadmap §63). Uploads, downloads (with `Range`), deletes and the orphan sweep behave the same;
 the client sees no difference and the bucket is never exposed to it. Switching an installation
 that has files is a copy, then a check that «رکورد بدون فایل» in «تنظیمات» is 0 — see
 [deployment.md «Attachments in an S3 bucket»](docs/deployment.md#attachments-in-an-s3-bucket),
@@ -3682,7 +3689,7 @@ Only types the current user may import (per existing `POST:.../import` permissio
 ### How it works
 
 1. User selects entity type and uploads `.xlsx` (max **50 MB** by default; also subject to the **10,000-row** safety limit above).
-2. File is stored on disk under `app.import.storage-path` (see env `APP_IMPORT_STORAGE_PATH`). Row count is checked **before** the job is queued; over-limit files are rejected and the stored file is deleted.
+2. The row count is checked **before** anything is stored, on a request temporary; an over-limit file is rejected and nothing is kept. The file is then stored in the imports namespace of the file store — under `app.import.storage-path` (env `APP_IMPORT_STORAGE_PATH`), or `<prefix>imports/` with `APP_STORAGE_TYPE=s3`.
 3. A `PENDING` row is inserted in `import_jobs` (with `total_rows` already set); processing starts **after the DB transaction commits** (so the async worker can see the job).
 4. `ImportJobRunner` reads the file row-by-row via `ExcelImportService` (same logic as synchronous import).
 5. Progress and `heartbeat_at` are updated every **25 rows**; the UI polls `GET /batch-import/jobs` every 2.5 s for live status.

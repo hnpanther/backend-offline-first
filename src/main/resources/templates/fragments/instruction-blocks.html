@@ -1,32 +1,67 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <body>
+<!--/*
+  Read-only instruction texts (V62–V63) of one owner: a form, a class, an asset, a template or a
+  custom log sheet.
+
+  A text is placed by «جای متن» — before one of the owner's fields, or after all of them — rather
+  than by a bare order number nobody could relate to a field. The value posted is still the order
+  number (`order`): the field's own order, which puts the text immediately before it because a
+  text wins a tie (FormLayout.compose). «ترتیب نمایش» previews the merged order the fill form shows;
+  on an asset's page it includes the class's texts, which are shown with the asset's but edited on
+  the class. The controller supplies these through InstructionBlockEditor.putPlacement.
+*/-->
 <section th:fragment="editor"
          th:if="${instructionEditor == true and (canManage == true or (instructionBlocks != null and !#lists.isEmpty(instructionBlocks)))}"
-         class="card shadow-sm mb-3">
+         class="card shadow-sm mb-3 instruction-editor">
     <div class="card-header fw-semibold">متن فقط‌خواندنی</div>
     <div class="card-body">
-        <p class="small text-muted mb-3">این متن پاسخ نیست، اجباری نیست و در شمارش تکمیل نمی‌آید. با همان ترتیب، بین فیلدها نشان داده می‌شود. کارهایی که قبلاً ذخیره یا ساخته شده‌اند متن امروز را نمی‌بینند.</p>
-        <div th:each="block : ${instructionBlocks}" class="border rounded p-3 mb-3">
-            <form th:if="${canManage}" th:action="${questionsBasePath + '/instructions/' + block.id}" method="post" class="mb-2">
-                <label class="form-label">متن</label>
-                <textarea name="body" class="form-control" rows="3" maxlength="2000" required th:text="${block.body}"></textarea>
-                <label class="form-label mt-2">ترتیب</label>
-                <input type="number" name="order" class="form-control" th:value="${block.sortOrder}" required>
-                <button type="submit" class="btn btn-sm btn-primary mt-2">ذخیره متن</button>
-            </form>
-            <p th:unless="${canManage}" class="mb-0" style="white-space: pre-wrap" th:text="${block.body}"></p>
-            <form th:if="${canManage}" th:action="${questionsBasePath + '/instructions/' + block.id + '/retire'}" method="post">
-                <button type="submit" class="btn btn-sm btn-outline-secondary">برداشتن</button>
-            </form>
+        <p class="small text-muted mb-3">این متن پاسخ نیست، اجباری نیست و در شمارش تکمیل نمی‌آید. درست پیش از فیلدی که انتخاب می‌کنید نشان داده می‌شود و جای هیچ فیلدی را عوض نمی‌کند. کارهایی که قبلاً ذخیره یا ساخته شده‌اند متن امروز را نمی‌بینند.</p>
+        <div class="row g-3">
+            <div class="col-lg-7">
+                <div th:each="block : ${instructionBlocks}" class="border rounded p-3 mb-3"
+                     th:with="current=${instructionAnchorOf != null ? instructionAnchorOf.get(block.id) : null}">
+                    <form th:if="${canManage}" th:action="${questionsBasePath + '/instructions/' + block.id}" method="post" class="mb-2">
+                        <label class="form-label" th:for="'instructionBody' + ${block.id}">متن</label>
+                        <textarea th:id="'instructionBody' + ${block.id}" name="body" class="form-control" rows="3" maxlength="2000" required th:text="${block.body}"></textarea>
+                        <label class="form-label mt-2" th:for="'instructionOrder' + ${block.id}">جای متن</label>
+                        <select th:id="'instructionOrder' + ${block.id}" name="order" class="form-select" required>
+                            <option th:each="a : ${instructionAnchors}" th:value="${a.order()}" th:selected="${current != null and current == a.order()}"
+                                    th:text="'پیش از «' + ${a.label()} + '»'">پیش از «فشار»</option>
+                            <option th:value="${instructionEndOrder}" th:selected="${current == null}">پس از همهٔ فیلدها</option>
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-primary mt-2">ذخیره متن</button>
+                    </form>
+                    <p th:unless="${canManage}" class="mb-0 instruction-editor-body" th:text="${block.body}"></p>
+                    <form th:if="${canManage}" th:action="${questionsBasePath + '/instructions/' + block.id + '/retire'}" method="post">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">برداشتن</button>
+                    </form>
+                </div>
+                <form th:if="${canManage}" th:action="${questionsBasePath + '/instructions'}" method="post">
+                    <label class="form-label" for="instructionBodyNew">متن تازه</label>
+                    <textarea id="instructionBodyNew" name="body" class="form-control" rows="3" maxlength="2000" required></textarea>
+                    <label class="form-label mt-2" for="instructionOrderNew">جای متن</label>
+                    <select id="instructionOrderNew" name="order" class="form-select">
+                        <option th:each="a : ${instructionAnchors}" th:value="${a.order()}"
+                                th:text="'پیش از «' + ${a.label()} + '»'">پیش از «فشار»</option>
+                        <option th:value="${instructionEndOrder}" selected>پس از همهٔ فیلدها</option>
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-primary mt-2">افزودن متن</button>
+                </form>
+            </div>
+            <div class="col-lg-5" th:if="${instructionPreview != null and !#lists.isEmpty(instructionPreview)}">
+                <div class="small fw-semibold mb-2">ترتیب نمایش در فرم</div>
+                <ol class="instruction-preview list-unstyled mb-0">
+                    <li th:each="row : ${instructionPreview}"
+                        th:classappend="${row.instruction()} ? (${row.inherited()} ? 'is-instruction is-inherited' : 'is-instruction') : 'is-field'">
+                        <i class="bi" aria-hidden="true" th:classappend="${row.instruction()} ? 'bi-card-text' : 'bi-input-cursor-text'"></i>
+                        <span class="instruction-preview-text" th:text="${row.text()}">فشار</span>
+                        <span th:if="${row.inherited()}" class="badge text-bg-light">از کلاس</span>
+                    </li>
+                </ol>
+            </div>
         </div>
-        <form th:if="${canManage}" th:action="${questionsBasePath + '/instructions'}" method="post">
-            <label class="form-label">متن تازه</label>
-            <textarea name="body" class="form-control" rows="3" maxlength="2000" required></textarea>
-            <label class="form-label mt-2">ترتیب</label>
-            <input type="number" name="order" class="form-control" placeholder="خالی یعنی بعد از آخرین متن">
-            <button type="submit" class="btn btn-sm btn-primary mt-2">افزودن متن</button>
-        </form>
     </div>
 </section>
 </body>

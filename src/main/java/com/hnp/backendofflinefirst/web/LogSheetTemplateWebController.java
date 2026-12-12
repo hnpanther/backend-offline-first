@@ -255,8 +255,13 @@ public class LogSheetTemplateWebController {
                 "هر لاگ شیتی که از این قالب ساخته شود، نسخه‌ای از همین پرسش‌ها را برای خودش ثبت می‌کند؛ "
                         + "تغییر بعدی این فهرست، لاگ شیت‌های قبلی را عوض نمی‌کند.");
         model.addAttribute("instructionEditor", true);
-        model.addAttribute("instructionBlocks",
-                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_TEMPLATE, id));
+        List<com.hnp.backendofflinefirst.entity.InstructionBlock> templateTexts =
+                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_TEMPLATE, id);
+        model.addAttribute("instructionBlocks", templateTexts);
+        InstructionBlockEditor.putPlacement(model, logSheetFieldService.editorRowsForTemplate(id).stream()
+                .filter(f -> !f.isDeleted())
+                .map(f -> com.hnp.backendofflinefirst.domain.FormLayout.Anchor.of(f.getOrder(), f.getLabel()))
+                .toList(), List.of(), templateTexts);
         if (editId != null) {
             // Null when the id names a field of another template: the page renders the create
             // form instead of an edit form, which is the honest outcome of a tampered link.

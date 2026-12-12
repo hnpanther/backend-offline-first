@@ -1026,6 +1026,234 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(alarm.getOccurrenceCount()).isEqualTo(3);
     }
 
+    // ── A rule for one asset, and «own rules only» (V65) ─────────────────────
+
+    @Test
+    void anAssetRuleGovernsItsParameterOnThatAssetOnlyAheadOfTheClassRule() {
+        Long classRule = rule(f.tempField(), "DANGER", 3, 1, null);
+        Long assetRule = assetRule(f.pumpA(), List.of(f.tempField()), "DANGER", 1, true);
+
+        round(f.pumpA(), 1, 120);
+        round(f.pumpB(), 1, 120);
+
+        Alarm onA = liveOn(f.pumpA(), f.tempField());
+        assertThat(onA).as("pump A raises on the first danger, by its own rule").isNotNull();
+        assertThat(onA.getAlarmRuleId()).isEqualTo(assetRule);
+        assertThat(onA.getConsecutiveReadings()).isEqualTo(1);
+        assertThat(liveOn(f.pumpB(), f.tempField())).as("pump B still waits for the class rule's three").isNull();
+        round(f.pumpB(), 2, 120);
+        round(f.pumpB(), 3, 120);
+        assertThat(liveOn(f.pumpB(), f.tempField()).getAlarmRuleId()).isEqualTo(classRule);
+    }
+
+    @Test
+    void aSwitchedOffAssetRuleSilencesThatParameterOnThatAssetOnly() {
+        defaultRule("DANGER", 1);
+        assetRule(f.pumpA(), List.of(f.tempField()), "DANGER", 1, false);
+
+        round(f.pumpA(), 1, Map.of("temp", 120, "state", "LEAK"));
+        round(f.pumpB(), 1, 120);
+
+        assertThat(liveOn(f.pumpA(), f.tempField())).as("silenced on pump A, not handed to the default").isNull();
+        assertThat(liveOn(f.pumpA(), f.stateField())).as("pump A's other parameter follows the default").isNotNull();
+        assertThat(liveOn(f.pumpB(), f.tempField())).as("pump B is untouched").isNotNull();
+    }
+
+    @Test
+    void anAssetThatFollowsOnlyItsOwnRulesRaisesNothingElseAndCanBeSwitchedBack() {
+        Long fallback = defaultRule("DANGER", 1);
+        Long own = assetRule(f.pumpA(), List.of(f.tempField()), "DANGER", 1, true);
+        ruleService.setOwnRulesOnly(f.pumpA(), true, f.supervisor().getId());
+
+        round(f.pumpA(), 1, Map.of("temp", 120, "state", "LEAK"));
+        round(f.pumpB(), 1, Map.of("state", "LEAK"));
+
+        assertThat(liveOn(f.pumpA(), f.tempField()).getAlarmRuleId()).isEqualTo(own);
+        assertThat(liveOn(f.pumpA(), f.stateField())).as("not in pump A's own rules: nothing").isNull();
+        assertThat(liveOn(f.pumpB(), f.stateField()).getAlarmRuleId()).isEqualTo(fallback);
+
+        ruleService.setOwnRulesOnly(f.pumpA(), false, f.supervisor().getId());
+        round(f.pumpA(), 2, Map.of("state", "LEAK"));
+        assertThat(liveOn(f.pumpA(), f.stateField()).getAlarmRuleId())
+                .as("back to following the default").isEqualTo(fallback);
+    }
+
+    @Test
+    void ownRulesOnlyWithNoRuleOfItsOwnSilencesTheAssetAndAnOpenAlarmCarriesOn() {
+        Long fallback = defaultRule("DANGER", 1);
+        asAdmin();
+        round(f.pumpA(), 1, 120);
+        Alarm before = liveOn(f.pumpA(), f.tempField());
+        assertThat(before.getAlarmRuleId()).isEqualTo(fallback);
+
+        ruleService.setOwnRulesOnly(f.pumpA(), true, f.supervisor().getId());
+        round(f.pumpA(), 2, Map.of("temp", 120, "state", "LEAK"));
+
+        assertThat(liveOn(f.pumpA(), f.stateField())).as("a new condition is not raised").isNull();
+        Alarm after = liveOn(f.pumpA(), f.tempField());
+        assertThat(after).as("the live alarm keeps going under the terms it was raised with").isNotNull();
+        assertThat(after.getId()).isEqualTo(before.getId());
+        assertThat(after.getOccurrenceCount()).isEqualTo(2);
+    }
+
+    @Test
+    void aFormSampleFollowsTheAssetRuleAndTheOwnRulesOnlySwitch() {
+        Long classRule = rule(f.tempField(), "DANGER", 3, 1, null);
+        Long own = assetRule(f.pumpA(), List.of(f.tempField()), "DANGER", 1, true);
+        long at = day(2);
+        Long submissionId = acceptedForm(at);
+        formParameterReadingRepository.save(sample(submissionId, at, true));
+        alarmQueue.requestForm(submissionId, "COMPLETED");
+        processor.drain();
+
+        Alarm alarm = live(own, f.pumpA());
+        assertThat(alarm).isNotNull();
+        assertThat(alarm.getFormSubmissionId()).isEqualTo(submissionId);
+        assertThat(live(classRule, f.pumpA())).isNull();
+    }
+
+    @Test
+    void anAssetRuleListsOnlyThatAssetsParametersAndEachPairOnce() {
+        Long classRule = rule(f.tempField(), "DANGER", 3, 1, null);
+        asAdmin();
+        Long first = assetRule(f.pumpA(), List.of(f.tempField()), "DANGER", 1, true);
+
+        // The same parameter may be in a class rule and in an asset rule: they never compete.
+        assertThat(ruleService.ruleByField().get(f.tempField()).getId()).isEqualTo(classRule);
+        // But a pair is in one asset rule only.
+        assertThatThrownBy(() -> assetRule(f.pumpA(), List.of(f.tempField(), f.stateField()), "DANGER", 1, true))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("فقط در یک قاعده تجهیز");
+        // Pump B may have its own rule on the same parameter.
+        Long onB = assetRule(f.pumpB(), List.of(f.tempField()), "WARNING", 2, true);
+        assertThat(onB).isNotEqualTo(first);
+        // A parameter that is not the asset's is refused.
+        Long foreign = fieldRepository.findAll().stream()
+                .filter(field -> !f.classId().equals(field.getClassId()) && !field.isDeleted()
+                        && "number".equals(field.getDataType()))
+                .map(com.hnp.backendofflinefirst.entity.FieldDefinition::getId).findFirst().orElse(null);
+        if (foreign != null) {
+            assertThatThrownBy(() -> assetRule(f.pumpA(), List.of(foreign), "DANGER", 1, true))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("این تجهیز نیست");
+        }
+        // The asset is part of the rule's identity: another scope cannot name one.
+        assertThatThrownBy(() -> ruleService.create(new RuleForm(null, "FIELDS", List.of(f.stateField()),
+                "DANGER", 1, 1, null, "HIGH", "اعزام مکانیک", true), f.pumpA(), f.supervisor().getId()))
+                .isInstanceOf(IllegalArgumentException.class);
+        // The database holds the same line if the service is bypassed.
+        assertThatThrownBy(() -> jdbc.update(
+                "INSERT INTO alarm_rule_asset_fields (alarm_rule_id, asset_id, field_definition_id) VALUES (?, ?, ?)",
+                first, f.pumpB(), f.stateField()))
+                .as("a row whose asset is not its rule's").isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("UPDATE alarm_rules SET asset_id = ? WHERE id = ?", f.pumpA(), classRule))
+                .as("only an ASSET_FIELDS rule names an asset").isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("UPDATE alarm_rules SET asset_id = NULL WHERE id = ?", first))
+                .as("an ASSET_FIELDS rule always names one").isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void anExceptionIsRefusedWhereItCouldNeverCount() {
+        Long classRule = rule(f.tempField(), "DANGER", 3, 1, null);
+        Long fallback = defaultRule("DANGER", 1);
+        Long own = assetRule(f.pumpA(), List.of(f.tempField()), "DANGER", 1, true);
+        asAdmin();
+
+        assertThatThrownBy(() -> ruleService.addException(own, f.pumpA(), f.tempField(), 2, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("قاعده تجهیز عددهای خودش");
+        assertThatThrownBy(() -> ruleService.addException(classRule, f.pumpA(), f.tempField(), 2, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("قاعده تجهیز دارد");
+        ruleService.setOwnRulesOnly(f.pumpA(), true, f.supervisor().getId());
+        assertThatThrownBy(() -> ruleService.addException(fallback, f.pumpA(), f.stateField(), 2, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("فقط از قواعد خودش");
+        // Pump B is not affected by pump A's choices.
+        ruleService.addException(classRule, f.pumpB(), f.tempField(), 2, null);
+        // And a pair with an exception cannot move into an asset rule until it is removed.
+        assertThatThrownBy(() -> assetRule(f.pumpB(), List.of(f.tempField()), "DANGER", 1, true))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("اول آن استثنا را بردارید");
+    }
+
+    @Test
+    void theAssetPageShowsWhichRuleGovernsEachParameterAndSavesARuleAndTheSwitch() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        AppUserDetails admin = principal(f.supervisor(), "ADMIN", "GET:/alarm-rules", "POST:/alarm-rules",
+                "POST:/alarm-rules/{id}", "POST:/alarm-rules/{id}/delete");
+        Long classRule = rule(f.tempField(), "DANGER", 3, 1, null);
+        defaultRule("DANGER", 1);
+
+        String page = mvc.perform(get("/alarm-rules/assets/{id}", f.pumpA()).with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(page).contains("قاعده حاکم بر هر پارامتر").contains("data-parameter-source=\"CLASS\"")
+                .contains("data-parameter-source=\"DEFAULT\"").contains(f.pumpACode());
+
+        mvc.perform(post("/alarm-rules/assets/{id}", f.pumpA()).with(user(admin)).with(csrf())
+                        .param("fieldDefinitionIds", String.valueOf(f.stateField()))
+                        .param("triggerSeverity", "DANGER").param("consecutiveReadings", "2")
+                        .param("clearAfterReadings", "1").param("priority", "HIGH")
+                        .param("expectedAction", "بازدید فوری"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/alarm-rules/assets/" + f.pumpA()));
+        com.hnp.backendofflinefirst.entity.AlarmRule saved = ruleService.assetRules(f.pumpA()).get(0);
+        ruleIds.add(saved.getId());
+        assertThat(saved.getFieldDefinitionIds()).containsExactly(f.stateField());
+        assertThat(saved.getName()).as("named from the asset code and the parameter").startsWith(f.pumpACode());
+
+        mvc.perform(post("/alarm-rules/assets/{id}/mode", f.pumpA()).with(user(admin)).with(csrf())
+                        .param("mode", "OWN_ONLY"))
+                .andExpect(status().is3xxRedirection());
+        assertThat(ruleService.ownRulesOnly(f.pumpA())).isTrue();
+
+        String after = mvc.perform(get("/alarm-rules/assets/{id}", f.pumpA()).with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(after).contains("data-parameter-source=\"ASSET\"").contains("data-parameter-source=\"OWN_ONLY_NONE\"")
+                .doesNotContain("data-parameter-source=\"CLASS\"");
+        // The main page lists the asset rule with a link to its asset, and never offers it in the class picker.
+        String main = mvc.perform(get("/alarm-rules").with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(main).contains("/alarm-rules/assets/" + f.pumpA()).contains(saved.getName());
+        // Saving the asset rule from its page goes back to that page.
+        mvc.perform(post("/alarm-rules/{id}", saved.getId()).with(user(admin)).with(csrf())
+                        .param("fieldDefinitionIds", String.valueOf(f.stateField()))
+                        .param("triggerSeverity", "DANGER").param("consecutiveReadings", "3")
+                        .param("clearAfterReadings", "1").param("priority", "HIGH")
+                        .param("expectedAction", "بازدید فوری").param("active", "true"))
+                .andExpect(redirectedUrl("/alarm-rules/assets/" + f.pumpA()));
+        assertThat(ruleRepository.findById(classRule)).isPresent();
+    }
+
+    @Test
+    void aUnitScopedAdministratorCannotOpenOrRuleAnotherUnitsAsset() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        AppUserDetails outsider = principal(f.otherSupervisor(), "SUPERVISOR", "GET:/alarm-rules",
+                "POST:/alarm-rules", "POST:/alarm-rules/{id}", "POST:/alarm-rules/{id}/delete");
+        Long own = assetRule(f.pumpA(), List.of(f.tempField()), "DANGER", 1, true);
+
+        mvc.perform(get("/alarm-rules/assets/{id}", f.pumpA()).with(user(outsider)))
+                .andExpect(redirectedUrl("/alarm-rules"));
+        mvc.perform(post("/alarm-rules/assets/{id}", f.pumpA()).with(user(outsider)).with(csrf())
+                        .param("fieldDefinitionIds", String.valueOf(f.stateField()))
+                        .param("triggerSeverity", "DANGER").param("consecutiveReadings", "1")
+                        .param("clearAfterReadings", "1").param("priority", "HIGH")
+                        .param("expectedAction", "بازدید"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(post("/alarm-rules/assets/{id}/mode", f.pumpA()).with(user(outsider)).with(csrf())
+                        .param("mode", "OWN_ONLY"))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(post("/alarm-rules/{id}/delete", own).with(user(outsider)).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        String main = mvc.perform(get("/alarm-rules").with(user(outsider)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(ruleService.assetRules(f.pumpA())).extracting(r -> r.getId()).containsExactly(own);
+        assertThat(ruleService.ownRulesOnly(f.pumpA())).isFalse();
+        assertThat(main).as("another unit's asset is not named on the list")
+                .doesNotContain("/alarm-rules/assets/" + f.pumpA());
+    }
+
     @Test
     void theRulesPageSavesARuleWithSeveralParametersAndShowsEachParametersClass() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
@@ -1148,6 +1376,14 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
                               Integer windowDays) {
         Long id = ruleService.create(new RuleForm(null, "FIELDS", fieldIds, trigger, consecutive, clearAfter,
                 windowDays, "HIGH", "اعزام مکانیک", true), f.supervisor().getId()).getId();
+        ruleIds.add(id);
+        return id;
+    }
+
+    private Long assetRule(Long assetId, List<Long> fieldIds, String trigger, int consecutive, boolean active) {
+        asAdmin(); // an asset rule is scoped like the exception form: no caller is refused every asset
+        Long id = ruleService.create(new RuleForm(null, "ASSET_FIELDS", fieldIds, trigger, consecutive, 1,
+                null, "HIGH", "اعزام مکانیک", active), assetId, f.supervisor().getId()).getId();
         ruleIds.add(id);
         return id;
     }

@@ -358,6 +358,9 @@ public class FormSubmissionWebController {
         model.addAttribute("canEditDraft", mayEdit);
         model.addAttribute("canReopen", submission.getStatus() == FormSubmissionStatus.SUBMITTED
                 && SecurityUtils.hasPermission("POST:/form-submissions/{id}/reopen"));
+        // The form's reference documents (V60), as the fill page shows them: today's list, read
+        // through this filing's own route so whoever may see the filing may open them.
+        model.addAttribute("referenceDocuments", referenceDocumentService.forForm(form.getId()));
         return "form-submission-detail";
     }
 

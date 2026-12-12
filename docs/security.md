@@ -1155,6 +1155,19 @@ Five more from the 2026-12-07 work reuse in the same way:
 | `POST:/log-sheets/{id}/fields/instructions/{blockId}` | `POST:/log-sheets/{id}/fields` | Changing that text, while the sheet's questions are still editable |
 | `POST:/log-sheets/{id}/fields/instructions/{blockId}/retire` | `POST:/log-sheets/{id}/fields` | Retiring it, on the same condition |
 
+The alarm rules for one asset (V65) reuse the rules page's authorities. Each also applies the
+exception form's unit scope in `AlarmRuleService.requireAsset`: a unit-scoped administrator is told
+an asset outside their units does not exist, cannot create, edit, delete or switch its rules, and
+does not see those rules listed on the main page. Editing and deleting an asset rule go through
+the existing `POST:/alarm-rules/{id}` and `POST:/alarm-rules/{id}/delete`, which make the same check.
+
+| Endpoint | Reuses | Why that one |
+|---|---|---|
+| `GET:/alarm-rules/assets` — the asset picker's submit, a redirect | `GET:/alarm-rules` | Opening one asset's rules is reading the rules |
+| `GET:/alarm-rules/assets/{assetId}` | `GET:/alarm-rules` | One asset's view of the same rules |
+| `POST:/alarm-rules/assets/{assetId}` | `POST:/alarm-rules` | Creating a rule, for one asset |
+| `POST:/alarm-rules/assets/{assetId}/mode` | `POST:/alarm-rules` | Whether the asset still follows the class and default rules is part of the rationalisation |
+
 The Excel files of 2026-12-08 follow the export rule above — each reuses the authority of the
 page it copies, and each reads **through the page's own scoped service call**, so a file can never
 hold a row the page would not show:
@@ -1178,19 +1191,22 @@ document can therefore never be wider than the thing it explains, and a guessed 
 | Endpoint | Authority | Then checked in `ReferenceDocumentService` |
 |---|---|---|
 | `GET:/api/log-sheets/{id}/documents/{documentId}` (tablet) | reuses `GET:/api/log-sheets/{id}/bundle` | `requireVisibleLogSheet` — the bundle's own rule — and the document is linked to the round's template, to one of its assets, or to the class frozen on one of its entries |
-| `GET:/log-sheets/{id}/documents/{documentId}` (fill page) | reuses `GET:/log-sheets/{id}` **or** `GET:/log-sheets/{id}/fill` | the same |
+| `GET:/log-sheets/{id}/documents/{documentId}` (fill page and, since 2026-12-12, detail page) | reuses `GET:/log-sheets/{id}` **or** `GET:/log-sheets/{id}/fill` | the same |
 | `GET:/api/forms/{id}/documents/{documentId}` (tablet) | reuses `GET:/api/forms/{id}` | holders of `GET:/forms` pass as on the form's panel pages; anyone else `FormAccessService.requireFillableForm` (active, linked to a unit, the caller's unit when scoped); then linked to this form |
 | `GET:/forms/{id}/documents/{documentId}` (filing page) | reuses `GET:/forms` **or** `POST:/form-submissions/draft` | the same |
+| `GET:/form-submissions/{id}/documents/{documentId}` (a filing's detail page, 2026-12-12) | reuses `GET:/form-submissions/{id}` | `FormAccessService.requireVisible` — the filing's own read rule, unit scope included — then linked to the filing's form. A reviewer who may see a filing but neither fill nor manage the form can open the guide the filer had |
 | `GET:/reference-documents?ownerType&ownerId` and `GET:/reference-documents/{id}/content` (management page and its viewer) | any of `GET:/log-sheet-templates`, `GET:/forms`, `GET:/asset-entries`, `GET:/asset-classes` | the owner's own read rule: a template needs `GET:/log-sheet-templates` and `LogSheetTemplateService.requireVisible`; a form `GET:/forms`; an asset `GET:/asset-entries` and `AssetAccessService.requireVisible` (its unit scope); a class `GET:/asset-classes` |
 | `POST:/reference-documents`, `…/{id}/replace`, `…/{id}/details`, `…/{id}/withdraw` | **new** `POST:/reference-documents` «مدیریت اسناد مرجع» (master-data), granted by V60 to every role holding `POST:/asset-classes/{id}` | the owner's read rule **and** the right to edit it: `POST:/log-sheet-templates/{id}` plus `assertCanEditOrDelete`, `POST:/forms/{id}`, `POST:/asset-entries/{id}` or `POST:/asset-classes/{id}`. A replacement changes every owner the document is shown on, so the caller must be able to manage each of them |
 
-Every document response carries `Content-Type: application/pdf`, `X-Content-Type-Options: nosniff`,
+Every document response carries the `Content-Type` the file's signature proved at upload (`application/pdf`, or since V64 `image/jpeg` / `image/png`), `X-Content-Type-Options: nosniff`,
 `Content-Security-Policy: sandbox` (opened directly in a tab, nothing in it runs with this origin),
 `Cache-Control: no-store, private` (phase 1 keeps no copy anywhere) and an inline
 `Content-Disposition`; `Range` is answered with `206`. The server never parses or renders a PDF. On
 the API chain, CORS exposes `Accept-Ranges`, `Content-Range`, `Content-Length` and
 `Content-Encoding`, without which the packaged app's viewer (a cross-origin script) cannot see that
-ranges are allowed and downloads the whole file before showing page 1.
+ranges are allowed and downloads the whole file before showing page 1. A store that does not answer
+is `503` with no body (`STORAGE_UNAVAILABLE` on the API's JSON errors), never a `404`: the document
+still exists.
 
 The register's new «فقط دارای آلارم باز» filter (`/asset-entries?alarm=live`) is a parameter of
 an existing page, not an endpoint: it narrows `AssetAccessService.findVisibleFiltered`, so an
@@ -2117,7 +2133,7 @@ to chance.
 | **Log files** | Not web-served. `LogSanitizer` masks any field name **containing** password/token/secret/credential, plus `apiKey`/`presentedKey`/`authorization`/`jwt`. `/api/**` request-boundary lines log types and status codes, never payloads. `key` is deliberately not a masked word — it would swallow `fieldKey` and every parameter's `key`, i.e. the readings. Note it does **not** mask `nationalCode` or `phoneNumber`. |
 | **Nothing sensitive in a URL** | The PWA's nginx writes every request's full URL, **query string included**, into its access log and into its error log, where nothing masks it; headers and bodies it never writes (verified on a running container, 2026-11-20 — PWA `docker/DEPLOY.md` §7a «Nothing sensitive in a URL»). Those logs are kept for months and readable by whoever has the host, outside every rule in this file. So a token, a key, the enrolment code, or a name or personnel/national code someone typed must travel in a header or a `POST` body — **an endpoint must never take one as a path segment or a query parameter.** Today none does (tokens are `Authorization`, the enrolment code and request number are in the body). The way this is most likely to break is a server-side search of a reference list with personal data (§31): make it a `POST`, or mask the parameter in both nginx logs. |
 | **Session revocation** | Deactivating or deleting a user closes their live sessions immediately — mobile (`api_sessions`, reason `USER_DEACTIVATED` / `USER_DELETED`) and browser. A **role change deliberately does not**; the users page warns instead. See §8. |
-| **Attachments in an S3 bucket** | Off by default (`APP_STORAGE_TYPE=filesystem`). When on ([deployment.md](deployment.md#attachments-in-an-s3-bucket)), access is unchanged: every download and delete passes the same `AttachmentService` checks first, and the bucket is never exposed to a client — no presigned URL, no redirect, the bytes stream through the application. The access and secret key come from the service's environment (`APP_STORAGE_S3_ACCESS_KEY` / `_SECRET_KEY`), never from a committed file; `StorageProperties` has no `toString` that includes them, startup logs the bucket and prefix only, and a refused key is reported by name of the setting, never by value. Give the key only `Get`/`Put`/`Delete`/`List` on the bucket (or the folder) the installation uses. A key is checked before it reaches the store: blank, a leading `/`, a backslash or an empty, `.` or `..` segment is refused, so a stored key can never name an object outside `<prefix>attachments/` (`aKeyWithABackslashOrAnEmptySegmentIsRefused`, `aKeyThatWouldLeaveTheRootIsRefused`). Use `https://` with the plant CA in the JVM truststore for a store on another host; the bundled client fetches nothing from the internet. |
+| **Files in an S3 bucket** | Off by default (`APP_STORAGE_TYPE=filesystem`). When on ([deployment.md](deployment.md#attachments-in-an-s3-bucket)), access is unchanged: every download and delete passes the same `AttachmentService` (or `ReferenceDocumentService`) checks first, and the bucket is never exposed to a client — no presigned URL, no redirect, the bytes stream through the application. The access and secret key come from the service's environment (`APP_STORAGE_S3_ACCESS_KEY` / `_SECRET_KEY`), never from a committed file; `StorageProperties` has no `toString` that includes them, startup logs the bucket and prefix only, and a refused key is reported by name of the setting, never by value. Give the key only `Get`/`Put`/`Delete`/`List` on the bucket (or the folder) the installation uses. A key is checked before it reaches the store: blank, a leading `/`, a backslash or an empty, `.` or `..` segment is refused, so a stored key can never name an object outside its namespace's folder (`<prefix>attachments/`, `<prefix>reference-documents/`, `<prefix>imports/`; roadmap §63) (`aKeyWithABackslashOrAnEmptySegmentIsRefused`, `aKeyThatWouldLeaveTheRootIsRefused`). Use `https://` with the plant CA in the JVM truststore for a store on another host; the bundled client fetches nothing from the internet. |
 | **Bootstrap admin** | `admin` / `admin123`, created only when no ADMIN user exists, and flagged `must_change_password` (V50, issue R-12). At every start `ShippedAdminPasswordProbe` flags any active local administrator — an active LOCAL or HYBRID account whose roles grant `POST:/users/{id}/change-password` (asked by permission, never by role name, so a copy of ADMIN under another name is found too) — whose password still matches the shipped one, which covers installations that ran before V50. A flagged account's panel session sees only `/account/password` (`PasswordChangeRequiredInterceptor`, marked in the session at sign-in, so pages cost no extra query). Its tablet login is refused with 403 and code `PASSWORD_CHANGE_REQUIRED`, and the PWA shows the server's message. The new password must differ from the current one, and any password change clears the flag. `/account/password` is open to every signed-in local user, with no permission code: it changes only the caller's own password, after the current one is typed again. An Active Directory account is told to change its password in the domain. The switch `app.security.shipped-admin-password.force-change` (default on) exists for the test profile, whose integration tests sign in as the bootstrap account; `ShippedPasswordChangeIntegrationTest` covers the rule with it on. |
 
 ---
@@ -2168,7 +2184,9 @@ Thymeleaf must print (the chart series, the user-picker list) sits in
 govern. `PanelInlineScriptTest` fails the build if a template grows an handler or an executable
 inline script again.
 
-**A reference document** (V60) keeps the `Content-Security-Policy: sandbox` its controller sets: the
+**A reference document** (V60; a JPG or PNG picture too since V64) is served with the type its
+signature proved at upload, never a declared one — GIF, WebP and SVG are refused, because an SVG
+can carry script — plus `X-Content-Type-Options: nosniff`. It keeps the `Content-Security-Policy: sandbox` its controller sets: the
 panel's header writer leaves alone a response that already carries a policy, so the document's
 stricter one is not replaced by the page policy. The bundled PDF viewer is inside the panel policy:
 `reference-document-viewer.js` is a module from `/js/`, and pdf.js and its worker are served from

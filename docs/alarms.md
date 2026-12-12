@@ -35,14 +35,15 @@ names an asset and a parameter is designed and not built: [roadmap §56](roadmap
 
 ---
 
-## 2. The rules (V18: one rule, many parameters, one default)
+## 2. The rules (V18: one rule, many parameters, one default; V65: a rule for one asset)
 
-`/alarm-rules`, administrators only. Two kinds:
+`/alarm-rules`, administrators only. Three kinds:
 
 | Kind | Covers | How many |
 |---|---|---|
 | **قاعده عمومی** — the default (`ALL_FIELDS`) | every parameter of type `number` / `select` / `multiselect` that **no specific rule lists** | at most one (`ux_alarm_rules_one_default`) |
 | **قاعده اختصاصی** — specific (`FIELDS`) | the parameters it lists — one or many, picked from a searchable list grouped by class | any number; **a parameter is listed by at most one** (`uq_alarm_rule_fields_field`) |
+| **قاعده تجهیز** — one asset (`ASSET_FIELDS`, V65) | the parameters of **one asset** it lists — one or many of that asset's own alarmable parameters, class or asset-only | any number per asset; **a pair (asset, parameter) is listed by at most one** (`uq_alarm_rule_asset_fields_asset_field`) |
 
 **Which rule governs a parameter** has exactly one answer: the specific rule that lists it —
 **active or not** — and otherwise the default, when it is active. A switched-off specific rule
@@ -52,6 +53,50 @@ specific rule hands it back to the default.
 
 So «every parameter: an alarm after three dangers; bearing temperature: after one warning; this
 one flow meter: never» is one default rule and two specific ones.
+
+### Which rule governs (asset, parameter) — V65
+
+The full precedence, written once in `AlarmGovernance` and asked by the evaluation of a round, of
+a form line, and by the per-asset page:
+
+| # | If | Then |
+|---|---|---|
+| 1 | an asset rule of **this asset** lists the parameter | that rule — **active or not**; switched off, it silences the parameter on this asset only |
+| 2 | the asset is set to «فقط قاعده‌های خود این تجهیز» (`alarm_asset_settings.own_rules_only`) | nothing — the parameter raises no alarm on this asset |
+| 3 | a specific (class-wide) rule lists the parameter | that rule — active or not, as above |
+| 4 | the default is active and the type carries a severity | the default |
+| — | otherwise | nothing |
+
+So a class rule replaces the default for its parameters on every asset, and an asset rule
+replaces both for its parameters on one asset. The per-asset switch decides what happens to the
+asset's **other** parameters: by default (no row, or `own_rules_only = false`) they follow steps
+3–4 like every other asset; switched on, only the asset's own rules raise anything on it. An
+asset switched on with no rule of its own raises nothing at all — the page says so in a warning.
+
+The parameters an asset rule may list are the asset's **effective, alarmable** parameters —
+`AssetFieldOverrideService.effectiveFields`, enabled, of a severity-carrying type and **with a
+field definition** (an alarm's identity is asset + `field_definition_id`; a private parameter
+without one is not offered, exactly as for the other kinds). A parameter the asset later stops
+resolving may stay on a rule that lists it — it reads nothing — but cannot be added. The asset is
+part of the rule's identity: `alarm_rules.asset_id` is set only for `ASSET_FIELDS`
+(`ck_alarm_rules_asset_scope`), never changes, and each parameter row carries it too, so a
+composite key (`alarm_rule_id, asset_id`) refuses a row whose asset is not its rule's.
+Deleting the asset deletes its rules, their rows and its setting (`ON DELETE CASCADE`).
+
+**Exceptions and asset rules.** An asset rule carries its own numbers, so it takes no exception
+(«قاعده تجهیز عددهای خودش را دارد»). An exception on a class or default rule is refused for a
+pair an asset rule governs, and for any parameter of an asset that follows only its own rules —
+the exception could never count. The other way round, a pair that still has an exception cannot
+be put into an asset rule until the exception is removed.
+
+**The per-asset page** is `/alarm-rules/assets/{assetId}`, reached from the asset picker on
+«قواعد آلارم» and from «قواعد آلارم این دارایی» on the asset's parameter page. It shows the
+switch, a table of every alarmable parameter with the rule that governs it today and whether it
+raises (from the same `AlarmGovernance`, so the page cannot disagree with the evaluation), the
+asset's rules with edit and delete, and a form for a new one. A blank name is derived from the
+asset code and the parameters. A unit-scoped administrator reaches only the assets of their units
+(the exception form's scope); another unit's asset is «not found», and its rules are not listed
+on the main page.
 
 | Setting | Meaning | Range |
 |---|---|---|
@@ -293,8 +338,9 @@ exactly what would not happen if a supervisor had closed it themselves.
 ### A parameter that moves between rules
 
 A live alarm keeps its identity (asset, parameter) and the trigger, run and clear-after it was
-raised under. Moving its parameter into a specific rule, or out of one, changes the alarms raised
-*from then on*; the live one carries on — growing, escalating and clearing by its own frozen terms
+raised under. Moving its parameter into a specific rule or an asset rule, or out of one, or
+switching an asset to «own rules only», changes the alarms raised *from then on*; the live one
+carries on — growing, escalating and clearing by its own frozen terms
 — until it closes. Only switching off **the rule that raised it** closes it (`RULE_DISABLED`).
 
 ### Reading the severity of one parameter

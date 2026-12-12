@@ -12,7 +12,6 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 @Component
@@ -22,13 +21,16 @@ public class ImportJobRunner {
     private final ImportJobRepository importJobRepository;
     private final ImportJobService importJobService;
     private final ExcelImportService excelImportService;
+    private final ImportFileStorageService fileStorageService;
 
     public ImportJobRunner(ImportJobRepository importJobRepository,
                             @Lazy ImportJobService importJobService,
-                            ExcelImportService excelImportService) {
+                            ExcelImportService excelImportService,
+                            ImportFileStorageService fileStorageService) {
         this.importJobRepository = importJobRepository;
         this.importJobService = importJobService;
         this.excelImportService = excelImportService;
+        this.fileStorageService = fileStorageService;
     }
 
     @Async("importExecutor")
@@ -42,10 +44,12 @@ public class ImportJobRunner {
             log.warn("[IMPORT_JOB] run skipped — jobId={} status={}", jobId, job.getStatus());
             return;
         }
+        Path path = null;
         try {
-            Path path = Path.of(job.getFilePath()).toAbsolutePath().normalize();
-            log.info("[IMPORT_JOB] run start jobId={} jobUuid={} filePath={} exists={}",
-                    jobId, job.getJobUuid(), path, Files.exists(path));
+            // The stored file, copied to a request temporary: POI needs random access, and the
+            // store may be a bucket (roadmap §63). Deleted when the run ends, whatever the outcome.
+            path = fileStorageService.fetch(job.getFilePath());
+            log.info("[IMPORT_JOB] run start jobId={} jobUuid={} key={}", jobId, job.getJobUuid(), job.getFilePath());
             int totalRows = job.getTotalRows() > 0 ? job.getTotalRows() : ExcelUtils.countDataRows(path);
             if (!importJobService.tryMarkRunning(jobId, totalRows)) {
                 log.warn("[IMPORT_JOB] run aborted — could not mark RUNNING: jobId={}", jobId);
@@ -62,7 +66,7 @@ public class ImportJobRunner {
                 importJobService.updateProgress(jobId, processed, total);
             };
 
-            PathMultipartFile file = new PathMultipartFile(path);
+            PathMultipartFile file = new PathMultipartFile(path, job.getFileName());
             ImportResult result = excelImportService.importEntity(entityType, file, progress);
             importJobService.complete(jobId, result);
         } catch (ImportJobCancelledException e) {
@@ -79,6 +83,8 @@ public class ImportJobRunner {
                 // would leave the process in a state we have decided nothing about.
                 throw (Error) t;
             }
+        } finally {
+            fileStorageService.deleteTemporary(path);
         }
     }
 

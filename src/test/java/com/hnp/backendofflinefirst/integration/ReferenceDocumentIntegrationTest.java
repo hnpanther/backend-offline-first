@@ -75,6 +75,7 @@ class ReferenceDocumentIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired LogSheetTemplateRepository templateRepository;
     @Autowired FormDefinitionRepository formDefinitionRepository;
     @Autowired FormDefinitionUnitRepository formDefinitionUnitRepository;
+    @Autowired FormSubmissionRepository formSubmissionRepository;
     @Autowired UserRepository userRepository;
     @Autowired AssetHierarchyService hierarchyService;
     @Autowired LogSheetGenerationService generationService;
@@ -134,9 +135,47 @@ class ReferenceDocumentIntegrationTest extends AbstractPostgresIntegrationTest {
                         .with(csrf()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
-                        .flash().attribute("errorMessage", "فقط فایل PDF پذیرفته می‌شود."));
+                        .flash().attribute("errorMessage", "فقط فایل PDF، JPG یا PNG پذیرفته می‌شود."));
 
         assertThat(linkedTo(ReferenceDocumentOwnerType.ASSET_CLASS, assetClass.getId())).isEmpty();
+    }
+
+    /**
+     * A picture is published as what its bytes are, whatever it was called: a PNG named
+     * «nameplate.pdf» is stored and served as image/png, listed with that type for the tablet,
+     * and streamed with the same no-script headers as a PDF.
+     */
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {MANAGE, CLASS_READ, CLASS_EDIT})
+    void aPictureIsPublishedAndStreamedAsTheTypeItsBytesProve() throws Exception {
+        AssetClass assetClass = assetClass("Picture");
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 'I', 'H', 'D', 'R'};
+        byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 16, 'J', 'F', 'I', 'F', 0};
+
+        for (MockMultipartFile file : List.of(
+                new MockMultipartFile("file", "nameplate.pdf", "application/pdf", png),
+                new MockMultipartFile("file", "pid-sheet.jpg", "image/jpeg", jpeg))) {
+            mockMvc.perform(multipart("/reference-documents").file(file)
+                            .param("ownerType", "ASSET_CLASS")
+                            .param("ownerId", assetClass.getId().toString())
+                            .with(csrf()))
+                    .andExpect(status().is3xxRedirection())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                            .flash().attribute("successMessage", "سند منتشر شد."));
+        }
+
+        List<ReferenceDocumentDto> listed = linkedTo(ReferenceDocumentOwnerType.ASSET_CLASS, assetClass.getId());
+        assertThat(listed).extracting(ReferenceDocumentDto::mimeType).containsExactly("image/png", "image/jpeg");
+        ReferenceDocument stored = documentRepository.findById(listed.get(0).id()).orElseThrow();
+        assertThat(stored.getStorageKey()).endsWith(".png");
+
+        mockMvc.perform(get("/reference-documents/{id}/content", listed.get(0).id())
+                        .param("ownerType", "ASSET_CLASS").param("ownerId", assetClass.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "image/png"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Content-Security-Policy", "sandbox"))
+                .andExpect(content().bytes(png));
     }
 
     @Test
@@ -286,6 +325,82 @@ class ReferenceDocumentIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(content().string(containsString("مستندات تجهیز")))
                 .andExpect(content().string(containsString(
                         "/log-sheets/" + round.sheetId() + "/documents/" + classDoc.getId())));
+    }
+
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {"GET:/log-sheets/{id}"})
+    void theDetailPageListsTheTemplatesEachClassesOnceAndEachAssetsOwnDocuments() throws Exception {
+        // The review page used to list none: a supervisor checking a reading could not open the
+        // manual the operator walked with. A picture is marked as one, so the viewer shows it as
+        // an image rather than handing it to pdf.js.
+        Round round = round("Detail");
+        ReferenceDocument templateDoc = publish(ReferenceDocumentOwnerType.TEMPLATE, round.templateId(), "How to walk");
+        ReferenceDocument classDoc = publish(ReferenceDocumentOwnerType.ASSET_CLASS, round.classId(), "Pump manual");
+        ReferenceDocument assetDoc = publish(ReferenceDocumentOwnerType.ASSET, round.assetId(), "Nameplate");
+        ReferenceDocument stored = documentRepository.findById(assetDoc.getId()).orElseThrow();
+        stored.setMimeType(ReferenceDocumentStorage.PNG);
+        documentRepository.saveAndFlush(stored);
+        String prefix = "/log-sheets/" + round.sheetId() + "/documents/";
+
+        mockMvc.perform(get("/log-sheets/{id}", round.sheetId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("مستندات مرجع")))
+                .andExpect(content().string(containsString("مستندات قالب")))
+                .andExpect(content().string(containsString("مستندات کلاس")))
+                .andExpect(content().string(containsString("مستندات تجهیز RefDoc Pump")))
+                .andExpect(content().string(containsString(prefix + templateDoc.getId())))
+                .andExpect(content().string(containsString(prefix + classDoc.getId())))
+                .andExpect(content().string(containsString(prefix + assetDoc.getId())))
+                .andExpect(content().string(containsString("data-document-type=\"image/png\"")))
+                .andExpect(content().string(containsString("bi-file-earmark-image")))
+                .andExpect(content().string(containsString("id=\"referenceDocumentViewer\"")));
+    }
+
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {"GET:/log-sheets/{id}"})
+    void aDetailPageWithNoDocumentsHasNeitherTheSectionNorTheViewer() throws Exception {
+        Round round = round("Bare");
+
+        mockMvc.perform(get("/log-sheets/{id}", round.sheetId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("مستندات مرجع"))))
+                .andExpect(content().string(not(containsString("id=\"referenceDocumentViewer\""))));
+    }
+
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {"GET:/form-submissions/{id}"})
+    void aFilingShowsItsFormsDocumentsAndOpensThemThroughItsOwnReadRule() throws Exception {
+        OperationalUnit unit = unit("Filing");
+        FormDefinition definition = form("Filing", unit.getId());
+        FormDefinition other = form("Other", unit.getId());
+        ReferenceDocument doc = publish(ReferenceDocumentOwnerType.FORM, definition.getId(), "Permit guide");
+        ReferenceDocument otherDoc = publish(ReferenceDocumentOwnerType.FORM, other.getId(), "Other guide");
+        FormSubmission filing = filing(definition, unit);
+
+        // No GET:/forms and no fill right: seeing the filing is what lets its reader open the guide.
+        mockMvc.perform(get("/form-submissions/{id}", filing.getId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("مستندات فرم")))
+                .andExpect(content().string(containsString(
+                        "/form-submissions/" + filing.getId() + "/documents/" + doc.getId())))
+                .andExpect(content().string(containsString("id=\"referenceDocumentViewer\"")));
+        mockMvc.perform(get("/form-submissions/{id}/documents/{documentId}", filing.getId(), doc.getId()))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(PDF))
+                .andExpect(header().string("Content-Security-Policy", "sandbox"));
+        // Another form's document is not found through this filing.
+        mockMvc.perform(get("/form-submissions/{id}/documents/{documentId}", filing.getId(), otherDoc.getId()))
+                .andExpect(status().isNotFound());
+        // A unit-scoped reader outside the filing's unit cannot see the filing, so not its guide.
+        mockMvc.perform(get("/form-submissions/{id}/documents/{documentId}", filing.getId(), doc.getId())
+                        .with(authentication(scopedUserWithoutUnits(Set.of("GET:/form-submissions/{id}")))))
+                .andExpect(status().isForbidden());
+        // Without the filing's read authority the route is refused before anything is looked up:
+        // the panel's usual refusal, a redirect back with the message, and no bytes.
+        mockMvc.perform(get("/form-submissions/{id}/documents/{documentId}", filing.getId(), doc.getId())
+                        .with(authentication(scopedUserWithoutUnits(Set.of("GET:/log-sheets/{id}")))))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(content().bytes(new byte[0]));
     }
 
     @Test
@@ -569,6 +684,20 @@ class ReferenceDocumentIntegrationTest extends AbstractPostgresIntegrationTest {
             formDefinitionUnitRepository.saveAndFlush(link);
         }
         return definition;
+    }
+
+    private FormSubmission filing(FormDefinition definition, OperationalUnit unit) {
+        long at = System.currentTimeMillis();
+        FormSubmission submission = new FormSubmission();
+        submission.setFormDefinitionId(definition.getId());
+        submission.setStatus(com.hnp.backendofflinefirst.domain.FormSubmissionStatus.SUBMITTED);
+        submission.setReporterUnitId(unit.getId());
+        submission.setSubjectUnitId(unit.getId());
+        submission.setSource(com.hnp.backendofflinefirst.domain.ActionSource.WEB);
+        submission.setCreatedAt(at);
+        submission.setUpdatedAt(at);
+        submission.setSubmittedAt(at);
+        return formSubmissionRepository.saveAndFlush(submission);
     }
 
     /** A template with one asset of one class, and a round generated from it. */

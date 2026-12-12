@@ -101,6 +101,7 @@ Install the [Linux job](../deploy/backup/recovery-backup.sh) as `/usr/local/sbin
 | `RETENTION_DAYS` | Default 7. Expire completed local sets older than this many 24-hour periods by the UTC timestamp in the set name. Use 0 to disable local and remote pruning. |
 | `S3_ENABLED=1` | Upload the completed local set as one tar object. Default off. Allow temporary disk space for another copy. |
 | `S3_PRUNE` | Remote expiry with the same period after a successful upload. Unset, it follows `S3_ENABLED`. Set `S3_PRUNE=0` when the bucket keeps sets by its own rule (Object Lock, a lifecycle rule). |
+| `GUIDE_S3_URI`, `IMPORT_S3_URI` | Only with `APP_STORAGE_TYPE=s3`: `template-guides.tar` and `imports.tar` are made from `<prefix>reference-documents/` and `<prefix>imports/` of the bucket instead of `GUIDE_DIR` and `IMPORT_DIR`, with the `ATTACH_S3_*` connection ([§6a](#s3-attachments)). |
 | `ATTACH_S3_URI`, `ATTACH_S3_ENDPOINT_URL`, `ATTACH_S3_REGION`, `ATTACH_S3_PROFILE` | Only when the application keeps attachments in an S3 bucket: `attachments.tar` is made from that prefix, and `ATTACH_DIR` is not read. See [§6a](#s3-attachments). |
 | `S3_BUCKET`, `S3_PREFIX`, `S3_ENDPOINT_URL` | Existing private bucket, dedicated site prefix, and optional HTTPS endpoint for an on-premises S3 service. Omit the endpoint for Amazon S3. Use letters, digits, underscores or hyphens per prefix component. |
 
@@ -153,11 +154,12 @@ PGUSER=logsheet_backup
 PGPASSFILE=/etc/logsheet-backup.pgpass
 ```
 
-`GUIDE_DIR` is where the reference documents (V60 — the PDF manuals and procedures shown on
-templates, forms, assets and classes) live: `app.reference-documents.storage-dir` defaults to the
-old template-guides directory, and stays on local disk even when attachments are in S3. If
+`GUIDE_DIR` is where the reference documents (V60 — the PDF manuals, procedures and, since V64,
+JPG and PNG pictures shown on templates, forms, assets and classes) live:
+`app.reference-documents.storage-dir` defaults to the old template-guides directory. If
 `APP_REFERENCE_DOCUMENTS_STORAGE_DIR` points elsewhere, point `GUIDE_DIR` at the same directory on
-every topology below, or the set holds `reference_documents` rows without their files.
+every topology below, or the set holds `reference_documents` rows without their files. With
+`APP_STORAGE_TYPE=s3` they are in the bucket instead: set `GUIDE_S3_URI` ([§6a](#s3-attachments)).
 
 From the repository root, run `sudo install -m 0750 deploy/backup/recovery-backup.sh /usr/local/sbin/logsheet-recovery-backup`. The environment file selects this topology.
 
@@ -489,9 +491,16 @@ If the DBA supplies the dump separately, coordinate its snapshot with the same f
 
 <a id="s3-attachments"></a>
 
-## 6a. Any case — attachments in an S3 bucket
+## 6a. Any case — files in an S3 bucket
 
-With `APP_STORAGE_TYPE=s3` ([deployment.md](deployment.md#attachments-in-an-s3-bucket)) the attachment bytes are objects under `<prefix>attachments/` in the application's bucket, for example `s3://plant-files/logsheet/attachments/`. The rows still name them by `storage_key`. Imports, template guides and logs stay on the application host, and the job archives them as before.
+With `APP_STORAGE_TYPE=s3` ([deployment.md](deployment.md#attachments-in-an-s3-bucket)) every file the application keeps is an object in the application's bucket, each kind under its own folder: attachments under `<prefix>attachments/`, reference documents under `<prefix>reference-documents/`, import files under `<prefix>imports/` (roadmap §63, 2026-12-12). The rows still name them by their keys. Only the logs stay on the application host.
+
+**Set `GUIDE_S3_URI` as well, or the set holds `reference_documents` rows without their files.** It works exactly like `ATTACH_S3_URI` below: `template-guides.tar` is made from `s3://<bucket>/<prefix>reference-documents/` and `GUIDE_DIR` is not read. `IMPORT_S3_URI` does the same for `imports.tar` from `<prefix>imports/`. Import files are not needed for a recovery (a running import is submitted again), but the set keeps its usual shape. The three share the `ATTACH_S3_*` connection settings, and none may overlap `S3_BUCKET/S3_PREFIX`.
+
+```ini
+GUIDE_S3_URI=s3://plant-files/logsheet/reference-documents/
+IMPORT_S3_URI=s3://plant-files/logsheet/imports/
+```
 
 **Set `ATTACH_S3_URI` and `attachments.tar` comes from the bucket.** The set then looks exactly like a set of a filesystem installation, and every step of §7 and §9 is unchanged. `ATTACH_DIR` is not read and may be left out. Add to `logsheet-recovery.env`:
 

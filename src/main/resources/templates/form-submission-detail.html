@@ -65,6 +65,7 @@
 
     <nav class="log-detail-section-nav mb-3" aria-label="بخش‌های صفحه">
         <a href="#information"><i class="bi bi-info-circle" aria-hidden="true"></i>اطلاعات</a>
+        <a th:if="${referenceDocuments != null and !#lists.isEmpty(referenceDocuments)}" href="#documents"><i class="bi bi-journal-text" aria-hidden="true"></i>مستندات</a>
         <a href="#answers"><i class="bi bi-list-check" aria-hidden="true"></i>پاسخ‌ها</a>
         <a href="#actions"><i class="bi bi-lightning-charge" aria-hidden="true"></i>عملیات</a>
         <a th:if="${revisions != null and !#lists.isEmpty(revisions)}" href="#answer-history">
@@ -124,6 +125,15 @@
         </header>
         <div class="card-body">
             <div th:each="text : ${instructionTexts}" class="alert alert-secondary" style="white-space: pre-wrap" th:text="${text}"></div>
+        </div>
+    </section>
+
+    <!--/* The form's reference documents (V60, pictures since V64), read through this filing. */-->
+    <section id="documents" class="card log-detail-section-card mb-3"
+             th:if="${referenceDocuments != null and !#lists.isEmpty(referenceDocuments)}">
+        <div class="card-body py-2">
+            <div th:replace="~{fragments/reference-documents :: list(${referenceDocuments},
+                               '/form-submissions/' + ${submission.id} + '/documents/', 'مستندات فرم')}"></div>
         </div>
     </section>
 
@@ -373,6 +383,9 @@
             </form>
         </div>
     </div>
+    <th:block th:if="${referenceDocuments != null and !#lists.isEmpty(referenceDocuments)}">
+        <div th:replace="~{fragments/reference-documents :: viewer}"></div>
+    </th:block>
 </div>
 </body>
 </html>

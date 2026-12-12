@@ -33,7 +33,7 @@
 
     <p class="small text-muted mb-3">
         این اسناد کنار همین مورد نمایش داده می‌شوند و هر کس این مورد را می‌بیند آن‌ها را هم می‌بیند.
-        فقط فایل PDF پذیرفته می‌شود و باز کردن سند، در پنل و تبلت، به اتصال به سرور نیاز دارد.
+        فایل PDF، JPG یا PNG پذیرفته می‌شود و باز کردن سند، در پنل و تبلت، به اتصال به سرور نیاز دارد.
     </p>
 
     <div class="card shadow-sm border-0 mb-3" th:if="${ownerPage.manageable()}" data-document-upload>
@@ -53,9 +53,9 @@
                 </div>
                 <div class="col-md-4">
                     <label for="documentFile" class="form-label small fw-semibold text-muted">
-                        فایل PDF (حداکثر <span th:text="${maxFileSizeMb}">50</span> مگابایت)
+                        فایل PDF، JPG یا PNG (حداکثر <span th:text="${maxFileSizeMb}">50</span> مگابایت)
                     </label>
-                    <input id="documentFile" type="file" name="file" accept="application/pdf,.pdf" required
+                    <input id="documentFile" type="file" name="file" accept="application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png" required
                            class="form-control form-control-sm">
                 </div>
                 <div class="col-12">
@@ -99,7 +99,7 @@
                             <div class="d-inline-flex gap-1 justify-content-center">
                                 <button type="button" class="btn btn-sm btn-outline-primary" data-reference-document
                                         title="مشاهده" aria-label="مشاهده"
-                                        th:attr="data-document-url=@{/reference-documents/{id}/content(id=${d.id()},ownerType=${owner.type().name()},ownerId=${owner.id()})},data-document-title=${d.title()}">
+                                        th:attr="data-document-url=@{/reference-documents/{id}/content(id=${d.id()},ownerType=${owner.type().name()},ownerId=${owner.id()})},data-document-title=${d.title()},data-document-type=${d.mimeType()}">
                                     <i class="bi bi-eye" aria-hidden="true"></i>
                                 </button>
                                 <th:block th:if="${ownerPage.manageable()}">
@@ -158,8 +158,8 @@
                             <input type="hidden" name="ownerType" th:value="${owner.type().name()}">
                             <input type="hidden" name="ownerId" th:value="${owner.id()}">
                             <div class="col-md-8">
-                                <label class="form-label small text-muted" th:for="'docFile' + ${d.id()}">جایگزینی با نسخه تازه (PDF)</label>
-                                <input type="file" name="file" accept="application/pdf,.pdf" required class="form-control form-control-sm"
+                                <label class="form-label small text-muted" th:for="'docFile' + ${d.id()}">جایگزینی با نسخه تازه (PDF، JPG یا PNG)</label>
+                                <input type="file" name="file" accept="application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png" required class="form-control form-control-sm"
                                        th:id="'docFile' + ${d.id()}">
                             </div>
                             <div class="col-md-4 d-flex align-items-end">

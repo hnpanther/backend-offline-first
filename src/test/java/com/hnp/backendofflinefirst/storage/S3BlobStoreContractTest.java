@@ -70,6 +70,31 @@ class S3BlobStoreContractTest extends BlobStoreContractTest {
         }
     }
 
+    /**
+     * A refusal is the store answering — a type its upload policy forbids (AGENTS.md #274), a key
+     * it will not take — and retrying later would not help, so it is not «unavailable».
+     */
+    @Test
+    void aRefusalByTheStoreIsAnErrorButNotUnavailable() {
+        try (S3BlobStore refused = new S3BlobStore(SeaweedFsTestStore.client(SeaweedFsTestStore.endpoint(),
+                SeaweedFsTestStore.ACCESS_KEY, "not-the-secret"), SeaweedFsTestStore.BUCKET, prefix)) {
+            assertThatThrownBy(() -> refused.put("2026/12/08/a.jpg", new byte[] {1}, "image/jpeg"))
+                    .isInstanceOf(IOException.class)
+                    .isNotInstanceOf(StorageUnavailableException.class);
+        }
+    }
+
+    @Test
+    void aSharedClientIsNotClosedByANamespaceStore() throws Exception {
+        try (S3Client shared = SeaweedFsTestStore.client()) {
+            S3BlobStore first = new S3BlobStore(shared, SeaweedFsTestStore.BUCKET, prefix + "one/", false);
+            first.close();
+            S3BlobStore second = new S3BlobStore(shared, SeaweedFsTestStore.BUCKET, prefix + "two/", false);
+            second.put("2026/12/12/a.pdf", new byte[] {1}, "application/pdf");
+            assertThat(second.exists("2026/12/12/a.pdf")).isTrue();
+        }
+    }
+
     @Test
     void openingAKeyWithNothingThereIsNoSuchFile() {
         assertThatThrownBy(() -> store.open("2026/12/08/none.jpg")).isInstanceOf(NoSuchFileException.class);
@@ -163,10 +188,12 @@ class S3BlobStoreContractTest extends BlobStoreContractTest {
         settings.setSecretKey("b");
         settings.setConnectTimeout(Duration.ofMillis(500));
         try (S3BlobStore down = new S3BlobStore(BlobStoreConfig.newS3Client(settings), "unreachable", "")) {
-            assertThatThrownBy(() -> down.exists("2026/12/08/a.jpg")).isInstanceOf(IOException.class);
+            // Unavailable, not merely failed: the API answers it with 503 STORAGE_UNAVAILABLE.
+            assertThatThrownBy(() -> down.exists("2026/12/08/a.jpg")).isInstanceOf(StorageUnavailableException.class);
             assertThatThrownBy(() -> down.put("2026/12/08/a.jpg", new byte[] {1}, "image/jpeg"))
-                    .isInstanceOf(IOException.class);
-            assertThatThrownBy(() -> down.forEach(blob -> true)).isInstanceOf(IOException.class);
+                    .isInstanceOf(StorageUnavailableException.class);
+            assertThatThrownBy(() -> down.open("2026/12/08/a.jpg")).isInstanceOf(StorageUnavailableException.class);
+            assertThatThrownBy(() -> down.forEach(blob -> true)).isInstanceOf(StorageUnavailableException.class);
             assertThat(down.reachable()).isFalse();
             assertThatThrownBy(down::requireBucket)
                     .isInstanceOf(IllegalStateException.class)

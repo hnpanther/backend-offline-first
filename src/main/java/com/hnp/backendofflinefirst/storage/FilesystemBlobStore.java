@@ -6,6 +6,7 @@ import org.springframework.core.io.Resource;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -16,9 +17,11 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
- * Attachment bytes under a directory, {@code app.attachments.storage-dir} — the default store and
- * the behaviour this application always had: date-sharded keys, a write that is a temporary file
- * moved into place, and every key resolved inside the root before it is touched.
+ * One namespace's bytes under a directory — the default backend and the behaviour this application
+ * always had: a write that is a temporary file moved into place, and every key resolved inside the
+ * root before it is touched. Each owner keeps the directory it always used
+ * ({@code app.attachments.storage-dir}, {@code app.reference-documents.storage-dir},
+ * {@code app.import.storage-path}), so an upgrade moves no file.
  */
 @Slf4j
 public class FilesystemBlobStore implements BlobStore {
@@ -52,6 +55,32 @@ public class FilesystemBlobStore implements BlobStore {
         }
     }
 
+    /**
+     * Copies the file to a temporary file beside the target, then moves it into place. The source
+     * is usually a request temporary on another filesystem, where a move would be a copy anyway.
+     */
+    @Override
+    public void putFile(String key, Path source, String contentType) throws IOException {
+        Path target = resolveWithinRoot(key);
+        Files.createDirectories(target.getParent());
+        Path temp = Files.createTempFile(target.getParent(), "upload-", ".part");
+        try {
+            Files.copy(source, temp, StandardCopyOption.REPLACE_EXISTING);
+            moveIntoPlace(temp, target);
+        } catch (IOException e) {
+            Files.deleteIfExists(temp);
+            throw e;
+        }
+    }
+
+    private static void moveIntoPlace(Path temp, Path target) throws IOException {
+        try {
+            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
     @Override
     public Resource open(String key) {
         return new FileSystemResource(resolveWithinRoot(key));
@@ -73,11 +102,12 @@ public class FilesystemBlobStore implements BlobStore {
      * been uploaded yet, not an error.
      */
     @Override
-    public void forEach(Predicate<StoredBlob> consumer) throws IOException {
-        if (!Files.isDirectory(root)) {
+    public void forEachUnder(String folder, Predicate<StoredBlob> consumer) throws IOException {
+        Path start = folder == null || folder.isBlank() ? root : resolveWithinRoot(folder);
+        if (!Files.isDirectory(start)) {
             return;
         }
-        try (Stream<Path> walk = Files.walk(root)) {
+        try (Stream<Path> walk = Files.walk(start)) {
             Iterator<Path> it = walk.filter(Files::isRegularFile).iterator();
             while (it.hasNext()) {
                 Path path = it.next();
@@ -90,7 +120,7 @@ public class FilesystemBlobStore implements BlobStore {
                 } catch (IOException e) {
                     // A file that vanished mid-walk, or one that cannot be read. The sweep must
                     // never fail wholesale because of one entry.
-                    log.warn("Skipping unreadable attachment file {}: {}", path, e.getMessage());
+                    log.warn("Skipping unreadable stored file {}: {}", path, e.getMessage());
                     continue;
                 }
                 if (!consumer.test(blob)) {
@@ -127,7 +157,7 @@ public class FilesystemBlobStore implements BlobStore {
                 removed++;
             } catch (IOException e) {
                 // Raced with an upload creating today's shard. Harmless.
-                log.debug("Could not remove empty attachment directory {}: {}", dir, e.getMessage());
+                log.debug("Could not remove empty storage directory {}: {}", dir, e.getMessage());
             }
         }
         return removed;
@@ -150,11 +180,11 @@ public class FilesystemBlobStore implements BlobStore {
      */
     private Path resolveWithinRoot(String key) {
         if (key == null || key.isBlank()) {
-            throw new IllegalArgumentException("Attachment storage key is required.");
+            throw new IllegalArgumentException("Storage key is required.");
         }
         Path resolved = root.resolve(key).normalize();
-        if (!resolved.startsWith(root)) {
-            throw new IllegalArgumentException("Attachment storage key escapes the storage root.");
+        if (!resolved.startsWith(root) || resolved.equals(root)) {
+            throw new IllegalArgumentException("Storage key escapes the storage root.");
         }
         return resolved;
     }

@@ -812,16 +812,32 @@ supervisors run reports at the same time and the server has few cores, set it in
 | Service starts then stops immediately, no log | Almost always the working directory: it cannot create `ProdLog`. Check `AppDirectory` / `WorkingDirectory` |
 | Readiness 503, `/api/health` 200 | The database is unreachable. That difference is the whole point of using readiness for the probe |
 | Starts, but tablets get CORS errors | `APP_CORS_ALLOWED_ORIGINS` does not include the PWA's origin, scheme and port included |
-| Stops at start with `S3 attachment storage: …` | `APP_STORAGE_TYPE=s3` and the bucket is missing, the key is refused or the store cannot be reached — the message says which ([Attachments in an S3 bucket](#attachments-in-an-s3-bucket)) |
-| Readiness 503 with S3 storage, the database up | The bucket did not answer a `HeadBucket` within 3 s (`attachmentStorage` in the readiness group) |
+| Stops at start with `S3 file storage: …` | `APP_STORAGE_TYPE=s3` and the bucket is missing, the key is refused or the store cannot be reached — the message says which ([Files in an S3 bucket](#attachments-in-an-s3-bucket)) |
+| Stops at start with `The reference-documents/ directory … and the attachments/ directory … overlap` | Two of `APP_ATTACHMENTS_STORAGE_DIR`, `APP_REFERENCE_DOCUMENTS_STORAGE_DIR` and `APP_IMPORT_STORAGE_PATH` are the same directory or one is inside another. The attachment sweep deletes every file no attachment row names, so it would delete the manuals. Give each its own directory |
+| Readiness 503 with S3 storage, the database up | The bucket did not answer a `HeadBucket` within 3 s (`attachmentStorage`, `referenceDocumentStorage`, `importStorage` in the health groups) |
+| The panel says «فضای ذخیره‌سازی فایل در دسترس نیست…», the API answers `503 STORAGE_UNAVAILABLE` | The store did not answer or answered 5xx. Nothing was lost: a tablet keeps its file and retries. A 4xx from the store (a type its policy refuses) is still a plain error, because retrying would not help |
 
 ---
 
-## Attachments in an S3 bucket
+<a id="attachments-in-an-s3-bucket"></a>
 
-Photos, voice notes, videos and signatures are stored on the server's disk under
-`APP_ATTACHMENTS_STORAGE_DIR` unless `APP_STORAGE_TYPE=s3` sends them to one bucket of an
-S3-compatible store. Tested against **SeaweedFS 4.48** (the suite runs every attachment API test
+## Files in an S3 bucket
+
+Every file the application keeps goes through one store, chosen once by `APP_STORAGE_TYPE`
+(roadmap §63, 2026-12-12). With `filesystem` (the default) each kind of file stays in the directory
+it always had. With `s3` all of them go to one bucket of an S3-compatible store, each in its own
+folder under the prefix:
+
+| Namespace | On the filesystem | In the bucket |
+|---|---|---|
+| Attachments — photos, voice notes, videos, signatures | `APP_ATTACHMENTS_STORAGE_DIR` | `<prefix>attachments/` |
+| Reference documents (V60, V64) — PDF manuals, JPG and PNG pictures | `APP_REFERENCE_DOCUMENTS_STORAGE_DIR` | `<prefix>reference-documents/` |
+| Import files — master-data Excel jobs and lookup-list previews, while they last | `APP_IMPORT_STORAGE_PATH` | `<prefix>imports/` |
+
+On the filesystem the three directories must not overlap: the start refuses it, because the
+attachment sweep deletes every file no attachment row names. Request temporaries (a multipart
+upload being received, an Excel file POI is reading, an export being written) stay in the JVM temp
+directory whatever the setting. Tested against **SeaweedFS 4.48** (the suite runs every attachment API test
 against it) and **file-management's `/s3`** (2.19.0, by hand, with the limits below). MinIO, Ceph RGW
 and S3 itself speak the same protocol through the same client. The store must be on the plant
 network: nothing is fetched from the internet, and the AWS SDK is inside the JAR.
@@ -830,8 +846,9 @@ network: nothing is fetched from the internet, and the AWS SDK is inside the JAR
 server cannot grow, or an object store the plant already runs and backs up. A single server with a
 growing disk is served as well by the filesystem, with one fewer system to keep alive.
 
-**Only attachment bytes move.** Import job files (`APP_IMPORT_STORAGE_PATH`) are transient and stay
-on the local disk; the template guide directory has no upload feature and stays where it is.
+**Everything moves together.** There is no setting that keeps one namespace on disk while another
+is in the bucket: a second instance (§19) needs all of them shared, and a manual left on a disk
+nobody backs up with the bucket is the failure §63 was written for.
 
 ```properties
 APP_STORAGE_TYPE=s3
@@ -847,19 +864,24 @@ APP_STORAGE_S3_READ_TIMEOUT=30s                              # of silence, not o
 APP_STORAGE_S3_MAX_CONNECTIONS=32                            # downloads streaming at once
 ```
 
-Each object is `<prefix>attachments/<storage_key>` — the key the row records, e.g.
-`logsheet/attachments/2026/12/08/<id>.webp`. The sweep lists only `<prefix>attachments/`, so a
-bucket may be shared with other systems or installations, each under its own prefix.
+Each object is `<prefix><namespace>/<key>` — the key the row records, e.g.
+`logsheet/attachments/2026/12/08/<id>.webp` or `logsheet/reference-documents/2026/12/12/<uuid>.pdf`.
+The attachment sweep lists only `<prefix>attachments/` and the lookup-preview sweep only
+`<prefix>imports/lookup-previews/`, so a bucket may be shared with other systems or installations,
+each under its own prefix. All namespaces share one client and one connection pool
+(`APP_STORAGE_S3_MAX_CONNECTIONS`).
 
 **What the start checks.** A missing bucket, missing settings or a refused key stop the start with
-the reason (`S3 attachment storage: the bucket … does not exist`). It cannot know whether existing
-files were copied — that is the check below. The readiness group includes `attachmentStorage`: a
-`HeadBucket` within 3 s, always up on the filesystem.
+the reason (`S3 file storage: the bucket … does not exist`). It cannot know whether existing
+files were copied — that is the check below. `/actuator/health` names one component per namespace —
+`attachmentStorage`, `referenceDocumentStorage`, `importStorage` — each a `HeadBucket` within 3 s,
+always up on the filesystem. No component shows a key or a secret.
 
 **When the store stops answering.** A call that moves no body (the `HEAD` before every download, a
 listing, a delete, the wait for a download's first byte) gives up after 5 s an attempt and 15 s with
-retries: a download answers 500 within 15 s, and an upload fails and is retried by the tablet,
-which keeps the file. Measured with SeaweedFS paused: 120 s before the limits, 15 s after.
+retries: a download answers **503** (`STORAGE_UNAVAILABLE` in the API, «فضای ذخیره‌سازی فایل در
+دسترس نیست…» in the panel) within 15 s, and an upload fails and is retried by the tablet, which
+keeps the file. Measured with SeaweedFS paused: 120 s before the limits, 15 s after.
 
 ### The bucket
 
@@ -874,17 +896,29 @@ which keeps the file. Measured with SeaweedFS paused: 120 s before the limits, 1
 The rows keep their keys, so the bucket must hold an object at every one of them **before** the
 setting changes, or every old photo answers «missing».
 
-1. Copy the directory to the bucket under `<prefix>attachments/`, keys unchanged, while the
-   application still runs on the filesystem:
-   `rclone copy /opt/logsheet/data/attachments s3store:plant-files/logsheet/attachments/`
+1. Copy each directory to its folder of the bucket, keys unchanged, while the application still
+   runs on the filesystem:
+   ```bash
+   rclone copy /opt/logsheet/data/attachments      s3store:plant-files/logsheet/attachments/
+   rclone copy /opt/logsheet/data/template-guides  s3store:plant-files/logsheet/reference-documents/
+   ```
    (or `aws s3 sync … --endpoint-url …`, or `mc mirror`). Both are single binaries that run on the
-   plant network.
+   plant network. The import directory needs no copy: finish or cancel running imports first, and
+   delete `lookup-previews/` — an unapplied preview is uploaded again.
 2. Stop the service, copy again (only what arrived in between moves), set `APP_STORAGE_TYPE=s3` and
    the settings above, start.
 3. Open «تنظیمات» → the attachment sweep card. **«رکورد بدون فایل» must be 0.** It is computed
    against the bucket, a listing per day folder. A number above zero is rows whose object is not
    there: copy again before anyone relies on those photos.
-4. Keep the old directory until a backup of the bucket exists ([backup.md §6a](backup.md#s3-attachments)).
+4. Check the reference documents against the database: every active row must have its object, of
+   its size and hash.
+   ```sql
+   SELECT id, storage_key, size_bytes, sha256 FROM reference_documents WHERE active;
+   ```
+   Compare with `rclone lsjson --hash s3store:plant-files/logsheet/reference-documents/`, or open
+   two or three documents in the panel. A row whose `sha256` is null (a guide carried over by V60)
+   is hashed from the source directory before the copy (`sha256sum`) and the result recorded.
+5. Keep the old directories until a backup of the bucket exists ([backup.md §6a](backup.md#s3-attachments)).
 
 Rehearsed on the measurement installation: 279 rows copied to SeaweedFS, «رکورد بدون فایل» 0;
 one object deleted by hand, 1; put back, 0.

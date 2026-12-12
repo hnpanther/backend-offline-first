@@ -27,9 +27,15 @@
                 </div>
             </div>
         </div>
-        <a th:href="@{/asset-entries}" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>بازگشت به دارایی‌ها
-        </a>
+        <div class="d-flex gap-2">
+            <a sec:authorize="hasAuthority('GET:/alarm-rules')" th:href="@{/alarm-rules/assets/{id}(id=${asset.id})}"
+               class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-bell me-1" aria-hidden="true"></i>قواعد آلارم این دارایی
+            </a>
+            <a th:href="@{/asset-entries}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>بازگشت به دارایی‌ها
+            </a>
+        </div>
     </div>
 
     <div th:if="${asset.classId == null}" class="alert alert-warning">

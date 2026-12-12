@@ -21,7 +21,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -65,17 +64,21 @@ public class ImportJobService {
         assertNoActiveImport();
 
         String jobUuid = UUID.randomUUID().toString();
-        Path stored = fileStorageService.store(jobUuid, file);
+        // Counted from a request temporary before anything is stored: a file over the row limit
+        // never reaches the store at all.
+        Path staged = fileStorageService.stage(file);
+        String stored = null;
         try {
-            int dataRows = ExcelUtils.countDataRows(stored);
+            int dataRows = ExcelUtils.countDataRows(staged);
             ExcelUtils.assertWithinImportRowLimit(dataRows, storageProperties.getMaxRows());
+            stored = fileStorageService.store(jobUuid, originalName, staged);
 
             ImportJob job = new ImportJob();
             job.setJobUuid(jobUuid);
             job.setEntityType(entityType.getCode());
             job.setStatus(ImportJobStatus.PENDING);
             job.setFileName(originalName);
-            job.setFilePath(stored.toString());
+            job.setFilePath(stored);
             job.setFileSize(file.getSize());
             job.setTotalRows(dataRows);
             job.setSubmittedByUserId(userId);
@@ -87,8 +90,10 @@ public class ImportJobService {
             scheduleRun(job.getId());
             return job;
         } catch (RuntimeException | IOException ex) {
-            fileStorageService.deleteQuietly(stored.toString());
+            fileStorageService.deleteQuietly(stored);
             throw ex;
+        } finally {
+            fileStorageService.deleteTemporary(staged);
         }
     }
 
@@ -370,7 +375,22 @@ public class ImportJobService {
             fileStorageService.deleteQuietly(job.getFilePath());
         }
         for (ImportJob job : importJobRepository.findByStatus(ImportJobStatus.PENDING)) {
-            if (job.getFilePath() != null && Files.exists(Path.of(job.getFilePath()))) {
+            boolean present;
+            try {
+                present = fileStorageService.exists(job.getFilePath());
+            } catch (IOException e) {
+                // The store does not answer at start-up. The job cannot run, and a PENDING row
+                // would block every later import, so it fails with the reason; the file is kept
+                // (nothing could delete it anyway) and the administrator submits it again.
+                log.warn("[IMPORT_JOB] recovery could not reach the import store for jobId={}: {}",
+                        job.getId(), e.getMessage());
+                job.setStatus(ImportJobStatus.FAILED);
+                job.setErrorMessage("Import storage unavailable after server restart.");
+                job.setCompletedAt(now);
+                importJobRepository.save(job);
+                continue;
+            }
+            if (present) {
                 log.info("[IMPORT_JOB] recovery re-queue jobId={} jobUuid={} filePath={}",
                         job.getId(), job.getJobUuid(), job.getFilePath());
                 toRequeue.add(job.getId());

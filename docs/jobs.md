@@ -282,7 +282,9 @@ a stale submit.
 
 Deletes attachment files that no database row refers to — on disk, or under
 `<prefix>attachments/` in the bucket when `APP_STORAGE_TYPE=s3`
-([deployment.md](deployment.md#attachments-in-an-s3-bucket)).
+([deployment.md](deployment.md#attachments-in-an-s3-bucket)). It never sees the other namespaces
+(reference documents, import files): each is a store of its own, and on the filesystem the start
+refuses directories that overlap (`overlappingDirectoriesStopTheStart`).
 
 **In S3 mode** the sweep lists only that prefix, 1,000 objects a page, so a bucket shared with
 other systems or installations is safe; it uses the object's `LastModified` as its age, and there

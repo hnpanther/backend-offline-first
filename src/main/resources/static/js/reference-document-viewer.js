@@ -1,5 +1,6 @@
 /*
- * The panel's PDF viewer for reference documents (V60, roadmap §61 A).
+ * The panel's viewer for reference documents (V60, roadmap §61 A): a PDF through pdf.js, and since
+ * V64 a JPG or PNG picture as an image (`data-document-type`, the type the server proved at upload).
  *
  * pdf.js is bundled under /vendor/pdfjs (the legacy build: an air-gapped plant's browsers are not
  * the newest), so nothing is fetched from the internet. It is imported only when a document is
@@ -31,6 +32,7 @@ if (modalEl) {
     let loadingTask = null;
     let pdfDocument = null;
     let observer = null;
+    let image = null;
     let generation = 0;
     const renderTasks = new Set();
 
@@ -56,7 +58,9 @@ if (modalEl) {
         const status = error && typeof error.status === 'number' ? error.status : null;
         if (name === 'PasswordException') return 'این سند رمز دارد و در برنامه باز نمی‌شود.';
         if (name === 'InvalidPDFException') return 'فایل این سند خراب است یا PDF نیست.';
+        if (name === 'InvalidImage') return 'فایل این تصویر خراب است و نمایش داده نمی‌شود.';
         if (status === 403) return 'دسترسی به این سند را ندارید.';
+        if (status === 503) return 'فضای ذخیره‌سازی فایل در دسترس نیست. چند دقیقه بعد دوباره تلاش کنید.';
         if (status === 404 || name === 'MissingPDFException') return 'این سند دیگر منتشر نیست یا پیدا نشد.';
         if (status === 0 || name === 'UnexpectedResponseException' || (error && /fetch|network/i.test(String(error.message)))) {
             return 'ارتباط با سرور برقرار نشد؛ سند فقط با اتصال به سرور باز می‌شود.';
@@ -83,6 +87,51 @@ if (modalEl) {
             loadingTask = null;
         }
         pdfDocument = null;
+        image = null;
+    }
+
+    function isImageType(type) {
+        return type === 'image/jpeg' || type === 'image/png';
+    }
+
+    /** The picture at the zoom step: fitted to the width (never enlarged past its own size), then scaled. */
+    function layoutImage() {
+        if (!image || !image.naturalWidth) return;
+        const available = Math.max(240, body.clientWidth - 32);
+        const fit = Math.min(1, available / image.naturalWidth);
+        image.style.width = Math.floor(image.naturalWidth * fit * ZOOM_STEPS[zoomIndex]) + 'px';
+        zoomLabel.textContent = faNumber(Math.round(ZOOM_STEPS[zoomIndex] * 100)) + '٪';
+    }
+
+    /**
+     * An image element cannot say why it failed, so a failure asks the same URL once more with
+     * HEAD: a status names the reason (403, 404, 503), a 200 means the bytes are not a picture the
+     * browser can draw, and no answer at all means the server is unreachable.
+     */
+    function openImage(url, title, mine) {
+        const img = document.createElement('img');
+        img.className = 'reference-viewer-image';
+        img.alt = title || 'سند';
+        img.decoding = 'async';
+        img.addEventListener('load', () => {
+            if (mine !== generation) return;
+            image = img;
+            pagesHost.replaceChildren(img);
+            setStatus('');
+            layoutImage();
+        });
+        img.addEventListener('error', async () => {
+            if (mine !== generation) return;
+            let failure = { status: 0 };
+            try {
+                const response = await fetch(url, { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' });
+                failure = response.ok ? { name: 'InvalidImage' } : { status: response.status };
+            } catch (ignored) { /* unreachable: status 0 */ }
+            if (mine !== generation) return;
+            console.warn('Reference document image could not be shown', failure);
+            setStatus(messageFor(failure), true);
+        });
+        img.src = url;
     }
 
     async function renderPage(holder, mine) {
@@ -141,12 +190,16 @@ if (modalEl) {
         }
     }
 
-    async function open(url, title) {
+    async function open(url, title, type) {
         reset();
         const mine = generation;
         titleEl.textContent = title || 'سند';
         setStatus('در حال باز کردن سند…');
         window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        if (isImageType(type)) {
+            openImage(url, title, mine);
+            return;
+        }
         try {
             const lib = await loadLibrary();
             if (mine !== generation) return;
@@ -178,17 +231,18 @@ if (modalEl) {
         const trigger = event.target.closest('[data-reference-document]');
         if (!trigger || !trigger.dataset.documentUrl) return;
         event.preventDefault();
-        open(trigger.dataset.documentUrl, trigger.dataset.documentTitle);
+        open(trigger.dataset.documentUrl, trigger.dataset.documentTitle, trigger.dataset.documentType);
     });
 
     modalEl.querySelectorAll('[data-viewer-zoom]').forEach((button) => {
         button.addEventListener('click', () => {
-            if (!pdfDocument) return;
+            if (!pdfDocument && !image) return;
             const step = button.dataset.viewerZoom === 'in' ? 1 : -1;
             const next = Math.min(ZOOM_STEPS.length - 1, Math.max(0, zoomIndex + step));
             if (next === zoomIndex) return;
             zoomIndex = next;
-            layoutPages(generation);
+            if (image) layoutImage();
+            else layoutPages(generation);
         });
     });
 

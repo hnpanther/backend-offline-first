@@ -92,9 +92,15 @@ public final class FormLayout {
     }
 
     /**
-     * Rows for the panel fill page. A missing layout is the field list alone. A layout that names
-     * a field the snapshot no longer has is skipped, and a field the layout forgot is appended,
-     * so an instruction can never hide an answer.
+     * Rows for the panel fill page. A missing layout is the field list alone.
+     *
+     * <p>The fields keep <b>their own order</b>, whatever the layout says: a note is anchored to
+     * the next field the layout names that is present here, and shown immediately before it. A
+     * note with no such field after it closes the list. So adding a note can never move an answer
+     * — which it used to do to every parameter an asset adds of its own, because a class layout
+     * does not name those and they were appended after everything (AGENTS.md #282). A field the
+     * layout names but the form no longer has is skipped, and a note anchored to it moves on to
+     * the next field. The tablet's {@code formLayoutSlots} applies the same rule.
      */
     public static List<FillRow> rows(List<FieldDefinition> fields, List<Item> layout) {
         List<FieldDefinition> present = fields == null ? List.of() : fields;
@@ -102,32 +108,102 @@ public final class FormLayout {
         if (ordered == null) {
             return present.stream().map(FillRow::field).toList();
         }
-        java.util.Map<String, FieldDefinition> byKey = new java.util.LinkedHashMap<>();
+        Set<String> presentKeys = new HashSet<>();
         for (FieldDefinition field : present) {
             if (field != null && field.getKey() != null) {
-                byKey.putIfAbsent(field.getKey(), field);
+                presentKeys.add(field.getKey());
+            }
+        }
+        java.util.Map<String, List<String>> notesBefore = new java.util.HashMap<>();
+        List<String> pending = new ArrayList<>();
+        for (Item item : ordered) {
+            if (item.instruction()) {
+                if (item.getBody() != null && !item.getBody().isBlank()) {
+                    pending.add(item.getBody());
+                }
+                continue;
+            }
+            String key = item.getKey();
+            if (key != null && presentKeys.contains(key) && !pending.isEmpty()) {
+                notesBefore.computeIfAbsent(key, k -> new ArrayList<>()).addAll(pending);
+                pending.clear();
             }
         }
         List<FillRow> rows = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        for (Item item : ordered) {
-            if (item.instruction()) {
-                if (item.getBody() != null && !item.getBody().isBlank()) {
-                    rows.add(FillRow.note(item.getBody()));
-                }
+        for (FieldDefinition field : present) {
+            if (field == null || field.getKey() == null || !seen.add(field.getKey())) {
                 continue;
             }
-            FieldDefinition field = item.getKey() == null ? null : byKey.get(item.getKey());
-            if (field != null && seen.add(field.getKey())) {
-                rows.add(FillRow.field(field));
+            for (String body : notesBefore.getOrDefault(field.getKey(), List.of())) {
+                rows.add(FillRow.note(body));
             }
+            rows.add(FillRow.field(field));
         }
-        for (FieldDefinition field : present) {
-            if (field != null && field.getKey() != null && seen.add(field.getKey())) {
-                rows.add(FillRow.field(field));
-            }
+        for (String body : pending) {
+            rows.add(FillRow.note(body));
         }
         return rows;
+    }
+
+    /** A field (or question) an editor may place a text before: its order and its label. */
+    public record Anchor(int order, String label) {
+        public static Anchor of(Integer order, String label) {
+            return new Anchor(order != null ? order : Integer.MAX_VALUE, label == null ? "" : label);
+        }
+    }
+
+    /** One line of the editor's «ترتیب نمایش» preview: a field, or a text and where it comes from. */
+    public record PreviewRow(boolean instruction, String text, int order, boolean inherited) {
+    }
+
+    /**
+     * What the fill form will show, in order, for the editor: the fields and the texts merged by
+     * the same rule {@link #compose} freezes — order, a text before a field at the same order, then
+     * id. {@code inherited} texts (a class's, seen on an asset's page) are marked as such.
+     */
+    public static List<PreviewRow> preview(List<Anchor> anchors, List<InstructionBlock> inherited,
+                                           List<InstructionBlock> own) {
+        record Placed(int order, int kind, long tie, PreviewRow row) {
+        }
+        List<Placed> placed = new ArrayList<>();
+        if (anchors != null) {
+            long index = 0;
+            for (Anchor anchor : anchors) {
+                placed.add(new Placed(anchor.order(), 1, index++,
+                        new PreviewRow(false, anchor.label(), anchor.order(), false)));
+            }
+        }
+        for (List<InstructionBlock> list : java.util.Arrays.asList(inherited, own)) {
+            if (list == null) {
+                continue;
+            }
+            for (InstructionBlock block : list) {
+                if (block == null || block.isRetired() || block.getBody() == null || block.getBody().isBlank()) {
+                    continue;
+                }
+                placed.add(new Placed(block.getSortOrder(), 0, block.getId() != null ? block.getId() : 0L,
+                        new PreviewRow(true, block.getBody(), block.getSortOrder(), list == inherited)));
+            }
+        }
+        placed.sort(Comparator.comparingInt(Placed::order).thenComparingInt(Placed::kind).thenComparingLong(Placed::tie));
+        return placed.stream().map(Placed::row).toList();
+    }
+
+    /**
+     * The anchor a text at {@code sortOrder} is shown before: the first field whose order is at
+     * least it. Null means after every field. Used to preselect the editor's «جای متن».
+     */
+    public static Integer anchorOrderFor(List<Anchor> anchors, int sortOrder) {
+        Integer best = null;
+        if (anchors != null) {
+            for (Anchor anchor : anchors) {
+                if (anchor.order() >= sortOrder && (best == null || anchor.order() < best)) {
+                    best = anchor.order();
+                }
+            }
+        }
+        return best;
     }
 
     /** A blank order means «after the last text». A non-number is refused before anything is stored. */

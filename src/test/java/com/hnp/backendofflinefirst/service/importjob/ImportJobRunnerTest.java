@@ -11,6 +11,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.task.TaskRejectedException;
 
+import java.nio.file.Path;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -35,6 +36,8 @@ class ImportJobRunnerTest {
     @Mock ImportJobRepository importJobRepository;
     @Mock ImportJobService importJobService;
     @Mock ExcelImportService excelImportService;
+    /** Roadmap §63: the runner reads the stored file through its namespace into a temporary copy. */
+    @Mock ImportFileStorageService fileStorageService;
 
     @InjectMocks ImportJobRunner runner;
 
@@ -50,6 +53,18 @@ class ImportJobRunnerTest {
         assertThatThrownBy(() -> runner.runAsync(1L)).isInstanceOf(OutOfMemoryError.class);
 
         verify(importJobService).fail(eq(1L), anyString());
+        verify(fileStorageService).deleteTemporary(TEMPORARY);
+    }
+
+    @Test
+    void theTemporaryCopyIsDeletedWhenTheImportSucceedsOrIsCancelled() throws Exception {
+        arrangePendingJob();
+        when(excelImportService.importEntity(any(), any(), any())).thenThrow(new ImportJobCancelledException());
+
+        runner.runAsync(1L);
+
+        verify(fileStorageService).fetch("missing.xlsx");
+        verify(fileStorageService).deleteTemporary(TEMPORARY);
     }
 
     @Test
@@ -118,8 +133,11 @@ class ImportJobRunnerTest {
         verify(importJobService, never()).fail(any(), anyString());
     }
 
-    private void arrangePendingJob() {
+    private static final Path TEMPORARY = Path.of("import-test.xlsx");
+
+    private void arrangePendingJob() throws Exception {
         when(importJobRepository.findById(1L)).thenReturn(Optional.of(job()));
+        when(fileStorageService.fetch("missing.xlsx")).thenReturn(TEMPORARY);
         when(importJobService.tryMarkRunning(eq(1L), any(Integer.class))).thenReturn(true);
     }
 

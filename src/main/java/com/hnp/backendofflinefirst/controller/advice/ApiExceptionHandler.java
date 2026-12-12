@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.controller.advice;
 import com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException;
 import com.hnp.backendofflinefirst.dto.ApiErrorResponse;
 import com.hnp.backendofflinefirst.service.AttachmentIdTakenException;
+import com.hnp.backendofflinefirst.storage.StorageUnavailableException;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.ui.FaMessages;
 import lombok.extern.slf4j.Slf4j;
@@ -73,8 +74,23 @@ public class ApiExceptionHandler {
                 .body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage()), ClientUpgradeRequiredException.CODE));
     }
 
+    /**
+     * The file store did not answer (roadmap §63): 503, so a client retries later instead of
+     * treating the file as gone. Found anywhere in the cause chain, because services often wrap it.
+     */
+    @ExceptionHandler(StorageUnavailableException.class)
+    public ResponseEntity<ApiErrorResponse> storageUnavailable(StorageUnavailableException e) {
+        log.warn("File storage unavailable: {}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(new ApiErrorResponse(FaMessages.storageUnavailable(), StorageUnavailableException.CODE));
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<ApiErrorResponse> conflict(IllegalStateException e) {
+        var unavailable = StorageUnavailableException.findIn(e);
+        if (unavailable.isPresent()) {
+            return storageUnavailable(unavailable.get());
+        }
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage())));
     }
@@ -134,6 +150,10 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiErrorResponse> internalError(Exception e) {
+        var unavailable = StorageUnavailableException.findIn(e);
+        if (unavailable.isPresent()) {
+            return storageUnavailable(unavailable.get());
+        }
         log.error("Unhandled API error", e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(new ApiErrorResponse(FaMessages.genericError()));

@@ -57,6 +57,57 @@ class FormLayoutTest {
     }
 
     @Test
+    void aNoteNeverMovesAnAssetsOwnParameter() {
+        // AGENTS.md #282: the class layout names only class fields. The asset adds «vib» between
+        // them; it used to be appended after everything as soon as the class had one note.
+        var classLayout = List.of(
+                FormLayout.Item.field("temp"),
+                FormLayout.Item.instruction(1L, "پیش از فشار"),
+                FormLayout.Item.field("pressure"));
+
+        var rows = FormLayout.rows(List.of(definition("temp"), definition("vib"), definition("pressure")), classLayout);
+
+        assertThat(rows).extracting(row -> row.isInstruction() ? row.getBody() : row.getField().getKey())
+                .containsExactly("temp", "vib", "پیش از فشار", "pressure");
+    }
+
+    @Test
+    void aNoteWithNoFieldAfterItClosesTheList() {
+        var layout = List.of(FormLayout.Item.field("temp"), FormLayout.Item.instruction(2L, "پایان"));
+
+        var rows = FormLayout.rows(List.of(definition("temp")), layout);
+
+        assertThat(rows).extracting(row -> row.isInstruction() ? row.getBody() : row.getField().getKey())
+                .containsExactly("temp", "پایان");
+    }
+
+    @Test
+    void thePreviewMergesFieldsAndTextsByTheRuleTheFreezeUses() {
+        var anchors = List.of(FormLayout.Anchor.of(1, "دما"), FormLayout.Anchor.of(2, "فشار"));
+        var inherited = List.of(block(5L, "از کلاس", 2));
+        var own = List.of(block(9L, "مال همین تجهیز", 2), block(3L, "آخر", 3));
+
+        var preview = FormLayout.preview(anchors, inherited, own);
+
+        // At one order a text comes before the field, then by id: the class's 5 before the asset's 9.
+        assertThat(preview).extracting(FormLayout.PreviewRow::text)
+                .containsExactly("دما", "از کلاس", "مال همین تجهیز", "فشار", "آخر");
+        assertThat(preview).extracting(FormLayout.PreviewRow::inherited)
+                .containsExactly(false, true, false, false, false);
+    }
+
+    @Test
+    void aTextIsShownBeforeTheFirstFieldAtOrAfterItsOrder() {
+        var anchors = List.of(FormLayout.Anchor.of(10, "a"), FormLayout.Anchor.of(20, "b"));
+
+        assertThat(FormLayout.anchorOrderFor(anchors, 5)).isEqualTo(10);
+        assertThat(FormLayout.anchorOrderFor(anchors, 10)).isEqualTo(10);
+        assertThat(FormLayout.anchorOrderFor(anchors, 11)).isEqualTo(20);
+        assertThat(FormLayout.anchorOrderFor(anchors, 21)).isNull();
+        assertThat(FormLayout.Anchor.of(null, null).order()).isEqualTo(Integer.MAX_VALUE);
+    }
+
+    @Test
     void bodyIsTrimmedAndBounded() {
         assertThat(FormLayout.requireBody("  سلام  ")).isEqualTo("سلام");
         assertThatThrownBy(() -> FormLayout.requireBody("  ")).isInstanceOf(IllegalArgumentException.class);

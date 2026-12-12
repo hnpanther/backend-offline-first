@@ -9,7 +9,7 @@
 > When one of these is built, move the content into the reference documents it belongs to
 > (`hierarchy.md`, `security.md`, `log-sheets.md`, `schema.md`) and delete the section here.
 
-**The current priority (decided 2026-12-08): [§62, one review of sync, offline work and data loss for log sheets and forms](#sync-review-priority).** Nothing else here is started before its data-loss findings are closed. Recorded the same day, after it: [§63, every stored file through one path](#one-storage-path), [§64, the read-only and calculated field delivery plan](#read-only-calculated-plan) and [§65, an asset's history from another system](#external-asset-history).
+**The current priority (decided 2026-12-08): [§62, one review of sync, offline work and data loss for log sheets and forms](#sync-review-priority).** Nothing else here is started before its data-loss findings are closed. Recorded the same day, after it: [§63, every stored file through one path](#one-storage-path) (**built 2026-12-12**), [§64, the read-only and calculated field delivery plan](#read-only-calculated-plan) and [§65, an asset's history from another system](#external-asset-history).
 
 **Implementation plans added on 2026-12-03.** [Plant-wide online asset search](#global-asset-picker), [field hints](#field-hints), [read-only instructions](#form-instructions), [calculated fields](#calculated-field-delivery), [local and S3 attachment storage](#attachment-store-delivery), and [future online backup design](#online-backup-followup).
 
@@ -21,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §63, §64, §65) — nothing in the description is running. §62 is a review to be done, not a feature. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §64, §65) — nothing in the description is running. §62 is a review to be done, not a feature. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -2652,7 +2652,7 @@ as the decision, plus an instance identity so recovery only touches rows this in
 
 ## 19b. Three stores on the pod's local disk
 
-*Since 2026-12-08 attachments can live in S3 (§61 C), the template guides became reference documents (V60, `app.reference-documents.storage-dir`), and [§63](#one-storage-path) plans to move all three through one `BlobStore`. What follows is the original inventory.*
+*Since 2026-12-08 attachments can live in S3 (§61 C), the template guides became reference documents (V60, `app.reference-documents.storage-dir`), and since 2026-12-12 [§63](#one-storage-path) moves all three through one `BlobStore`: with `app.storage.type=s3` none of them is on local disk, which removes three of the multi-instance blockers below. What follows is the original inventory.*
 
 ```properties
 app.attachments.storage-dir=./data/attachments
@@ -8358,6 +8358,7 @@ keeps its content rules and delegates the bytes. The operator procedure is
 
 - **Attachments only.** Import files are transient and template guides have no upload yet; each
   moves when it has a reason to (reference documents, §61 A, stayed on local disk when built).
+  *Superseded 2026-12-12:* §63 moved both through the same store.
 - **No `dual` mode.** Switching an installation is a copy of the directory into the bucket with
   the keys unchanged, a check that «رکورد بدون فایل» is 0 in «تنظیمات» (computed against the
   bucket), then the setting. Rollback is the same copy back. A dual writer is the remaining
@@ -8523,10 +8524,36 @@ photo the operator entered and the server never received.
 
 <a id="one-storage-path"></a>
 
-# 63. Every stored file through one path — disk or S3, chosen once — **not built; decided 2026-12-08**
+# 63. Every stored file through one path — disk or S3, chosen once — **built 2026-12-12**
 
 *Asked as: all documents and files must be stored in one place — on disk or in S3 — that is, they
 must all go through one path.*
+
+**Built (2026-12-12), with four differences from the plan below:**
+
+1. **The streaming write is `putFile(key, Path, type)`, not `put(key, InputStream, length, type)`.**
+   The owner streams the upload into a request temporary first, because it must check the
+   signature, the size and the hash before anything reaches the store. From a file, S3's
+   `RequestBody.fromFile` can replay a retry; an input stream cannot be replayed beyond its mark.
+2. **No migration for `import_jobs`.** `file_path` holds the key; a row written before holds an
+   absolute path, which `ImportFileStorageService.keyOf` relativises against the import directory.
+3. **One client and one bucket check for all namespaces** (`StorageBackend`). On the filesystem the
+   start refuses two namespace directories that overlap, the rule below made unbreakable by
+   configuration.
+4. **503 covers a store that did not answer, not every failure.** A 4xx from the store is it
+   refusing the request (AGENTS.md #274) and stays a plain error.
+
+Built in the same change: reference documents may be JPG or PNG as well as PDF (V64). Where to read
+it: [deployment.md «Files in an S3 bucket»](deployment.md#attachments-in-an-s3-bucket),
+[backup.md §6a](backup.md#s3-attachments), [architecture.md](architecture.md),
+[schema.md](schema.md) (`import_jobs.file_path`, `reference_documents.mime_type`). Tests:
+`BlobStoreContractTest` (both backends), `BlobStoreConfigTest`, `StorageNamespacesS3IntegrationTest`,
+`AttachmentSweepS3IntegrationTest` (an object in each other namespace survives the sweep),
+`ImportFileStorageServiceTest`, `StorageUnavailableResponsesTest`, and both recovery-backup tests.
+**Not done:** the 50 MB bounded-heap measurement (the write path holds no file in memory by
+construction), and the copy-and-verify of a live installation, which is a deployment step.
+
+What follows is the plan as decided.
 
 **The decision.** Every file the application keeps goes through **one `BlobStore`**. That store is
 chosen once per installation by `app.storage.type` (`filesystem` | `s3`). Each kind of file has its

@@ -5,6 +5,8 @@ import org.springframework.core.io.Resource;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -179,6 +181,53 @@ abstract class BlobStoreContractTest {
             assertThatThrownBy(() -> store.delete(key)).as(key).isInstanceOf(IllegalArgumentException.class);
         }
         assertThatThrownBy(() -> store.exists(" ")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aFileIsPutWithoutBeingReadIntoMemoryAndTheSourceIsLeftAlone() throws Exception {
+        BlobStore store = store();
+        String key = key(".pdf");
+        byte[] content = bytes(3 * 1024 * 1024 + 17, 7);
+        Path source = Files.createTempFile("contract-", ".part");
+        try {
+            Files.write(source, content);
+
+            store.putFile(key, source, "application/pdf");
+
+            assertThat(readAll(store.open(key))).isEqualTo(content);
+            assertThat(store.open(key).contentLength()).isEqualTo(content.length);
+            assertThat(Files.readAllBytes(source)).as("the caller owns the source").isEqualTo(content);
+            store.putFile(key, writeTemp(bytes(10, 8)), "application/pdf");
+            assertThat(store.open(key).contentLength()).as("a second put replaces").isEqualTo(10);
+        } finally {
+            Files.deleteIfExists(source);
+        }
+    }
+
+    @Test
+    void aFolderListingSeesOnlyThatFolder() throws Exception {
+        BlobStore store = store();
+        String inside = "lookup-previews/" + UUID.randomUUID() + ".xlsx";
+        String beside = UUID.randomUUID() + "-import.xlsx";
+        String lookalike = "lookup-previews-old/" + UUID.randomUUID() + ".xlsx";
+        store.put(inside, bytes(5, 9), "application/octet-stream");
+        store.put(beside, bytes(5, 10), "application/octet-stream");
+        store.put(lookalike, bytes(5, 11), "application/octet-stream");
+
+        List<String> listed = new ArrayList<>();
+        store.forEachUnder("lookup-previews/", blob -> listed.add(blob.key()));
+        List<String> nothing = new ArrayList<>();
+        store.forEachUnder("never-written/", blob -> nothing.add(blob.key()));
+
+        assertThat(listed).containsExactly(inside);
+        assertThat(nothing).isEmpty();
+        assertThatThrownBy(() -> store.forEachUnder("../", blob -> true)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static Path writeTemp(byte[] content) throws Exception {
+        Path temp = Files.createTempFile("contract-", ".part");
+        temp.toFile().deleteOnExit();
+        return Files.write(temp, content);
     }
 
     @Test

@@ -7,13 +7,23 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Adapts a stored file on disk for reuse of existing MultipartFile-based import methods. */
+/**
+ * Adapts a file on local disk — the request temporary an import job reads — for reuse of the
+ * existing MultipartFile-based import methods. The name is the one the administrator uploaded,
+ * so an error report names their file rather than the temporary.
+ */
 public final class PathMultipartFile implements MultipartFile {
 
     private final Path path;
+    private final String originalFilename;
 
     public PathMultipartFile(Path path) {
+        this(path, null);
+    }
+
+    public PathMultipartFile(Path path, String originalFilename) {
         this.path = path;
+        this.originalFilename = originalFilename;
     }
 
     @Override
@@ -23,7 +33,8 @@ public final class PathMultipartFile implements MultipartFile {
 
     @Override
     public String getOriginalFilename() {
-        return path.getFileName().toString();
+        return originalFilename != null && !originalFilename.isBlank()
+                ? originalFilename : path.getFileName().toString();
     }
 
     @Override

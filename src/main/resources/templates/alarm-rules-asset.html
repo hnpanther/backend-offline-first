@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>قواعد آلارم تجهیز</title></head>
+<body>
+<!--/*
+  One asset's alarm rules (V65): which rule governs each of its parameters today and why, the
+  asset's own rules, and whether its other parameters still follow the class and default rules.
+  The «قاعده حاکم» column comes from AlarmGovernance, the same object the evaluation asks.
+*/-->
+<div id="pageContent" class="enterprise-list-page operations-page alarm-rules-page">
+    <link rel="stylesheet" th:href="@{/css/operations-pages.css}">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{/alarm-rules}">قواعد آلارم</a></li>
+            <li class="active" aria-current="page" th:text="${assetLabel}">تجهیز</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
+        <h1 class="h4 page-title mb-0">
+            <i class="bi bi-cpu me-2" aria-hidden="true"></i>قواعد آلارم تجهیز
+            <span class="text-muted fs-6" th:text="${assetLabel}">P-101</span>
+        </h1>
+        <a th:href="@{/alarm-rules}" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>همه قواعد
+        </a>
+    </div>
+
+    <div class="operations-note">
+        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+        <strong>قاعده تجهیز</strong> فقط برای همین تجهیز است و روی پارامترهایی که فهرست می‌کند بر قاعده کلاس و قاعده عمومی مقدم است —
+        حتی وقتی غیرفعال است؛ پس برای ساکت کردن یک پارامتر فقط روی این تجهیز، آن را در یک قاعده تجهیزِ غیرفعال بگذارید.
+        هر پارامتر این تجهیز فقط در یک قاعده تجهیز می‌آید.
+        <span th:if="${assetClassLabel != null}">کلاس: <strong th:text="${assetClassLabel}">پمپ</strong>.</span>
+    </div>
+
+    <!-- ── The per-asset switch ──────────────────────────────────────────── -->
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-body">
+            <h6 class="fw-semibold mb-2"><i class="bi bi-diagram-2 me-1" aria-hidden="true"></i>پارامترهای دیگر این تجهیز</h6>
+            <form th:action="@{/alarm-rules/assets/{id}/mode(id=${asset.id})}" method="post"
+                  sec:authorize="hasAuthority('POST:/alarm-rules')" class="d-flex flex-column gap-2">
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="mode" value="INHERIT" id="modeInherit"
+                           th:checked="${!ownRulesOnly}">
+                    <label class="form-check-label" for="modeInherit">
+                        از قاعده کلاس و قاعده عمومی هم پیروی کنند
+                        <span class="d-block small text-muted">پارامترهایی که در قاعده‌های این تجهیز نیستند، مثل همه تجهیزهای دیگر کلاس آلارم می‌دهند.</span>
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="mode" value="OWN_ONLY" id="modeOwnOnly"
+                           th:checked="${ownRulesOnly}">
+                    <label class="form-check-label" for="modeOwnOnly">
+                        فقط قاعده‌های خود این تجهیز
+                        <span class="d-block small text-muted">پارامترهایی که در قاعده‌های این تجهیز نیستند، روی این تجهیز آلارم نمی‌دهند.</span>
+                    </label>
+                </div>
+                <div>
+                    <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check2 me-1" aria-hidden="true"></i>ذخیره حالت</button>
+                </div>
+                <div class="small text-muted">آلارم بازی که پیش از این تغییر ایجاد شده، با همان شرط ایجادش ادامه می‌یابد تا رفع یا بسته شود.</div>
+            </form>
+            <p sec:authorize="!hasAuthority('POST:/alarm-rules')" class="mb-0"
+               th:text="${ownRulesOnly} ? 'فقط قاعده‌های خود این تجهیز اجرا می‌شود.' : 'قاعده کلاس و قاعده عمومی هم روی پارامترهای دیگر اجرا می‌شود.'"></p>
+            <div th:if="${ownRulesOnly and #lists.isEmpty(assetRules)}" class="alert alert-warning small mt-2 mb-0" role="alert">
+                این تجهیز هیچ قاعده‌ای ندارد و فقط از قاعده‌های خودش پیروی می‌کند؛ پس روی هیچ پارامترش آلارم ایجاد نمی‌شود.
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Which rule governs each parameter, today ──────────────────────── -->
+    <div class="card enterprise-data-card mb-3">
+        <div class="card-body p-0">
+            <div class="px-3 pt-3 pb-2 fw-semibold small">قاعده حاکم بر هر پارامتر</div>
+            <div class="enterprise-table-viewport">
+            <table class="table table-sm mb-0 align-middle enterprise-data-table" data-enterprise-table-key="alarm-asset-parameters">
+                <thead class="table-light">
+                    <tr><th>پارامتر</th><th>کلید</th><th>قاعده حاکم</th><th>آلارم می‌دهد</th></tr>
+                </thead>
+                <tbody>
+                    <tr th:each="p : ${parameters}" th:attr="data-parameter-source=${p.source()}">
+                        <td th:text="${p.label()}">دمای یاتاقان</td>
+                        <td><code th:text="${p.key()}">temp</code></td>
+                        <td>
+                            <span th:switch="${p.source()}">
+                                <span th:case="'ASSET'" class="badge bg-primary-subtle text-primary-emphasis">قاعده تجهیز</span>
+                                <span th:case="'CLASS'" class="badge bg-info-subtle text-info-emphasis">قاعده اختصاصی کلاس</span>
+                                <span th:case="'DEFAULT'" class="badge bg-secondary-subtle text-secondary-emphasis">قاعده عمومی</span>
+                                <span th:case="'OWN_ONLY_NONE'" class="badge bg-warning-subtle text-warning-emphasis">فقط قواعد تجهیز</span>
+                                <span th:case="*" class="badge bg-light text-muted">بدون قاعده</span>
+                            </span>
+                            <span th:if="${p.ruleName() != null}" class="small" th:text="'«' + ${p.ruleName()} + '»'"></span>
+                            <span th:if="${p.silenced()}" class="small text-muted">— غیرفعال، ساکت</span>
+                        </td>
+                        <td>
+                            <i th:if="${p.raises()}" class="bi bi-bell-fill text-success" aria-label="بله"></i>
+                            <i th:unless="${p.raises()}" class="bi bi-bell-slash text-muted" aria-label="خیر"></i>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(parameters)}" class="enterprise-empty-row">
+                        <td colspan="4" class="text-center text-muted py-4 enterprise-empty-cell">این تجهیز پارامتر عددی یا انتخابی ندارد</td>
+                    </tr>
+                </tbody>
+            </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Edit one of the asset's rules ─────────────────────────────────── -->
+    <div class="card shadow-sm border-primary-subtle mb-3" th:if="${editing != null}"
+         sec:authorize="hasAuthority('POST:/alarm-rules/{id}')">
+        <div class="card-body">
+            <h6 class="fw-semibold mb-3">
+                <i class="bi bi-pencil me-1" aria-hidden="true"></i>ویرایش قاعده
+                <span class="text-muted" th:text="'«' + ${editing.name} + '»'"></span>
+            </h6>
+            <form th:action="@{/alarm-rules/{id}(id=${editing.id})}" method="post" class="row g-3 align-items-end">
+                <div class="col-md-8">
+                    <label class="form-label small fw-semibold text-muted" for="editName">نام قاعده</label>
+                    <input type="text" class="form-control form-control-sm" id="editName" name="name" maxlength="200"
+                           th:value="${editing.name}">
+                </div>
+                <div class="col-md-4">
+                    <div class="form-check mb-1">
+                        <!-- One name, one value: an unticked box sends nothing and reads as «off» (AGENTS.md #171). -->
+                        <input class="form-check-input" type="checkbox" name="active" value="true" id="editActive"
+                               th:checked="${editing.active}">
+                        <label class="form-check-label small" for="editActive">فعال</label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <span class="form-label small fw-semibold text-muted d-block mb-1">پارامترهای این قاعده</span>
+                    <div class="alarm-asset-parameters">
+                        <div class="form-check" th:each="p : ${pickable}">
+                            <input class="form-check-input" type="checkbox" name="fieldDefinitionIds"
+                                   th:value="${p.fieldDefinitionId()}" th:id="'editField' + ${p.fieldDefinitionId()}"
+                                   th:checked="${#sets.contains(editingFieldIds, p.fieldDefinitionId())}">
+                            <label class="form-check-label small" th:for="'editField' + ${p.fieldDefinitionId()}"
+                                   th:text="${p.label()}">دما</label>
+                        </div>
+                    </div>
+                </div>
+                <th:block th:replace="~{fragments/alarm-rule-form :: ruleParams(rule=${editing}, prefix='edit')}"></th:block>
+                <div class="col-12 d-flex gap-2">
+                    <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check2 me-1" aria-hidden="true"></i>ذخیره</button>
+                    <a th:href="@{/alarm-rules/assets/{id}(id=${asset.id})}" class="btn btn-sm btn-outline-secondary">انصراف</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ── New rule for this asset ───────────────────────────────────────── -->
+    <div class="card shadow-sm border-0 mb-3" sec:authorize="hasAuthority('POST:/alarm-rules')"
+         th:if="${editing == null}">
+        <div class="card-body">
+            <h6 class="fw-semibold mb-1"><i class="bi bi-plus-circle me-1" aria-hidden="true"></i>قاعده تازه برای این تجهیز</h6>
+            <p class="small text-muted mb-3">یک یا چند پارامتر این تجهیز را انتخاب کنید؛ این شرط فقط روی همین تجهیز به‌جای قاعده کلاس و قاعده عمومی اجرا می‌شود.</p>
+            <form th:if="${!#lists.isEmpty(pickable)}" th:action="@{/alarm-rules/assets/{id}(id=${asset.id})}"
+                  method="post" class="row g-3 align-items-end">
+                <div class="col-12">
+                    <label class="form-label small fw-semibold text-muted" for="createName">نام قاعده (اختیاری)</label>
+                    <input type="text" class="form-control form-control-sm" id="createName" name="name" maxlength="200"
+                           placeholder="خالی بماند، از کد تجهیز و پارامتر ساخته می‌شود">
+                </div>
+                <div class="col-12">
+                    <span class="form-label small fw-semibold text-muted d-block mb-1">پارامترها</span>
+                    <div class="alarm-asset-parameters">
+                        <div class="form-check" th:each="p : ${pickable}">
+                            <input class="form-check-input" type="checkbox" name="fieldDefinitionIds"
+                                   th:value="${p.fieldDefinitionId()}" th:id="'createField' + ${p.fieldDefinitionId()}">
+                            <label class="form-check-label small" th:for="'createField' + ${p.fieldDefinitionId()}"
+                                   th:text="${p.label()}">دما</label>
+                        </div>
+                    </div>
+                </div>
+                <th:block th:replace="~{fragments/alarm-rule-form :: ruleParams(rule=${null}, prefix='create')}"></th:block>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check2 me-1" aria-hidden="true"></i>ثبت قاعده</button>
+                </div>
+            </form>
+            <p th:if="${#lists.isEmpty(pickable)}" class="small text-muted mb-0">همه پارامترهای آلارم‌پذیر این تجهیز در قاعده‌های آن آمده‌اند.</p>
+        </div>
+    </div>
+
+    <!-- ── The asset's rules ─────────────────────────────────────────────── -->
+    <div class="card enterprise-data-card mb-3">
+        <div class="card-body p-0">
+            <div class="px-3 pt-3 pb-2 fw-semibold small">قاعده‌های این تجهیز</div>
+            <div class="enterprise-table-viewport">
+            <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="alarm-asset-own-rules">
+                <thead class="table-light">
+                    <tr><th>قاعده</th><th>پارامترها</th><th>شرط</th><th>اولویت</th><th>وضعیت</th><th class="text-center enterprise-operation-column">عملیات</th></tr>
+                </thead>
+                <tbody>
+                    <tr th:each="r : ${assetRules}">
+                        <td class="fw-semibold" th:text="${r.name}">P-101 — دما</td>
+                        <td>
+                            <div class="alarm-rule-chips">
+                                <span class="alarm-rule-chip" th:each="label : ${ruleParameterLabels[r.id]}" th:text="${label}"></span>
+                            </div>
+                        </td>
+                        <td class="small" th:text="${r.consecutiveReadings} + ' × ' + (${r.triggerSeverity.name() == 'DANGER'} ? 'خطر' : 'هشدار یا بدتر') + (${r.windowDays != null} ? ' در ' + ${r.windowDays} + ' روز' : '') + '؛ رفع پس از ' + ${r.clearAfterReadings}"></td>
+                        <td th:text="${r.priority.labelFa()}"></td>
+                        <td>
+                            <span class="badge" th:classappend="${r.active} ? 'bg-success-subtle text-success-emphasis' : 'bg-secondary-subtle text-secondary-emphasis'"
+                                  th:text="${r.active} ? 'فعال' : 'غیرفعال (ساکت)'"></span>
+                        </td>
+                        <td class="text-center enterprise-operation-column">
+                            <a sec:authorize="hasAuthority('POST:/alarm-rules/{id}')" class="btn btn-sm btn-outline-primary"
+                               th:href="@{/alarm-rules/assets/{a}(a=${asset.id},edit=${r.id})}" title="ویرایش" aria-label="ویرایش"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+                            <form sec:authorize="hasAuthority('POST:/alarm-rules/{id}/delete')"
+                                  th:action="@{/alarm-rules/{id}/delete(id=${r.id})}" method="post" class="d-inline"
+                                  data-confirm="این قاعده حذف شود؟ قاعده‌ای که آلارم ساخته حذف نمی‌شود؛ غیرفعالش کنید.">
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="حذف" aria-label="حذف"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                            </form>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(assetRules)}" class="enterprise-empty-row">
+                        <td colspan="6" class="text-center text-muted py-4 enterprise-empty-cell">این تجهیز هنوز قاعده‌ای از خودش ندارد</td>
+                    </tr>
+                </tbody>
+            </table>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

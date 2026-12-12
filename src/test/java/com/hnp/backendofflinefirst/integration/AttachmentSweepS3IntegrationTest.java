@@ -103,9 +103,10 @@ class AttachmentSweepS3IntegrationTest extends AbstractPostgresIntegrationTest {
         String dropped = storageService.store(UUID.randomUUID().toString(), png(), "image/png");
         row(kept);
         String neighbourInstallation = "other-" + UUID.randomUUID() + "/attachments/2026/01/01/theirs.png";
-        String neighbourOwner = PREFIX + "documents/2026/01/01/guide.png";
+        String neighbourOwner = PREFIX + "reference-documents/2026/01/01/guide.png";
+        String neighbourImport = PREFIX + "imports/lookup-previews/1-guide.xlsx";
         try (S3Client s3 = SeaweedFsTestStore.client()) {
-            for (String key : new String[] {neighbourInstallation, neighbourOwner}) {
+            for (String key : new String[] {neighbourInstallation, neighbourOwner, neighbourImport}) {
                 s3.putObject(r -> r.bucket(SeaweedFsTestStore.BUCKET).key(key), RequestBody.fromBytes(png()));
             }
         }
@@ -130,6 +131,7 @@ class AttachmentSweepS3IntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(sweepService.getProgress().getScannedCount()).isEqualTo(2);
         assertThat(SeaweedFsTestStore.keysUnder(neighbourInstallation)).hasSize(1);
         assertThat(SeaweedFsTestStore.keysUnder(neighbourOwner)).hasSize(1);
+        assertThat(SeaweedFsTestStore.keysUnder(neighbourImport)).hasSize(1);
     }
 
     @Test

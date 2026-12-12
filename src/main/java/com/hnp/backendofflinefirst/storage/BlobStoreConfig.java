@@ -1,11 +1,14 @@
 package com.hnp.backendofflinefirst.storage;
 
 import lombok.extern.slf4j.Slf4j;
+import com.hnp.backendofflinefirst.config.ImportStorageProperties;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
@@ -15,64 +18,85 @@ import software.amazon.awssdk.services.s3.S3ClientBuilder;
 
 import java.net.URI;
 import java.nio.file.Path;
-import java.util.Locale;
 
 /**
- * The one {@link BlobStore} attachment bytes go to, chosen by {@code app.storage.type}:
+ * The stores the application's file bytes go to, one per namespace, all from the one backend
+ * {@code app.storage.type} chooses (roadmap §63):
  *
  * <pre>
- *   filesystem   under app.attachments.storage-dir — the default; no S3 setting, no network
- *   s3           an S3-compatible bucket, app.storage.s3.*, objects under &lt;prefix&gt;attachments/
+ *   namespace             filesystem (default)                    s3
+ *   attachments/          app.attachments.storage-dir             &lt;prefix&gt;attachments/
+ *   reference-documents/  app.reference-documents.storage-dir     &lt;prefix&gt;reference-documents/
+ *   imports/              app.import.storage-path                 &lt;prefix&gt;imports/
  * </pre>
  *
- * <p>Any other value stops the start, rather than leaving the application without a store.
+ * <p>On the filesystem each namespace keeps the directory it always had, so an upgrade moves no
+ * file. Any other type stops the start, rather than leaving the application without a store.
  *
  * <p><b>Switching an installation that already has files is a copy, not a setting.</b> The rows
  * keep their keys, so the bucket must hold an object at every one of them first — otherwise every
- * old photo answers «missing». The start in {@code s3} mode refuses a bucket that is not there or
- * credentials the store refuses; it cannot know whether the copy was made. The settings page's
- * count of rows whose file is missing is the check after switching (deployment.md).
+ * old photo and manual answers «missing». The start in {@code s3} mode refuses a bucket that is not
+ * there or credentials the store refuses; it cannot know whether the copy was made. The settings
+ * page's count of rows whose file is missing is the check after switching (deployment.md).
  */
 @Slf4j
 @Configuration
 public class BlobStoreConfig {
 
-    /** Attachments under their own folder of the installation's prefix, so other owners can follow. */
+    /** Attachments under their own folder of the installation's prefix. */
     static final String ATTACHMENTS_FOLDER = "attachments/";
+    /** Reference documents (V60): PDF manuals and pictures. */
+    static final String REFERENCE_DOCUMENTS_FOLDER = "reference-documents/";
+    /** Master-data and lookup-list Excel uploads while their job or preview lasts. */
+    static final String IMPORTS_FOLDER = "imports/";
 
+    /** The backend every namespace shares; closed once at shutdown, which closes the S3 client. */
+    @Bean(destroyMethod = "close")
+    public StorageBackend storageBackend(StorageProperties properties) {
+        return StorageBackend.from(properties);
+    }
+
+    /** The attachment store; the one an unqualified {@code BlobStore} means. */
     @Bean
-    public BlobStore attachmentBlobStore(StorageProperties properties,
+    @Primary
+    public BlobStore attachmentBlobStore(StorageBackend storageBackend,
                                          @Value("${app.attachments.storage-dir}") String storageDir) {
-        String type = properties.getType() == null ? "" : properties.getType().trim().toLowerCase(Locale.ROOT);
-        BlobStore store = switch (type) {
-            case "filesystem" -> new FilesystemBlobStore(Path.of(storageDir));
-            case "s3" -> s3Store(properties.getS3());
-            default -> throw new IllegalStateException("app.storage.type must be filesystem or s3; it is '"
-                    + properties.getType() + "'");
-        };
-        log.info("Attachment files are stored in {}", store.describe());
-        return store;
+        return named("Attachment files", storageBackend.namespace(ATTACHMENTS_FOLDER, Path.of(storageDir)));
     }
 
-    /** The store's readiness: the bucket answering a {@code HeadBucket}; always up on the filesystem. */
     @Bean
-    public HealthIndicator attachmentStorageHealthIndicator(BlobStore attachmentBlobStore) {
-        return () -> attachmentBlobStore.reachable() ? Health.up().build() : Health.down().build();
+    public BlobStore referenceDocumentBlobStore(StorageBackend storageBackend,
+                                                @Value("${app.reference-documents.storage-dir}") String storageDir) {
+        return named("Reference documents", storageBackend.namespace(REFERENCE_DOCUMENTS_FOLDER, Path.of(storageDir)));
     }
 
-    static S3BlobStore s3Store(StorageProperties.S3 settings) {
-        if (!settings.missing().isEmpty()) {
-            throw new IllegalStateException("app.storage.type is s3, and these are not set: "
-                    + String.join(", ", settings.missing()));
-        }
-        S3BlobStore store = new S3BlobStore(newS3Client(settings), settings.getBucket(),
-                S3BlobStore.normalisePrefix(settings.getPrefix()) + ATTACHMENTS_FOLDER);
-        try {
-            store.requireBucket();
-        } catch (RuntimeException e) {
-            store.close();
-            throw e;
-        }
+    @Bean
+    public BlobStore importBlobStore(StorageBackend storageBackend, ImportStorageProperties importProperties) {
+        return named("Import files", storageBackend.namespace(IMPORTS_FOLDER, Path.of(importProperties.getStoragePath())));
+    }
+
+    /** Each namespace's readiness: the bucket answering a {@code HeadBucket}; always up on the filesystem. */
+    @Bean
+    public HealthIndicator attachmentStorageHealthIndicator(@Qualifier("attachmentBlobStore") BlobStore store) {
+        return health(store);
+    }
+
+    @Bean
+    public HealthIndicator referenceDocumentStorageHealthIndicator(@Qualifier("referenceDocumentBlobStore") BlobStore store) {
+        return health(store);
+    }
+
+    @Bean
+    public HealthIndicator importStorageHealthIndicator(@Qualifier("importBlobStore") BlobStore store) {
+        return health(store);
+    }
+
+    static HealthIndicator health(BlobStore store) {
+        return () -> store.reachable() ? Health.up().build() : Health.down().build();
+    }
+
+    private static BlobStore named(String what, BlobStore store) {
+        log.info("{} are stored in {}", what, store.describe());
         return store;
     }
 

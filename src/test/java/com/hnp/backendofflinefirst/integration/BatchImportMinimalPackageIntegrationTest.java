@@ -5,6 +5,7 @@ import com.hnp.backendofflinefirst.dto.ImportResult;
 import com.hnp.backendofflinefirst.entity.ImportJob;
 import com.hnp.backendofflinefirst.repository.LocationRepository;
 import com.hnp.backendofflinefirst.service.ExcelImportService;
+import com.hnp.backendofflinefirst.service.importjob.ImportFileStorageService;
 import com.hnp.backendofflinefirst.service.importjob.ImportJobService;
 import com.hnp.backendofflinefirst.service.importjob.PathMultipartFile;
 import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
@@ -34,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BatchImportMinimalPackageIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Autowired ImportJobService importJobService;
+    @Autowired ImportFileStorageService fileStorageService;
     @Autowired ExcelImportService excelImportService;
     @Autowired LocationRepository locationRepository;
     @Autowired JdbcTemplate jdbcTemplate;
@@ -48,7 +50,9 @@ class BatchImportMinimalPackageIntegrationTest extends AbstractPostgresIntegrati
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", original);
 
         ImportJob job = importJobService.submit(ImportEntityType.LOCATIONS, upload, 1L);
-        Path stored = Path.of(job.getFilePath());
+        // file_path is a key in the imports namespace (roadmap §63), read back the way the runner
+        // reads it: through the store, into a temporary copy.
+        Path stored = fileStorageService.fetch(job.getFilePath());
         try {
             assertThat(job.getTotalRows()).isEqualTo(2);
             assertThat(Arrays.equals(Files.readAllBytes(stored), original))
@@ -62,7 +66,8 @@ class BatchImportMinimalPackageIntegrationTest extends AbstractPostgresIntegrati
             assertThat(locationRepository.findByCodeIgnoreCase("B18-A")).isPresent();
             assertThat(locationRepository.findByCodeIgnoreCase("B18-B")).isPresent();
         } finally {
-            Files.deleteIfExists(stored);
+            fileStorageService.deleteTemporary(stored);
+            fileStorageService.deleteQuietly(job.getFilePath());
         }
     }
 

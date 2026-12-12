@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.web.support;
 
 import com.hnp.backendofflinefirst.service.ReferenceDocumentService;
+import com.hnp.backendofflinefirst.storage.StorageUnavailableException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
@@ -19,11 +20,11 @@ import java.util.function.Supplier;
  * tablet's alike, so the headers cannot drift between them.
  *
  * <ul>
- *   <li>A {@link Resource} body: streamed from disk, and a {@code Range} request is answered
+ *   <li>A {@link Resource} body: streamed from the store (disk or S3), and a {@code Range} request is answered
  *       with {@code 206} by Spring, which is what lets the bundled viewer open page 1 of a 40 MB
  *       manual before the rest has arrived.</li>
  *   <li>{@code nosniff} and {@code Content-Security-Policy: sandbox}: opened directly in a tab,
- *       the bytes are a PDF and nothing in them runs with the application's origin.</li>
+ *       the bytes are a PDF or a picture and nothing in them runs with the application's origin.</li>
  *   <li>{@code private, no-store}: phase 1 is online only; nothing is kept on the device or in a
  *       shared cache (the offline copy is roadmap §61 A phase 2).</li>
  *   <li>A document that does not exist, is withdrawn, or is not linked to the owner in the path
@@ -49,9 +50,18 @@ public final class ReferenceDocumentResponses {
         } catch (AccessDeniedException e) {
             log.warn("Reference document refused: {}", e.getMessage());
             return ResponseEntity.status(HttpStatus.FORBIDDEN).cacheControl(CacheControl.noStore()).build();
+        } catch (RuntimeException e) {
+            // The store did not answer (roadmap §63): 503 with no body, so the viewer says «try
+            // again» rather than «this document is gone». Anything else is a real failure.
+            if (StorageUnavailableException.findIn(e).isPresent()) {
+                log.warn("Reference document storage unavailable: {}", e.getMessage());
+                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore()).build();
+            }
+            throw e;
         }
+        // The type the file's signature proved at upload (PDF, JPEG or PNG), never a guess here.
         return ResponseEntity.ok()
-                .contentType(MediaType.APPLICATION_PDF)
+                .contentType(MediaType.parseMediaType(opened.document().getMimeType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
                         .filename(opened.document().getFileName(), StandardCharsets.UTF_8).build().toString())
                 .header("X-Content-Type-Options", "nosniff")

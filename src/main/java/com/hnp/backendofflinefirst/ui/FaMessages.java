@@ -27,6 +27,11 @@ public final class FaMessages {
         return "نام کاربری یا رمز عبور نادرست است.";
     }
 
+    /** The file store (disk or S3, roadmap §63) did not answer; nothing was lost, try again later. */
+    public static String storageUnavailable() {
+        return "فضای ذخیره‌سازی فایل در دسترس نیست. چند دقیقه بعد دوباره تلاش کنید.";
+    }
+
     public static String genericError() {
         return "خطای نامشخص.";
     }

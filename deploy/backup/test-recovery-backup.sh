@@ -135,4 +135,23 @@ grep -q 'ATTACH_S3_URI must look like' "$fixture/err"
 # Without ATTACH_S3_URI, ATTACH_DIR is required again.
 ATTACH_S3_URI= bash "$job" 2> "$fixture/err" && exit 1
 grep -q 'ATTACH_DIR' "$fixture/err"
-echo 'Native and Docker tar, optional config, upload failure, retention and attachments from S3 passed.'
+
+# Reference documents in the same bucket (roadmap §63): template-guides.tar is made from
+# <prefix>reference-documents/ and GUIDE_DIR is not needed; each namespace is synced on its own.
+unset GUIDE_DIR
+export GUIDE_S3_URI=s3://app-files/logsheet/reference-documents/
+docs="$fixture/buckets/app-files/logsheet/reference-documents"
+mkdir -p "$docs/2026/12/12"
+printf '%%PDF-1.7 manual' > "$docs/2026/12/12/manual.pdf"
+rm -f "$fixture/order" "$fixture/aws-calls"
+S3_PRUNE=0 bash "$job"
+set_dir=$(find "$DEST" -maxdepth 1 -name '*Z-*' ! -name '*.partial' -newer "$docs/2026/12/12/manual.pdf" | head -1)
+tar -xOf "$set_dir/template-guides.tar" ./2026/12/12/manual.pdf | cmp - "$docs/2026/12/12/manual.pdf"
+if tar -tf "$set_dir/template-guides.tar" | grep -q 'webp$'; then exit 1; fi
+[[ ! -e $set_dir/.template-guides ]]
+grep -q -- "s3 sync s3://app-files/logsheet/reference-documents/ $set_dir.partial/.template-guides" "$fixture/aws-calls"
+GUIDE_S3_URI=s3://app-files/no-slash bash "$job" 2> "$fixture/err" && exit 1
+grep -q 'GUIDE_S3_URI must look like' "$fixture/err"
+GUIDE_S3_URI= bash "$job" 2> "$fixture/err" && exit 1
+grep -q 'GUIDE_DIR' "$fixture/err"
+echo 'Native and Docker tar, optional config, upload failure, retention, attachments and reference documents from S3 passed.'

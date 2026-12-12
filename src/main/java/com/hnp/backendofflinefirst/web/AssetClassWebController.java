@@ -326,8 +326,14 @@ public class AssetClassWebController {
         boolean canEditFields = may("POST:/asset-classes/{classId}/fields");
         model.addAttribute("instructionEditor", true);
         model.addAttribute("canManage", canEditFields);
-        model.addAttribute("instructionBlocks",
-                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_CLASS, classId));
+        List<com.hnp.backendofflinefirst.entity.InstructionBlock> classTexts =
+                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_CLASS, classId);
+        model.addAttribute("instructionBlocks", classTexts);
+        // Every active field of the class, not the page of the table being shown.
+        InstructionBlockEditor.putPlacement(model, fieldDefinitionRepository.findByClassId(classId).stream()
+                .filter(f -> !f.isDeleted())
+                .map(f -> com.hnp.backendofflinefirst.domain.FormLayout.Anchor.of(f.getOrder(), f.getLabel()))
+                .toList(), List.of(), classTexts);
         model.addAttribute("questionsBasePath", "/asset-classes/" + classId + "/fields");
         return "field-definitions";
     }

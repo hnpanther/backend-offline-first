@@ -61,6 +61,7 @@ public class AssetEntryWebController {
     private final com.hnp.backendofflinefirst.service.AssetConditionService assetConditionService;
     private final com.hnp.backendofflinefirst.service.InstructionBlockService instructionBlockService;
     private final InstructionBlockEditor instructionBlockEditor;
+    private final com.hnp.backendofflinefirst.repository.FieldDefinitionRepository fieldDefinitionRepository;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/asset-entries')")
@@ -220,8 +221,21 @@ public class AssetEntryWebController {
         model.addAttribute("gateOperatorLabels", FieldGateOperators.labels());
         model.addAttribute("instructionEditor", true);
         model.addAttribute("canManage", may("POST:/asset-entries/{id}"));
-        model.addAttribute("instructionBlocks",
-                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_ASSET, id));
+        List<com.hnp.backendofflinefirst.entity.InstructionBlock> assetTexts =
+                instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_ASSET, id);
+        model.addAttribute("instructionBlocks", assetTexts);
+        // An asset's texts are placed among its class's parameters and shown with the class's own
+        // texts (InstructionBlockService.freezeForRound), so the preview lists both.
+        if (asset.getClassId() != null) {
+            InstructionBlockEditor.putPlacement(model, fieldDefinitionRepository.findByClassId(asset.getClassId()).stream()
+                    .filter(f -> !f.isDeleted())
+                    .map(f -> com.hnp.backendofflinefirst.domain.FormLayout.Anchor.of(f.getOrder(), f.getLabel()))
+                    .toList(),
+                    instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_CLASS, asset.getClassId()),
+                    assetTexts);
+        } else {
+            InstructionBlockEditor.putPlacement(model, List.of(), List.of(), assetTexts);
+        }
         model.addAttribute("questionsBasePath", "/asset-entries/" + id + "/parameters");
         return "asset-entry-parameters";
     }

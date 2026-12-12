@@ -14,7 +14,7 @@ view of that filing.
 
 ## Reference documents on a form (V60)
 
-A form can show PDF guides («how to fill a permit»), managed from the forms list's «اسناد مرجع»
+A form can show PDF guides («how to fill a permit») and, since V64, JPG or PNG pictures, managed from the forms list's «اسناد مرجع»
 button (`/reference-documents?ownerType=FORM&ownerId=…`; publishing needs `POST:/reference-documents`
 and `POST:/forms/{id}`). They are listed **live**, not frozen into the schema: a corrected procedure
 reaches a filing already in progress, and a document never changes `schemaVersionId`. The form
@@ -23,7 +23,9 @@ the bytes — read in one query for every listed form. The panel's filing page s
 under its header; the tablet shows the same under the form's title. The bytes are
 `GET /api/forms/{id}/documents/{documentId}` (tablet) or `GET /forms/{id}/documents/{documentId}`
 (panel), open to whoever may fill the form or manage forms, and only for a document linked to that
-form. Online only in phase 1; offline the buttons are disabled and say so. A document is not an
+form. A filing's **detail page** lists the same «مستندات فرم» (2026-12-12) and reads them through
+`GET /form-submissions/{id}/documents/{documentId}`, under the filing's own read rule — so a reviewer
+who may see the filing but not fill the form still opens the guide. Online only in phase 1; offline the buttons are disabled and say so. A document is not an
 answer: it is absent from `form_data`, completeness and exports. Access rules: security.md §4.
 
 ## Reference labels and parent filtering
@@ -194,12 +196,22 @@ field, a line column, and a log-sheet question.
 ## Read-only instruction text (V62)
 
 An instruction is not a field type. On the form's field page («متن فقط‌خواندنی») an
-administrator writes plain text, at most 2000 characters, and a display order. A form holds
+administrator writes plain text, at most 2000 characters, and picks «جای متن»: before one of
+the active fields, by its label, or «پس از همهٔ فیلدها» (since 2026-12-12; it used to be a bare
+order number nobody could relate to a field). The choice is stored as that field's order, or one
+past the last field. Beside the texts, «ترتیب نمایش در فرم» previews the merged order the fill
+form shows; on an asset's page it also lists the class's texts, marked «از کلاس», because they
+are shown with the asset's and edited on the class. A form holds
 at most 20 active texts. «برداشتن» retires the row; it is not deleted, and a filing that
 already froze the text keeps that copy.
 
 The text is placed by order among the fields. At the same order it is shown immediately
-before the field. It has no key, so it is not an answer, not required, and it does not change
+before the field. **A text never moves a field** (2026-12-12): the panel and the tablet show the
+fields in their own order and put each text immediately before the next field the frozen layout
+names that this form has; a text with no such field closes the list. Until then every field the
+layout did not name was appended after everything, so a class text pushed each parameter an asset
+adds of its own to the end of that asset's form (AGENTS.md #282). Frozen layouts need no change:
+the same layout is read by the new rule. It has no key, so it is not an answer, not required, and it does not change
 completion, exports, alarms or a signature. Line breaks are kept and the text is escaped.
 
 The catalogue publishes the order as `layout` on the schema version. A form with no
@@ -218,8 +230,11 @@ The same text can be placed on a class's parameters, on one asset's own paramete
 A round freezes those texts into `log_sheets.layout_snapshot` when it is raised. The bundle
 sends that copy as `layout`. A tablet that does not send `layout-v1` is refused the bundle,
 and a claim, with `409` and the same code («برای این کار نسخهٔ جدید برنامه لازم است.»).
-Work already on the device still delivers. The panel shows the text on the fill page and on
-the round's detail. See [log-sheets.md](log-sheets.md).
+Work already on the device still delivers. The panel shows the text on the fill page; the
+round's detail page is about recorded values and does not repeat it, while a form filing's detail
+page lists the text the filing froze in its own «متن فقط‌خواندنی» card. An asset's own text is
+placed among its class's parameters: a parameter the asset adds of its own is not a place one can
+be put before. See [log-sheets.md](log-sheets.md).
 
 ## Line groups
 

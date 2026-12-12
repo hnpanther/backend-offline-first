@@ -170,13 +170,19 @@ cold-cache case rare; see [deployment.md](deployment.md).
 
 ## PostgreSQL is the system of record, and the disk holds the media
 
-Everything authoritative is in the database. Attachments are the one exception: the *bytes* live
-on disk under `app.attachments.storage-dir` — or, with `app.storage.type=s3`, in one bucket of an
-S3-compatible store on the plant network — and the row that names them lives in the database,
-because a 25 MB photo in a JSONB column is a query nobody can run twice. One `storage.BlobStore`
-bean is the only code that touches the bytes; `AttachmentStorageService` keeps the content rules
-above it, and the access checks stay in `AttachmentService`. The store is in the readiness probe
-(`attachmentStorage`) ([deployment.md](deployment.md#attachments-in-an-s3-bucket)).
+Everything authoritative is in the database. Files are the one exception: the *bytes* of
+attachments, reference documents and import files live in one file store — on disk, or with
+`app.storage.type=s3` in one bucket of an S3-compatible store on the plant network — and the row
+that names them lives in the database, because a 25 MB photo in a JSONB column is a query nobody
+can run twice (roadmap §63). `storage.StorageBackend` builds one `storage.BlobStore` per
+namespace (`attachments/`, `reference-documents/`, `imports/`), and those stores are the only
+code that touches the bytes. Each owner keeps its own rules above its store:
+`AttachmentStorageService` the content checks, `ReferenceDocumentStorage` the PDF/JPEG/PNG
+signature, `ImportFileStorageService` the job keys. The access checks stay in the services that
+own them. A store never lists another namespace, so the attachment sweep cannot reach a manual. Each
+namespace has its own health component (`attachmentStorage`, `referenceDocumentStorage`,
+`importStorage`), and a store that does not answer is 503 `STORAGE_UNAVAILABLE`, never «missing»
+([deployment.md](deployment.md#attachments-in-an-s3-bucket)).
 
 Details: [`docs/schema.md`](schema.md).
 

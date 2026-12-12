@@ -1,8 +1,8 @@
 package com.hnp.backendofflinefirst.storage;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.PathResource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 
@@ -10,11 +10,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
@@ -22,37 +20,50 @@ import java.util.HexFormat;
 import java.util.UUID;
 
 /**
- * Where reference-document bytes live (V60, roadmap §61 A): a directory on the server,
- * {@code app.reference-documents.storage-dir} — by default the directory the template guides were
- * given in V1, which the backup job already copies (docs/backup.md). Always the local disk, whatever
- * {@code app.storage.type} says for attachments: a few long-lived documents, backed up with the
- * database, not per-round evidence.
+ * Reference-document bytes (V60, roadmap §61 A): PDF manuals, and since 2026-12-12 JPG and PNG
+ * pictures (a nameplate, a P&amp;ID sheet scanned as an image). They are kept in the
+ * {@code reference-documents/} namespace of the one {@link BlobStore} backend
+ * {@code app.storage.type} chooses (roadmap §63): on the filesystem the directory
+ * {@code app.reference-documents.storage-dir}, as before, and in a bucket
+ * {@code <prefix>reference-documents/}.
  *
- * <p>An upload is <b>streamed</b> to a temporary file beside its destination, hashed on the way,
- * and moved into place only once it is complete and has passed the checks, so a refused or
- * broken upload never leaves a file a row could point at, and a 50 MB manual is never held in
- * memory. The server never parses, renders or thumbnails a PDF: the only check on the content is
- * its signature.
+ * <p>An upload is <b>streamed</b> to a request temporary, hashed and measured on the way, and only
+ * once it is complete and has passed the checks is it written to the store, so a refused or broken
+ * upload never leaves an object a row could point at, and a 50 MB manual is never held in memory.
+ * The server never parses, renders or thumbnails a file: the only check on the content is its
+ * signature, and the stored type is the one the signature proves, never the declared one or the
+ * file name's.
  */
 @Slf4j
 @Component
 public class ReferenceDocumentStorage {
 
-    /** Anything else is refused: the only type phase 1 publishes. */
     public static final String PDF = "application/pdf";
+    public static final String JPEG = "image/jpeg";
+    public static final String PNG = "image/png";
 
     /** The PDF specification lets the header start anywhere in the first 1024 bytes. */
     static final int HEADER_WINDOW = 1024;
     private static final byte[] PDF_SIGNATURE = "%PDF-".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] JPEG_SIGNATURE = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
 
-    private final Path root;
+    static final String REFUSED_TYPE = "فقط فایل PDF، JPG یا PNG پذیرفته می‌شود.";
 
-    public ReferenceDocumentStorage(@Value("${app.reference-documents.storage-dir}") String storageDir) {
-        this.root = Path.of(storageDir).toAbsolutePath().normalize();
+    private final BlobStore store;
+
+    @Autowired
+    public ReferenceDocumentStorage(@Qualifier("referenceDocumentBlobStore") BlobStore store) {
+        this.store = store;
     }
 
-    /** What an upload became: the key a row records, its size and its SHA-256. */
-    public record StoredDocument(String storageKey, long sizeBytes, String sha256) {
+    /** On the filesystem under this directory — for tests that need no Spring context. */
+    public ReferenceDocumentStorage(String storageDir) {
+        this(new FilesystemBlobStore(Path.of(storageDir)));
+    }
+
+    /** What an upload became: the key a row records, its size, its SHA-256 and its proven type. */
+    public record StoredDocument(String storageKey, long sizeBytes, String sha256, String mimeType) {
     }
 
     /** Refused content: the message is the operator's, in Persian. */
@@ -62,17 +73,24 @@ public class ReferenceDocumentStorage {
         }
     }
 
+    /** Whether this is a type a reference document may have: PDF, JPEG or PNG. */
+    public static boolean isAccepted(String mimeType) {
+        return PDF.equals(mimeType) || JPEG.equals(mimeType) || PNG.equals(mimeType);
+    }
+
+    /** Whether the type is a picture, which the viewers show as an image rather than through pdf.js. */
+    public static boolean isImage(String mimeType) {
+        return JPEG.equals(mimeType) || PNG.equals(mimeType);
+    }
+
     /**
-     * Streams the upload into the store and returns its key, size and digest.
+     * Streams the upload into the store and returns its key, size, digest and type.
      *
-     * @throws RejectedDocumentException empty, over {@code maxBytes}, or not a PDF — nothing is kept
+     * @throws RejectedDocumentException empty, over {@code maxBytes}, or not a PDF, JPEG or PNG —
+     *                                   nothing is kept
      */
     public StoredDocument store(InputStream in, long maxBytes) throws IOException {
-        String key = newKey();
-        Path target = resolve(key);
-        Files.createDirectories(target.getParent());
-        Path temp = Files.createTempFile(target.getParent(), ".upload-", ".part");
-        boolean kept = false;
+        Path temp = Files.createTempFile("reference-document-", ".part");
         try {
             MessageDigest digest = sha256();
             byte[] head = new byte[HEADER_WINDOW];
@@ -99,26 +117,25 @@ public class ReferenceDocumentStorage {
             if (total == 0) {
                 throw new RejectedDocumentException("فایل خالی است.");
             }
-            if (!isPdf(head, headLength)) {
-                throw new RejectedDocumentException("فقط فایل PDF پذیرفته می‌شود.");
+            String mimeType = detectType(head, headLength);
+            if (mimeType == null) {
+                throw new RejectedDocumentException(REFUSED_TYPE);
             }
-            move(temp, target);
-            kept = true;
-            return new StoredDocument(key, total, HexFormat.of().formatHex(digest.digest()));
+            String key = newKey(mimeType);
+            store.putFile(key, temp, mimeType);
+            return new StoredDocument(key, total, HexFormat.of().formatHex(digest.digest()), mimeType);
         } finally {
-            if (!kept) {
-                Files.deleteIfExists(temp);
-            }
+            Files.deleteIfExists(temp);
         }
     }
 
     /** The stored bytes as a resource to stream; Spring answers a {@code Range} with {@code 206}. */
     public Resource open(String storageKey) throws IOException {
-        Path path = resolve(storageKey);
-        if (!Files.isRegularFile(path)) {
+        Resource resource = store.open(storageKey);
+        if (!resource.exists()) {
             throw new NoSuchFileException(storageKey);
         }
-        return new PathResource(path);
+        return resource;
     }
 
     /**
@@ -127,7 +144,7 @@ public class ReferenceDocumentStorage {
      */
     public void deleteQuietly(String storageKey) {
         try {
-            Files.deleteIfExists(resolve(storageKey));
+            store.delete(storageKey);
         } catch (IOException | IllegalArgumentException e) {
             log.warn("Could not remove the reference document file of a rolled-back upload ({}): {}",
                     storageKey, e.getMessage());
@@ -135,7 +152,30 @@ public class ReferenceDocumentStorage {
     }
 
     public String describe() {
-        return root.toString();
+        return store.describe();
+    }
+
+    /** The type the leading bytes prove, or {@code null} for anything this store refuses. */
+    static String detectType(byte[] head, int length) {
+        if (startsWith(head, length, PNG_SIGNATURE)) {
+            return PNG;
+        }
+        if (startsWith(head, length, JPEG_SIGNATURE)) {
+            return JPEG;
+        }
+        return isPdf(head, length) ? PDF : null;
+    }
+
+    private static boolean startsWith(byte[] head, int length, byte[] signature) {
+        if (length < signature.length) {
+            return false;
+        }
+        for (int i = 0; i < signature.length; i++) {
+            if (head[i] != signature[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Whether the leading bytes carry {@code %PDF-} within the header window. */
@@ -152,31 +192,16 @@ public class ReferenceDocumentStorage {
         return false;
     }
 
-    /** {@code yyyy/MM/dd/<uuid>.pdf}: generated here, never taken from a request. */
-    static String newKey() {
+    /** {@code yyyy/MM/dd/<uuid>.<ext>}: generated here, never taken from a request. */
+    static String newKey(String mimeType) {
         LocalDate today = LocalDate.now();
-        return String.format("%04d/%02d/%02d/%s.pdf", today.getYear(), today.getMonthValue(),
-                today.getDayOfMonth(), UUID.randomUUID());
-    }
-
-    /** The key's path, refusing one that would leave the root — a row is data, not a path. */
-    Path resolve(String storageKey) {
-        if (storageKey == null || storageKey.isBlank()) {
-            throw new IllegalArgumentException("Storage key is empty.");
-        }
-        Path path = root.resolve(storageKey).normalize();
-        if (!path.startsWith(root) || path.equals(root)) {
-            throw new IllegalArgumentException("Storage key leaves the documents directory.");
-        }
-        return path;
-    }
-
-    private static void move(Path from, Path to) throws IOException {
-        try {
-            Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
-        }
+        String extension = switch (mimeType) {
+            case JPEG -> "jpg";
+            case PNG -> "png";
+            default -> "pdf";
+        };
+        return String.format("%04d/%02d/%02d/%s.%s", today.getYear(), today.getMonthValue(),
+                today.getDayOfMonth(), UUID.randomUUID(), extension);
     }
 
     private static MessageDigest sha256() {

@@ -11,19 +11,24 @@
 
   `viewer` is the modal the buttons open and its script; include it once on a page that lists
   documents, including a page whose buttons arrive later in a fetched fragment.
+
+  `data-document-type` is the type the server proved at upload (V64): the viewer draws a PDF with
+  pdf.js and shows a JPG or PNG as an image. The icon says which before it is opened.
 */-->
 <section th:fragment="list(documents, urlPrefix, heading)"
          th:if="${documents != null and !#lists.isEmpty(documents)}"
          class="reference-documents" data-reference-documents>
     <div class="reference-documents-heading">
-        <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>
+        <i class="bi bi-journal-text" aria-hidden="true"></i>
         <span th:text="${heading}">مستندات</span>
     </div>
     <ul class="list-unstyled mb-0">
         <li th:each="d : ${documents}" class="reference-document-item" th:attr="data-document-id=${d.id()}">
             <button type="button" class="btn btn-link btn-sm p-0 reference-document-open"
                     data-reference-document
-                    th:attr="data-document-url=@{${urlPrefix + d.id()}},data-document-title=${d.title()}">
+                    th:attr="data-document-url=@{${urlPrefix + d.id()}},data-document-title=${d.title()},data-document-type=${d.mimeType()}">
+                <i class="bi" aria-hidden="true"
+                   th:classappend="${d.mimeType() == 'image/jpeg' or d.mimeType() == 'image/png'} ? 'bi-file-earmark-image' : 'bi-file-earmark-pdf'"></i>
                 <span th:text="${d.title()}">دستورالعمل</span>
             </button>
             <span class="reference-document-meta"

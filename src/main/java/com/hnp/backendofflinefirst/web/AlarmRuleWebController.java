@@ -108,9 +108,12 @@ public class AlarmRuleWebController {
         }
 
         AlarmRule defaultRule = rules.stream().filter(AlarmRule::isDefaultRule).findFirst().orElse(null);
-        List<AlarmRule> specificRules = rules.stream().filter(r -> !r.isDefaultRule()).toList();
+        List<AlarmRule> specificRules = rules.stream()
+                .filter(r -> r.getScope() == com.hnp.backendofflinefirst.domain.AlarmRuleScope.FIELDS).toList();
+        // An asset rule is edited on its asset's page, never in this page's class-wide picker.
         AlarmRule editing = edit == null ? null
-                : rules.stream().filter(r -> r.getId().equals(edit)).findFirst().orElse(null);
+                : rules.stream().filter(r -> r.getId().equals(edit) && !r.isAssetRule()).findFirst().orElse(null);
+        model.addAttribute("assetRuleViews", assetRuleViews(rules.stream().filter(AlarmRule::isAssetRule).toList()));
 
         Map<Long, List<FieldOption>> ruleFields = new LinkedHashMap<>();
         for (AlarmRule rule : specificRules) {
@@ -134,6 +137,148 @@ public class AlarmRuleWebController {
         model.addAttribute("pendingDeliveries", deliveryRepository.countByState(AlarmWebhookState.PENDING));
         model.addAttribute("failedDeliveries", deliveryRepository.countByState(AlarmWebhookState.FAILED));
         return "alarm-rules";
+    }
+
+    // ── One asset's rules (V65) ─────────────────────────────────────────────────────────────
+
+    /** One asset rule on the main page's list: which asset, and a link to that asset's page. */
+    public record AssetRuleView(AlarmRule rule, Long assetId, String assetLabel, List<String> parameterLabels) {}
+
+    /** The asset picker on the main page submits here; the asset's own page is a path. */
+    @GetMapping("/alarm-rules/assets")
+    @PreAuthorize("hasAuthority('GET:/alarm-rules')")
+    public String openAsset(@RequestParam(required = false) Long assetId, RedirectAttributes ra) {
+        if (assetId == null) {
+            ra.addFlashAttribute("errorMessage", "دارایی را انتخاب کنید.");
+            return "redirect:/alarm-rules";
+        }
+        return "redirect:/alarm-rules/assets/" + assetId;
+    }
+
+    /**
+     * One asset: which rule governs each of its parameters today and why, its own rules, and
+     * whether its other parameters still follow the class and default rules. Scoped like the
+     * exception form: a unit-scoped administrator is told an asset outside their units does not exist.
+     */
+    @GetMapping("/alarm-rules/assets/{assetId}")
+    @PreAuthorize("hasAuthority('GET:/alarm-rules')")
+    public String assetPage(@PathVariable Long assetId, @RequestParam(required = false) Long edit,
+                            Model model, RedirectAttributes ra) {
+        AssetEntry asset = assetEntryRepository.findById(assetId).orElse(null);
+        if (asset == null || (SecurityUtils.isUnitScopedOnly() && assetAccessService.findReportable(assetId).isEmpty())) {
+            ra.addFlashAttribute("errorMessage", "دارایی پیدا نشد.");
+            return "redirect:/alarm-rules";
+        }
+        List<AlarmRuleService.ParameterRule> parameters = ruleService.parameterRules(asset);
+        Map<Long, String> labelById = new LinkedHashMap<>();
+        parameters.forEach(p -> labelById.put(p.fieldDefinitionId(), p.label()));
+        List<AlarmRule> assetRules = ruleService.assetRules(assetId);
+        Map<Long, List<String>> ruleParameterLabels = new LinkedHashMap<>();
+        for (AlarmRule rule : assetRules) {
+            ruleParameterLabels.put(rule.getId(), rule.getFieldDefinitionIds().stream()
+                    .map(id -> labelById.computeIfAbsent(id, missing -> fieldDefinitionRepository.findById(missing)
+                            .map(f -> (f.getLabel() != null ? f.getLabel() : f.getKey()) + " (غیرفعال)")
+                            .orElse("#" + missing)))
+                    .toList());
+        }
+        AlarmRule editing = edit == null ? null
+                : assetRules.stream().filter(r -> r.getId().equals(edit)).findFirst().orElse(null);
+        model.addAttribute("activePage", "alarm-rules");
+        model.addAttribute("asset", asset);
+        model.addAttribute("assetLabel", assetLabel(asset));
+        model.addAttribute("assetClassLabel", asset.getClassId() == null ? null
+                : assetClassRepository.findById(asset.getClassId()).map(AssetClass::getName).orElse(null));
+        model.addAttribute("ownRulesOnly", ruleService.ownRulesOnly(assetId));
+        model.addAttribute("parameters", parameters);
+        model.addAttribute("assetRules", assetRules);
+        model.addAttribute("ruleParameterLabels", ruleParameterLabels);
+        model.addAttribute("editing", editing);
+        model.addAttribute("editingFieldIds", editing == null ? Set.of() : Set.copyOf(editing.getFieldDefinitionIds()));
+        // The parameters a new rule (or the one being edited) may list: those no other asset rule
+        // of this asset lists, plus the edited rule's own.
+        model.addAttribute("pickable", parameters.stream()
+                .filter(p -> !"ASSET".equals(p.source()) || (editing != null && editing.getId().equals(p.ruleId())))
+                .toList());
+        return "alarm-rules-asset";
+    }
+
+    @PostMapping("/alarm-rules/assets/{assetId}")
+    @PreAuthorize("hasAuthority('POST:/alarm-rules')")
+    public String createForAsset(@PathVariable Long assetId,
+                                 @RequestParam(required = false) String name,
+                                 @RequestParam(required = false) List<Long> fieldDefinitionIds,
+                                 @RequestParam(required = false) String triggerSeverity,
+                                 @RequestParam(required = false) Integer consecutiveReadings,
+                                 @RequestParam(required = false) Integer clearAfterReadings,
+                                 @RequestParam(required = false) Integer windowDays,
+                                 @RequestParam(required = false) String priority,
+                                 @RequestParam(required = false) String expectedAction,
+                                 RedirectAttributes ra) {
+        try {
+            ruleService.create(new RuleForm(name, "ASSET_FIELDS", fieldDefinitionIds, triggerSeverity,
+                    consecutiveReadings, clearAfterReadings, windowDays, priority, expectedAction, true),
+                    assetId, SecurityUtils.currentUserId());
+            ra.addFlashAttribute("successMessage", "قاعده آلارم این تجهیز ثبت شد.");
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        } catch (DataIntegrityViolationException e) {
+            ra.addFlashAttribute("errorMessage", CONCURRENT_EDIT);
+        }
+        return "redirect:/alarm-rules/assets/" + assetId;
+    }
+
+    /**
+     * Whether the asset's parameters that its own rules do not list still follow the class and
+     * default rules. A radio pair, so the value is always sent.
+     */
+    @PostMapping("/alarm-rules/assets/{assetId}/mode")
+    @PreAuthorize("hasAuthority('POST:/alarm-rules')")
+    public String setAssetMode(@PathVariable Long assetId,
+                               @RequestParam(required = false) String mode,
+                               RedirectAttributes ra) {
+        try {
+            boolean ownOnly;
+            if ("OWN_ONLY".equals(mode)) {
+                ownOnly = true;
+            } else if ("INHERIT".equals(mode)) {
+                ownOnly = false;
+            } else {
+                throw new IllegalArgumentException("حالت قواعد این تجهیز را انتخاب کنید.");
+            }
+            ruleService.setOwnRulesOnly(assetId, ownOnly, SecurityUtils.currentUserId());
+            ra.addFlashAttribute("successMessage", ownOnly
+                    ? "از این پس فقط قواعد خود این تجهیز روی آن اجرا می‌شود."
+                    : "از این پس قواعد کلاس و عمومی هم روی پارامترهای دیگر این تجهیز اجرا می‌شود.");
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        }
+        return "redirect:/alarm-rules/assets/" + assetId;
+    }
+
+    private List<AssetRuleView> assetRuleViews(List<AlarmRule> assetRules) {
+        if (assetRules.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> assetIds = assetRules.stream().map(AlarmRule::getAssetId).collect(Collectors.toSet());
+        Map<Long, AssetEntry> assets = assetEntryRepository.findAllById(assetIds).stream()
+                .collect(Collectors.toMap(AssetEntry::getId, a -> a, (a, b) -> a));
+        Set<Long> fieldIds = assetRules.stream().flatMap(r -> r.getFieldDefinitionIds().stream())
+                .collect(Collectors.toSet());
+        Map<Long, String> labels = fieldDefinitionRepository.findAllById(fieldIds).stream()
+                .collect(Collectors.toMap(FieldDefinition::getId,
+                        f -> f.getLabel() != null ? f.getLabel() : f.getKey(), (a, b) -> a));
+        List<AssetRuleView> views = new ArrayList<>();
+        for (AlarmRule rule : assetRules) {
+            AssetEntry asset = assets.get(rule.getAssetId());
+            // A unit-scoped administrator does not see another unit's asset by name on this list.
+            if (asset == null || (SecurityUtils.isUnitScopedOnly()
+                    && assetAccessService.findReportable(asset.getId()).isEmpty())) {
+                continue;
+            }
+            views.add(new AssetRuleView(rule, asset.getId(), assetLabel(asset),
+                    rule.getFieldDefinitionIds().stream().map(id -> labels.getOrDefault(id, "#" + id)).toList()));
+        }
+        return views;
     }
 
     @PostMapping("/alarm-rules")
@@ -182,6 +327,9 @@ public class AlarmRuleWebController {
                          @RequestParam(required = false) String expectedAction,
                          @RequestParam(required = false) String active,
                          RedirectAttributes ra) {
+        // An asset rule is edited on its asset's page and goes back there.
+        Long assetId = ruleService.assetIdOf(id);
+        String back = assetId == null ? "/alarm-rules" : "/alarm-rules/assets/" + assetId;
         try {
             ruleService.update(id, new RuleForm(name, null, fieldDefinitionIds, triggerSeverity,
                     consecutiveReadings, clearAfterReadings, windowDays, priority, expectedAction,
@@ -189,24 +337,25 @@ public class AlarmRuleWebController {
             ra.addFlashAttribute("successMessage", "قاعده آلارم ذخیره شد.");
         } catch (IllegalArgumentException | IllegalStateException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
-            return "redirect:/alarm-rules?edit=" + id;
+            return "redirect:" + back + "?edit=" + id;
         } catch (DataIntegrityViolationException e) {
             ra.addFlashAttribute("errorMessage", CONCURRENT_EDIT);
-            return "redirect:/alarm-rules?edit=" + id;
+            return "redirect:" + back + "?edit=" + id;
         }
-        return "redirect:/alarm-rules";
+        return "redirect:" + back;
     }
 
     @PostMapping("/alarm-rules/{id}/delete")
     @PreAuthorize("hasAuthority('POST:/alarm-rules/{id}/delete')")
     public String delete(@PathVariable Long id, RedirectAttributes ra) {
+        Long assetId = ruleService.assetIdOf(id);
         try {
             ruleService.delete(id);
             ra.addFlashAttribute("successMessage", "قاعده آلارم حذف شد.");
         } catch (IllegalArgumentException | IllegalStateException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
         }
-        return "redirect:/alarm-rules";
+        return assetId == null ? "redirect:/alarm-rules" : "redirect:/alarm-rules/assets/" + assetId;
     }
 
     /**

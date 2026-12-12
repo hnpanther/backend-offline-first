@@ -684,8 +684,12 @@ The bytes are `GET /api/log-sheets/{id}/documents/{documentId}` (the bundle's ow
 visibility rule; the document must be linked to this round's template, one of its assets or one of
 their frozen classes — otherwise `404`). The panel's fill page reads the same through
 `GET /log-sheets/{id}/documents/{documentId}`: «مستندات قالب» above the round, «مستندات تجهیز» in
-each asset's dialog under the asset card. Both open in a viewer bundled with the application
-(pdf.js), because Chrome on Android does not show a PDF inside a page. **Phase 1 is online only**:
+each asset's dialog under the asset card. The **detail page** (2026-12-12) reads the same route in
+its own «مستندات مرجع» card: the template's documents, each class's once under «مستندات کلاس …»,
+and each asset's own under «مستندات تجهیز …» — a class manual is not repeated on every pump of the
+class. Neither the card nor the viewer is on a page whose round has no document. A PDF opens in a
+viewer bundled with the application (pdf.js), because Chrome on Android does not show a PDF inside a
+page; a JPG or PNG picture (V64) opens in the same dialog as an image, with the same zoom. **Phase 1 is online only**:
 nothing is stored on the device, and offline the tablet shows the list with the buttons disabled and
 «این سند فقط با اتصال به سرور باز می‌شود». Opening a document never touches the answers being typed.
 Access and headers: [security.md §4](security.md#4-adding-an-endpoint-mandatory); tables:

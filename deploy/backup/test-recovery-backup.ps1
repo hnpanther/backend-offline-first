@@ -125,7 +125,26 @@ try {
     $refused = $false
     try { & $job -ConfigFile $configPath } catch { $refused = "$_" -like '*Missing ATTACH_DIR*' }
     if (!$refused) { throw 'ATTACH_DIR not required without ATTACH_S3_URI' }
-    Write-Output 'Windows configuration, archive bytes, upload, retention and attachments from S3 passed.'
+
+    # Reference documents in the same bucket (roadmap §63): template-guides.tar is made from
+    # <prefix>reference-documents/ and GUIDE_DIR is not needed.
+    $docs = (New-Item -ItemType Directory -Path "$testRoot\buckets\app-files\logsheet\reference-documents\2026\12\12").FullName
+    [IO.File]::WriteAllBytes("$docs\manual.pdf",[byte[]](37,80,68,70,45,49))
+    $docSettings = @($s3Settings | Where-Object { $_ -notmatch '^GUIDE_DIR=' }) +
+        @('GUIDE_S3_URI=s3://app-files/logsheet/reference-documents/','S3_PRUNE=0')
+    [IO.File]::WriteAllLines($configPath,$docSettings)
+    Remove-Item -LiteralPath "$testRoot\aws-calls" -ErrorAction SilentlyContinue
+    $docSet = (& $job -ConfigFile $configPath) -replace '^Local set: ',''
+    $docFiles = (New-Item -ItemType Directory -Path "$testRoot\doc-files").FullName
+    & tar.exe -xf "$docSet\template-guides.tar" -C $docFiles
+    if ((Get-FileHash "$docFiles\2026\12\12\manual.pdf").Hash -ne (Get-FileHash "$docs\manual.pdf").Hash) { throw 'Document bytes differ' }
+    if (Test-Path -LiteralPath "$docSet\.template-guides") { throw 'Staging copy left in the set' }
+    if (!(@(Get-Content -LiteralPath "$testRoot\aws-calls") -like "*s3 sync s3://app-files/logsheet/reference-documents/ $docSet.partial\.template-guides*")) { throw 'Documents not copied from the bucket' }
+    [IO.File]::WriteAllLines($configPath,@($docSettings | Where-Object { $_ -notlike 'GUIDE_S3_URI=*' }))
+    $refused = $false
+    try { & $job -ConfigFile $configPath } catch { $refused = "$_" -like '*Missing GUIDE_DIR*' }
+    if (!$refused) { throw 'GUIDE_DIR not required without GUIDE_S3_URI' }
+    Write-Output 'Windows configuration, archive bytes, upload, retention, attachments and reference documents from S3 passed.'
 } finally {
     Remove-Module RecoveryFixture
     if ([IO.Path]::GetDirectoryName($testRoot) -eq [IO.Path]::GetTempPath().TrimEnd('\') -and

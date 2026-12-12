@@ -74,6 +74,13 @@ public class ReferenceDocumentWebController {
         return ReferenceDocumentResponses.stream(() -> documents.openForForm(id, documentId));
     }
 
+    /** A form's document from a filing's detail page: the filing's own read rule. */
+    @GetMapping("/form-submissions/{id}/documents/{documentId}")
+    @PreAuthorize("hasAuthority('GET:/form-submissions/{id}')")
+    public ResponseEntity<Resource> forSubmission(@PathVariable Long id, @PathVariable Long documentId) {
+        return ReferenceDocumentResponses.stream(() -> documents.openForSubmission(id, documentId));
+    }
+
     @PostMapping("/reference-documents")
     @PreAuthorize("hasAuthority('POST:/reference-documents')")
     public String upload(@RequestParam String ownerType, @RequestParam Long ownerId,

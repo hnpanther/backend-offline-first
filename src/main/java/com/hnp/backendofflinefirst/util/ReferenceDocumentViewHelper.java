@@ -44,6 +44,26 @@ public class ReferenceDocumentViewHelper {
         return List.copyOf(byId.values());
     }
 
+    /**
+     * The documents of one owner type, grouped by owner in first-seen order: on the round's detail
+     * page each class's documents are listed once under the class, and each asset's own under the
+     * asset, instead of a class manual repeated on every pump of that class.
+     *
+     * @param ownerType {@code ASSET} or {@code ASSET_CLASS}
+     */
+    public Map<Long, List<ReferenceDocumentDto>> byOwner(List<ReferenceDocumentDto> documents, String ownerType) {
+        Map<Long, List<ReferenceDocumentDto>> grouped = new LinkedHashMap<>();
+        if (documents == null) {
+            return grouped;
+        }
+        for (ReferenceDocumentDto d : documents) {
+            if (ownerType != null && ownerType.equals(d.ownerType()) && d.ownerId() != null) {
+                grouped.computeIfAbsent(d.ownerId(), id -> new java.util.ArrayList<>()).add(d);
+            }
+        }
+        return grouped;
+    }
+
     /** «۲٫۴ مگابایت», «۸۰۰ کیلوبایت» — the size an operator weighs before opening it on a slow link. */
     public String sizeLabel(long bytes) {
         NumberFormat format = NumberFormat.getNumberInstance(Locale.forLanguageTag("fa-IR"));

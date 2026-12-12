@@ -73,6 +73,7 @@
 
         <nav class="log-detail-section-nav mb-3" aria-label="دسترسی سریع به بخش‌های صفحه">
             <a href="#information"><i class="bi bi-info-circle" aria-hidden="true"></i>اطلاعات</a>
+            <a th:if="${roundDocuments != null and !#lists.isEmpty(roundDocuments)}" href="#documents"><i class="bi bi-journal-text" aria-hidden="true"></i>مستندات</a>
             <a href="#actions"><i class="bi bi-lightning-charge" aria-hidden="true"></i>عملیات</a>
             <a href="#entries"><i class="bi bi-list-check" aria-hidden="true"></i>آیتم‌ها</a>
             <a href="#history"><i class="bi bi-clock-history" aria-hidden="true"></i>تاریخچه</a>
@@ -204,6 +205,42 @@
                     <span class="log-detail-info-icon"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i></span>
                     <div><span>دلیل عدم تکمیل</span><strong th:text="${@logSheetView.incompleteReason(logSheet)}">—</strong></div>
                 </div>
+            </div>
+        </section>
+
+        <!--/* Reference documents (V60, pictures since V64): the template's, then each class's once,
+             then each asset's own — today's list, as the fill page and the tablet show it. Every
+             button reads the bytes through this round's route, which checks the round again.
+             Filtered in th:with because a fragment's parameters refuse a bean reference (#213). */-->
+        <section id="documents" class="card log-detail-section-card mb-3"
+                 th:if="${roundDocuments != null and !#lists.isEmpty(roundDocuments)}"
+                 th:with="docPrefix='/log-sheets/' + ${logSheet.id} + '/documents/',
+                          templateDocuments=${@referenceDocumentView.forTemplate(roundDocuments)},
+                          classDocuments=${@referenceDocumentView.byOwner(roundDocuments, 'ASSET_CLASS')},
+                          assetDocuments=${@referenceDocumentView.byOwner(roundDocuments, 'ASSET')}">
+            <header class="log-detail-section-header">
+                <div>
+                    <span class="log-detail-section-icon"><i class="bi bi-journal-text" aria-hidden="true"></i></span>
+                    <div>
+                        <h2>مستندات مرجع</h2>
+                        <p>دستورالعمل‌ها و تصاویر قالب، کلاس‌ها و تجهیزات این لاگ شیت</p>
+                    </div>
+                </div>
+            </header>
+            <div class="card-body log-detail-documents">
+                <div th:replace="~{fragments/reference-documents :: list(${templateDocuments}, ${docPrefix}, 'مستندات قالب')}"></div>
+                <th:block th:each="group : ${classDocuments}">
+                    <th:block th:with="groupDocs=${group.value},
+                                       groupHeading='مستندات کلاس ' + ${@labels.classLabelFrom(classLabels, group.key)}">
+                        <div th:replace="~{fragments/reference-documents :: list(${groupDocs}, ${docPrefix}, ${groupHeading})}"></div>
+                    </th:block>
+                </th:block>
+                <th:block th:each="group : ${assetDocuments}">
+                    <th:block th:with="groupDocs=${group.value},
+                                       groupHeading='مستندات تجهیز ' + ${assetNameById.get(group.key) ?: ''}">
+                        <div th:replace="~{fragments/reference-documents :: list(${groupDocs}, ${docPrefix}, ${groupHeading})}"></div>
+                    </th:block>
+                </th:block>
             </div>
         </section>
 
@@ -1097,6 +1134,9 @@
     </div>
 
     <script th:src="@{/js/log-sheet-detail.js}"></script>
+    <th:block th:if="${roundDocuments != null and !#lists.isEmpty(roundDocuments)}">
+        <div th:replace="~{fragments/reference-documents :: viewer}"></div>
+    </th:block>
 </div>
 </body>
 </html>

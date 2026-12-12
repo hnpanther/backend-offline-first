@@ -10,8 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * {@code app.storage.*}: which store holds attachment bytes, and how to reach an S3 one.
- * The filesystem store is configured by {@code app.attachments.storage-dir}, as it always was.
+ * {@code app.storage.*}: which backend holds the application's files (attachments, reference
+ * documents, imports), and how to reach an S3 one.
+ * On the filesystem each namespace keeps its own directory setting, as it always did.
  */
 @Component
 @ConfigurationProperties(prefix = "app.storage")

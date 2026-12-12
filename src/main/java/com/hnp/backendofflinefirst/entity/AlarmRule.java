@@ -50,8 +50,15 @@ public class AlarmRule {
     private AlarmRuleScope scope;
 
     /**
-     * The parameters of a {@code FIELDS} rule, as {@code AlarmRuleService} attached them; always
-     * empty for the default rule. Not persisted from here — writing it changes nothing in the
+     * The one asset an {@code ASSET_FIELDS} rule is for (V65); null for the other two scopes
+     * ({@code ck_alarm_rules_asset_scope}). A rule's asset is part of its identity and never changes.
+     */
+    @Column(name = "asset_id", updatable = false)
+    private Long assetId;
+
+    /**
+     * The parameters of a {@code FIELDS} or {@code ASSET_FIELDS} rule, as {@code AlarmRuleService}
+     * attached them; always empty for the default rule. Not persisted from here — writing it changes nothing in the
      * database; {@code AlarmRuleService} writes the {@link AlarmRuleField} rows.
      */
     @Transient
@@ -94,6 +101,10 @@ public class AlarmRule {
 
     @Column(name = "updated_at", nullable = false)
     private Long updatedAt;
+
+    public boolean isAssetRule() {
+        return scope == AlarmRuleScope.ASSET_FIELDS;
+    }
 
     public boolean isDefaultRule() {
         return scope == AlarmRuleScope.ALL_FIELDS;

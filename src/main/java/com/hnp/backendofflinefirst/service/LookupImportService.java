@@ -1,6 +1,5 @@
 package com.hnp.backendofflinefirst.service;
 
-import com.hnp.backendofflinefirst.config.ImportStorageProperties;
 import com.hnp.backendofflinefirst.domain.LookupColumn;
 import com.hnp.backendofflinefirst.domain.LookupImportMode;
 import com.hnp.backendofflinefirst.domain.PersianSearchNormalizer;
@@ -22,6 +21,8 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.beans.factory.annotation.Value;
+import com.hnp.backendofflinefirst.service.importjob.ImportFileStorageService;
+import com.hnp.backendofflinefirst.storage.StorageUnavailableException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -29,10 +30,9 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.DirectoryStream;
-import java.nio.file.Files;
+import java.io.UncheckedIOException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -66,7 +66,9 @@ import java.util.regex.Pattern;
  *       deletes the stored file.</li>
  * </ol>
  * A browser cannot re-send a file from a preview page, which is why the server keeps it; a token,
- * not the file name, addresses it, and it lives in its own folder under the import storage path.
+ * not the file name, addresses it, and it lives under {@code lookup-previews/} of the imports
+ * namespace of the file store (roadmap §63) — {@code app.import.storage-path} on the filesystem,
+ * {@code <prefix>imports/} in a bucket.
  *
  * <h2>The file's rules</h2>
  * <ul>
@@ -96,7 +98,7 @@ import java.util.regex.Pattern;
 public class LookupImportService {
 
     private static final Pattern TOKEN = Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
-    private static final String PREVIEW_DIR = "lookup-previews";
+    private static final String PREVIEW_DIR = "lookup-previews/";
     /** A stored file nobody applied or discarded is removed after this long. */
     private static final long PREVIEW_TTL_MS = 24L * 60 * 60 * 1000;
     /** Rows of each detail table the preview page shows; the totals are always complete. */
@@ -112,7 +114,8 @@ public class LookupImportService {
     private final LookupListRepository listRepository;
     private final LookupItemRepository itemRepository;
     private final LookupListImportRepository importRepository;
-    private final ImportStorageProperties storageProperties;
+    /** The imports namespace of the file store (roadmap §63); previews live under {@link #PREVIEW_DIR}. */
+    private final ImportFileStorageService importFiles;
 
     @Value("${app.import.max-rows:10000}")
     private int maxRows;
@@ -185,17 +188,18 @@ public class LookupImportService {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Choose an Excel file to import.");
         }
-        Path dir = previewDirectory();
-        Files.createDirectories(dir);
-        sweepExpired(dir);
+        sweepExpired();
         String token = UUID.randomUUID().toString();
-        Path target = dir.resolve(listId + "-" + token + ".xlsx");
-        try (var in = file.getInputStream()) {
-            Files.copy(in, target);
+        Path staged = importFiles.stage(file);
+        try {
+            importFiles.putFile(fileKey(listId, token), staged, XLSX);
+        } finally {
+            importFiles.deleteTemporary(staged);
         }
         String original = file.getOriginalFilename();
-        Files.writeString(dir.resolve(listId + "-" + token + ".name"),
-                original == null ? "" : truncate(original.strip(), MAX_FILE_NAME), StandardCharsets.UTF_8);
+        importFiles.putBytes(nameKey(listId, token),
+                (original == null ? "" : truncate(original.strip(), MAX_FILE_NAME)).getBytes(StandardCharsets.UTF_8),
+                "text/plain; charset=UTF-8");
         log.info("Lookup import file stored for list {}: token={} size={}", listId, token, file.getSize());
         return token;
     }
@@ -285,9 +289,8 @@ public class LookupImportService {
         if (!isToken(token)) {
             return;
         }
-        Path dir = previewDirectory();
-        deleteQuietly(dir.resolve(listId + "-" + token + ".xlsx"));
-        deleteQuietly(dir.resolve(listId + "-" + token + ".name"));
+        deleteQuietly(fileKey(listId, token));
+        deleteQuietly(nameKey(listId, token));
     }
 
     @Transactional(readOnly = true)
@@ -840,17 +843,31 @@ public class LookupImportService {
     // Storage
     // ---------------------------------------------------------------------------------------
 
-    private Path previewDirectory() {
-        return Path.of(storageProperties.getStoragePath()).toAbsolutePath().normalize().resolve(PREVIEW_DIR);
+    private static final String XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    private static String fileKey(Long listId, String token) {
+        return PREVIEW_DIR + listId + "-" + token + ".xlsx";
     }
 
+    private static String nameKey(Long listId, String token) {
+        return PREVIEW_DIR + listId + "-" + token + ".name";
+    }
+
+    /**
+     * The previewed file. Gone (applied, discarded, swept) is «expired»; a store that does not
+     * answer is not — it surfaces as itself, which the panel reports as storage unavailable, so an
+     * administrator is not told to upload again a file the store still holds.
+     */
     private byte[] readStored(Long listId, String token) {
         if (!isToken(token)) {
             throw new IllegalArgumentException("The import preview has expired. Upload the file again.");
         }
-        Path file = previewDirectory().resolve(listId + "-" + token + ".xlsx");
         try {
-            return Files.readAllBytes(file);
+            return importFiles.readAll(fileKey(listId, token));
+        } catch (NoSuchFileException e) {
+            throw new IllegalArgumentException("The import preview has expired. Upload the file again.");
+        } catch (StorageUnavailableException e) {
+            throw new UncheckedIOException(e);
         } catch (IOException e) {
             throw new IllegalArgumentException("The import preview has expired. Upload the file again.");
         }
@@ -858,7 +875,7 @@ public class LookupImportService {
 
     private String storedName(Long listId, String token) {
         try {
-            String n = Files.readString(previewDirectory().resolve(listId + "-" + token + ".name"), StandardCharsets.UTF_8);
+            String n = new String(importFiles.readAll(nameKey(listId, token)), StandardCharsets.UTF_8);
             return n.isBlank() ? null : n;
         } catch (IOException e) {
             return null;
@@ -869,26 +886,32 @@ public class LookupImportService {
         return token != null && TOKEN.matcher(token).matches();
     }
 
-    /** Best effort: a preview nobody applied or discarded within a day is removed. */
-    private static void sweepExpired(Path dir) {
+    /**
+     * Best effort: a preview nobody applied or discarded within a day is removed. It lists only
+     * {@code lookup-previews/}, never the import jobs' files beside it.
+     */
+    private void sweepExpired() {
         long cutoff = System.currentTimeMillis() - PREVIEW_TTL_MS;
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(dir)) {
-            for (Path f : files) {
-                FileTime modified = Files.getLastModifiedTime(f);
-                if (modified.toMillis() < cutoff) {
-                    deleteQuietly(f);
+        List<String> expired = new ArrayList<>();
+        try {
+            importFiles.forEachUnder(PREVIEW_DIR, blob -> {
+                if (blob.lastModifiedMs() < cutoff) {
+                    expired.add(blob.key());
                 }
-            }
+                return true;
+            });
         } catch (IOException e) {
-            log.warn("Lookup import preview sweep failed in {}: {}", dir, e.getMessage());
+            log.warn("Lookup import preview sweep failed: {}", e.getMessage());
+            return;
         }
+        expired.forEach(this::deleteQuietly);
     }
 
-    private static void deleteQuietly(Path p) {
+    private void deleteQuietly(String key) {
         try {
-            Files.deleteIfExists(p);
-        } catch (IOException e) {
-            log.warn("Could not delete {}: {}", p, e.getMessage());
+            importFiles.delete(key);
+        } catch (IOException | IllegalArgumentException e) {
+            log.warn("Could not delete lookup import preview {}: {}", key, e.getMessage());
         }
     }
 
