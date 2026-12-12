@@ -257,6 +257,11 @@ class AssetScanModeIntegrationTest extends AbstractPostgresIntegrationTest {
                 .filter(s -> s.getTemplateId() == null)
                 .map(LogSheet::getScanMode))
                 .contains(AssetScanMode.NFC_OR_QR);
+        // The deadline is read, not dropped: the form's value reached the sheet.
+        assertThat(logSheetRepository.findAll().stream()
+                .filter(s -> s.getTemplateId() == null && s.getScanMode() == AssetScanMode.NFC_OR_QR)
+                .map(LogSheet::getDueAt))
+                .allSatisfy(due -> assertThat(due).isNotNull().isGreaterThan(System.currentTimeMillis()));
     }
 
     @Test
@@ -457,12 +462,17 @@ class AssetScanModeIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     private static String futureInput() {
-        // The web form posts a Jalali datetime; this is the hidden ISO value beside it.
+        // The web form posts a Jalali datetime; this is the hidden ISO value beside it, in the
+        // shape and zone DateUtils.parseInput reads: minutes, plant time. It used to be built in
+        // the machine's zone with seconds, which parseInput cannot read — so the due date was
+        // silently dropped, except when the second happened to be 0 (LocalDateTime.toString
+        // then omits it): the value parsed, was read as Tehran time and, on a machine west of
+        // Tehran, lay in the past, and the round was refused (seen in `mvn clean package`).
         return java.time.Instant.ofEpochMilli(System.currentTimeMillis() + 7_200_000L)
-                .atZone(java.time.ZoneId.systemDefault())
+                .atZone(com.hnp.backendofflinefirst.util.DateUtils.TEHRAN)
                 .toLocalDateTime()
-                .withNano(0)
-                .toString();
+                .truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
     }
 
     private LogSheetTemplate templateForm(Fixture f) {
