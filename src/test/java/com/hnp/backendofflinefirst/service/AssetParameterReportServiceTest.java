@@ -3,6 +3,14 @@ package com.hnp.backendofflinefirst.service;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
+import com.hnp.backendofflinefirst.domain.ReadingSource;
+import com.hnp.backendofflinefirst.dto.AssetParameterChartPoint;
+import com.hnp.backendofflinefirst.entity.FormDefinition;
+import com.hnp.backendofflinefirst.entity.FormParameterReading;
+import com.hnp.backendofflinefirst.entity.FormSubmission;
+import com.hnp.backendofflinefirst.repository.FormDefinitionRepository;
+import com.hnp.backendofflinefirst.repository.FormParameterReadingRepository;
+import com.hnp.backendofflinefirst.repository.FormSubmissionRepository;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.LogSheet;
@@ -42,6 +50,9 @@ class AssetParameterReportServiceTest {
     @Mock FieldDefinitionRepository fieldDefinitionRepository;
     @Mock DateUtils dateUtils;
     @Mock LogSheetFieldDefinitionsService fieldDefinitionsService;
+    @Mock FormParameterReadingRepository formReadingRepository;
+    @Mock FormSubmissionRepository formSubmissionRepository;
+    @Mock FormDefinitionRepository formDefinitionRepository;
 
     @InjectMocks AssetParameterReportService service;
 
@@ -66,7 +77,7 @@ class AssetParameterReportServiceTest {
                 eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull()))
                 .thenReturn(List.<Object[]>of(row));
 
-        var series = service.buildChartSeries(5L, "temp", null, null);
+        var series = service.buildChartSeries(5L, "temp", null, null, ReadingSource.ROUND);
         assertThat(series).isPresent();
         assertThat(series.get().points()).hasSize(1);
         assertThat(series.get().points().get(0).value()).isEqualTo(42.5);
@@ -93,7 +104,7 @@ class AssetParameterReportServiceTest {
                 eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull(), any()))
                 .thenReturn(new PageImpl<>(List.<Object[]>of(row), PageRequest.of(0, 25), 1));
 
-        var page = service.buildValueHistoryPage(5L, null, null, null, PageRequest.of(0, 25));
+        var page = service.buildValueHistoryPage(5L, null, null, null, ReadingSource.ROUND, PageRequest.of(0, 25));
         assertThat(page.getContent()).hasSize(1);
         assertThat(page.getContent().get(0).fieldLabel()).isEqualTo("دما");
         assertThat(page.getContent().get(0).displayValue()).isEqualTo("40");
@@ -111,7 +122,7 @@ class AssetParameterReportServiceTest {
                 eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull(), eq("pressure"), any()))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 25), 0));
 
-        var page = service.buildValueHistoryPage(5L, "pressure", null, null, PageRequest.of(0, 25));
+        var page = service.buildValueHistoryPage(5L, "pressure", null, null, ReadingSource.ROUND, PageRequest.of(0, 25));
 
         assertThat(page.getTotalElements()).isZero();
         assertThat(page.getContent()).isEmpty();
@@ -122,7 +133,7 @@ class AssetParameterReportServiceTest {
     void valueHistoryForExportRefusesAnAssetOutsideReportingScope() {
         when(assetAccessService.findReportable(9L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.valueHistoryForExport(9L, "temp", null, null, 100))
+        assertThatThrownBy(() -> service.valueHistoryForExport(9L, "temp", null, null, ReadingSource.ROUND, 100))
                 .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
         verifyNoInteractions(logSheetEntryRepository);
     }
@@ -140,7 +151,7 @@ class AssetParameterReportServiceTest {
         note.setDataType("text");
         when(fieldDefinitionsService.resolveForReporting(asset)).thenReturn(List.of(note));
 
-        assertThat(service.buildChartSeries(5L, "note", null, null)).isEmpty();
+        assertThat(service.buildChartSeries(5L, "note", null, null, ReadingSource.ROUND)).isEmpty();
     }
 
     /**
@@ -176,7 +187,7 @@ class AssetParameterReportServiceTest {
                 eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull(), any()))
                 .thenReturn(new PageImpl<>(List.<Object[]>of(row), PageRequest.of(0, 25), 1));
 
-        var only = service.buildValueHistoryPage(5L, null, null, null, PageRequest.of(0, 25))
+        var only = service.buildValueHistoryPage(5L, null, null, null, ReadingSource.ROUND, PageRequest.of(0, 25))
                 .getContent().get(0);
 
         assertThat(only.fieldLabel()).isEqualTo("دما");
@@ -207,7 +218,7 @@ class AssetParameterReportServiceTest {
                 eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull()))
                 .thenReturn(List.<Object[]>of(row));
 
-        assertThat(service.buildChartSeries(5L, "temp", null, null)).isPresent();
+        assertThat(service.buildChartSeries(5L, "temp", null, null, ReadingSource.ROUND)).isPresent();
     }
 
     /**
@@ -230,7 +241,7 @@ class AssetParameterReportServiceTest {
                         reading(1L, 10L, 1_000L, 70, 2L),
                         reading(2L, 11L, 2_000L, 75, 2L)));
 
-        var points = service.buildChartSeries(5L, "temp", null, null).orElseThrow().points();
+        var points = service.buildChartSeries(5L, "temp", null, null, ReadingSource.ROUND).orElseThrow().points();
         assertThat(points).hasSize(2);
         assertThat(points.get(0).dangerMax()).isEqualTo(40.0);
         assertThat(points.get(1).dangerMax()).isEqualTo(55.0);
@@ -246,7 +257,7 @@ class AssetParameterReportServiceTest {
                 eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull()))
                 .thenReturn(List.<Object[]>of(reading(1L, 10L, 1_000L, 70, 2L)));
 
-        var point = service.buildChartSeries(5L, "temp", null, null).orElseThrow().points().get(0);
+        var point = service.buildChartSeries(5L, "temp", null, null, ReadingSource.ROUND).orElseThrow().points().get(0);
         assertThat(point.warningMin()).isNull();
         assertThat(point.warningMax()).isNull();
         assertThat(point.dangerMin()).isNull();
@@ -266,7 +277,7 @@ class AssetParameterReportServiceTest {
                         reading(1L, 10L, 1_000L, Map.of("temp", 12, "run", "off"), 2L),
                         reading(2L, 10L, 2_000L, Map.of("temp", 12, "run", "on"), 2L)));
 
-        var points = service.buildChartSeries(5L, "temp", null, null).orElseThrow().points();
+        var points = service.buildChartSeries(5L, "temp", null, null, ReadingSource.ROUND).orElseThrow().points();
         assertThat(points.get(0).dangerMax()).isNull();
         assertThat(points.get(1).dangerMax()).isEqualTo(30.0);
     }
@@ -282,6 +293,116 @@ class AssetParameterReportServiceTest {
         live.setDataType("number");
         live.setValidation(Map.of("danger", Map.of("max", 999)));
         when(fieldDefinitionsService.resolveForReporting(asset)).thenReturn(List.of(live));
+    }
+
+    // ------------------------------------------------------------------ the source (2026-12-13)
+
+    /** An asset no filing ever touched is read by the round path, so «همه منابع» costs nothing. */
+    @Test
+    void bothSourcesOnAnAssetNoFormTouchedReadTheRoundPathUnchanged() {
+        when(formReadingRepository.existsByAssetIdAndActiveTrue(5L)).thenReturn(false);
+        when(assetAccessService.findReportable(5L)).thenReturn(Optional.empty());
+        when(logSheetEntryRepository.findSubmittedReadingRowsByAssetId(
+                eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull(), any()))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 25), 0));
+
+        service.buildValueHistoryPage(5L, null, null, null, ReadingSource.ALL, PageRequest.of(0, 25));
+
+        verify(formReadingRepository, never()).findHistoryOccasions(any(), anyBoolean(), anyBoolean(), any(), any(), any(), anyInt(), anyLong());
+    }
+
+    @Test
+    void onlyFormsOnAnAssetNoFormTouchedReadsNothingElse() {
+        when(formReadingRepository.existsByAssetIdAndActiveTrue(5L)).thenReturn(false);
+
+        var page = service.buildValueHistoryPage(5L, null, null, null, ReadingSource.FORM, PageRequest.of(0, 25));
+
+        assertThat(page.getContent()).isEmpty();
+        verifyNoInteractions(logSheetEntryRepository);
+        assertThat(service.countSubmittedReadings(5L, null, null, ReadingSource.FORM)).isZero();
+    }
+
+    /**
+     * Both sources: the occasions come in the union's order, a round row as before and a filing's
+     * row with its frozen label, stored severity, form title, reporter and filing id.
+     */
+    @Test
+    void bothSourcesInterleaveRoundsAndFilingsNewestFirst() {
+        AssetEntry asset = new AssetEntry();
+        asset.setId(5L);
+        when(assetAccessService.findReportable(5L)).thenReturn(Optional.of(asset));
+        FieldDefinition temp = new FieldDefinition();
+        temp.setKey("temp");
+        temp.setLabel("دما");
+        temp.setDataType("number");
+        when(fieldDefinitionsService.resolveForReporting(asset)).thenReturn(List.of(temp));
+        when(dateUtils.format(any())).thenReturn("زمان");
+        when(formReadingRepository.existsByAssetIdAndActiveTrue(5L)).thenReturn(true);
+        when(formReadingRepository.findHistoryOccasions(eq(5L), eq(true), eq(true), isNull(), isNull(), isNull(), eq(25), eq(0L)))
+                .thenReturn(List.of(new Object[] {"F", 70L, 300L}, new Object[] {"R", 1L, 200L}));
+        when(logSheetEntryRepository.findReadingRowsByEntryIds(List.of(1L)))
+                .thenReturn(List.<Object[]>of(reading(1L, 10L, 200L, 40.0, 2L)));
+        FormParameterReading sample = new FormParameterReading();
+        sample.setFormSubmissionId(70L);
+        sample.setAssetId(5L);
+        sample.setFieldKey("TEMP");
+        sample.setFieldLabel("دمای بدنه");
+        sample.setFieldUnit("°C");
+        sample.setValueText("88");
+        sample.setNumericValue(88.0);
+        sample.setSeverity("DANGER");
+        sample.setReadAt(300L);
+        when(formReadingRepository.findActiveForAssetAndSubmissions(5L, List.of(70L))).thenReturn(List.of(sample));
+        FormSubmission filing = new FormSubmission();
+        filing.setId(70L);
+        filing.setFormDefinitionId(4L);
+        filing.setReportedByName("رضا");
+        when(formSubmissionRepository.findAllById(List.of(70L))).thenReturn(List.of(filing));
+        FormDefinition form = new FormDefinition();
+        form.setId(4L);
+        form.setTitle("بازدید ارتعاش");
+        when(formDefinitionRepository.findAllById(List.of(4L))).thenReturn(List.of(form));
+
+        var page = service.buildValueHistoryPage(5L, null, null, null, ReadingSource.ALL, PageRequest.of(0, 25));
+
+        assertThat(page.getTotalElements()).isEqualTo(2);
+        var first = page.getContent().get(0);
+        assertThat(first.fromForm()).isTrue();
+        assertThat(first.formSubmissionId()).isEqualTo(70L);
+        assertThat(first.logSheetId()).isNull();
+        assertThat(first.fieldKey()).isEqualTo("temp");
+        assertThat(first.fieldLabel()).isEqualTo("دمای بدنه");
+        assertThat(first.displayValue()).isEqualTo("88");
+        assertThat(first.severity()).isEqualTo(FieldValidationSeverity.DANGER);
+        assertThat(first.templateName()).isEqualTo("بازدید ارتعاش");
+        assertThat(first.operatorName()).isEqualTo("رضا");
+        var second = page.getContent().get(1);
+        assertThat(second.fromForm()).isFalse();
+        assertThat(second.logSheetId()).isEqualTo(10L);
+        verify(formReadingRepository, never()).countHistoryOccasions(any(), anyBoolean(), anyBoolean(), any(), any(), any());
+    }
+
+    /** A filing's point continues the band of the round before it; before any round it has none. */
+    @Test
+    void aFormPointContinuesTheBandOfTheRoundBeforeIt() {
+        FormParameterReading early = new FormParameterReading();
+        early.setReadAt(50L);
+        early.setNumericValue(3.0);
+        early.setFormSubmissionId(8L);
+        FormParameterReading later = new FormParameterReading();
+        later.setReadAt(150L);
+        later.setNumericValue(7.0);
+        later.setFormSubmissionId(9L);
+        var round = new AssetParameterChartPoint(100L, 5.0, 10L, null, 20.0, null, 40.0);
+
+        List<AssetParameterChartPoint> merged = AssetParameterReportService.mergeFormPoints(
+                List.of(round), List.of(early, later));
+
+        assertThat(merged).extracting(AssetParameterChartPoint::timestamp).containsExactly(50L, 100L, 150L);
+        assertThat(merged.get(0).dangerMax()).isNull();
+        assertThat(merged.get(0).formSubmissionId()).isEqualTo(8L);
+        assertThat(merged.get(2).dangerMax()).isEqualTo(40.0);
+        assertThat(merged.get(2).logSheetId()).isNull();
     }
 
     private static LogSheet sheet(long id) {

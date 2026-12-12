@@ -159,6 +159,72 @@
         </div>
     </div>
 
+    <!--/* V67 — from an alarm to the work it calls for. The need is followed on its own page; a
+         later work order or external request belongs there too (roadmap §66). */-->
+    <div class="card enterprise-data-card mb-3" id="alarmNeeds">
+        <div class="card-header bg-transparent fw-semibold d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-tools me-1" aria-hidden="true"></i>نیاز نگهداری</span>
+            <span class="badge bg-light text-dark border" th:text="${#lists.size(alarmNeeds)}">0</span>
+        </div>
+        <div class="card-body">
+            <p th:if="${#lists.isEmpty(alarmNeeds)}" class="small text-muted mb-3">از این آلارم هنوز نیاز نگهداری ثبت نشده است.</p>
+            <div th:unless="${#lists.isEmpty(alarmNeeds)}" class="enterprise-table-viewport mb-3">
+                <table class="table table-sm mb-0 align-middle enterprise-data-table" data-enterprise-table-key="alarm-needs">
+                    <thead class="table-light">
+                    <tr><th>شماره</th><th>نوع</th><th>اولویت</th><th>وضعیت</th><th>ثبت</th></tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="n : ${alarmNeeds}">
+                        <td>
+                            <a sec:authorize="hasAuthority('GET:/maintenance-needs')"
+                               th:href="@{/maintenance-needs/{id}(id=${n.id})}" th:text="'#' + ${n.id}">#1</a>
+                            <span sec:authorize="!hasAuthority('GET:/maintenance-needs')" th:text="'#' + ${n.id}">#1</span>
+                        </td>
+                        <td th:text="${n.needTypeLabel}"></td>
+                        <td th:text="${n.priority != null} ? ${n.priority.labelFa()} : '—'"></td>
+                        <td th:text="${n.state.labelFa()}"></td>
+                        <td class="text-nowrap" th:text="${@dateUtils.format(n.raisedAt)}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <form sec:authorize="hasAuthority('POST:/alarms/{id}/maintenance-need')"
+                  th:action="@{/alarms/{id}/maintenance-need(id=${alarm.id})}" method="post" class="row g-2 align-items-end"
+                  data-status-decision data-confirm-title="ثبت نیاز نگهداری"
+                  data-confirm-label="بله، ثبت شود" data-confirm-tone="primary"
+                  data-confirm-message="نیاز نگهداری برای تجهیز این آلارم ثبت شود؟ پیگیری کار از صفحهٔ همان نیاز انجام می‌شود.">
+                <div class="col-md-4">
+                    <label for="needType" class="form-label small fw-semibold text-muted enterprise-required-label">نوع نیاز</label>
+                    <select th:if="${needTypesFromList}" id="needType" name="typeCode" class="form-select form-select-sm" required>
+                        <option value="">— انتخاب کنید —</option>
+                        <option th:each="t : ${needTypeOptions}" th:value="${t.code()}" th:text="${t.label()}"></option>
+                    </select>
+                    <input th:unless="${needTypesFromList}" id="needType" name="typeText" type="text" maxlength="255"
+                           class="form-control form-control-sm" required placeholder="مثلاً: تعویض بلبرینگ">
+                </div>
+                <div class="col-md-2">
+                    <label for="needPriority" class="form-label small fw-semibold text-muted">اولویت</label>
+                    <select id="needPriority" name="priority" class="form-select form-select-sm">
+                        <option th:each="p : ${needPriorities}" th:value="${p.name()}" th:text="${p.labelFa()}"
+                                th:selected="${p.name() == needDefaultPriority}"></option>
+                    </select>
+                </div>
+                <div class="col-md-6">
+                    <label for="needDescription" class="form-label small fw-semibold text-muted">شرح (خالی بماند، شرح آلارم ثبت می‌شود)</label>
+                    <textarea id="needDescription" name="description" rows="2" maxlength="2000"
+                              class="form-control form-control-sm" th:placeholder="${needDefaultDescription}"></textarea>
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-tools me-1" aria-hidden="true"></i>ثبت نیاز نگهداری
+                    </button>
+                    <span class="small text-muted ms-2">بستن آلارم نیاز را نمی‌بندد و انجام نیاز آلارم را نمی‌بندد.</span>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <div class="card enterprise-data-card mb-3">
         <div class="card-header bg-transparent fw-semibold"><i class="bi bi-clock-history me-1"></i>تاریخچه</div>
         <div class="card-body p-0">

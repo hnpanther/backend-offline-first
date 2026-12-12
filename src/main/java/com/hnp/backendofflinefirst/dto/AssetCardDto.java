@@ -27,6 +27,11 @@ import java.util.Map;
  *                         this is more than the card holds
  * @param asOf             server time (epoch millis) the card was read — what an offline tablet
  *                         shows as «به‌روز تا», because an alarm may have opened or closed since
+ * @param recentFilings    the last accepted form filings that recorded readings on this asset
+ *                         (2026-12-13), newest first, as many as {@code recentRounds} may hold;
+ *                         absent when there are none, and from a server before this field. A
+ *                         separate list rather than rows inside {@code recentRounds}, so a tablet
+ *                         that reads only rounds is never handed a «round» with no sheet
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record AssetCardDto(String criticality,
@@ -38,9 +43,18 @@ public record AssetCardDto(String criticality,
                            boolean conditionReviewed,
                            List<LiveNeed> needs,
                            long asOf,
-                           Integer historyMaxRounds) {
+                           Integer historyMaxRounds,
+                           List<RecentFiling> recentFilings) {
 
     public static final String NORMAL = "NORMAL";
+
+    /** A card without form filings — the shape before 2026-12-13. */
+    public AssetCardDto(String criticality, String operationalStatus, String alarmLevel, List<LiveAlarm> alarms,
+                        List<RecentRound> recentRounds, String condition, boolean conditionReviewed,
+                        List<LiveNeed> needs, long asOf, Integer historyMaxRounds) {
+        this(criticality, operationalStatus, alarmLevel, alarms, recentRounds, condition, conditionReviewed,
+                needs, asOf, historyMaxRounds, null);
+    }
 
     /**
      * One live alarm. An alarm raised in a unit the viewer may not see keeps only what is needed
@@ -87,18 +101,54 @@ public record AssetCardDto(String criticality,
     }
 
     /**
-     * A page of older rounds for the online history; {@code next} is absent on the last page.
-     *
-     * @param maxRounds    the ceiling in force (V66), counted from the newest round
-     * @param limitReached present and {@code true} only when older rounds exist beyond the
-     *                     ceiling, so the tablet can say the rest is in the reports rather than
-     *                     that there is nothing older
+     * One accepted form filing that recorded readings on this asset (2026-12-13): when it was
+     * read (device time, else submission), the filing, the form's title, the worst stored severity
+     * of its readings, which of them breached, and each reading formatted for display, keyed by
+     * the parameter's key. Only asset-parameter lines of number, select and multiselect
+     * parameters are readings ({@code form_parameter_readings}, V40).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record HistoryPage(List<RecentRound> rounds, Cursor next, Integer maxRounds, Boolean limitReached) {
+    public record RecentFiling(long formSubmissionId,
+                               long readAt,
+                               String formTitle,
+                               String maxSeverity,
+                               List<String> breachedFields,
+                               Map<String, String> values) {
     }
 
-    /** Keyset cursor: rounds strictly older than this pair. */
-    public record Cursor(long beforeAt, long beforeSheetId) {
+    /**
+     * A page of older history for the online «more history»; {@code next} is absent on the last
+     * page.
+     *
+     * @param rounds       the page's rounds, newest first; empty when only filings were asked for
+     * @param maxRounds    the ceiling in force (V66), counted from the newest occasion — a round,
+     *                     or under {@code source=all|form} a filing too
+     * @param limitReached present and {@code true} only when older history exists beyond the
+     *                     ceiling, so the tablet can say the rest is in the reports rather than
+     *                     that there is nothing older
+     * @param filings      the page's filings, newest first (2026-12-13); absent unless the request
+     *                     asked for {@code source=all} or {@code source=form}
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record HistoryPage(List<RecentRound> rounds, Cursor next, Integer maxRounds, Boolean limitReached,
+                              List<RecentFiling> filings) {
+
+        public HistoryPage(List<RecentRound> rounds, Cursor next, Integer maxRounds, Boolean limitReached) {
+            this(rounds, next, maxRounds, limitReached, null);
+        }
+    }
+
+    /**
+     * Keyset cursor: history strictly older than this point. The order is time descending, at one
+     * instant a round before a filing, and then the id descending. A round's cursor carries
+     * {@code beforeSheetId}; a filing's carries {@code beforeFilingId} (2026-12-13), and a client
+     * sends back whichever it was given.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Cursor(long beforeAt, Long beforeSheetId, Long beforeFilingId) {
+
+        public Cursor(long beforeAt, long beforeSheetId) {
+            this(beforeAt, Long.valueOf(beforeSheetId), null);
+        }
     }
 }

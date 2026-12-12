@@ -478,6 +478,27 @@
             </div>
         </div>
 
+        <div class="card mb-4" id="maintenanceNeedCard">
+            <div class="card-header fw-semibold">نیاز نگهداری از آلارم</div>
+            <div class="card-body">
+                <div class="form-text mb-3">
+                    در صفحهٔ هر آلارم می‌توان «ثبت نیاز نگهداری» زد. نوع نیاز از فهرست مرجعی که اینجا انتخاب
+                    می‌شود (موارد فعال آن، حداکثر ۵۰۰ مورد) یا، بدون فهرست، به‌صورت متن آزاد ثبت می‌شود.
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="maintenanceNeedTypeList">فهرست مرجع نوع نیاز</label>
+                        <select id="maintenanceNeedTypeList" name="maintenanceNeedTypeList" class="form-select">
+                            <option value="" th:selected="${maintenanceNeedTypeList == null}">— متن آزاد —</option>
+                            <option th:each="l : ${needTypeLists}" th:value="${l.code}"
+                                    th:selected="${maintenanceNeedTypeList != null and #strings.equalsIgnoreCase(maintenanceNeedTypeList, l.code)}"
+                                    th:text="${l.name + ' (' + l.code + ')'}"></option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="mb-4 enterprise-form-actions">
             <button type="submit" class="btn btn-primary" sec:authorize="hasAuthority('POST:/settings')">
                 <i class="bi bi-save me-1"></i>ذخیره تنظیمات

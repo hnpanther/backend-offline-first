@@ -46,8 +46,20 @@ function assetParameterBandDataset(plotted, key, color, label) {
     };
 }
 
+/**
+ * Where one plotted point came from, for its tooltip: a form filing or a round (2026-12-13).
+ * The continuation category after the last reading has neither and says nothing.
+ */
+function assetParameterPointSource(point) {
+    if (!point) return '';
+    if (point.formSubmissionId != null) return 'منبع: فرم #' + point.formSubmissionId;
+    if (point.logSheetId != null) return 'منبع: لاگ‌شیت #' + point.logSheetId;
+    return '';
+}
+
 globalThis.assetParameterChartModel = assetParameterChartModel;
 globalThis.assetParameterBandDataset = assetParameterBandDataset;
+globalThis.assetParameterPointSource = assetParameterPointSource;
 
 (function () {
     const island = document.getElementById('parameterChartSeries');
@@ -69,9 +81,12 @@ globalThis.assetParameterBandDataset = assetParameterBandDataset;
         borderColor: '#2563eb',
         backgroundColor: 'rgba(37, 99, 235, 0.08)',
         borderWidth: 2.5,
-        pointRadius: model.plotted.map(p => p.value == null ? 0 : 4),
-        pointHoverRadius: 6,
-        pointBackgroundColor: '#2563eb',
+        pointRadius: model.plotted.map(p => p.value == null ? 0 : (p.formSubmissionId != null ? 6 : 4)),
+        pointHoverRadius: 7,
+        // A filing's reading is a diamond in another colour, so the two sources are told apart
+        // without a tooltip; the tooltip names the round or filing.
+        pointStyle: model.plotted.map(p => p.formSubmissionId != null ? 'rectRot' : 'circle'),
+        pointBackgroundColor: model.plotted.map(p => p.formSubmissionId != null ? '#0891b2' : '#2563eb'),
         tension: 0.25,
         spanGaps: false,
         fill: true
@@ -99,7 +114,12 @@ globalThis.assetParameterBandDataset = assetParameterBandDataset;
                     rtl: true,
                     titleFont: { family: CHART_FONT },
                     bodyFont: { family: CHART_FONT },
-                    filter: item => item.raw != null
+                    filter: item => item.raw != null,
+                    callbacks: {
+                        footer: items => items.length
+                            ? assetParameterPointSource(model.plotted[items[0].dataIndex])
+                            : ''
+                    }
                 }
             },
             scales: {

@@ -37,6 +37,34 @@ class BandSummaryTest {
         }
 
         @Test
+        @DisplayName("a rate-of-change limit alone is a mark, with the unit and what a larger jump records")
+        void aRateLimitAloneIsAMark() {
+            Map<String, Object> validation = new LinkedHashMap<>();
+            validation.put(FieldValidationSupport.KEY_RATE_OF_CHANGE, Map.of("maxDelta", 5));
+            FieldDefinition fd = numberField("p", "فشار", "bar", validation);
+
+            BandSummary summary = BandSummary.of(fd, Map.of("p", 12)).withPrevious("10");
+
+            assertThat(summary.lines()).containsExactly(
+                    "حداکثر تغییر مجاز نسبت به قرائت قبلی: 5 bar (تغییر بیشتر، خطر ثبت می‌شود)",
+                    "قرائت قبلی: 10");
+        }
+
+        @Test
+        @DisplayName("the rate line follows the bands, and an unusable rate is left out")
+        void theRateLineFollowsTheBands() {
+            Map<String, Object> validation = new LinkedHashMap<>();
+            validation.put(FieldValidationSupport.KEY_WARNING, Map.of("min", 20, "max", 70));
+            validation.put(FieldValidationSupport.KEY_RATE_OF_CHANGE, Map.of("maxDelta", 2.5));
+            FieldDefinition fd = numberField("t", "دما", null, validation);
+            assertThat(BandSummary.of(fd, Map.of()).lines()).hasSize(2)
+                    .last().isEqualTo("حداکثر تغییر مجاز نسبت به قرائت قبلی: 2.5 (تغییر بیشتر، خطر ثبت می‌شود)");
+
+            validation.put(FieldValidationSupport.KEY_RATE_OF_CHANGE, Map.of("maxDelta", -1));
+            assertThat(BandSummary.of(fd, Map.of()).lines()).hasSize(1);
+        }
+
+        @Test
         @DisplayName("a null field is nothing")
         void nullFieldIsEmpty() {
             assertThat(BandSummary.of(null, Map.of()).isEmpty()).isTrue();

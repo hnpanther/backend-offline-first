@@ -144,7 +144,7 @@ exact, then prefix, then contains, at most 20 hits with no count query and no of
 `pg_trgm` extension; without it the search is still correct but reads the table
 ([deployment.md](deployment.md), [schema.md](schema.md) *Plant-wide asset search (V56)*).
 
-## Maintenance needs raised from a form (V58)
+## Maintenance needs raised from a form (V58) — and from an alarm (V67)
 
 A form can raise **maintenance needs** — «روانکاری» ("lubrication"), «تعویض بیرینگ» ("bearing
 replacement") — on the asset a filing names. On the form's fields page, the card «تولید نیاز
@@ -181,7 +181,19 @@ need is final. Every step is a line in the need's timeline. Who may see and move
 every page of them — with the need's type, description, unit, who raised it and when, its state,
 start and closure, the filing number and (2026-12-12) its form's title («فرم مبدأ»).
 
-**Which filing raised it, and what a filing raised (2026-12-12).** A need comes from exactly one
+**A need raised from an alarm (V67).** A need also comes from an alarm's page, by a person
+(«ثبت نیاز نگهداری», [alarms.md](alarms.md) §5): exactly one source per need — a filing **or** an
+alarm, never both and never neither (`ck_maintenance_needs_one_source`) — and one need per (alarm,
+type). It lives the same life on «نیازهای نگهداری» and follows its alarm's unit. Two things differ
+from a filing's need: its type comes from the reference list chosen in Settings
+(`maintenance.need_type_list`) or is free text, and **the system never closes it** — there is no
+filing to void or reopen, and the alarm closing is not the work being done. The list's «منبع» column
+names the alarm («آلارم #17», linked for holders of `GET:/alarms`) or the filing; the list filters by
+it (`source=ALARM|FORM`, «از آلارم / از فرم») and its file ends with «شمارهٔ آلارم». The need's page
+says «آلارم مبدأ». **Anything that follows from a need — a work order, a request to another system —
+is started from the need's page and tracked there** ([roadmap §66](roadmap.md)).
+
+**Which filing raised it, and what a filing raised (2026-12-12).** A need from a form comes from exactly one
 filing (one per filing and type). The list has a «فرم مبدأ» column and the need's page a «فرم مبدأ»
 line, both naming the filing by its form's title and id («بازرسی روانکاری #1102», `FormFilingLabels`,
 two primary-key lookups for a page) and linking to it for holders of `GET:/form-submissions/{id}`. The

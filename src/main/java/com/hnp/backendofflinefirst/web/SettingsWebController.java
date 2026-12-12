@@ -35,6 +35,8 @@ public class SettingsWebController {
     private final AppSettingsService appSettingsService;
     private final AuditRetentionService auditRetentionService;
     private final AttachmentSweepService attachmentSweepService;
+    private final com.hnp.backendofflinefirst.service.MaintenanceNeedService needService;
+    private final com.hnp.backendofflinefirst.service.LookupListService lookupListService;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/settings')")
@@ -78,6 +80,9 @@ public class SettingsWebController {
         model.addAttribute("assetCardHistoryMaxRounds", appSettingsService.getAssetCardHistoryMaxRounds());
         model.addAttribute("minAssetCardHistoryMaxRounds", AppSettingsService.MIN_ASSET_CARD_HISTORY_MAX_ROUNDS);
         model.addAttribute("maxAssetCardHistoryMaxRounds", AppSettingsService.MAX_ASSET_CARD_HISTORY_MAX_ROUNDS);
+        // V67 — the reference list a need raised from an alarm takes its type from.
+        model.addAttribute("maintenanceNeedTypeList", appSettingsService.getMaintenanceNeedTypeList());
+        model.addAttribute("needTypeLists", lookupListService.findAllForPicker());
         model.addAttribute("auditEligibleCount", auditRetentionService.countRowsEligibleForPurge());
         AuditRetentionProgress auditProgress = auditRetentionService.getProgress();
         model.addAttribute("auditRetentionProgress", auditProgress);
@@ -160,6 +165,8 @@ public class SettingsWebController {
                        @RequestParam(required = false) Integer assetCardRecentRounds,
                        // V66 — how far back «more history» reaches. Optional for the same reason.
                        @RequestParam(required = false) Integer assetCardHistoryMaxRounds,
+                       // V67 — need types from a reference list; blank is free text, absent keeps it.
+                       @RequestParam(required = false) String maintenanceNeedTypeList,
                        RedirectAttributes ra) {
         try {
             // Checked before anything is written, so an out-of-range retention value cannot leave
@@ -170,6 +177,7 @@ public class SettingsWebController {
             AppSettingsService.validateTokenExpiryGraceMinutes(tokenExpiryGraceMinutes);
             AppSettingsService.validateAssetCardRecentRounds(assetCardRecentRounds);
             appSettingsService.validateAssetCardHistoryMaxRounds(assetCardHistoryMaxRounds, assetCardRecentRounds);
+            needService.validateNeedTypeList(maintenanceNeedTypeList);
             appSettingsService.saveAll(excelExportMaxRows, auditRetentionDays, jwtExpiryMinutes);
             // Saved after the others so a rejected limit does not leave the page reporting
             // success for settings that did land. Both calls validate before writing.
@@ -209,6 +217,9 @@ public class SettingsWebController {
             }
             appSettingsService.saveAssetCardRecentRounds(assetCardRecentRounds);
             appSettingsService.saveAssetCardHistoryMaxRounds(assetCardHistoryMaxRounds, assetCardRecentRounds);
+            if (maintenanceNeedTypeList != null) {
+                appSettingsService.saveMaintenanceNeedTypeList(maintenanceNeedTypeList);
+            }
             ra.addFlashAttribute("successMessage", FaMessages.settingsSaved());
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));

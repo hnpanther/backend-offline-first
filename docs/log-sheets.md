@@ -595,7 +595,7 @@ nothing to scan can never be met.
 since a client that lies about scanning can equally lie about which kind. What the server does
 guarantee is the freeze, so a round already in an operator's hands cannot change its rules.
 
-### The asset card beside each asset (V57, V58)
+### The asset card beside each asset (V57, V58, V67)
 
 Every entry of a bundle carries an additive `assetCard`, so an operator sees what is known about the
 equipment **before** writing its next reading, offline too. The panel's fill page renders the same
@@ -614,6 +614,7 @@ round's size.
 | `recentRounds` | the asset's last accepted rounds, newest first, never the round being filled: `logSheetId`, `acceptedAt`, `maxSeverity`, `breachedFields`, and `values` — each simple answer formatted as the panel formats a previous reading (media, location, signature and line-group answers are left out) |
 | `asOf` | server time the card was read. The tablet shows it as «به‌روز تا» ("up to date as of"), because an alarm may have opened or closed since |
 | `historyMaxRounds` | V66 — how far back «سوابق بیشتر» may reach, counted from the newest round with the card's own included (`asset_card.history_max_rounds`, never below the card's count); absent from a server before V66 |
+| `recentFilings` | V67 — the asset's last accepted **form filings** that recorded readings on it, newest first, at most as many as `recentRounds` may hold: `formSubmissionId`, `readAt` (server time the filing's readings were taken), `formTitle`, `maxSeverity`, `breachedFields` and `values`, built from the filing's frozen samples (`form_parameter_readings`, active only). A separate list rather than rows inside `recentRounds`, so a tablet that does not know it reads the rounds unchanged. Absent when there are none, and from a server before V67 |
 
 How many rounds `recentRounds` holds is `asset_card.recent_rounds` (Settings, default 3, 0–10; 0
 keeps the card without history). It is bounded because it multiplies: every round in an inbox, times
@@ -663,13 +664,34 @@ border. Nothing is recomputed: whether this round's value closes or keeps the al
 after the round is accepted (`docs/alarms.md`). The tablet already marks such a field with its
 warning-coloured band button.
 
-**More history, online only.** `GET /api/log-sheets/{id}/assets/{assetId}/history?beforeAt=&beforeSheetId=&limit=`
+**Form filings beside rounds, and choosing the source (V67, 2026-12-13).** A reading taken on a
+form filing — an asset-parameter line (V40) — is history of the asset as much as a round's. The card
+carries both lists; the panel's card and the tablet draw them as **one** history, newest first, a
+round before a filing at the same instant, then the larger id first (`AssetCardViewHelper.history`,
+the PWA's `compareOccasions`). A filing's column is headed with a «فرم» badge and the form's title as
+its tooltip. The tablet offers «همه / لاگ‌شیت / فرم» ("all / log sheet / form") above the table,
+remembered on the device (`localStorage` `assetCard.historySource`, unreadable or unknown meaning
+«همه»); a new choice starts its own «سوابق بیشتر». The panel's report pages offer the same choice
+(`reports.md` §7, §8). Nothing is copied: the card reads the filings through V67's
+`idx_form_parameter_readings_asset_history` in one statement for every asset of the round, and two
+more (titles, samples) only when some asset has one.
+
+**More history, online only.** `GET /api/log-sheets/{id}/assets/{assetId}/history?beforeAt=&beforeSheetId=&beforeFilingId=&source=&limit=`
 returns `{rounds, next}`: older accepted rounds of the asset in the same shape, `limit` 1–50
 (default 20), a keyset cursor (`next` is absent on the last page), never the round itself, and
 `Cache-Control: no-store`. It reuses the bundle's authority and is refused (403) unless the round is
 visible to the caller **and names this asset**, so it cannot page through any asset's history. The
 tablet offers «سوابق بیشتر» ("more history") only when connected and only for a round the server has
 already sent; offline it says the history needs the site server.
+
+`source` (V67) is `ROUND` (the default, so a tablet before V67 gets exactly what it got), `FORM` or
+`ALL`. With `FORM` or `ALL` the page also carries `filings` in the card's shape, and `next` names a
+round (`beforeSheetId`) or a filing (`beforeFilingId`), never both: at one instant a round comes
+before a filing, so the cursor needs to know which it is. A source with forms reads both journals
+from the top, at most ceiling + 1 of each, merges them in the one order and slices the ceiling from
+that merged list. The tablet starts its first page after the **newer** of the card's last round and
+last filing, because the card holds the newest N of each, which are not the newest 2N of the merged
+order; what the page repeats of the other list is dropped by key (`appendOccasions`).
 
 **How far back, V66 (2026-12-12).** `asset_card.history_max_rounds` («حداکثر سوابق یک تجهیز با «سوابق
 بیشتر»» in Settings, default 10, 0–100) is the most rounds the history may reach, **counted from the

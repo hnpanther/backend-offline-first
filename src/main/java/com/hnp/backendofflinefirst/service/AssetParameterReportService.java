@@ -3,14 +3,21 @@ package com.hnp.backendofflinefirst.service;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
+import com.hnp.backendofflinefirst.domain.ReadingSource;
 import com.hnp.backendofflinefirst.dto.AssetParameterChartPoint;
 import com.hnp.backendofflinefirst.dto.AssetParameterChartSeries;
 import com.hnp.backendofflinefirst.dto.AssetParameterReadingRow;
 import com.hnp.backendofflinefirst.dto.AssetParameterValueRow;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.entity.FormDefinition;
+import com.hnp.backendofflinefirst.entity.FormParameterReading;
+import com.hnp.backendofflinefirst.entity.FormSubmission;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.FormDefinitionRepository;
+import com.hnp.backendofflinefirst.repository.FormParameterReadingRepository;
+import com.hnp.backendofflinefirst.repository.FormSubmissionRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
 import com.hnp.backendofflinefirst.util.DateUtils;
@@ -24,8 +31,10 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -39,6 +48,9 @@ public class AssetParameterReportService {
     private final AssetAccessService assetAccessService;
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
     private final DateUtils dateUtils;
+    private final FormParameterReadingRepository formReadingRepository;
+    private final FormSubmissionRepository formSubmissionRepository;
+    private final FormDefinitionRepository formDefinitionRepository;
 
     /**
      * Reporting scope, not registry scope — an asset reached through a log sheet the user
@@ -82,18 +94,42 @@ public class AssetParameterReportService {
                 .toList();
     }
 
+    /**
+     * One page of the asset's readings from the chosen source, newest first.
+     *
+     * <h2>Where the readings come from (2026-12-13)</h2>
+     * <p>{@link ReadingSource#ROUND} is the accepted rounds, read exactly as before. A form
+     * filing's readings are its active asset-parameter samples ({@code form_parameter_readings},
+     * V40) — what the alarm queue already judges — with the severity stored at submission and
+     * the label, unit and value frozen on the sample. A page counts <em>occasions</em>, one per
+     * round entry or filing, as the round history always has.
+     *
+     * <h2>Cost</h2>
+     * <p>An asset no accepted filing ever recorded is read by the round path whatever the
+     * source — one index probe decides it — so the plant's common case costs exactly what it
+     * did. Otherwise one union statement picks the page's occasions and two batched reads fill
+     * them (see {@code FormParameterReadingRepository.OCCASIONS}).
+     */
     public Page<AssetParameterValueRow> buildValueHistoryPage(Long assetId,
                                                                String fieldKey,
                                                                Long from,
                                                                Long to,
+                                                               ReadingSource source,
                                                                Pageable pageable) {
         if (assetId == null) {
             return Page.empty(pageable);
         }
+        ReadingSource effective = effectiveSource(assetId, source);
+        if (effective == null) {
+            return Page.empty(pageable);
+        }
+        boolean oneParameter = fieldKey != null && !fieldKey.isBlank();
+        if (effective != ReadingSource.ROUND) {
+            return mergedHistoryPage(assetId, oneParameter ? fieldKey : null, from, to, effective, pageable);
+        }
         // A selected parameter pages the rounds that stored it. Paging every round of the asset
         // and dropping the rest in Java leaves a parameter with no value on as many pages as
         // the asset has rounds.
-        boolean oneParameter = fieldKey != null && !fieldKey.isBlank();
         Page<Object[]> rawPage = oneParameter
                 ? logSheetEntryRepository.findSubmittedReadingsForField(
                         assetId, LogSheetStatus.COMPLETED_STATUSES, from, to, fieldKey, pageable)
@@ -108,23 +144,170 @@ public class AssetParameterReportService {
     }
 
     /**
+     * The source the history actually needs to read: {@code null} when it can hold nothing (only
+     * forms asked for, and no filing ever recorded a reading on the asset), {@code ROUND} when
+     * no filing did and both were asked for.
+     */
+    private ReadingSource effectiveSource(Long assetId, ReadingSource source) {
+        ReadingSource asked = source == null ? ReadingSource.ROUND : source;
+        if (asked == ReadingSource.ROUND) {
+            return asked;
+        }
+        boolean hasForms = formReadingRepository.existsByAssetIdAndActiveTrue(assetId);
+        if (hasForms) {
+            return asked;
+        }
+        return asked == ReadingSource.FORM ? null : ReadingSource.ROUND;
+    }
+
+    private Page<AssetParameterValueRow> mergedHistoryPage(Long assetId, String fieldKey, Long from, Long to,
+                                                            ReadingSource source, Pageable pageable) {
+        boolean rounds = source.includesRounds();
+        boolean forms = source.includesForms();
+        List<Object[]> occasions = formReadingRepository.findHistoryOccasions(
+                assetId, rounds, forms, from, to, fieldKey, pageable.getPageSize(), pageable.getOffset());
+        long total = occasions.size() < pageable.getPageSize() && pageable.getOffset() == 0
+                ? occasions.size()
+                : formReadingRepository.countHistoryOccasions(assetId, rounds, forms, from, to, fieldKey);
+
+        List<Long> entryIds = new ArrayList<>();
+        List<Long> submissionIds = new ArrayList<>();
+        for (Object[] occasion : occasions) {
+            Long id = ((Number) occasion[1]).longValue();
+            if ("R".equals(String.valueOf(occasion[0]))) {
+                entryIds.add(id);
+            } else {
+                submissionIds.add(id);
+            }
+        }
+        Map<Long, AssetParameterReadingRow> roundsById = new HashMap<>();
+        if (!entryIds.isEmpty()) {
+            for (Object[] raw : logSheetEntryRepository.findReadingRowsByEntryIds(entryIds)) {
+                AssetParameterReadingRow row = toReadingRow(raw);
+                roundsById.put(row.entryId(), row);
+            }
+        }
+        Map<Long, List<FormParameterReading>> samplesByFiling = new LinkedHashMap<>();
+        Map<Long, FormSubmission> filings = new HashMap<>();
+        Map<Long, String> formTitles = new HashMap<>();
+        if (!submissionIds.isEmpty()) {
+            for (FormParameterReading sample : formReadingRepository.findActiveForAssetAndSubmissions(assetId, submissionIds)) {
+                samplesByFiling.computeIfAbsent(sample.getFormSubmissionId(), k -> new ArrayList<>()).add(sample);
+            }
+            formSubmissionRepository.findAllById(submissionIds).forEach(f -> filings.put(f.getId(), f));
+            List<Long> formIds = filings.values().stream().map(FormSubmission::getFormDefinitionId)
+                    .filter(java.util.Objects::nonNull).distinct().toList();
+            if (!formIds.isEmpty()) {
+                formDefinitionRepository.findAllById(formIds).forEach(d -> formTitles.put(d.getId(), d.getTitle()));
+            }
+        }
+
+        Map<String, FieldDefinition> defsByKey = definitionsByKey(assetId);
+        List<AssetParameterValueRow> rows = new ArrayList<>();
+        for (Object[] occasion : occasions) {
+            Long id = ((Number) occasion[1]).longValue();
+            if ("R".equals(String.valueOf(occasion[0]))) {
+                AssetParameterReadingRow round = roundsById.get(id);
+                if (round != null) {
+                    rows.addAll(flattenReading(round, defsByKey, fieldKey));
+                }
+                continue;
+            }
+            FormSubmission filing = filings.get(id);
+            String title = filing == null ? null : formTitles.get(filing.getFormDefinitionId());
+            String reporter = filing == null ? null : filing.getReportedByName();
+            for (FormParameterReading sample : samplesByFiling.getOrDefault(id, List.of())) {
+                if (fieldKey != null && !fieldKey.equalsIgnoreCase(sample.getFieldKey())) {
+                    continue;
+                }
+                rows.add(formRow(sample, defsByKey, title, reporter));
+            }
+        }
+        return new PageImpl<>(rows, pageable, total);
+    }
+
+    /**
+     * One form sample as a history row. The label, unit and severity are the sample's own,
+     * frozen at submission — the form judged it, this page reports the judgement. Today's
+     * definition is consulted only for whether the parameter has since been switched off.
+     */
+    private AssetParameterValueRow formRow(FormParameterReading sample, Map<String, FieldDefinition> defsByKey,
+                                           String formTitle, String reporter) {
+        FieldDefinition fd = definitionFor(defsByKey, sample.getFieldKey());
+        String label = sample.getFieldLabel() != null ? sample.getFieldLabel()
+                : fd != null && fd.getLabel() != null ? fd.getLabel() : sample.getFieldKey();
+        String unit = sample.getFieldUnit() != null ? sample.getFieldUnit() : fd != null ? fd.getUnit() : null;
+        String value = ParameterSampleHistory.readingText(sample.getValueText(), sample.getNumericValue());
+        if (value == null) {
+            value = formatValue(sample.getValueText());
+        }
+        return new AssetParameterValueRow(
+                sample.getReadAt(),
+                dateUtils.format(sample.getReadAt()),
+                fd != null ? fd.getKey() : sample.getFieldKey(),
+                label,
+                value,
+                unit,
+                storedSeverity(sample.getSeverity()),
+                null,
+                formTitle,
+                reporter,
+                fd != null && fd.isDeleted(),
+                sample.getFormSubmissionId());
+    }
+
+    private static FieldDefinition definitionFor(Map<String, FieldDefinition> defsByKey, String key) {
+        if (key == null) {
+            return null;
+        }
+        FieldDefinition exact = defsByKey.get(key);
+        if (exact != null) {
+            return exact;
+        }
+        String lower = key.toLowerCase(Locale.ROOT);
+        for (FieldDefinition fd : defsByKey.values()) {
+            if (fd.getKey() != null && fd.getKey().toLowerCase(Locale.ROOT).equals(lower)) {
+                return fd;
+            }
+        }
+        return null;
+    }
+
+    private static FieldValidationSeverity storedSeverity(String stored) {
+        if (stored == null) {
+            return FieldValidationSeverity.OK;
+        }
+        try {
+            return FieldValidationSeverity.valueOf(stored.trim());
+        } catch (IllegalArgumentException ex) {
+            return FieldValidationSeverity.OK;
+        }
+    }
+
+    /**
      * The history table as a file, for the same asset, parameter and window the page is showing.
      * Reporting scope is checked here, not only on the page: a link with another asset id must
      * not become a spreadsheet.
      */
     public List<AssetParameterValueRow> valueHistoryForExport(Long assetId, String fieldKey,
-                                                               Long from, Long to, int max) {
+                                                               Long from, Long to, ReadingSource source, int max) {
         if (assetId == null || findAsset(assetId).isEmpty()) {
             throw new AccessDeniedException("Asset is outside reporting scope.");
         }
         int cap = Math.max(1, max);
-        return buildValueHistoryPage(assetId, fieldKey, from, to, PageRequest.of(0, cap + 1)).getContent();
+        return buildValueHistoryPage(assetId, fieldKey, from, to, source, PageRequest.of(0, cap + 1)).getContent();
     }
 
+    /**
+     * The trend of one numeric parameter from the chosen source, oldest first. A round's point
+     * carries the band its sheet froze; a filing's point continues the band of the round before
+     * it (see {@link AssetParameterChartPoint}).
+     */
     public Optional<AssetParameterChartSeries> buildChartSeries(Long assetId,
                                                                  String fieldKey,
                                                                  Long from,
-                                                                 Long to) {
+                                                                 Long to,
+                                                                 ReadingSource source) {
         if (assetId == null || fieldKey == null || fieldKey.isBlank()) {
             return Optional.empty();
         }
@@ -137,8 +320,14 @@ public class AssetParameterReportService {
             return Optional.empty();
         }
 
+        ReadingSource effective = effectiveSource(assetId, source);
+        if (effective == null) {
+            return Optional.empty();
+        }
         List<AssetParameterReadingRow> rows = new ArrayList<>();
-        for (AssetParameterReadingRow row : loadReadingRowsAsc(assetId, from, to)) {
+        List<AssetParameterReadingRow> roundRows = effective.includesRounds()
+                ? loadReadingRowsAsc(assetId, from, to) : List.of();
+        for (AssetParameterReadingRow row : roundRows) {
             if (row.formData() == null || !row.formData().containsKey(fieldKey)) {
                 continue;
             }
@@ -147,19 +336,22 @@ public class AssetParameterReportService {
             }
             rows.add(row);
         }
-        if (rows.isEmpty()) {
+        List<FormParameterReading> samples = effective.includesForms()
+                ? formReadingRepository.findNumericSeries(assetId, fieldKey, from, to) : List.of();
+        if (rows.isEmpty() && samples.isEmpty()) {
             return Optional.empty();
         }
 
         Map<Long, LogSheet> sheets = sheetsOf(rows);
-        List<AssetParameterChartPoint> points = new ArrayList<>();
+        List<AssetParameterChartPoint> roundPoints = new ArrayList<>();
         for (AssetParameterReadingRow row : rows) {
             Double numeric = toDouble(row.formData().get(fieldKey));
             Band band = bandFor(sheets.get(row.logSheetId()), assetId, row, fieldKey);
-            points.add(new AssetParameterChartPoint(
+            roundPoints.add(new AssetParameterChartPoint(
                     row.recordedAt(), numeric, row.logSheetId(),
                     band.warningMin, band.warningMax, band.dangerMin, band.dangerMax));
         }
+        List<AssetParameterChartPoint> points = mergeFormPoints(roundPoints, samples);
         return Optional.of(new AssetParameterChartSeries(
                 fieldKey,
                 field.getLabel() != null ? field.getLabel() : fieldKey,
@@ -216,9 +408,54 @@ public class AssetParameterReportService {
         static final Band NONE = new Band(null, null, null, null);
     }
 
-    public long countSubmittedReadings(Long assetId, Long from, Long to) {
+    /**
+     * Round points and form samples, both oldest first, merged into one time line. At the same
+     * instant the round comes first. A form point takes the bounds of the last round point
+     * before it, so a threshold line does not break at a filing.
+     */
+    static List<AssetParameterChartPoint> mergeFormPoints(List<AssetParameterChartPoint> roundPoints,
+                                                         List<FormParameterReading> samples) {
+        if (samples.isEmpty()) {
+            return roundPoints;
+        }
+        List<AssetParameterChartPoint> merged = new ArrayList<>(roundPoints.size() + samples.size());
+        int r = 0;
+        AssetParameterChartPoint lastRound = null;
+        for (FormParameterReading sample : samples) {
+            if (sample.getReadAt() == null || sample.getNumericValue() == null
+                    || !Double.isFinite(sample.getNumericValue())) {
+                continue;
+            }
+            while (r < roundPoints.size() && roundPoints.get(r).timestamp() <= sample.getReadAt()) {
+                lastRound = roundPoints.get(r++);
+                merged.add(lastRound);
+            }
+            merged.add(new AssetParameterChartPoint(
+                    sample.getReadAt(), sample.getNumericValue(), null,
+                    lastRound == null ? null : lastRound.warningMin(),
+                    lastRound == null ? null : lastRound.warningMax(),
+                    lastRound == null ? null : lastRound.dangerMin(),
+                    lastRound == null ? null : lastRound.dangerMax(),
+                    sample.getFormSubmissionId()));
+        }
+        while (r < roundPoints.size()) {
+            merged.add(roundPoints.get(r++));
+        }
+        return merged;
+    }
+
+    /** How many reading occasions (round entries and filings) the source holds in the window. */
+    public long countSubmittedReadings(Long assetId, Long from, Long to, ReadingSource source) {
         if (assetId == null) {
             return 0;
+        }
+        ReadingSource effective = effectiveSource(assetId, source);
+        if (effective == null) {
+            return 0;
+        }
+        if (effective != ReadingSource.ROUND) {
+            return formReadingRepository.countHistoryOccasions(assetId, effective.includesRounds(),
+                    effective.includesForms(), from, to, null);
         }
         return logSheetEntryRepository.findSubmittedReadingRowsByAssetId(
                 assetId, LogSheetStatus.COMPLETED_STATUSES, from, to, Pageable.ofSize(1)).getTotalElements();
@@ -296,7 +533,8 @@ public class AssetParameterReportService {
                     reading.logSheetId(),
                     reading.templateName(),
                     reading.operatorName(),
-                    fd != null && fd.isDeleted()
+                    fd != null && fd.isDeleted(),
+                    null
             ));
         }
         return rows;

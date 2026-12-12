@@ -9,6 +9,11 @@ import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.repository.AssetStatusHistoryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
+import com.hnp.backendofflinefirst.repository.FormDefinitionRepository;
+import com.hnp.backendofflinefirst.repository.FormParameterReadingRepository;
+import com.hnp.backendofflinefirst.repository.FormSubmissionRepository;
+import com.hnp.backendofflinefirst.entity.FormSubmission;
+import com.hnp.backendofflinefirst.domain.ReadingSource;
 import com.hnp.backendofflinefirst.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -46,11 +51,16 @@ public class AssetHistoryViewService {
     private final AssetActivationHistoryService activationHistoryService;
     private final UserRepository userRepository;
     private final LogSheetRepository logSheetRepository;
+    private final FormParameterReadingRepository formReadingRepository;
+    private final FormSubmissionRepository formSubmissionRepository;
+    private final FormDefinitionRepository formDefinitionRepository;
 
     /** What kind of event a row is — drives the icon and colour, and the page's filter. */
     public enum EventKind {
         STATUS,
-        ACTIVATION
+        ACTIVATION,
+        /** An accepted form filing recorded readings on the asset (2026-12-13). */
+        FORM
     }
 
     /**
@@ -72,7 +82,9 @@ public class AssetHistoryViewService {
                                String actorName,
                                boolean reverted,
                                /** The approval decision behind this change, when there was one. */
-                               Long requestId) {
+                               Long requestId,
+                               /** The filing behind a {@link EventKind#FORM} event, else null. */
+                               Long formSubmissionId) {
 
         /** True when a log sheet drove this — the case that gets a link to the sheet. */
         public boolean fromLogSheet() {
@@ -81,6 +93,18 @@ public class AssetHistoryViewService {
 
         public boolean isStatus() {
             return kind == EventKind.STATUS;
+        }
+
+        public boolean fromForm() {
+            return kind == EventKind.FORM;
+        }
+
+        /** Whether the event belongs to what the source filter keeps. */
+        public boolean matches(ReadingSource source) {
+            if (source == null || source == ReadingSource.ALL) {
+                return true;
+            }
+            return source == ReadingSource.FORM ? fromForm() : fromLogSheet();
         }
     }
 
@@ -92,14 +116,29 @@ public class AssetHistoryViewService {
      * an asset's life, against potentially one status row per completed sheet.
      */
     public List<HistoryEvent> timeline(Long assetId, int statusLimit) {
+        return timeline(assetId, statusLimit, ReadingSource.ALL);
+    }
+
+    /**
+     * The timeline from one source (2026-12-13): {@code ROUND} keeps the status changes a log
+     * sheet made, {@code FORM} the accepted filings that recorded readings on the asset, and
+     * {@code ALL} everything, manual changes and activations included. A journal the source does
+     * not need is not read. Filing events are capped by {@code statusLimit} like status rows.
+     */
+    public List<HistoryEvent> timeline(Long assetId, int statusLimit, ReadingSource source) {
         if (assetId == null) {
             return List.of();
         }
+        ReadingSource wanted = source == null ? ReadingSource.ALL : source;
+        int cap = Math.max(statusLimit, 1);
 
-        List<AssetStatusHistory> statusRows = statusHistoryRepository
-                .findByAssetIdOrderByChangedAtDescIdDesc(assetId, Pageable.ofSize(Math.max(statusLimit, 1)))
-                .getContent();
-        List<AssetActivationHistory> activationRows = activationHistoryService.forAsset(assetId);
+        List<AssetStatusHistory> statusRows = wanted == ReadingSource.FORM ? List.of()
+                : statusHistoryRepository.findByAssetIdOrderByChangedAtDescIdDesc(assetId, Pageable.ofSize(cap))
+                        .getContent();
+        List<AssetActivationHistory> activationRows = wanted == ReadingSource.ALL
+                ? activationHistoryService.forAsset(assetId) : List.of();
+        List<Object[]> filingRows = wanted == ReadingSource.ROUND ? List.of()
+                : formReadingRepository.findFilingEventsForAsset(assetId, cap);
 
         Map<Long, String> userNames = resolveUserNames(statusRows, activationRows);
         Map<Long, String> sheetTitles = resolveSheetTitles(statusRows);
@@ -119,7 +158,8 @@ public class AssetHistoryViewService {
                     row.getActorUserId(),
                     nameOf(userNames, row.getActorUserId()),
                     row.getRevertedAt() != null,
-                    row.getRequestId()));
+                    row.getRequestId(),
+                    null));
         }
         for (AssetActivationHistory row : activationRows) {
             boolean nowActive = row.isActive();
@@ -136,14 +176,62 @@ public class AssetHistoryViewService {
                     row.getActorUserId(),
                     nameOf(userNames, row.getActorUserId()),
                     false,
+                    null,
                     null));
         }
+        events.addAll(filingEvents(filingRows));
 
         // Newest first. Status and activation rows written in the same millisecond are ordered
         // status-last so an "activated" event reads before the reading that followed it.
         events.sort(Comparator.comparingLong(HistoryEvent::changedAt).reversed()
                 .thenComparing(e -> e.kind() == EventKind.STATUS ? 0 : 1));
+        if (wanted != ReadingSource.ALL) {
+            events.removeIf(event -> !event.matches(wanted));
+        }
         return events;
+    }
+
+    /**
+     * One event per filing: «n قرائت», the worst severity among them, the form's title and the
+     * reporter. Two batched reads for the titles and names, whatever the number of filings.
+     */
+    private List<HistoryEvent> filingEvents(List<Object[]> rows) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = rows.stream().map(row -> ((Number) row[0]).longValue()).toList();
+        Map<Long, FormSubmission> filings = new java.util.HashMap<>();
+        formSubmissionRepository.findAllById(ids).forEach(f -> filings.put(f.getId(), f));
+        Set<Long> formIds = filings.values().stream().map(FormSubmission::getFormDefinitionId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> titles = new java.util.HashMap<>();
+        if (!formIds.isEmpty()) {
+            formDefinitionRepository.findAllById(formIds).forEach(d -> titles.put(d.getId(), d.getTitle()));
+        }
+        List<HistoryEvent> out = new ArrayList<>(rows.size());
+        for (Object[] row : rows) {
+            long id = ((Number) row[0]).longValue();
+            FormSubmission filing = filings.get(id);
+            String title = filing == null ? null : titles.get(filing.getFormDefinitionId());
+            long readings = ((Number) row[2]).longValue();
+            int worst = ((Number) row[3]).intValue();
+            out.add(new HistoryEvent(
+                    EventKind.FORM,
+                    ((Number) row[1]).longValue(),
+                    null,
+                    readings + " قرائت" + (worst == 2 ? " — بدترین: خطر" : worst == 1 ? " — بدترین: هشدار" : ""),
+                    worst == 2 ? "DANGER" : worst == 1 ? "WARNING" : "OK",
+                    null,
+                    null,
+                    title != null ? title : "فرم #" + id,
+                    null,
+                    filing == null ? null : filing.getReportedByUserId(),
+                    filing == null ? null : filing.getReportedByName(),
+                    false,
+                    null,
+                    id));
+        }
+        return out;
     }
 
 

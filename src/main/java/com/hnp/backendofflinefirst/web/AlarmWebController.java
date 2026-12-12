@@ -63,6 +63,7 @@ public class AlarmWebController {
     private final OperationalListExportService exportService;
     private final com.hnp.backendofflinefirst.ui.AssetFilterSupport assetFilterSupport;
     private final com.hnp.backendofflinefirst.ui.FormFilingLabels formFilingLabels;
+    private final com.hnp.backendofflinefirst.service.MaintenanceNeedService needService;
 
     /**
      * Whether the queue offers «دیدم — در حال پیگیری» on each row. Off (2026-11-18): an alarm is
@@ -143,8 +144,43 @@ public class AlarmWebController {
         // State and attempts only. The payload carries supervisors' phone numbers and is not
         // shown to everyone who can see the alarm.
         model.addAttribute("deliveries", deliveryRepository.findByAlarmIdOrderByIdAsc(id));
+        // V67: the needs raised from this alarm, and what the «ثبت نیاز نگهداری» form offers.
+        model.addAttribute("alarmNeeds", needService.forAlarm(id));
+        model.addAttribute("needTypesFromList", needService.typesFromList());
+        model.addAttribute("needTypeOptions", needService.needTypeOptions());
+        model.addAttribute("needPriorities", com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority.values());
+        model.addAttribute("needDefaultPriority",
+                com.hnp.backendofflinefirst.service.MaintenanceNeedService.priorityOf(alarm).name());
+        model.addAttribute("needDefaultDescription",
+                com.hnp.backendofflinefirst.service.MaintenanceNeedService.defaultDescription(alarm));
         addLookups(model, List.of(alarm), events);
         return "alarm-detail";
+    }
+
+    /**
+     * Raise a maintenance need from this alarm (V67): the work an alarm calls for, tracked on the
+     * need's own page from here on. The actor must see the alarm; the need takes its unit.
+     */
+    @PostMapping("/{id}/maintenance-need")
+    @PreAuthorize("hasAuthority('POST:/alarms/{id}/maintenance-need')")
+    public String raiseNeed(@PathVariable Long id,
+                            @RequestParam(required = false) String typeCode,
+                            @RequestParam(required = false) String typeText,
+                            @RequestParam(required = false) String priority,
+                            @RequestParam(required = false) String description,
+                            RedirectAttributes ra) {
+        try {
+            var need = needService.raiseFromAlarm(id, typeCode, typeText, priority, description,
+                    SecurityUtils.currentUserId());
+            ra.addFlashAttribute("successMessage", "نیاز نگهداری #" + need.getId()
+                    + " ثبت شد؛ پیگیری کار از صفحهٔ همان نیاز انجام می‌شود.");
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            // Two presses at once: the unique index answered for the slower one.
+            ra.addFlashAttribute("errorMessage", "برای این آلارم نیاز نگهداری از این نوع همین حالا ثبت شد.");
+        } catch (IllegalArgumentException | IllegalStateException | AccessDeniedException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        }
+        return "redirect:/alarms/" + id;
     }
 
     @PostMapping("/{id}/acknowledge")

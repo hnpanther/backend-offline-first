@@ -1202,6 +1202,15 @@ hold a row the page would not show:
 | `GET:/reports/{overview,compliance,exceptions,data-quality,workforce,actions}/export` | `GET:/reports` | `ManagementReportService`, the same calls as each page; an `exceptions` `unitId` outside the reader's scope gives an empty file, not a wider one |
 | `GET:/form-submissions/export` (no `formId`) | `GET:/form-submissions/all` | `FormSubmissionService.pageVisible`, as «همهٔ ارسال‌های فرم» |
 | `GET:/form-submissions/export?formId=…` | `GET:/form-submissions` | the same, for one form — the file adds that form's answers, which the reader can already open one filing at a time |
+| `GET:/reports/asset-history/export` (V67) | `GET:/reports` | `AssetAccessService.reportableAssetId` before anything is read, then `AssetHistoryViewService.timeline` — the page's own call, `statusLimit` clamped 1–1000 |
+
+**Form readings in an asset's history (V67)** widen nothing. The asset-parameter report, the asset
+history and the asset card read a filing's frozen samples only for an asset the reader may already
+report on (reporting scope, as the rounds beside them), and show what the filing stored about that
+asset — value, label, severity, the form's title and the reporter's name. The link to the filing
+opens only for whoever may open it (`GET:/form-submissions/{id}` and `FormAccessService`). On the
+tablet the card and `GET /api/log-sheets/{id}/assets/{assetId}/history?source=` keep the bundle's
+rule: the round must be visible **and** name the asset.
 
 Reference documents (V60, roadmap §61 A) seed **one** permission and reuse the rest. **Who may
 read a document is who may read its owner**: no route opens a document by its id alone — each names
@@ -1992,11 +2001,19 @@ Filing rights are unchanged — the filer must still be allowed to file the form
 | `POST:/maintenance-needs/{id}/transition` | start, finish (note required), cancel (note required) | every role holding `POST:/alarms/{id}/close` |
 | `GET:/asset-conditions` | the condition dashboard, one asset's condition page (reused) | every role holding `GET:/alarms` |
 | `POST:/asset-conditions/{assetId}/review` | an engineering review, or clearing one (note required either way) | every role holding `POST:/alarms/{id}/close` |
+| `POST:/alarms/{id}/maintenance-need` (V67) | raise a maintenance need from an alarm's page | every role holding `POST:/alarms/{id}/close` |
 
 The people who answer alarms answer these. Derived from grants rather than role codes, so a
 duplicated role inherits them (§3).
 
-**Scope.** A need belongs to the unit of the filing that raised it; it is listed for, and may be moved
+**Raising from an alarm (V67).** `MaintenanceNeedService.raiseFromAlarm` requires the alarm to be
+visible to the actor (`AlarmService.requireVisible` — the alarm's unit, or plant-wide), so the
+permission alone raises nothing on another unit's alarm; the need takes **the alarm's unit**, so it
+is then visible to exactly the people who saw the alarm. The actor is recorded on the need, on its
+`RAISED` event and on the alarm's `NEED_RAISED` event. Choosing the reference list the type comes
+from is a Settings change (`POST:/settings`), and only a list's active items are accepted.
+
+**Scope.** A need belongs to the unit of the filing that raised it — or of the alarm (V67); it is listed for, and may be moved
 by, a viewer of that unit (`getAccessibleUnitIds`, so a parent's supervisor sees a child's) or a
 plant-wide viewer — the alarm rule, applied by `MaintenanceNeedService.requireVisible` behind the
 permission. A condition belongs to the asset: the dashboard counts and lists only assets in the

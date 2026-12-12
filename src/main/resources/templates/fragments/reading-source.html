@@ -29,5 +29,24 @@
     <span th:if="${logSheetId == null and formSubmissionId == null}" class="text-muted">—</span>
 </th:block>
 
+<!--
+  Where a maintenance need came from (V67): the alarm a person raised it from («آلارم #17»,
+  linked for a holder of GET:/alarms) or the filing that raised it (the fragment above).
+-->
+<th:block th:fragment="needSource(need)">
+    <th:block th:if="${need.alarmId != null}">
+        <a sec:authorize="hasAuthority('GET:/alarms')" th:href="@{/alarms/{id}(id=${need.alarmId})}"
+           class="text-nowrap" data-source-alarm>
+            <i class="bi bi-bell me-1" aria-hidden="true"></i><span th:text="'آلارم #' + ${need.alarmId}">آلارم #1</span>
+        </a>
+        <span sec:authorize="!hasAuthority('GET:/alarms')" class="text-nowrap" data-source-alarm>
+            <i class="bi bi-bell me-1" aria-hidden="true"></i><span th:text="'آلارم #' + ${need.alarmId}">آلارم #1</span>
+        </span>
+    </th:block>
+    <th:block th:if="${need.alarmId == null}">
+        <th:block th:replace="~{fragments/reading-source :: source(null, ${need.formSubmissionId})}"></th:block>
+    </th:block>
+</th:block>
+
 </body>
 </html>

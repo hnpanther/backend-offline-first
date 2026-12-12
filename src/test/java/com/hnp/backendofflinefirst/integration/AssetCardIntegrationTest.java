@@ -76,6 +76,11 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired LogSheetRepository logSheetRepository;
     @Autowired LogSheetEntryRepository entryRepository;
     @Autowired com.hnp.backendofflinefirst.service.alarm.AlarmService alarmService;
+    @Autowired com.hnp.backendofflinefirst.repository.FormDefinitionRepository formDefinitionRepository;
+    @Autowired com.hnp.backendofflinefirst.repository.FormSubmissionRepository formSubmissionRepository;
+    @Autowired com.hnp.backendofflinefirst.repository.FormParameterReadingRepository formReadingRepository;
+    @Autowired com.hnp.backendofflinefirst.service.AssetParameterReportService parameterReport;
+    @Autowired com.hnp.backendofflinefirst.service.AssetHistoryViewService historyView;
 
     OperationalUnit mine;
     OperationalUnit theirs;
@@ -276,12 +281,12 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
     @Test
     @DisplayName("more history pages strictly older rounds, then stops")
     void historyPagesWithAKeysetCursor() {
-        var first = mobileSheets.assetHistory(current.getId(), pump.getId(), null, null, 2).getBody();
+        var first = mobileSheets.assetHistory(current.getId(), pump.getId(), null, null, null, null, 2).getBody();
         assertThat(first.rounds()).extracting(AssetCardDto.RecentRound::acceptedAt).containsExactly(4_000L, 3_000L);
         assertThat(first.next()).isEqualTo(new AssetCardDto.Cursor(3_000L, accepted.get(2).getId()));
 
         var second = mobileSheets.assetHistory(current.getId(), pump.getId(),
-                first.next().beforeAt(), first.next().beforeSheetId(), 2).getBody();
+                first.next().beforeAt(), first.next().beforeSheetId(), null, null, 2).getBody();
         assertThat(second.rounds()).extracting(AssetCardDto.RecentRound::acceptedAt).containsExactly(2_000L, 1_000L);
         assertThat(second.next()).isNull();
     }
@@ -297,14 +302,14 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
         // From the card's last round: only the third newest is inside the ceiling; the fourth is not.
         AssetCardDto.RecentRound lastOnCard = card.recentRounds().getLast();
         var page = mobileSheets.assetHistory(current.getId(), pump.getId(),
-                lastOnCard.acceptedAt(), lastOnCard.logSheetId(), null).getBody();
+                lastOnCard.acceptedAt(), lastOnCard.logSheetId(), null, null, null).getBody();
         assertThat(page.rounds()).extracting(AssetCardDto.RecentRound::acceptedAt).containsExactly(2_000L);
         assertThat(page.next()).isNull();
         assertThat(page.maxRounds()).isEqualTo(3);
         assertThat(page.limitReached()).isTrue();
 
         // A cursor of the client's own making cannot reach past the ceiling either.
-        var crafted = mobileSheets.assetHistory(current.getId(), pump.getId(), 1_500L, Long.MAX_VALUE, null).getBody();
+        var crafted = mobileSheets.assetHistory(current.getId(), pump.getId(), 1_500L, Long.MAX_VALUE, null, null, null).getBody();
         assertThat(crafted.rounds()).isEmpty();
         assertThat(crafted.limitReached()).isTrue();
     }
@@ -320,7 +325,7 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(settings.getAssetCardHistoryMaxRounds()).isEqualTo(settings.getAssetCardRecentRounds());
 
         settings.saveAssetCardHistoryMaxRounds(10, 3);
-        var all = mobileSheets.assetHistory(current.getId(), pump.getId(), null, null, null).getBody();
+        var all = mobileSheets.assetHistory(current.getId(), pump.getId(), null, null, null, null, null).getBody();
         assertThat(all.rounds()).hasSize(4);
         assertThat(all.limitReached()).isNull();
     }
@@ -330,7 +335,7 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
         AssetEntry stranger = asset("S-CARD-" + UUID.randomUUID().toString().substring(0, 6),
                 pump.getClassId(), location("LOC-S-" + UUID.randomUUID().toString().substring(0, 6), List.of()),
                 null, null);
-        assertThatThrownBy(() -> mobileSheets.assetHistory(current.getId(), stranger.getId(), null, null, null))
+        assertThatThrownBy(() -> mobileSheets.assetHistory(current.getId(), stranger.getId(), null, null, null, null, null))
                 .isInstanceOf(AccessDeniedException.class);
     }
 
@@ -341,6 +346,180 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
         jdbc.execute("SET LOCAL enable_seqscan = off");
         String plan = String.join("\n", jdbc.queryForList("EXPLAIN " + recentRoundsSql(), String.class));
         assertThat(plan).contains("idx_entries_accepted_history");
+    }
+
+    // ------------------------------------------------------------------ form readings (2026-12-13)
+
+    @Test
+    @DisplayName("the card carries the accepted filings beside the rounds; a withdrawn sample is not one")
+    void theCardCarriesTheRecentFilings() {
+        var filing = filing("بازدید ارتعاش", 3_500L);
+        sample(filing, pump, "temp", "دما", "35", 35.0, "WARNING", 3_500L, true);
+        sample(filing, pump, "mode", "حالت", "AUTO", null, "OK", 3_500L, true);
+        var withdrawn = filing("فرم باطل", 5_000L);
+        sample(withdrawn, pump, "temp", "دما", "50", 50.0, "OK", 5_000L, false);
+
+        AssetCardDto card = cards.cardsFor(List.of(pump.getId(), other.getId()), current.getId()).get(pump.getId());
+
+        assertThat(card.recentRounds()).hasSize(3);
+        assertThat(card.recentFilings()).singleElement().satisfies(recent -> {
+            assertThat(recent.formSubmissionId()).isEqualTo(filing.getId());
+            assertThat(recent.readAt()).isEqualTo(3_500L);
+            assertThat(recent.formTitle()).isEqualTo("بازدید ارتعاش");
+            assertThat(recent.maxSeverity()).isEqualTo("WARNING");
+            assertThat(recent.breachedFields()).containsExactly("temp");
+            assertThat(recent.values()).containsEntry("temp", "35").containsEntry("mode", "AUTO");
+        });
+        assertThat(cards.cardsFor(List.of(other.getId()), current.getId()).get(other.getId()).recentFilings()).isNull();
+    }
+
+    @Test
+    @DisplayName("more history from both sources: one order, one ceiling, a cursor that may be a filing")
+    void historyFromBothSourcesSharesOneOrderAndOneCeiling() {
+        var mid = filing("فرم میانی", 2_500L);
+        sample(mid, pump, "temp", "دما", "25", 25.0, "OK", 2_500L, true);
+        var tie = filing("فرم هم‌زمان", 3_000L);
+        sample(tie, pump, "temp", "دما", "30.5", 30.5, "DANGER", 3_000L, true);
+
+        // Round-only history is unchanged: no filings field at all.
+        var rounds = mobileSheets.assetHistory(current.getId(), pump.getId(), null, null, null, null, null).getBody();
+        assertThat(rounds.rounds()).hasSize(4);
+        assertThat(rounds.filings()).isNull();
+
+        var first = mobileSheets.assetHistory(current.getId(), pump.getId(), null, null, null, "all", 3).getBody();
+        assertThat(first.rounds()).extracting(AssetCardDto.RecentRound::acceptedAt).containsExactly(4_000L, 3_000L);
+        // At one instant a round comes before a filing, so the page ends on the filing.
+        assertThat(first.filings()).extracting(AssetCardDto.RecentFiling::formSubmissionId).containsExactly(tie.getId());
+        assertThat(first.next()).isEqualTo(new AssetCardDto.Cursor(3_000L, null, tie.getId()));
+
+        var second = mobileSheets.assetHistory(current.getId(), pump.getId(), first.next().beforeAt(),
+                first.next().beforeSheetId(), first.next().beforeFilingId(), "all", 3).getBody();
+        assertThat(second.filings()).extracting(AssetCardDto.RecentFiling::readAt).containsExactly(2_500L);
+        assertThat(second.rounds()).extracting(AssetCardDto.RecentRound::acceptedAt).containsExactly(2_000L, 1_000L);
+        assertThat(second.next()).isNull();
+
+        var forms = mobileSheets.assetHistory(current.getId(), pump.getId(), null, null, null, "form", null).getBody();
+        assertThat(forms.rounds()).isEmpty();
+        assertThat(forms.filings()).extracting(AssetCardDto.RecentFiling::readAt).containsExactly(3_000L, 2_500L);
+
+        // The ceiling counts occasions of both kinds from the newest.
+        settings.saveAssetCardRecentRounds(2);
+        settings.saveAssetCardHistoryMaxRounds(3, 2);
+        var capped = mobileSheets.assetHistory(current.getId(), pump.getId(), null, null, null, "all", null).getBody();
+        assertThat(capped.rounds()).hasSize(2);
+        assertThat(capped.filings()).hasSize(1);
+        assertThat(capped.limitReached()).isTrue();
+    }
+
+    @Test
+    @DisplayName("the parameter report and the asset history read filings with their source, and rounds without")
+    void theReportsReadFilingsBesideRoundsWithTheirSource() {
+        var filing = filing("بازدید ارتعاش", 3_500L);
+        sample(filing, pump, "TEMP", "دمای بدنه", "35", 35.0, "DANGER", 3_500L, true);
+        var withdrawn = filing("فرم باطل", 3_700L);
+        sample(withdrawn, pump, "temp", "دما", "99", 99.0, "OK", 3_700L, false);
+
+        var all = parameterReport.buildValueHistoryPage(pump.getId(), null, null, null,
+                com.hnp.backendofflinefirst.domain.ReadingSource.ALL, org.springframework.data.domain.PageRequest.of(0, 2));
+        assertThat(all.getTotalElements()).isEqualTo(5);
+        assertThat(all.getContent()).first().satisfies(row -> {
+            assertThat(row.recordedAt()).isEqualTo(4_000L);
+            assertThat(row.fromForm()).isFalse();
+        });
+        // Newest first across both: the round at 4 000, then the filing at 3 500, then older rounds.
+        var page2 = parameterReport.buildValueHistoryPage(pump.getId(), null, null, null,
+                com.hnp.backendofflinefirst.domain.ReadingSource.ALL, org.springframework.data.domain.PageRequest.of(1, 2));
+        assertThat(page2.getContent()).noneMatch(row -> row.fromForm())
+                .extracting(row -> row.recordedAt()).containsOnly(3_000L, 2_000L);
+        assertThat(all.getContent()).filteredOn(row -> row.fromForm()).singleElement().satisfies(row -> {
+            assertThat(row.formSubmissionId()).isEqualTo(filing.getId());
+            assertThat(row.templateName()).isEqualTo("بازدید ارتعاش");
+            assertThat(row.severity().name()).isEqualTo("DANGER");
+            assertThat(row.displayValue()).isEqualTo("35");
+        });
+
+        var formsOnly = parameterReport.buildValueHistoryPage(pump.getId(), "temp", 3_000L, null,
+                com.hnp.backendofflinefirst.domain.ReadingSource.FORM, org.springframework.data.domain.PageRequest.of(0, 20));
+        assertThat(formsOnly.getContent()).extracting(row -> row.formSubmissionId()).containsExactly(filing.getId());
+        assertThat(parameterReport.countSubmittedReadings(pump.getId(), null, null,
+                com.hnp.backendofflinefirst.domain.ReadingSource.ROUND)).isEqualTo(4);
+        assertThat(parameterReport.countSubmittedReadings(pump.getId(), null, null,
+                com.hnp.backendofflinefirst.domain.ReadingSource.FORM)).isEqualTo(1);
+
+        var chart = parameterReport.buildChartSeries(pump.getId(), "temp", null, null,
+                com.hnp.backendofflinefirst.domain.ReadingSource.ALL);
+        // No field definition on this class: the chart is refused as before, whatever the source.
+        assertThat(chart).isEmpty();
+
+        var timeline = historyView.timeline(pump.getId(), 50, com.hnp.backendofflinefirst.domain.ReadingSource.FORM);
+        assertThat(timeline).singleElement().satisfies(event -> {
+            assertThat(event.fromForm()).isTrue();
+            assertThat(event.formSubmissionId()).isEqualTo(filing.getId());
+            assertThat(event.logSheetTitle()).isEqualTo("بازدید ارتعاش");
+            assertThat(event.changeType()).isEqualTo("DANGER");
+        });
+        assertThat(historyView.timeline(pump.getId(), 50, com.hnp.backendofflinefirst.domain.ReadingSource.ROUND))
+                .noneMatch(event -> event.fromForm());
+    }
+
+    @Test
+    void theRecentFilingsAndHistoryQueriesReadTheFormHistoryIndex() throws Exception {
+        jdbc.execute("SET LOCAL enable_seqscan = off");
+        String card = com.hnp.backendofflinefirst.repository.FormParameterReadingRepository.class
+                .getMethod("findRecentFilingsForAssets", Long[].class, int.class)
+                .getAnnotation(org.springframework.data.jpa.repository.Query.class).value()
+                .replace(":assetIds", "ARRAY[" + pump.getId() + "," + other.getId() + "]")
+                .replace(":perAsset", "3");
+        assertThat(String.join("\n", jdbc.queryForList("EXPLAIN " + card, String.class)))
+                .contains("idx_form_parameter_readings_asset_history");
+        String occasions = com.hnp.backendofflinefirst.repository.FormParameterReadingRepository.OCCASIONS
+                .replace("CAST(:rounds AS boolean)", "false").replace("CAST(:forms AS boolean)", "true")
+                .replace(":assetId", String.valueOf(pump.getId()))
+                .replace("CAST(:fromAt AS bigint)", "CAST(NULL AS bigint)")
+                .replace("CAST(:toAt AS bigint)", "CAST(NULL AS bigint)")
+                .replace("CAST(:fieldKey AS text)", "CAST(NULL AS text)");
+        assertThat(String.join("\n", jdbc.queryForList("EXPLAIN " + occasions, String.class)))
+                .contains("idx_form_parameter_readings_asset");
+    }
+
+    private com.hnp.backendofflinefirst.entity.FormSubmission filing(String title, long at) {
+        var definition = new com.hnp.backendofflinefirst.entity.FormDefinition();
+        definition.setCode("card-" + UUID.randomUUID());
+        definition.setTitle(title);
+        definition.setActive(true);
+        definition.setCreatedAt(at);
+        definition.setUpdatedAt(at);
+        definition = formDefinitionRepository.saveAndFlush(definition);
+        var submission = new com.hnp.backendofflinefirst.entity.FormSubmission();
+        submission.setFormDefinitionId(definition.getId());
+        submission.setStatus(com.hnp.backendofflinefirst.domain.FormSubmissionStatus.SUBMITTED);
+        submission.setReporterUnitId(mine.getId());
+        submission.setSubjectUnitId(mine.getId());
+        submission.setSource(com.hnp.backendofflinefirst.domain.ActionSource.WEB);
+        submission.setReportedByName("رضا");
+        submission.setCreatedAt(at);
+        submission.setUpdatedAt(at);
+        submission.setSubmittedAt(at);
+        return formSubmissionRepository.saveAndFlush(submission);
+    }
+
+    private void sample(com.hnp.backendofflinefirst.entity.FormSubmission filing, AssetEntry asset, String key,
+                        String label, String text, Double number, String severity, long at, boolean active) {
+        var sample = new com.hnp.backendofflinefirst.entity.FormParameterReading();
+        sample.setFormSubmissionId(filing.getId());
+        sample.setAssetId(asset.getId());
+        sample.setAssetName(asset.getAssetName());
+        sample.setFieldDefinitionId(1L);
+        sample.setFieldKey(key);
+        sample.setFieldLabel(label);
+        sample.setDataType(number == null ? "select" : "number");
+        sample.setValueText(text);
+        sample.setNumericValue(number);
+        sample.setSeverity(severity);
+        sample.setReadAt(at);
+        sample.setOperationalUnitId(mine.getId());
+        sample.setActive(active);
+        formReadingRepository.saveAndFlush(sample);
     }
 
     // ------------------------------------------------------------------ the panel

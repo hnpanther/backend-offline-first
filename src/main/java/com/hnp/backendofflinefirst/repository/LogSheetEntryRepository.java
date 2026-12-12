@@ -399,6 +399,19 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
                                                   @Param("fieldKey") String fieldKey,
                                                   Pageable pageable);
 
+    /**
+     * The rows of {@link #findSubmittedReadingRowsByAssetId} for chosen entries — a page of the
+     * merged round-and-filing history picks its entries first ({@code FormParameterReadingRepository
+     * .findHistoryOccasions}) and reads them here, one statement.
+     */
+    @Query("""
+            SELECT e.id, s.id, COALESCE(s.completedAt, s.submittedAt), s.templateName, s.operatorName, e.formData, e.classId
+            FROM LogSheetEntry e, LogSheet s
+            WHERE e.logSheetId = s.id
+              AND e.id IN :entryIds
+            """)
+    List<Object[]> findReadingRowsByEntryIds(@Param("entryIds") java.util.Collection<Long> entryIds);
+
     @Query("""
             SELECT e.id, s.id, COALESCE(s.completedAt, s.submittedAt), s.templateName, s.operatorName, e.formData, e.classId
             FROM LogSheetEntry e, LogSheet s

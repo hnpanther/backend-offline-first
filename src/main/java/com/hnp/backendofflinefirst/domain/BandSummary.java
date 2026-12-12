@@ -25,6 +25,10 @@ import java.util.Map;
  *   <li>a gate (§36): one line per state, and which state applied to <em>this</em> reading;</li>
  *   <li>{@code entryRange} / {@code integerOnly} on a separate line marked as an input limit,
  *       never as a band — and only when there is also a band to show;</li>
+ *   <li>the rate-of-change limit ({@code rateOfChange.maxDelta}, V40) on a line of its own: the
+ *       largest change from the previous accepted reading before the reading counts as danger.
+ *       It is content on its own — a parameter judged only by its rate still gets a mark — and it
+ *       is read beside any gate, because a gate never suppresses it;</li>
  *   <li>nothing at all when the field has no thresholds — <b>no mark</b>, rather than an empty
  *       tooltip.</li>
  * </ul>
@@ -104,6 +108,12 @@ public final class BandSummary {
             if (appliedIndex < 0 && hasBandContent) {
                 lines.add("هیچ شرطی برای این قرائت برقرار نبود؛ آستانه اعمال نشد.");
             }
+        }
+
+        String rate = "number".equals(field.getDataType()) ? rateLine(validation, field.getUnit()) : null;
+        if (rate != null) {
+            lines.add(rate);
+            hasBandContent = true;
         }
 
         if (!hasBandContent) {
@@ -201,6 +211,20 @@ public final class BandSummary {
             return label + ": حداقل " + formatBound(range.min());
         }
         return label + ": حداکثر " + formatBound(range.max());
+    }
+
+    /** «حداکثر تغییر مجاز نسبت به قرائت قبلی: ۵ bar», or null when the field has no rate limit. */
+    static String rateLine(Map<String, Object> validation, String unit) {
+        Double maxDelta = FieldValidationSupport.rateMaxDelta(validation);
+        if (maxDelta == null) {
+            return null;
+        }
+        String line = "حداکثر تغییر مجاز نسبت به قرائت قبلی: " + formatBound(maxDelta);
+        if (unit != null && !unit.isBlank()) {
+            line = line + " " + unit.trim();
+        }
+        // RateOfChangeApplier records a larger jump as DANGER, whatever the bands said.
+        return line + " (تغییر بیشتر، خطر ثبت می‌شود)";
     }
 
     static String entryLimitLine(Map<String, Object> validation) {

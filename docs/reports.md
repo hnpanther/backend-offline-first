@@ -449,6 +449,28 @@ recorded that key, or stored it blank, is not a row and does not add a page. Wit
 selected, a page is still one slice of the asset's finished rounds, and each round contributes
 every key it stored. The banner count stays the number of finished rounds in the window.
 
+### Form readings beside rounds, and «منبع» (V67, 2026-12-13)
+
+A reading taken on an accepted form filing — an asset-parameter line, frozen into
+`form_parameter_readings` (V40) — is a reading of the asset. `source` («منبع»: `ALL` همه, the
+default; `ROUND` فقط لاگ‌شیت; `FORM` فقط فرم) chooses what the table, the chart, the count and the
+Excel file read. Every row says where it came from: a «لاگ‌شیت» or «فرم» badge, the template's or
+the form's title, and a link to the round or the filing. A filing's row shows its **frozen** label,
+unit and severity, the value as the filing stored it, and the reporter's name as the operator.
+
+| `source` | What is read | Cost |
+|---|---|---|
+| `ROUND` | exactly the pre-V67 path | unchanged |
+| `ALL` on an asset no form ever recorded | the pre-V67 path — one `EXISTS` probe on the V67 index decides it | one index probe more |
+| `ALL` / `FORM` otherwise | one keyset `UNION ALL` of the asset's finished round entries and its filings (`findHistoryOccasions`), ordered by time, then round before filing, then id; then the page's entry rows, samples, filings and form titles in one batch each | five bounded statements a page, whatever its size |
+| `FORM` on an asset no form ever recorded | nothing — no round is read | one index probe |
+
+The count query runs only when the first page is full: a short first page is its own count. The
+chart follows the same choice; a form point is drawn as a teal diamond, says «فرم» in its tooltip,
+and carries the band of the round before it (a filing freezes no band of its own). The Excel file
+gains two **last** columns, «منبع» and «شناسه فرم», so a sheet built on the earlier positions still
+reads.
+
 ### When a parameter is retired, what happens to the readings taken under it
 
 A class's parameter list changes over time. The readings already recorded do not move — they sit
@@ -514,6 +536,7 @@ separate:
 |---|---|---|
 | `STATUS` | `asset_status_history` | The operational state moved (`IN_SERVICE` → `OFF`, …) |
 | `ACTIVATION` | `asset_activation_history` | The asset was registered, installed or removed |
+| `FORM` (V67) | `form_parameter_readings` | An accepted form filing recorded readings on the asset: one event per filing, «n قرائت — بدترین: خطر/هشدار», linked to the filing |
 
 **Why they are merged for display but not in storage:** switching a pump off for maintenance and
 physically removing it from the plant are different facts. One column could not answer both.
@@ -527,7 +550,8 @@ approved request produced it — so «چه کسی، چه زمانی، از چه 
 |---|---|
 | `assetId` | The asset. May also be resolved from `q` (exact code or name). |
 | `q` | Search text for the picker |
-| `statusLimit` | Newest-N status events, clamped server-side to 1–1000, default 200 |
+| `statusLimit` | Newest-N status events, clamped server-side to 1–1000, default 200 — the same cap bounds the filing events |
+| `source` | V67 — `ALL` (default), `ROUND` (status and activation events, as before V67) or `FORM` (filing events only); the kind buttons then filter within it |
 
 `statusTruncated` is set only when the cap actually bit, so the page does not say "showing the
 latest 200" over a three-row timeline.
@@ -544,6 +568,12 @@ Found on a live page; no unit test caught it.
 
 Entry points: the asset registry, the log sheet detail page, and the actions column of the
 asset status request queue.
+
+«خروجی اکسل» (`GET /reports/asset-history/export`, V67) downloads the timeline the page shows, with
+its `source` and `statusLimit`, under the same `GET:/reports` authority and reporting-scope check —
+an asset outside scope is refused before anything is read. Columns: زمان, نوع رویداد, منبع, مقدار
+قبلی, مقدار جدید, نوع تغییر, لاگ‌شیت / فرم, شناسه لاگ‌شیت, شناسه فرم, فیلد, کاربر, بعداً بازگردانده شد,
+شناسه درخواست.
 
 ---
 
@@ -623,7 +653,14 @@ it, through the page's own scoped query: the alarm queue ([alarms.md](alarms.md)
 form-filing list ([forms.md](forms.md), *The filing list as an Excel file*). Since 2026-12-12 the alarm
 file has «منبع آخرین قرائت» (the round, or the form's title and filing id) and the need file «فرم
 مبدأ», as their pages show (`OperationalListExportService.readingSource`) — each as the **last**
-column, so a sheet built on the earlier column positions still reads.
+column, so a sheet built on the earlier column positions still reads. Since V67 the need file ends
+with «شمارهٔ آلارم» (the alarm a need was raised from) and follows the list's «منبع» filter, and the
+asset-parameter and asset-history files follow the page's «منبع» (§7, §8).
+
+**Lists without a file yet.** Several administration lists still have no «خروجی اکسل» — the alarm
+rules and webhooks, the device and tablet registers, sessions and login attempts, the audit log,
+integration keys, reference lists and documents, categories, NFC fault reports and the batch
+import page. They are recorded with the order to build them in [roadmap.md §67](roadmap.md).
 
 ## Report performance at scale
 

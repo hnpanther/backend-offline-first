@@ -30,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import java.util.Map;
 import java.util.Set;
 
@@ -71,6 +72,18 @@ public class MaintenanceNeedService {
     private final AssetEntryRepository assetEntryRepository;
     private final AssetAccessService assetAccessService;
     private final AssetConditionService conditionService;
+    private final com.hnp.backendofflinefirst.service.alarm.AlarmService alarmService;
+    private final com.hnp.backendofflinefirst.service.alarm.AlarmLifecycle alarmLifecycle;
+    private final AppSettingsService appSettingsService;
+    private final com.hnp.backendofflinefirst.repository.LookupListRepository lookupListRepository;
+    private final com.hnp.backendofflinefirst.repository.LookupItemRepository lookupItemRepository;
+
+    /** How many types the alarm page offers from the configured list. */
+    public static final int MAX_TYPE_OPTIONS = 500;
+
+    /** One type a need raised from an alarm may take. */
+    public record NeedTypeOption(String code, String label) {
+    }
 
     /** One need a filing asks for. */
     record Wanted(String code, String label, Long assetId, MaintenanceNeedPriority priority, String description) {
@@ -249,6 +262,185 @@ public class MaintenanceNeedService {
         return found;
     }
 
+    // ------------------------------------------------------------------ from an alarm (V67)
+
+    /**
+     * Raise a maintenance need from an alarm — a person's decision, never the system's.
+     *
+     * <ul>
+     *   <li>The actor must see the alarm ({@code AlarmService.requireVisible}); the need belongs to
+     *       the alarm's unit, so exactly the people who saw the alarm see and move it.</li>
+     *   <li>The type comes from the configured reference list when there is one (an active item,
+     *       its label stamped), otherwise it is the text typed, as both code and label.</li>
+     *   <li>One need per (alarm, type): a second press is refused with the existing need's number,
+     *       and the unique index refuses a race.</li>
+     *   <li>The priority defaults to the alarm's; the description to the parameter, the last value,
+     *       the severity and the expected action.</li>
+     *   <li>Nothing is withdrawn or closed automatically: closing the alarm leaves the need, and
+     *       finishing the need leaves the alarm.</li>
+     * </ul>
+     * Any alarm state is accepted: work found necessary after an alarm closed is still work.
+     */
+    @Transactional
+    public AssetMaintenanceNeed raiseFromAlarm(Long alarmId, String typeCode, String typeText, String priority,
+                                               String description, Long actorUserId) {
+        com.hnp.backendofflinefirst.entity.Alarm alarm = alarmService.requireVisible(alarmId);
+        if (alarm.getAssetId() == null) {
+            throw new IllegalStateException("این آلارم به تجهیزی وصل نیست.");
+        }
+        AssetEntry asset = assetEntryRepository.findById(alarm.getAssetId())
+                .orElseThrow(() -> new IllegalStateException("تجهیز این آلارم دیگر وجود ندارد."));
+        NeedTypeOption type = resolveType(typeCode, typeText);
+        needRepository.findByAlarmIdAndNeedTypeCode(alarm.getId(), type.code()).ifPresent(existing -> {
+            throw new IllegalStateException("برای این آلارم نیاز نگهداری «" + existing.getNeedTypeLabel()
+                    + "» قبلاً ثبت شده است (#" + existing.getId() + ").");
+        });
+        MaintenanceNeedPriority chosen = parsePriority(priority);
+        long now = System.currentTimeMillis();
+        AssetMaintenanceNeed need = new AssetMaintenanceNeed();
+        need.setAlarmId(alarm.getId());
+        need.setAssetId(asset.getId());
+        need.setAssetCode(asset.getAssetCode());
+        need.setAssetName(asset.getAssetNameFa() != null && !asset.getAssetNameFa().isBlank()
+                ? asset.getAssetNameFa() : asset.getAssetName());
+        need.setNeedTypeCode(type.code());
+        need.setNeedTypeLabel(type.label());
+        need.setPriority(chosen != null ? chosen : priorityOf(alarm));
+        String text = limit(text(description), MAX_DESCRIPTION);
+        need.setDescription(text != null ? text : defaultDescription(alarm));
+        need.setOperationalUnitId(alarm.getOperationalUnitId());
+        need.setState(MaintenanceNeedState.OPEN);
+        need.setRaisedByUserId(actorUserId);
+        need.setRaisedAt(now);
+        need.setCreatedAt(now);
+        need.setUpdatedAt(now);
+        AssetMaintenanceNeed saved = needRepository.saveAndFlush(need);
+        event(saved, MaintenanceNeedEventType.RAISED, null, "از آلارم #" + alarm.getId(), actorUserId, now);
+        alarmLifecycle.record(alarm, com.hnp.backendofflinefirst.domain.AlarmEventType.NEED_RAISED, actorUserId,
+                null, null, null, "نیاز نگهداری #" + saved.getId() + " — " + saved.getNeedTypeLabel(), now);
+        conditionService.requestRefresh(List.of(saved.getAssetId()));
+        return saved;
+    }
+
+    /** The needs raised from one alarm, newest first — for the alarm's page. */
+    @Transactional(readOnly = true)
+    public List<AssetMaintenanceNeed> forAlarm(Long alarmId) {
+        return alarmId == null ? List.of() : needRepository.findByAlarmIdOrderByIdDesc(alarmId);
+    }
+
+    /**
+     * The types the alarm page offers: the active items of the configured list, in its order, at
+     * most {@link #MAX_TYPE_OPTIONS}; empty for free text, or when the list no longer exists.
+     */
+    @Transactional(readOnly = true)
+    public List<NeedTypeOption> needTypeOptions() {
+        Long listId = configuredListId();
+        if (listId == null) {
+            return List.of();
+        }
+        return lookupItemRepository.findAllByListId(listId).stream()
+                .filter(com.hnp.backendofflinefirst.entity.LookupItem::isActive)
+                .sorted(java.util.Comparator
+                        .comparingInt(com.hnp.backendofflinefirst.entity.LookupItem::getSortOrder)
+                        .thenComparing(com.hnp.backendofflinefirst.entity.LookupItem::getLabel,
+                                java.util.Comparator.nullsLast(String::compareTo)))
+                .limit(MAX_TYPE_OPTIONS)
+                .map(item -> new NeedTypeOption(item.getCode(), item.getLabel() == null ? item.getCode() : item.getLabel()))
+                .toList();
+    }
+
+    /** Whether need types come from a reference list rather than free text. */
+    @Transactional(readOnly = true)
+    public boolean typesFromList() {
+        return configuredListId() != null;
+    }
+
+    /** Checks a list code for the settings page: blank (free text) or an existing list. */
+    @Transactional(readOnly = true)
+    public void validateNeedTypeList(String code) {
+        if (code == null || code.isBlank()) {
+            return;
+        }
+        if (lookupListRepository.findByCodeIgnoreCase(code.trim()).isEmpty()) {
+            throw new IllegalArgumentException("فهرست مرجع انتخاب‌شده برای نوع نیاز نگهداری پیدا نشد.");
+        }
+    }
+
+    private Long configuredListId() {
+        String code = appSettingsService.getMaintenanceNeedTypeList();
+        if (code == null) {
+            return null;
+        }
+        return lookupListRepository.findByCodeIgnoreCase(code)
+                .map(com.hnp.backendofflinefirst.entity.LookupList::getId)
+                .orElse(null);
+    }
+
+    private NeedTypeOption resolveType(String typeCode, String typeText) {
+        Long listId = configuredListId();
+        if (listId != null) {
+            String code = text(typeCode);
+            if (code == null) {
+                throw new IllegalArgumentException("نوع نیاز نگهداری را انتخاب کنید.");
+            }
+            return lookupItemRepository.findByListIdAndCodeIgnoreCase(listId, code)
+                    .filter(com.hnp.backendofflinefirst.entity.LookupItem::isActive)
+                    .map(item -> new NeedTypeOption(limit(item.getCode(), 120),
+                            limit(item.getLabel() == null ? item.getCode() : item.getLabel(), MAX_LABEL)))
+                    .orElseThrow(() -> new IllegalArgumentException("نوع نیاز نگهداری انتخاب‌شده در فهرست نیست."));
+        }
+        String label = text(typeText);
+        if (label == null) {
+            throw new IllegalArgumentException("نوع نیاز نگهداری را بنویسید.");
+        }
+        return new NeedTypeOption(limit(label, 120), limit(label, MAX_LABEL));
+    }
+
+    private static MaintenanceNeedPriority parsePriority(String raw) {
+        String value = text(raw);
+        if (value == null) {
+            return null;
+        }
+        try {
+            return MaintenanceNeedPriority.valueOf(value.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("اولویت نامعتبر است.");
+        }
+    }
+
+    public static MaintenanceNeedPriority priorityOf(com.hnp.backendofflinefirst.entity.Alarm alarm) {
+        if (alarm.getPriority() == null) {
+            return MaintenanceNeedPriority.MEDIUM;
+        }
+        return switch (alarm.getPriority()) {
+            case HIGH -> MaintenanceNeedPriority.HIGH;
+            case MEDIUM -> MaintenanceNeedPriority.MEDIUM;
+            case LOW -> MaintenanceNeedPriority.LOW;
+        };
+    }
+
+    /** «پارامتر: دما — آخرین مقدار: 95 °C — شدت: خطر — اقدام مورد انتظار: …», at most 2000 characters. */
+    public static String defaultDescription(com.hnp.backendofflinefirst.entity.Alarm alarm) {
+        StringBuilder text = new StringBuilder("از آلارم #").append(alarm.getId());
+        String parameter = alarm.getFieldLabel() != null ? alarm.getFieldLabel() : alarm.getFieldKey();
+        if (parameter != null) {
+            text.append(" — پارامتر: ").append(parameter);
+        }
+        if (alarm.getLastValue() != null && !alarm.getLastValue().isBlank()) {
+            text.append(" — آخرین مقدار: ").append(alarm.getLastValue().trim());
+            if (alarm.getFieldUnit() != null && !alarm.getFieldUnit().isBlank()) {
+                text.append(' ').append(alarm.getFieldUnit().trim());
+            }
+        }
+        if (alarm.getSeverity() != null) {
+            text.append(" — شدت: ").append(alarm.getSeverity() == FieldValidationSeverity.DANGER ? "خطر" : "هشدار");
+        }
+        if (alarm.getExpectedAction() != null && !alarm.getExpectedAction().isBlank()) {
+            text.append(" — اقدام مورد انتظار: ").append(alarm.getExpectedAction().trim());
+        }
+        return limit(text.toString(), MAX_DESCRIPTION);
+    }
+
     // ------------------------------------------------------------------ a person's decision
 
     /**
@@ -318,11 +510,34 @@ public class MaintenanceNeedService {
     @Transactional(readOnly = true)
     public Page<AssetMaintenanceNeed> findVisible(Collection<MaintenanceNeedState> states, Long assetId,
                                                   Pageable pageable) {
+        return findVisible(states, assetId, null, pageable);
+    }
+
+    /** Where a need came from, for the list's filter (V67). */
+    public enum Source { ALARM, FORM }
+
+    /** @param source {@code null} for both sources */
+    @Transactional(readOnly = true)
+    public Page<AssetMaintenanceNeed> findVisible(Collection<MaintenanceNeedState> states, Long assetId,
+                                                  Source source, Pageable pageable) {
         Set<Long> unitIds = assetAccessService.visibleUnitIds();
         if (unitIds != null && unitIds.isEmpty()) {
             return Page.empty(pageable);
         }
-        return needRepository.search(unitIds, states == null || states.isEmpty() ? null : states, assetId, pageable);
+        return needRepository.search(unitIds, states == null || states.isEmpty() ? null : states, assetId,
+                source == null ? null : source.name(), pageable);
+    }
+
+    /** Reads the list's {@code source} parameter; anything else is «both». */
+    public static Source parseSource(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Source.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 
     @Transactional(readOnly = true)

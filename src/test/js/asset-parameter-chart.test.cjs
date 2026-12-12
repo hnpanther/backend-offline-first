@@ -55,3 +55,11 @@ test('a bound nobody recorded is not a dataset', () => {
     const model = modelOf({ points: [{ timestamp: 1, value: 4, dangerMax: 9 }] });
     assert.equal(bandOf(model.plotted, 'warningMin', '#f59e0b', 'هشدار · حداقل'), null);
 });
+
+test('a point names the round or the form filing it came from, and the continuation says nothing', () => {
+    const sourceOf = context.assetParameterPointSource;
+    assert.equal(sourceOf({ timestamp: 1, value: 4, logSheetId: 12 }), 'منبع: لاگ‌شیت #12');
+    assert.equal(sourceOf({ timestamp: 2, value: 5, logSheetId: null, formSubmissionId: 7 }), 'منبع: فرم #7');
+    const model = modelOf({ points: [{ timestamp: 1, value: 4, logSheetId: 12 }] });
+    assert.equal(sourceOf(model.plotted[model.plotted.length - 1]), '');
+});

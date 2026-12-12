@@ -279,9 +279,10 @@ public class ExcelExportService {
      * {@link AssetParameterReportService#valueHistoryForExport} before any row is read.
      */
     public void exportAssetParameterHistory(Long assetId, String fieldKey, Long from, Long to,
+                                             com.hnp.backendofflinefirst.domain.ReadingSource source,
                                              HttpServletResponse response) throws IOException {
         int max = appSettingsService.getExcelExportMaxRows();
-        List<String[]> rows = assetParameterReportService.valueHistoryForExport(assetId, fieldKey, from, to, max)
+        List<String[]> rows = assetParameterReportService.valueHistoryForExport(assetId, fieldKey, from, to, source, max)
                 .stream()
                 .map(row -> new String[]{
                         row.recordedAtLabel(),
@@ -293,12 +294,16 @@ public class ExcelExportService {
                         row.disabled() ? "غیرفعال" : "",
                         row.templateName() == null ? "" : row.templateName(),
                         row.operatorName() == null ? "" : row.operatorName(),
-                        str(row.logSheetId())
+                        str(row.logSheetId()),
+                        row.fromForm() ? "فرم" : "لاگ‌شیت",
+                        str(row.formSubmissionId())
                 })
                 .toList();
+        // The two source columns are last, so a sheet built on the earlier column positions
+        // still reads; «قالب» holds the form's title on a filing's row.
         write(response, "parameter-history.xlsx", "history",
                 new String[]{"زمان", "پارامتر", "کلید", "مقدار", "واحد", "وضعیت", "پارامتر غیرفعال",
-                        "قالب", "اپراتور", "شناسه لاگ‌شیت"}, rows);
+                        "قالب", "اپراتور", "شناسه لاگ‌شیت", "منبع", "شناسه فرم"}, rows);
     }
 
     private static String severityFa(com.hnp.backendofflinefirst.domain.FieldValidationSeverity severity) {
@@ -478,6 +483,39 @@ public class ExcelExportService {
         return subFunctionRepository.findAllById(ids).stream()
                 .filter(sf -> sf.getCode() != null)
                 .collect(Collectors.toMap(SubFunction::getId, SubFunction::getCode, (a, b) -> a, HashMap::new));
+    }
+
+    /**
+     * The asset history timeline as the page shows it (2026-12-13): the same events, source and
+     * cap. The caller has already checked reporting scope on the asset.
+     */
+    public void exportAssetHistory(List<AssetHistoryViewService.HistoryEvent> events,
+                                   HttpServletResponse response) throws IOException {
+        List<String[]> rows = events.stream()
+                .map(e -> new String[]{
+                        dateUtils.format(e.changedAt()),
+                        switch (e.kind()) {
+                            case STATUS -> "وضعیت عملیاتی";
+                            case ACTIVATION -> "فعال‌سازی";
+                            case FORM -> "قرائت از فرم";
+                        },
+                        e.fromForm() ? "فرم" : e.fromLogSheet() ? "لاگ‌شیت" : "دستی",
+                        e.oldValue() == null ? "" : e.oldValue(),
+                        e.newValue() == null ? "" : e.newValue(),
+                        e.changeType() == null ? "" : e.changeType(),
+                        e.logSheetTitle() == null ? "" : e.logSheetTitle(),
+                        str(e.logSheetId()),
+                        str(e.formSubmissionId()),
+                        e.fieldKey() == null ? "" : e.fieldKey(),
+                        e.actorName() == null ? "" : e.actorName(),
+                        e.reverted() ? "بله" : "",
+                        str(e.requestId())
+                })
+                .toList();
+        write(response, "asset-history.xlsx", "history",
+                new String[]{"زمان", "نوع رویداد", "منبع", "مقدار قبلی", "مقدار جدید", "نوع تغییر",
+                        "لاگ‌شیت / فرم", "شناسه لاگ‌شیت", "شناسه فرم", "فیلد", "کاربر",
+                        "بعداً بازگردانده شد", "شناسه درخواست"}, rows);
     }
 
     private void write(HttpServletResponse response, String filename, String sheetName,

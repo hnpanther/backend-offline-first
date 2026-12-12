@@ -1148,6 +1148,35 @@ so a later measurement knows what to compare.
 - **The asset pickers.** `findReportableAssets` with at most 50 rows, the same query the alarm
   rules page's picker already runs.
 
+### Form readings in an asset's history (V67, 2026-12-13)
+
+The request was explicit that performance matters here, so each reader keeps the pre-V67 cost when
+there is nothing new to read, and is bounded by construction when there is:
+
+- **The probe.** `ReadingSource.ALL` on an asset no form ever recorded is read by the old round path
+  after one `existsByAssetIdAndActiveTrue` — a single index probe on
+  `idx_form_parameter_readings_asset_history`. `FORM` on such an asset returns empty without touching
+  the round entries. Most assets of a plant are never on a form, so most pages pay one probe.
+- **The report page (`/reports/asset-parameters`).** One keyset `UNION ALL` of the asset's finished
+  round entries (V47's `idx_entries_accepted_history`) and its filings (`GROUP BY` filing over the
+  V67 index), `LIMIT`/`OFFSET` of the page; then one batch each for the page's entry rows
+  (`findReadingRowsByEntryIds`), samples, filings and form titles — five statements a page, never
+  one per row. The `COUNT` runs only when the first page is full.
+- **The chart.** One ascending range read of numeric samples (`findNumericSeries`) beside the round
+  series it already read; merged in Java in one pass.
+- **The asset card in a bundle.** One `LATERAL … LIMIT perAsset` statement for every asset of the
+  round, then — only when some asset has a filing — samples and titles in one batch each. A round of
+  47 assets with no filing pays one statement more than before V67.
+- **«سوابق بیشتر» with forms.** At most ceiling + 1 rounds and ceiling + 1 filings (≤ 202 rows at the
+  maximum ceiling of 100), merged and sliced in Java, as the round-only path already did.
+- **The asset history.** One grouped read of the filing events (`findFilingEventsForAsset`, bounded
+  by `statusLimit`), beside the two journals it already read.
+
+`AssetCardIntegrationTest.theRecentFilingsAndHistoryQueriesReadTheFormHistoryIndex` pins the plans:
+with sequential scans disabled it asserts that `EXPLAIN` of the card's statement and of the
+occasions statement names `idx_form_parameter_readings_asset_history`. Not timed on the operational
+database, which has few form lines yet; re-measure when an asset carries thousands of filings.
+
 ### Excel exports (R-21)
 
 `ExcelUtils.writeWorkbook` builds an `SXSSFWorkbook` with a window of 100 rows: older rows go to

@@ -57,11 +57,25 @@ public class AssetMaintenanceNeed {
     @Column(name = "operational_unit_id")
     private Long operationalUnitId;
 
-    @Column(name = "form_submission_id", nullable = false)
+    /** The filing that raised it (V58), or null for a need raised from an alarm (V67). */
+    @Column(name = "form_submission_id")
     private Long formSubmissionId;
 
-    @Column(name = "form_definition_id", nullable = false)
+    @Column(name = "form_definition_id")
     private Long formDefinitionId;
+
+    /**
+     * The alarm a person raised it from (V67), or null for a filing's need. Exactly one of this
+     * and {@link #formSubmissionId} is set ({@code ck_maintenance_needs_one_source}). The system
+     * never withdraws a need raised from an alarm.
+     */
+    @Column(name = "alarm_id", updatable = false)
+    private Long alarmId;
+
+    /** Whether a person raised it from an alarm rather than a filing raising it. */
+    public boolean fromAlarm() {
+        return alarmId != null;
+    }
 
     @Column(name = "raised_by_user_id")
     private Long raisedByUserId;

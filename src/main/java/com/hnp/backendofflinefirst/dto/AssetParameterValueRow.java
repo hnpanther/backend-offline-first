@@ -22,5 +22,17 @@ public record AssetParameterValueRow(
          * offers it — without it a reader seeing a parameter that stops partway through the
          * history concludes the data is missing rather than that somebody turned it off.
          */
-        boolean disabled
-) {}
+        boolean disabled,
+        /**
+         * The accepted form filing this reading came from (2026-12-13), or null for a round's
+         * reading. Exactly one of this and {@link #logSheetId} is set. For a filing,
+         * {@link #templateName} carries the form's title and {@link #operatorName} the reporter.
+         */
+        Long formSubmissionId
+) {
+
+    /** Whether this reading came from a form filing rather than a log-sheet round. */
+    public boolean fromForm() {
+        return formSubmissionId != null;
+    }
+}

@@ -65,13 +65,16 @@ public class MaintenanceNeedWebController {
     @PreAuthorize("hasAuthority('GET:/maintenance-needs')")
     public String list(@RequestParam(required = false) String state,
                        @RequestParam(required = false) Long assetId,
+                       @RequestParam(required = false) String source,
                        @RequestParam(defaultValue = "0") int page,
                        @RequestParam(required = false) Integer size,
                        Model model) {
         String stateFilter = normaliseState(state);
+        MaintenanceNeedService.Source sourceFilter = MaintenanceNeedService.parseSource(source);
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
-        Page<AssetMaintenanceNeed> result = needService.findVisible(statesFor(stateFilter), assetId,
+        Page<AssetMaintenanceNeed> result = needService.findVisible(statesFor(stateFilter), assetId, sourceFilter,
                 WebListSupport.unsortedPageable(page, pageSize));
+        model.addAttribute("sourceFilter", sourceFilter == null ? "" : sourceFilter.name());
         model.addAttribute("activePage", "maintenance-needs");
         model.addAttribute("needs", result.getContent());
         model.addAttribute("stateFilter", stateFilter);
@@ -110,8 +113,10 @@ public class MaintenanceNeedWebController {
     @PreAuthorize("hasAuthority('GET:/maintenance-needs')")
     public void export(@RequestParam(required = false) String state,
                        @RequestParam(required = false) Long assetId,
+                       @RequestParam(required = false) String source,
                        HttpServletResponse response) throws IOException {
-        exportService.exportNeeds(statesFor(normaliseState(state)), assetId, response);
+        exportService.exportNeeds(statesFor(normaliseState(state)), assetId,
+                MaintenanceNeedService.parseSource(source), response);
     }
 
     @GetMapping("/{id}")
@@ -130,7 +135,7 @@ public class MaintenanceNeedWebController {
         model.addAttribute("events", events);
         model.addAttribute("unitById", units(List.of(need)));
         model.addAttribute("formTitleBySubmission", formFilingLabels.titlesBySubmission(
-                List.of(need.getFormSubmissionId())));
+                java.util.Collections.singletonList(need.getFormSubmissionId())));
         Set<Long> userIds = new HashSet<>();
         events.forEach(event -> addIfPresent(userIds, event.getActorUserId()));
         addIfPresent(userIds, need.getRaisedByUserId());

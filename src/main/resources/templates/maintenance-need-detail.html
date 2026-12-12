@@ -59,9 +59,9 @@
                         <dt class="col-sm-4">واحد عملیاتی</dt>
                         <dd class="col-sm-8" th:text="${need.operationalUnitId != null and unitById.get(need.operationalUnitId) != null}
                                      ? (${unitById.get(need.operationalUnitId).name} ?: ${unitById.get(need.operationalUnitId).code}) : '—'"></dd>
-                        <dt class="col-sm-4">فرم مبدأ</dt>
+                        <dt class="col-sm-4" th:text="${need.alarmId != null} ? 'آلارم مبدأ' : 'فرم مبدأ'">فرم مبدأ</dt>
                         <dd class="col-sm-8">
-                            <th:block th:replace="~{fragments/reading-source :: source(null, ${need.formSubmissionId})}"></th:block>
+                            <th:block th:replace="~{fragments/reading-source :: needSource(${need})}"></th:block>
                         </dd>
                         <dt class="col-sm-4">ثبت</dt>
                         <dd class="col-sm-8">

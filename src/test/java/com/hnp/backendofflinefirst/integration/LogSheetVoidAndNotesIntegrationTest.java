@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.integration;
 
+import com.hnp.backendofflinefirst.domain.ReadingSource;
 import com.hnp.backendofflinefirst.support.TestPrincipals;
 import com.hnp.backendofflinefirst.entity.UserAuthType;
 import com.hnp.backendofflinefirst.domain.ActionSource;
@@ -71,7 +72,7 @@ class LogSheetVoidAndNotesIntegrationTest extends AbstractPostgresIntegrationTes
     void voidExcludesReadingsFromParameterReportAndUnvoidRestores() {
         Fixture fx = seedSubmittedSheetWithReading();
 
-        assertThat(reportService.countSubmittedReadings(fx.asset.getId(), null, null)).isEqualTo(1);
+        assertThat(reportService.countSubmittedReadings(fx.asset.getId(), null, null, ReadingSource.ALL)).isEqualTo(1);
 
         authenticateAdmin(fx.admin);
         assignmentService.voidSubmitted(fx.sheet.getId(), fx.admin.getId(), ActionSource.WEB);
@@ -79,14 +80,14 @@ class LogSheetVoidAndNotesIntegrationTest extends AbstractPostgresIntegrationTes
         LogSheet voided = logSheetRepository.findById(fx.sheet.getId()).orElseThrow();
         assertThat(voided.getStatus()).isEqualTo(LogSheetStatus.VOIDED);
         assertThat(voided.getCompletedAt()).isNotNull();
-        assertThat(reportService.countSubmittedReadings(fx.asset.getId(), null, null)).isZero();
+        assertThat(reportService.countSubmittedReadings(fx.asset.getId(), null, null, ReadingSource.ALL)).isZero();
         assertThat(reportService.buildValueHistoryPage(
-                fx.asset.getId(), null, null, null, PageRequest.of(0, 20)).getTotalElements()).isZero();
+                fx.asset.getId(), null, null, null, ReadingSource.ALL, PageRequest.of(0, 20)).getTotalElements()).isZero();
 
         assignmentService.restoreVoided(fx.sheet.getId(), fx.admin.getId(), ActionSource.WEB);
         assertThat(logSheetRepository.findById(fx.sheet.getId()).orElseThrow().getStatus())
                 .isEqualTo(LogSheetStatus.SUBMITTED);
-        assertThat(reportService.countSubmittedReadings(fx.asset.getId(), null, null)).isEqualTo(1);
+        assertThat(reportService.countSubmittedReadings(fx.asset.getId(), null, null, ReadingSource.ALL)).isEqualTo(1);
     }
 
     /**
@@ -104,16 +105,16 @@ class LogSheetVoidAndNotesIntegrationTest extends AbstractPostgresIntegrationTes
         submittedReading(fx, Map.of("pressure", 151), now);
 
         var empty = reportService.buildValueHistoryPage(
-                fx.asset.getId(), "vibration", null, null, PageRequest.of(0, 1));
+                fx.asset.getId(), "vibration", null, null, ReadingSource.ALL, PageRequest.of(0, 1));
         assertThat(empty.getTotalElements()).isZero();
         assertThat(empty.getTotalPages()).isZero();
 
         var blanks = reportService.buildValueHistoryPage(
-                fx.asset.getId(), "note", null, null, PageRequest.of(0, 1));
+                fx.asset.getId(), "note", null, null, ReadingSource.ALL, PageRequest.of(0, 1));
         assertThat(blanks.getTotalElements()).isEqualTo(1);
 
         var pressure = reportService.buildValueHistoryPage(
-                fx.asset.getId(), "pressure", null, null, PageRequest.of(0, 1));
+                fx.asset.getId(), "pressure", null, null, ReadingSource.ALL, PageRequest.of(0, 1));
         assertThat(pressure.getTotalElements()).isEqualTo(1);
         assertThat(pressure.getTotalPages()).isEqualTo(1);
         assertThat(pressure.getContent()).singleElement()

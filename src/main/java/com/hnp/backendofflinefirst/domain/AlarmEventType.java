@@ -15,7 +15,9 @@ public enum AlarmEventType {
     /** It had cleared, and then breached again before anybody acknowledged it. */
     REACTIVATED,
     ACKNOWLEDGED,
-    CLOSED;
+    CLOSED,
+    /** A person raised a maintenance need from this alarm (V67); the comment names the need. */
+    NEED_RAISED;
 
     public String labelFa() {
         return switch (this) {
@@ -27,6 +29,7 @@ public enum AlarmEventType {
             case REACTIVATED -> "تخطی دوباره";
             case ACKNOWLEDGED -> "تأیید دیده‌شدن";
             case CLOSED -> "بسته شد";
+            case NEED_RAISED -> "ثبت نیاز نگهداری";
         };
     }
 }

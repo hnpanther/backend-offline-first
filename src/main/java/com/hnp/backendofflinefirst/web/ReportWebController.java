@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.web;
 
 import org.springframework.data.domain.PageRequest;
+import com.hnp.backendofflinefirst.domain.ReadingSource;
 import com.hnp.backendofflinefirst.service.AssetAccessService;
 import com.hnp.backendofflinefirst.service.AssetHistoryViewService;
 import com.hnp.backendofflinefirst.service.AssetParameterReportService;
@@ -79,10 +80,14 @@ public class ReportWebController {
                                     @RequestParam(required = false) String from,
                                     @RequestParam(required = false) String to,
                                     @RequestParam(required = false) String q,
+                                    @RequestParam(required = false) String source,
                                     @RequestParam(defaultValue = "0") int page,
                                     @RequestParam(required = false) Integer size,
                                     Model model) {
         model.addAttribute("activePage", "reports-asset-parameters");
+        ReadingSource readingSource = ReadingSource.parse(source, ReadingSource.ALL);
+        model.addAttribute("readingSources", ReadingSource.values());
+        model.addAttribute("selectedSource", readingSource.param());
 
         String assetQuery = WebListSupport.normalizeQuery(q);
         Long resolvedAssetId = resolveAssetId(assetId, assetQuery, model);
@@ -112,12 +117,14 @@ public class ReportWebController {
         if (resolvedAssetId != null && asset.isPresent()) {
             int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
             var historyPage = assetParameterReportService.buildValueHistoryPage(
-                    resolvedAssetId, fieldKey, fromMs, toMs, WebListSupport.unsortedPageable(page, pageSize));
+                    resolvedAssetId, fieldKey, fromMs, toMs, readingSource, WebListSupport.unsortedPageable(page, pageSize));
             model.addAttribute("valueHistory", historyPage.getContent());
             WebListSupport.addPagination(model, historyPage, q, page, pageSize);
-            model.addAttribute("readingCount", assetParameterReportService.countSubmittedReadings(resolvedAssetId, fromMs, toMs));
+            model.addAttribute("readingCount",
+                    assetParameterReportService.countSubmittedReadings(resolvedAssetId, fromMs, toMs, readingSource));
 
-            var chartSeries = assetParameterReportService.buildChartSeries(resolvedAssetId, fieldKey, fromMs, toMs);
+            var chartSeries = assetParameterReportService.buildChartSeries(
+                    resolvedAssetId, fieldKey, fromMs, toMs, readingSource);
             chartSeries.ifPresent(series -> model.addAttribute("chartSeries", series));
             model.addAttribute("hasChart", chartSeries.isPresent());
         } else {
@@ -141,6 +148,7 @@ public class ReportWebController {
                                        @RequestParam(required = false) String from,
                                        @RequestParam(required = false) String to,
                                        @RequestParam(required = false) String q,
+                                       @RequestParam(required = false) String source,
                                        HttpServletResponse response) throws IOException {
         Long resolved = reportableAssetId(assetId, WebListSupport.normalizeQuery(q));
         if (resolved == null) {
@@ -148,7 +156,8 @@ public class ReportWebController {
             return;
         }
         excelExportService.exportAssetParameterHistory(
-                resolved, fieldKey, parseDateTimeParam(from), parseDateTimeParam(to), response);
+                resolved, fieldKey, parseDateTimeParam(from), parseDateTimeParam(to),
+                ReadingSource.parse(source, ReadingSource.ALL), response);
     }
 
     /**
@@ -170,8 +179,12 @@ public class ReportWebController {
     public String assetHistory(@RequestParam(required = false) Long assetId,
                                @RequestParam(required = false) String q,
                                @RequestParam(defaultValue = "200") int statusLimit,
+                               @RequestParam(required = false) String source,
                                Model model) {
         model.addAttribute("activePage", "reports-asset-history");
+        ReadingSource readingSource = ReadingSource.parse(source, ReadingSource.ALL);
+        model.addAttribute("readingSources", ReadingSource.values());
+        model.addAttribute("selectedSource", readingSource.param());
 
         String assetQuery = WebListSupport.normalizeQuery(q);
         Long resolvedAssetId = resolveAssetId(assetId, assetQuery, model);
@@ -187,19 +200,44 @@ public class ReportWebController {
         asset.ifPresent(a -> model.addAttribute("selectedAsset", a));
 
         List<AssetHistoryViewService.HistoryEvent> events = resolvedAssetId != null && asset.isPresent()
-                ? assetHistoryViewService.timeline(resolvedAssetId, limit)
+                ? assetHistoryViewService.timeline(resolvedAssetId, limit, readingSource)
                 : List.of();
         model.addAttribute("events", events);
         model.addAttribute("statusCount",
                 AssetHistoryViewService.countOf(events, AssetHistoryViewService.EventKind.STATUS));
         model.addAttribute("activationCount",
                 AssetHistoryViewService.countOf(events, AssetHistoryViewService.EventKind.ACTIVATION));
+        model.addAttribute("formCount",
+                AssetHistoryViewService.countOf(events, AssetHistoryViewService.EventKind.FORM));
         // The cap is only worth mentioning when it actually bit; saying "showing the latest 200"
         // on a 3-row timeline is noise.
         model.addAttribute("statusTruncated",
                 AssetHistoryViewService.countOf(events, AssetHistoryViewService.EventKind.STATUS) >= limit);
 
         return "reports/asset-history";
+    }
+
+    /**
+     * The timeline as a spreadsheet, for the asset, source and cap the page is showing. The same
+     * {@code GET:/reports} authority and the same reporting scope, decided again here: a link
+     * with another asset id must not become a file.
+     */
+    @GetMapping("/asset-history/export")
+    @PreAuthorize("hasAuthority('GET:/reports')")
+    public void exportAssetHistory(@RequestParam(required = false) Long assetId,
+                                   @RequestParam(required = false) String q,
+                                   @RequestParam(defaultValue = "200") int statusLimit,
+                                   @RequestParam(required = false) String source,
+                                   HttpServletResponse response) throws IOException {
+        Long resolved = reportableAssetId(assetId, WebListSupport.normalizeQuery(q));
+        if (resolved == null) {
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST);
+            return;
+        }
+        int limit = Math.min(Math.max(statusLimit, 1), 1000);
+        excelExportService.exportAssetHistory(
+                assetHistoryViewService.timeline(resolved, limit, ReadingSource.parse(source, ReadingSource.ALL)),
+                response);
     }
 
     /**

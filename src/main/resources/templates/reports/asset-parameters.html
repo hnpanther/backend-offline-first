@@ -17,7 +17,7 @@
             <i class="bi bi-graph-up-arrow text-primary"></i>
             پارامترهای دارایی
         </h4>
-        <p class="text-muted small mb-0 mt-1">مقادیر ثبت‌شده در لاگ‌شیت‌های ارسال‌شده — روند زمانی و تاریخچه</p>
+        <p class="text-muted small mb-0 mt-1">مقادیر ثبت‌شده در لاگ‌شیت‌ها و فرم‌های ارسال‌شده — روند زمانی و تاریخچه</p>
     </div>
 
     <!-- Filters -->
@@ -63,6 +63,15 @@
                                 th:text="${fd.label + (fd.unit != null ? ' · ' + fd.unit : '') + (fd.dataType == 'number' ? ' — نمودار' : '') + (fd.deleted ? '  (غیرفعال)' : '')}"></option>
                     </select>
                 </div>
+                <!--/* Where the readings come from (2026-12-13): rounds, form filings, or both.
+                     The same three words as the asset history and the tablet's asset card. */-->
+                <div class="col-md-3 col-lg-2">
+                    <label class="form-label small fw-semibold text-muted" for="assetParameterSource">منبع قرائت</label>
+                    <select id="assetParameterSource" name="source" class="form-select form-select-sm">
+                        <option th:each="s : ${readingSources}" th:value="${s.param()}"
+                                th:selected="${selectedSource == s.param()}" th:text="${s.labelFa()}"></option>
+                    </select>
+                </div>
                 <div class="col-md-3 col-lg-2">
                     <label class="form-label small fw-semibold text-muted">از تاریخ</label>
                     <div th:replace="~{fragments/persian-datetime-input :: input(name='from', value=${fromInput}, required=false, extraClass='form-control-sm')}"></div>
@@ -105,7 +114,7 @@
             </div>
             <div class="ms-auto text-end">
                 <div class="report-stat-value" th:text="${readingCount}">0</div>
-                <div class="report-stat-label">round ثبت‌شده</div>
+                <div class="report-stat-label" th:text="${selectedSource == 'form' ? 'فرم ثبت‌شده' : (selectedSource == 'round' ? 'دور ثبت‌شده' : 'دور و فرم ثبت‌شده')}">دور ثبت‌شده</div>
             </div>
         </div>
     </div>
@@ -134,9 +143,9 @@
             <span class="fw-semibold"><i class="bi bi-table text-primary me-1"></i>تاریخچه مقادیر</span>
             <span class="d-flex align-items-center gap-2">
                 <span class="badge bg-light text-dark border" th:if="${listPage != null}"
-                      th:text="${listPage.totalElements} + ' round'"></span>
+                      th:text="${listPage.totalElements} + ' ثبت'"></span>
                 <a class="btn btn-outline-secondary btn-sm"
-                   th:href="@{/reports/asset-parameters/export(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch})}">
+                   th:href="@{/reports/asset-parameters/export(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, source=${selectedSource})}">
                     <i class="bi bi-download me-1" aria-hidden="true"></i>خروجی اکسل
                 </a>
             </span>
@@ -150,7 +159,7 @@
                             <th>زمان</th>
                             <th>پارامتر</th>
                             <th>مقدار</th>
-                            <th>قالب</th>
+                            <th>منبع</th>
                             <th>اپراتور</th>
                             <th></th>
                         </tr>
@@ -169,11 +178,22 @@
                                       th:text="${row.displayValue}"></span>
                                 <span class="text-muted small" th:if="${row.unit != null}" th:text="' ' + ${row.unit}"></span>
                             </td>
-                            <td class="small text-muted" th:text="${row.templateName} ?: '—'"></td>
+                            <td class="small text-muted">
+                                <span th:if="${row.fromForm()}" class="badge bg-info-subtle text-info-emphasis status-badge me-1">فرم</span>
+                                <span th:unless="${row.fromForm()}" class="badge bg-light text-dark border status-badge me-1">لاگ‌شیت</span>
+                                <span th:text="${row.templateName} ?: '—'"></span>
+                            </td>
                             <td class="small text-muted" th:text="${row.operatorName} ?: '—'"></td>
                             <td class="text-end">
-                                <a th:href="@{/log-sheets/{id}(id=${row.logSheetId})}" class="btn btn-sm btn-link text-decoration-none p-0">
-                                    <i class="bi bi-box-arrow-up-left"></i>
+                                <a th:if="${row.fromForm()}" th:href="@{/form-submissions/{id}(id=${row.formSubmissionId})}"
+                                   class="btn btn-sm btn-link text-decoration-none p-0"
+                                   th:title="${'فرم #' + row.formSubmissionId}" th:attr="aria-label=${'فرم #' + row.formSubmissionId}">
+                                    <i class="bi bi-box-arrow-up-left" aria-hidden="true"></i>
+                                </a>
+                                <a th:unless="${row.fromForm()}" th:href="@{/log-sheets/{id}(id=${row.logSheetId})}"
+                                   class="btn btn-sm btn-link text-decoration-none p-0"
+                                   th:title="${'لاگ‌شیت #' + row.logSheetId}" th:attr="aria-label=${'لاگ‌شیت #' + row.logSheetId}">
+                                    <i class="bi bi-box-arrow-up-left" aria-hidden="true"></i>
                                 </a>
                             </td>
                         </tr>
@@ -181,7 +201,7 @@
                             <td colspan="6" class="text-center text-muted py-5 enterprise-empty-cell">
                                 <i class="bi bi-inbox fs-3 d-block mb-2 opacity-50"></i>
                                 <span th:if="${selectedFieldKey != null and !#strings.isEmpty(selectedFieldKey)}">برای این پارامتر در این بازه مقداری ثبت نشده است.</span>
-                                <span th:unless="${selectedFieldKey != null and !#strings.isEmpty(selectedFieldKey)}">در این بازه round ثبت‌شده‌ای برای این دارایی وجود ندارد.</span>
+                                <span th:unless="${selectedFieldKey != null and !#strings.isEmpty(selectedFieldKey)}">در این بازه از این منبع قرائتی برای این دارایی ثبت نشده است.</span>
                             </td>
                         </tr>
                     </tbody>
@@ -190,32 +210,32 @@
             <nav th:if="${listPage != null and listPage.totalPages > 1}" aria-label="صفحه‌بندی"
                  class="d-flex justify-content-between align-items-center px-3 py-3 border-top">
                 <span class="text-muted small">
-                    <span th:text="${listPage.totalElements}"></span> round —
+                    <span th:text="${listPage.totalElements}"></span> ثبت —
                     صفحه <span th:text="${listPage.number + 1}"></span> از <span th:text="${listPage.totalPages}"></span>
                 </span>
                 <ul class="pagination pagination-sm mb-0">
                     <li th:class="'page-item' + (${listPage.first} ? ' disabled' : '')">
                         <a class="page-link"
-                           th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, page=0, size=${pageSize})}">اول</a>
+                           th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, source=${selectedSource}, page=0, size=${pageSize})}">اول</a>
                     </li>
                     <li th:class="'page-item' + (${listPage.first} ? ' disabled' : '')">
                         <a class="page-link"
-                           th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, page=${listPage.number - 1}, size=${pageSize})}">قبلی</a>
+                           th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, source=${selectedSource}, page=${listPage.number - 1}, size=${pageSize})}">قبلی</a>
                     </li>
                     <li th:each="p : ${@pagination.window(listPage.number, listPage.totalPages, 1)}"
                         th:if="${p == 0 or p == listPage.totalPages - 1 or (p >= listPage.number - 1 and p <= listPage.number + 1)}"
                         th:class="'page-item' + (${p == listPage.number} ? ' active' : '')">
                         <a class="page-link"
-                           th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, page=${p}, size=${pageSize})}"
+                           th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, source=${selectedSource}, page=${p}, size=${pageSize})}"
                            th:text="${p + 1}"></a>
                     </li>
                     <li th:class="'page-item' + (${listPage.last} ? ' disabled' : '')">
                         <a class="page-link"
-                           th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, page=${listPage.number + 1}, size=${pageSize})}">بعدی</a>
+                           th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, source=${selectedSource}, page=${listPage.number + 1}, size=${pageSize})}">بعدی</a>
                     </li>
                     <li th:class="'page-item' + (${listPage.last} ? ' disabled' : '')">
                         <a class="page-link"
-                           th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, page=${listPage.totalPages - 1}, size=${pageSize})}">آخر</a>
+                           th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, fieldKey=${selectedFieldKey}, from=${fromInput}, to=${toInput}, q=${assetSearch}, source=${selectedSource}, page=${listPage.totalPages - 1}, size=${pageSize})}">آخر</a>
                     </li>
                 </ul>
             </nav>

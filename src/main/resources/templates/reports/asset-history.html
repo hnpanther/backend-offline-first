@@ -51,13 +51,24 @@
                                 th:text="${a.assetCode + ' — ' + a.assetName}"></option>
                     </select>
                 </div>
+                <!--/* 2026-12-13: «فقط از لاگ‌شیت» keeps the status changes a round made, «فقط از
+                     فرم» the filings that recorded readings on the asset; manual changes and
+                     activations are under «همه منابع» only. Read on the server, so the file below
+                     holds exactly what the page shows. */-->
+                <div class="col-md-3 col-lg-2">
+                    <label class="form-label small fw-semibold text-muted" for="assetHistorySource">منبع</label>
+                    <select id="assetHistorySource" name="source" class="form-select form-select-sm">
+                        <option th:each="s : ${readingSources}" th:value="${s.param()}"
+                                th:selected="${selectedSource == s.param()}" th:text="${s.labelFa()}"></option>
+                    </select>
+                </div>
                 <div class="col-auto">
                     <button type="submit" class="btn btn-primary btn-sm px-4">
                         <i class="bi bi-funnel me-1"></i>اعمال
                     </button>
                 </div>
                 <div class="col-auto" th:if="${selectedAssetId != null}">
-                    <a th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, q=${assetSearch})}"
+                    <a th:href="@{/reports/asset-parameters(assetId=${selectedAssetId}, q=${assetSearch}, source=${selectedSource})}"
                        class="btn btn-outline-primary btn-sm">
                         <i class="bi bi-graph-up-arrow me-1"></i>گزارش پارامترها
                     </a>
@@ -105,9 +116,10 @@
     <div th:if="${selectedAsset != null}" class="card shadow-sm border-0">
         <div class="card-header bg-transparent border-0 d-flex flex-wrap justify-content-between align-items-center gap-2 pt-3">
             <span class="fw-semibold"><i class="bi bi-list-ul text-info me-1"></i>رویدادها</span>
+            <span class="d-flex flex-wrap align-items-center gap-2">
             <div class="btn-group btn-group-sm" role="group" aria-label="فیلتر نوع رویداد" id="assetHistoryFilter">
                 <button type="button" class="btn btn-outline-secondary active" data-kind="all">
-                    همه <span class="badge bg-light text-dark ms-1" th:text="${statusCount + activationCount}">0</span>
+                    همه <span class="badge bg-light text-dark ms-1" th:text="${statusCount + activationCount + formCount}">0</span>
                 </button>
                 <button type="button" class="btn btn-outline-secondary" data-kind="STATUS">
                     وضعیت عملیاتی <span class="badge bg-light text-dark ms-1" th:text="${statusCount}">0</span>
@@ -115,13 +127,23 @@
                 <button type="button" class="btn btn-outline-secondary" data-kind="ACTIVATION">
                     فعال‌سازی <span class="badge bg-light text-dark ms-1" th:text="${activationCount}">0</span>
                 </button>
+                <button type="button" class="btn btn-outline-secondary" data-kind="FORM">
+                    قرائت از فرم <span class="badge bg-light text-dark ms-1" th:text="${formCount}">0</span>
+                </button>
             </div>
+            <a class="btn btn-outline-secondary btn-sm"
+               th:href="@{/reports/asset-history/export(assetId=${selectedAssetId}, q=${assetSearch}, statusLimit=${statusLimit}, source=${selectedSource})}">
+                <i class="bi bi-download me-1" aria-hidden="true"></i>خروجی اکسل
+            </a>
+            </span>
         </div>
 
         <div class="card-body">
             <div th:if="${#lists.isEmpty(events)}" class="text-center text-muted py-5">
                 <i class="bi bi-inbox fs-2 d-block mb-2 opacity-50"></i>
-                برای این دارایی هنوز هیچ تغییری ثبت نشده است.
+                <span th:if="${selectedSource == 'all'}">برای این دارایی هنوز هیچ تغییری ثبت نشده است.</span>
+                <span th:if="${selectedSource == 'round'}">برای این دارایی هنوز تغییری از لاگ‌شیت ثبت نشده است.</span>
+                <span th:if="${selectedSource == 'form'}">هنوز هیچ فرمی برای این دارایی قرائتی ثبت نکرده است.</span>
                 <div class="small mt-1">
                     وضعیت عملیاتی با تکمیل لاگ‌شیتی که فیلد <code>status</code> دارد ثبت می‌شود.
                 </div>
@@ -129,14 +151,20 @@
 
             <ol th:unless="${#lists.isEmpty(events)}" class="asset-history-timeline" id="assetHistoryTimeline">
                 <li th:each="e : ${events}" class="asset-history-item"
-                    th:classappend="${e.isStatus()} ? ' is-status' : ' is-activation'"
+                    th:classappend="${e.isStatus()} ? ' is-status' : (${e.fromForm()} ? ' is-status is-form' : ' is-activation')"
                     th:attr="data-kind=${e.kind().name()}">
                     <span class="asset-history-marker">
-                        <i th:class="${e.isStatus()} ? 'bi bi-arrow-repeat' : (${e.changeType() != 'DEACTIVATED'} ? 'bi bi-toggle-on' : 'bi bi-toggle-off')"></i>
+                        <i th:class="${e.isStatus()} ? 'bi bi-arrow-repeat' : (${e.fromForm()} ? 'bi bi-ui-checks' : (${e.changeType() != 'DEACTIVATED'} ? 'bi bi-toggle-on' : 'bi bi-toggle-off'))"></i>
                     </span>
 
                     <div class="asset-history-body">
-                        <div class="asset-history-line">
+                        <!--/* A filing that recorded readings: how many, and the worst of them. */-->
+                        <div class="asset-history-line" th:if="${e.fromForm()}">
+                            <span class="asset-history-new" th:text="${e.newValue()}">—</span>
+                            <span class="badge bg-danger-subtle text-danger-emphasis border ms-1" th:if="${e.changeType() == 'DANGER'}">خطر</span>
+                            <span class="badge bg-warning-subtle text-warning-emphasis border ms-1" th:if="${e.changeType() == 'WARNING'}">هشدار</span>
+                        </div>
+                        <div class="asset-history-line" th:unless="${e.fromForm()}">
                             <!-- See the note above: these must be emptiness checks, never truthiness. -->
                             <span class="asset-history-old" th:if="${!#strings.isEmpty(e.oldValue())}" th:text="${e.oldValue()}">—</span>
                             <span class="asset-history-old text-muted fst-italic" th:if="${#strings.isEmpty(e.oldValue())}">ثبت نشده</span>
@@ -164,6 +192,12 @@
                             <span th:if="${e.isStatus() and !e.fromLogSheet()}">
                                 <i class="bi bi-pencil-square me-1"></i>درخواست دستی
                             </span>
+                            <span th:if="${e.fromForm()}">
+                                <i class="bi bi-ui-checks me-1"></i>
+                                <span class="badge bg-info-subtle text-info-emphasis status-badge me-1">فرم</span>
+                                <a th:href="@{/form-submissions/{id}(id=${e.formSubmissionId()})}"
+                                   th:text="${e.logSheetTitle()} + ' #' + ${e.formSubmissionId()}">فرم</a>
+                            </span>
 
                             <!-- Which decision produced this change. The old value alone does not
                                  answer "who agreed to it and on what basis". -->
@@ -173,7 +207,7 @@
                                 <a th:href="@{/asset-status-requests(assetId=${selectedAssetId})}"
                                    th:text="'درخواست #' + ${e.requestId()}">درخواست</a>
                             </th:block>
-                            <span th:unless="${e.isStatus()}">
+                            <span th:if="${!e.isStatus() and !e.fromForm()}">
                                 <i class="bi bi-sliders me-1"></i>
                                 <span th:if="${e.changeType() == 'CREATED'}">ثبت اولیه دارایی</span>
                                 <span th:unless="${e.changeType() == 'CREATED'}">تغییر در فهرست دارایی‌ها</span>

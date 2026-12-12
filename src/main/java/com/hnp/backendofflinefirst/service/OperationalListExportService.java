@@ -116,7 +116,13 @@ public class OperationalListExportService {
     @Transactional(readOnly = true)
     public void exportNeeds(Collection<MaintenanceNeedState> states, Long assetId,
                             HttpServletResponse response) throws IOException {
-        List<AssetMaintenanceNeed> needs = needService.findVisible(states, assetId, exportPage()).getContent();
+        exportNeeds(states, assetId, null, response);
+    }
+
+    @Transactional(readOnly = true)
+    public void exportNeeds(Collection<MaintenanceNeedState> states, Long assetId, MaintenanceNeedService.Source source,
+                            HttpServletResponse response) throws IOException {
+        List<AssetMaintenanceNeed> needs = needService.findVisible(states, assetId, source, exportPage()).getContent();
         Map<Long, String> units = units(needs.stream().map(AssetMaintenanceNeed::getOperationalUnitId).toList());
         Map<Long, String> users = users(needs.stream().map(AssetMaintenanceNeed::getRaisedByUserId).toList());
         Map<Long, String> formTitles = formFilingLabels.titlesBySubmission(
@@ -138,12 +144,15 @@ public class OperationalListExportService {
                     need.getClosedAt() == null ? "" : dateUtils.format(need.getClosedAt()),
                     need.getCloseNote(),
                     need.getFormSubmissionId() == null ? "" : String.valueOf(need.getFormSubmissionId()),
-                    need.getFormSubmissionId() == null ? "" : formTitles.getOrDefault(need.getFormSubmissionId(), "")
+                    need.getFormSubmissionId() == null ? "" : formTitles.getOrDefault(need.getFormSubmissionId(), ""),
+                    need.getAlarmId() == null ? "" : String.valueOf(need.getAlarmId())
             });
         }
+        // «شمارهٔ آلارم» is last (V67), so a sheet built on the earlier column positions still reads.
         write(response, "maintenance-needs-export.xlsx", "needs", new String[]{
                 "شناسه", "اولویت", "کد تجهیز", "نام تجهیز", "نوع نیاز", "شرح", "واحد عملیاتی", "ثبت‌کننده",
-                "زمان ثبت", "وضعیت", "شروع اقدام", "زمان بستن", "یادداشت بستن", "شمارهٔ فرم", "فرم مبدأ"
+                "زمان ثبت", "وضعیت", "شروع اقدام", "زمان بستن", "یادداشت بستن", "شمارهٔ فرم", "فرم مبدأ",
+                "شمارهٔ آلارم"
         }, rows);
     }
 

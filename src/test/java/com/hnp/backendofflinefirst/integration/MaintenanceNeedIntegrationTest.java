@@ -5,6 +5,8 @@ import com.hnp.backendofflinefirst.domain.AssetConditionState;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedEventType;
+import com.hnp.backendofflinefirst.domain.AlarmEventType;
 import com.hnp.backendofflinefirst.dto.AssetCardDto;
 import com.hnp.backendofflinefirst.dto.FormDraftRequest;
 import com.hnp.backendofflinefirst.dto.FormSubmitRequest;
@@ -562,6 +564,158 @@ class MaintenanceNeedIntegrationTest extends AbstractPostgresIntegrationTest {
         entityManager.clear();
         assertThat(MaintenanceNeedMapping.parse(formDefinitionService.require(form.getId()).getMaintenanceNeedMapping()))
                 .as("a refused mapping leaves the saved one in place").isNotNull();
+    }
+
+    // ------------------------------------------------------------------ from an alarm (V67)
+
+    @Autowired com.hnp.backendofflinefirst.repository.AlarmEventRepository alarmEventRepository;
+    @Autowired com.hnp.backendofflinefirst.service.AppSettingsService appSettingsService;
+
+    @Test
+    @DisplayName("a need raised from an alarm takes the alarm's unit, priority and text, once per type, and neither closes the other")
+    void anAlarmRaisesANeedThatLivesOnItsOwn() {
+        Long alarmId = alarm(unitA, "HIGH");
+
+        AssetMaintenanceNeed need = needService.raiseFromAlarm(alarmId, null, "تعویض بیرینگ", null, null, ADMIN_ID);
+
+        assertThat(need.getAlarmId()).isEqualTo(alarmId);
+        assertThat(need.getFormSubmissionId()).isNull();
+        assertThat(need.getFormDefinitionId()).isNull();
+        assertThat(need.getAssetId()).isEqualTo(pump.getId());
+        assertThat(need.getOperationalUnitId()).isEqualTo(unitA.getId());
+        assertThat(need.getPriority()).isEqualTo(MaintenanceNeedPriority.HIGH);
+        assertThat(need.getNeedTypeCode()).isEqualTo("تعویض بیرینگ");
+        assertThat(need.getDescription()).contains("آلارم #" + alarmId).contains("ارتعاش").contains("9").contains("خطر");
+        assertThat(need.getRaisedByUserId()).isEqualTo(ADMIN_ID);
+        assertThat(needEventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(need.getId()))
+                .extracting(e -> e.getEventType()).containsExactly(MaintenanceNeedEventType.RAISED);
+        assertThat(alarmEventRepository.findByAlarmIdOrderByOccurredAtAscIdAsc(alarmId))
+                .anySatisfy(event -> {
+                    assertThat(event.getEventType()).isEqualTo(AlarmEventType.NEED_RAISED);
+                    assertThat(event.getComment()).contains("#" + need.getId());
+                    assertThat(event.getActorUserId()).isEqualTo(ADMIN_ID);
+                });
+
+        assertThatThrownBy(() -> needService.raiseFromAlarm(alarmId, null, "تعویض بیرینگ", "LOW", "x", ADMIN_ID))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("#" + need.getId());
+        AssetMaintenanceNeed second = needService.raiseFromAlarm(alarmId, null, "روانکاری", "LOW", "شرح خودم", ADMIN_ID);
+        assertThat(second.getPriority()).isEqualTo(MaintenanceNeedPriority.LOW);
+        assertThat(second.getDescription()).isEqualTo("شرح خودم");
+        assertThat(needService.forAlarm(alarmId)).extracting(AssetMaintenanceNeed::getId)
+                .containsExactly(second.getId(), need.getId());
+        assertThatThrownBy(() -> needService.raiseFromAlarm(alarmId, null, "  ", null, null, ADMIN_ID))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> needService.raiseFromAlarm(alarmId, null, "x", "URGENT", null, ADMIN_ID))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        alarmService.close(alarmId, ADMIN_ID, "تعمیر شد");
+        assertThat(needRepository.findById(need.getId()).orElseThrow().getState()).isEqualTo(MaintenanceNeedState.OPEN);
+        // A closed alarm may still raise work.
+        assertThat(needService.raiseFromAlarm(alarmId, null, "هم‌راستایی", null, null, ADMIN_ID).getId()).isNotNull();
+        needService.transition(need.getId(), MaintenanceNeedService.Action.DONE, "انجام شد", ADMIN_ID);
+        assertThat(needRepository.findById(need.getId()).orElseThrow().getState()).isEqualTo(MaintenanceNeedState.DONE);
+
+        // A need from an alarm has no filing; the database refuses one with two sources or none.
+        assertThatThrownBy(() -> jdbc.update("UPDATE asset_maintenance_needs SET alarm_id = NULL WHERE id = ?", need.getId()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    @DisplayName("with a reference list chosen, the type is an active item of it and its label is stamped")
+    void theTypeComesFromTheChosenList() {
+        String code = "NT" + stamp.substring(0, Math.min(stamp.length(), 10));
+        Long listId = jdbc.queryForObject("INSERT INTO lookup_lists(code, name, created_at, updated_at) VALUES (?, 'نوع نیاز', 1, 1) RETURNING id",
+                Long.class, code);
+        jdbc.update("INSERT INTO lookup_items(list_id, code, label, sort_order, created_at, updated_at) VALUES (?, 'BRG', 'تعویض بیرینگ', 2, 1, 1)", listId);
+        jdbc.update("INSERT INTO lookup_items(list_id, code, label, sort_order, created_at, updated_at) VALUES (?, 'LUB', 'روانکاری', 1, 1, 1)", listId);
+        jdbc.update("INSERT INTO lookup_items(list_id, code, label, active, deactivated_at, created_at, updated_at) VALUES (?, 'OLD', 'قدیمی', false, 5, 1, 1)", listId);
+        assertThatThrownBy(() -> needService.validateNeedTypeList("NO-SUCH-LIST")).isInstanceOf(IllegalArgumentException.class);
+        needService.validateNeedTypeList(code);
+        appSettingsService.saveMaintenanceNeedTypeList(code);
+        Long alarmId = alarm(unitA, "MEDIUM");
+
+        assertThat(needService.typesFromList()).isTrue();
+        assertThat(needService.needTypeOptions()).extracting(MaintenanceNeedService.NeedTypeOption::code)
+                .containsExactly("LUB", "BRG");
+        AssetMaintenanceNeed need = needService.raiseFromAlarm(alarmId, "brg", "ignored", null, null, ADMIN_ID);
+        assertThat(need.getNeedTypeCode()).isEqualTo("BRG");
+        assertThat(need.getNeedTypeLabel()).isEqualTo("تعویض بیرینگ");
+        assertThat(need.getPriority()).isEqualTo(MaintenanceNeedPriority.MEDIUM);
+        assertThatThrownBy(() -> needService.raiseFromAlarm(alarmId, "OLD", null, null, null, ADMIN_ID))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> needService.raiseFromAlarm(alarmId, null, "متن آزاد", null, null, ADMIN_ID))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        appSettingsService.saveMaintenanceNeedTypeList("");
+        assertThat(needService.typesFromList()).isFalse();
+    }
+
+    @Test
+    @DisplayName("only someone who sees the alarm may raise from it; a filing never touches an alarm's need")
+    void scopeAndTheFilingSyncLeaveAnAlarmsNeedAlone() {
+        Long alarmId = alarm(unitA, "LOW");
+        AssetMaintenanceNeed need = needService.raiseFromAlarm(alarmId, null, "روانکاری", null, null, ADMIN_ID);
+        Long filing = submit(pump, List.of("روانکاری"), "کم", "شرح");
+        formSubmissionService.voidSubmitted(filing, ADMIN_ID, ActionSource.WEB, "خطا");
+        assertThat(needRepository.findById(need.getId()).orElseThrow().getState()).isEqualTo(MaintenanceNeedState.OPEN);
+
+        authenticateScoped(supervisorB, Set.of("GET:/alarms", "POST:/alarms/{id}/maintenance-need"));
+        assertThatThrownBy(() -> needService.raiseFromAlarm(alarmId, null, "هم‌راستایی", null, null, supervisorB.getId()))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void theRaisePermissionIsDerivedFromClosingAnAlarm() {
+        Integer missing = jdbc.queryForObject("""
+                SELECT count(*) FROM role_permissions rp
+                  JOIN permissions src ON src.id = rp.permission_id AND src.code = 'POST:/alarms/{id}/close'
+                 WHERE NOT EXISTS (SELECT 1 FROM role_permissions o JOIN permissions p ON p.id = o.permission_id
+                                    WHERE o.role_id = rp.role_id AND p.code = 'POST:/alarms/{id}/maintenance-need')
+                """, Integer.class);
+        assertThat(missing).isZero();
+    }
+
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {"GET:/alarms", "POST:/alarms/{id}/maintenance-need",
+            "GET:/maintenance-needs", Capabilities.SCOPE_PLANT_WIDE, Capabilities.SUPERVISE_ANY_UNIT})
+    void theAlarmPageRaisesANeedAndTheListFiltersBySource() throws Exception {
+        Long alarmId = alarm(unitA, "HIGH");
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        mvc.perform(get("/alarms/" + alarmId))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("/alarms/" + alarmId + "/maintenance-need")))
+                .andExpect(content().string(containsString("از این آلارم هنوز نیاز نگهداری ثبت نشده است.")));
+        mvc.perform(post("/alarms/" + alarmId + "/maintenance-need").with(csrf())
+                        .param("typeText", "تعویض بیرینگ").param("priority", "HIGH"))
+                .andExpect(redirectedUrl("/alarms/" + alarmId));
+        AssetMaintenanceNeed need = needService.forAlarm(alarmId).getFirst();
+        mvc.perform(get("/alarms/" + alarmId))
+                .andExpect(content().string(containsString("/maintenance-needs/" + need.getId())))
+                .andExpect(content().string(containsString("ثبت نیاز نگهداری")));
+        mvc.perform(get("/maintenance-needs").param("source", "ALARM"))
+                .andExpect(content().string(containsString("data-source-alarm")))
+                .andExpect(content().string(containsString("آلارم #" + alarmId)));
+        mvc.perform(get("/maintenance-needs").param("source", "FORM"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("آلارم #" + alarmId))));
+        mvc.perform(get("/maintenance-needs/" + need.getId()))
+                .andExpect(content().string(containsString("آلارم مبدأ")))
+                .andExpect(content().string(containsString("/alarms/" + alarmId)));
+    }
+
+    private Long alarm(OperationalUnit unit, String priority) {
+        Long ruleId = jdbc.queryForObject("""
+                INSERT INTO alarm_rules (scope, name, trigger_severity, consecutive_readings, clear_after_readings,
+                    priority, expected_action, active, created_at, updated_at)
+                VALUES ('FIELDS', ?, 'WARNING', 1, 1, ?, 'بررسی', true, 1, 1) RETURNING id
+                """, Long.class, "mn-need-rule-" + UUID.randomUUID(), priority);
+        return jdbc.queryForObject("""
+                INSERT INTO alarms(alarm_rule_id, asset_id, field_definition_id, field_key, field_label,
+                    asset_name, operational_unit_id, state, severity, priority, trigger_severity,
+                    consecutive_readings, clear_after_readings, expected_action, occurrence_count,
+                    condition_met_at, first_reading_at, last_reading_at, last_value, created_at, updated_at)
+                VALUES (?, ?, 77, 'vib', 'ارتعاش', 'x', ?, 'OPEN', 'DANGER', ?, 'DANGER', 1, 1, 'بازدید فوری', 1,
+                        5000, 5000, 5000, '9', 5000, 5000) RETURNING id
+                """, Long.class, ruleId, pump.getId(), unit.getId(), priority);
     }
 
     // ------------------------------------------------------------------ fixture

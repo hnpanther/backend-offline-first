@@ -9062,213 +9062,270 @@ turn into 51 calls to the CMMS.
 
 <a id="outbound-actions"></a>
 
-# 66. Sending an alarm or a need to another system on request — «صدور درخواست کار», «ارسال به …» — **not built; recorded 2026-12-12**
+# 66. From an alarm to work, and from a need to another system — «ثبت نیاز نگهداری», «صدور درخواست کار» — **phase 1 built (V67, 2026-12-13); the outbound actions not built**
 
 *Asked on 2026-12-12: "a user should be able to press, on an alarm, «issue a work request» or
 «issue a work order» or «send to system X», so a request goes to an address where something is
 created there — but we do not want to tie the application to one particular job."*
 
-## The decision proposed
+*Decided on 2026-12-13: "build going from an alarm to a maintenance need. If a button is needed later
+— «ثبت work order» and the like — it is pressed **only on the maintenance need's page**, and followed
+from there."*
+
+## The chain, decided
+
+```
+  reading ──▶ alarm ──(a person: «ثبت نیاز نگهداری»)──▶ maintenance need ──(a person: «صدور درخواست کار» …)──▶ other system
+              (alarm page)                              (need page: the ONLY place outbound actions live, and where they are followed)
+  form filing ─────────(automatic, V58 mapping)───────▶ maintenance need
+```
+
+The alarm page raises a need and nothing else. Every outbound action — a work order in a CMMS, a
+request to a contractor's system, a permit — is a button on the **need's** page, its state is a line
+on the **need's** timeline, and its external number sits on the **need**. One place to press, one
+place to look. A site that wants a work order from an alarm raises a need first: that costs one
+press, and gives the work a record that outlives the alarm (the alarm closes when the readings
+return to band; the bearing is still worn).
+
+## Phase 1 — built (V67): «ثبت نیاز نگهداری» on the alarm page
+
+What it does is in [alarms.md](alarms.md) §5 *From an alarm to the work it calls for*,
+[forms.md](forms.md) *Maintenance needs*, [schema.md](schema.md) (V67) and [security.md](security.md)
+§7b. In short: exactly one source per need (`ck_maintenance_needs_one_source`), one need per (alarm,
+type) (`ux_maintenance_needs_alarm_type`), the alarm's unit, priority and description as defaults, the
+type from the reference list in `maintenance.need_type_list` or free text, `NEED_RAISED` on the
+alarm's timeline, the permission `POST:/alarms/{id}/maintenance-need` derived from the close
+permission, any alarm state accepted, and **never closed by the system** in either direction.
+
+Two decisions taken while building it, kept so they are not re-argued:
+
+- **One type per press.** The design allowed several types at once. A press raises one; a second
+  type is a second press, refused only when the same type exists. A multi-select would have needed
+  a partial-failure rule (two types, one duplicate) for no gain an operator asked for.
+- **A closed alarm may still raise a need.** The work an alarm called for is often written down after
+  the alarm was closed («تعمیر شد» on Monday, «ثبت نیاز تعویض» on Tuesday).
+
+Not built in phase 1, on purpose: raising a need from the tablet (it waits for phase 5 below and
+§62), and an automatic need when an alarm opens (declined below).
+
+## Phase 2 and later — outbound actions on the need page
+
+### What this system offers, and what it never learns
 
 This system does not learn SAP PM, Maximo or any other product. It offers **outbound actions**: a
 button an administrator defines in the panel, which sends **one documented request in our own
 contract** to a receiver registered in the panel. Turning that request into a work order in a given
-product is the job of an adapter on the organisation's side, the same rule §48 and §65 already
-follow. A manual action and an automatic event (§48) are two triggers of **one** delivery machinery,
-never two.
+product is the job of an adapter on the organisation's side — the same rule §48 and §65 follow. A
+manual press and an automatic event (§48) are two triggers of **one** delivery machinery, never two.
 
-## What exists today, and is most of it
+### What already exists
 
 | Piece | State |
 |---|---|
 | Receivers registered in the panel, each with an `X-API-Key`, a generated signing secret behind `X-Webhook-Signature`, and the SSRF guard (`AlarmWebhookTargetPolicy`, `app.alarm.webhook.allowed-hosts`) | built for alarm events — V21, [alarms.md](alarms.md) §7 |
 | An outbox written in the triggering transaction and delivered after commit, at least once, with `X-Event-Id`, backoff, a give-up and «ارسال دوباره» | built for alarm events — `alarm_webhook_deliveries` |
-| Maintenance needs with a lifecycle and a timeline | built — V58, [forms.md](forms.md) «Maintenance needs raised from a form» |
+| Maintenance needs with a lifecycle and a timeline, from a filing (V58) or an alarm (V67) | built |
 | A button a person presses to send something | none |
 | Anything read back from the receiver | none: the guard deliberately keeps no response body |
-| A link from an alarm to a maintenance need | none — see «From an alarm to a need» below |
 
-## The shape
+### 1. An action is configuration, from closed lists — «اقدامات خروجی»
 
-**1. An action is configuration, from closed lists.**
+A new administration page, `/outbound-actions`, beside the webhook receivers.
 
 | Setting | Meaning |
 |---|---|
-| Label | the button's text, e.g. «صدور درخواست کار» |
-| Subject kind | `ALARM`, `MAINTENANCE_NEED`, later `ASSET` or `FORM_SUBMISSION` — a closed list |
-| Shown when | optional filters: alarm rules, classes, units, priority, state (an action on a closed alarm is never offered) |
-| Receiver | one registered receiver. Never an address typed at the moment of pressing |
-| Who may press it | a permission. Each action seeds no permission of its own; one `POST:/outbound-actions/{id}/run` is checked together with the subject's own visibility |
-| Questions | at most a few inputs from a closed list (short text, long text, a choice from a fixed list), e.g. «شرح» and «اولویت» |
-| One open request | on by default: a second press while a request for the same (action, subject) is pending or accepted is refused, unless the person chooses «ارسال دوباره» explicitly |
+| Label | the button's text, e.g. «صدور درخواست کار», «درخواست مجوز کار گرم» |
+| Subject | `MAINTENANCE_NEED` — the only subject. Kept as a column so a later subject is a value, not a migration, but none is planned (see *The chain, decided*) |
+| Shown when | optional filters from closed lists: need types (codes of the type list), units, priorities, states. A closed need (`DONE` / `CANCELLED`) never offers an action |
+| Receiver | one registered receiver — the V21 table, generalised to serve actions as well as alarm events. Never an address typed at the moment of pressing |
+| Questions | at most five inputs from a closed list — short text, long text (≤ 2,000), a choice from a fixed list, a date — e.g. «شرح کار», «تاریخ مورد نیاز» |
+| One open request | on by default: a second press while a request of the same action for the same need is queued, sent or accepted is refused with its number, unless the person chooses «ارسال دوباره» |
+| Active | an action switched off disappears from every need page; its past requests stay on the timelines |
 
-**2. The request is our contract, versioned once.** `action.requested.v1`, CloudEvents-shaped like
-§48: `id` (the request's UUID, also `X-Event-Id`), `type`, `time` (server), `source`, `subject`
-(business keys: the asset's code, the parameter's key, the alarm's or need's id), `data` — who
-pressed it, the subject's facts (value, severity, rule, priority, unit, the asset's name and
-criticality) and the answers. No database ids except the subject's own, no internal columns.
+### 2. The request is our contract, versioned once
+
+`need.action.requested.v1`, CloudEvents-shaped like §48: `id` (the request's UUID, also
+`X-Event-Id`), `type`, `time` (server), `source`, `subject` (business keys: the need's id, the
+asset's code, the type code), `data` — who pressed it (user code; the name is the open question
+below), the need's facts (type code and label, priority, description, unit code and name, state,
+raised at), the asset's (code, name, criticality, location path), **the need's source** (the alarm:
+parameter key and label, last value, severity, rule's expected action — or the form filing: form
+code, filing id) and the answers to the action's questions. No database id other than the need's,
+no internal columns.
+
 **Declined: a payload template or mapping in the panel.** It becomes a scripting surface, an
-injection surface and a contract nobody owns, and every migration would break somebody's
-template. The adapter maps.
+injection surface and a contract nobody owns, and every migration would break somebody's template.
+The adapter maps.
 
-**3. Delivery is the outbox.** The request row is written in the transaction that records the
-press. It is delivered after commit, never from inside the request thread, with the existing
-backoff and give-up. The subject's timeline shows each state: «در صف», «ارسال شد», «پذیرفته شد —
-WO-12345», «رد شد», «ناموفق». «ارسال دوباره» re-sends the **same** request id, so a receiver that
-already created the work order recognises it.
+### 3. Delivery is the outbox
 
-**4. What comes back — bounded, and only what we asked for.**
+`need_action_requests` (or §48's outbox if that is built first): written in the transaction that
+records the press, delivered after commit on the existing delivery executor — never from the request
+thread, never on the shared scheduler thread ([jobs.md](jobs.md)) — with the V21 backoff and give-up.
+«ارسال دوباره» re-sends the **same** request id, so a receiver that already created the work order
+recognises it. Delivered rows are kept for a bounded time like `api_key_usage`; the timeline line and
+the external reference are kept for good.
 
-- A `2xx` answer may carry `{"externalId": "...", "url": "..."}`. Only those two fields are read.
-  The body is capped (for example 4 KB) and anything else is discarded. `url` is shown as a link
-  only when its host is in the allowed list, and otherwise as text.
-- A receiver that creates the work order later reports it through `POST /integration/v1/external-refs`
-  (§48 step 4), authenticated by an integration key. The same endpoint may report a later state,
-  such as «انجام شد», as a line on the timeline. **It never closes the alarm or the need by itself**:
-  closing an alarm stays a person's decision with a reason (alarms.md §5).
-- The external number is stored read-only beside the subject, shown on its page and in its Excel
-  file, and published in the integration API.
+### 4. Followed on the need page — states, and what comes back
 
-**5. Where the button lives.** The panel's alarm and need pages first. On the tablet, a press is
-only an intent, so it could wait in the outbox of the device and be sent on reconnection. Until
-that is built, the button on the tablet is absent, or says it needs the server (§62 invariant 6).
+The need's page gets a card «درخواست‌های خارجی» ("external requests"): one row per request — the
+action, who pressed it and when, its state, the external number with its link, and «ارسال دوباره»
+for a failed one. Every change is also a line on the need's timeline.
 
-**6. Audit and data.** Every press is an `audit_log` row with the person, the action and the
-subject. The request may carry a person's name (who pressed it), the same personal-data question
-§48 leaves open. Delivered rows are kept for a bounded time, like `api_key_usage`.
-
-## From an alarm to a need
-
-### How a need is raised today (V58), the part this builds on
-
-A maintenance need is not a form type: **any form becomes one** when its fields page («تولید نیاز
-نگهداری») maps four roles to its fields — the asset (`asset`, required), the need type (`select`,
-`multiselect`, `lookup`, `lookupmulti` or `text`, required, one need per chosen value), the priority
-(optional; «کم/پایین/low», «متوسط/عادی/medium», «زیاد/بالا/فوری/high/urgent», anything else
-`MEDIUM`) and the description (optional). The mapping is `form_definitions.maintenance_need_mapping`.
-
-`MaintenanceNeedService.syncFromFiling` runs on every status change of a filing:
-
-- Accepted (`SUBMITTED` or `APPROVED`): one need per (filing, type), read from the filing's frozen
-  fields, guarded by `ux_maintenance_needs_submission_type`, so a re-sync raises nothing twice. The
-  need copies the asset's code and name, the type's label, the priority, the description, the filer
-  as `raised_by_user_id` and **the filing's unit**, which decides who sees it.
-- Not accepted any more — voided, or reopened (back to `DRAFT`): every need still `OPEN` is closed
-  as `SOURCE_WITHDRAWN`. A restore or a resubmission re-opens exactly those, updated from the
-  corrected answers (the asset included). A type removed by the correction stays withdrawn.
-- A need a person started, finished or cancelled is never touched by the system.
-
-The need's own life is `/maintenance-needs`: `OPEN → IN_PROGRESS → DONE`, or `CANCELLED`; finishing
-and cancelling need a note; a closed need is final; every step is a timeline event. It is seen by
-whoever holds `GET:/alarms` and moved by whoever holds `POST:/alarms/{id}/close`, within the need's
-unit (security.md §7b). A live `HIGH` need suggests `MONITORING` for the asset's condition.
-
-So an alarm reaches a need today only through a person: they see the alarm, file the defect form on
-the same asset, and the accepted filing raises the need. The two then meet only on the asset card
-and in the asset's condition.
-
-### The gap
-
-The natural chain for a work request is **alarm → need → work request**: the need is where
-maintenance planning already happens, and it outlives the alarm. Filing a form to say what the
-alarm page already knows (the asset, the parameter, the value, the expected action) is double entry,
-and the need does not remember which alarm it answered.
-
-### The shape proposed — «ثبت نیاز نگهداری» on the alarm page
-
-**The press.** On an open or acknowledged alarm's page (and later its row on `/alarms`), a person
-who may move needs presses «ثبت نیاز نگهداری» and answers three things:
-
-| Question | Default | Rule |
+| State | Means | Set by |
 |---|---|---|
-| Need type, one or several | none | From **one plant-wide list of need types**, so a need from an alarm and a need from a form name the same work the same way. The list is a reference list (§31, V22) chosen once in «تنظیمات» (`maintenance.need-type-list`); until one is chosen the press offers free text, stored as both code and label, exactly as a `text` type field does today |
-| Priority | from the alarm: `HIGH` → `HIGH`, `MEDIUM` → `MEDIUM`, `LOW` → `LOW` | editable |
-| Description | prefilled, editable: the parameter's label, the last value and its severity, and the rule's expected action | at most 2,000 characters, like a filing's |
+| `QUEUED` «در صف» | written, not yet delivered | the press |
+| `SENT` «ارسال شد» | a `2xx` answer without a number | delivery |
+| `ACCEPTED` «پذیرفته شد — WO-12345» | a number came back, now or later | delivery's answer, or phase 3's callback |
+| `REJECTED` «رد شد» | the receiver said no (`4xx`), with its short reason | delivery |
+| `FAILED` «ناموفق» | gave up after the backoff | delivery |
+| `COMPLETED` «انجام شد در سامانهٔ مقصد» | the other system reports the work done | phase 3's callback |
 
-**What is stored.** The same `asset_maintenance_needs` row, with its source made explicit:
+What is read back is bounded and only what we asked for: a `2xx` body may carry `{"externalId",
+"url", "message"}`; only those fields are read, the body is capped at 4 KB, `externalId` ≤ 100
+characters, `message` ≤ 500, and `url` is a link only when its host is in the allowed list (text
+otherwise). **Nothing that comes back ever moves the need**: `COMPLETED` is a line and a badge, and
+finishing the need («انجام شد» with a note) stays a person's decision — the other system's «closed»
+may mean «planned», «deferred» or «cancelled».
 
-- `form_submission_id` and `form_definition_id` become nullable, and a new nullable `alarm_id`
-  references `alarms(id)`. A CHECK requires **exactly one source**:
-  `(form_submission_id IS NOT NULL) <> (alarm_id IS NOT NULL)`.
-- `ux_maintenance_needs_alarm_type` on `(alarm_id, need_type_code) WHERE alarm_id IS NOT NULL`: a
-  double press, or two people at once, raise one need per (alarm, type). The second press answers
-  «این نیاز برای این آلارم قبلاً ثبت شده است» and links the existing need.
-- `operational_unit_id` is **the alarm's unit** (alarms.md §6), as it is the filing's unit today; the
-  asset, its code and name, and the type's label are copied at raising, as now.
-- `raised_by_user_id` is the person who pressed — unlike a filing's need, a person decided this.
-- A new event type `RAISED_FROM_ALARM` is not needed: `RAISED` with the need's source is enough. The
-  alarm's own timeline gains `NEED_RAISED` with the need id, so whoever reads the alarm later sees
-  that work was asked for.
+The external number is shown on the need's page, in the need list (a column «درخواست خارجی», and a
+filter «با / بدون درخواست خارجی»), in the need list's Excel file (a **last** column, like V66's and
+V67's), and on the asset card's need line for a viewer of the need's unit.
 
-**What it never does.**
+### 5. Access, audit and the tablet
 
-- **The system never withdraws it.** Clearing, closing, withdrawing or reopening the alarm leaves
-  the need as it is: a person decided it was work, and a fixed reading does not undo a worn bearing.
-  This is the opposite of a filing's need, which follows its filing, and the reason the source must
-  be a column rather than inferred.
-- **Finishing the need does not close the alarm.** An alarm closes by its own rule (readings back in
-  band for clear-after). The need's page shows the alarm's state, and the alarm's page the need's,
-  so neither is closed blind.
-- **No need is raised automatically when an alarm opens.** An «auto-raise need of type X» switch on
-  a rule was weighed and left out of phase 1: a chattering condition would flood the needs list, and
-  ISA-18.2's point is that an alarm asks a person for a response. If a site asks for it later, it is
-  a rule setting with its own deduplication (one live need per asset and type), not a default.
+- **Permission.** One seeded authority, `POST:/maintenance-needs/{id}/actions/{actionId}`, derived
+  from `POST:/maintenance-needs/{id}/transition` (the people who move needs), checked together with
+  the need's visibility (`MaintenanceNeedService.requireVisible`). Configuring actions reuses the
+  receivers' authority (`POST:/alarm-webhooks`): pointing this server's requests somewhere is the
+  same decision as issuing a credential. Reading the request rows needs nothing beyond
+  `GET:/maintenance-needs`.
+- **Audit.** Every press is an `audit_log` row with the person, the action and the need; action
+  definitions are audited like rules.
+- **The tablet.** The button is absent on the tablet in phase 2. Phase 5 adds it as an intent queued
+  in the device's outbox and sent on reconnection, with the server-only rule of §62 invariant 6 until
+  then («نیاز به اتصال به سرور»).
 
-**Access.** The press needs a new permission, `POST:/alarms/{id}/maintenance-need`, and
-visibility of the alarm (`AlarmService.requireVisible`, the unit rule). The migration grants it,
-derived, to every role holding `POST:/alarms/{id}/close` — the same people V58 lets move needs — so
-nothing changes for today's roles, and a site can later separate «answers alarms» from «raises work»
-without a code change. The integration API is unchanged until §66 phase 3.
-
-**Where it shows.** The needs list and its Excel file gain a «منبع» column (the filing number or the
-alarm id, each a link); the asset card lists the need as today; the asset's condition is refreshed
-as for any raised need. The tablet shows it on the asset card through the bundle as it shows every
-live need; raising one from the tablet is §66 phase 4 and waits for §62.
-
-**Migration (`V66` or whichever number is next when built).** Nullable `form_submission_id` and
-`form_definition_id`; `alarm_id BIGINT REFERENCES alarms(id) ON DELETE RESTRICT`; the
-exactly-one-source CHECK; `ux_maintenance_needs_alarm_type`; `NEED_RAISED` added to the alarm event
-type CHECK; the new permission and its derived grant. Every existing row has a filing and no alarm,
-so it satisfies the CHECK unchanged.
-
-**Code.** `MaintenanceNeedService.raiseFromAlarm(alarmId, types, priority, description, actor)`
-beside `syncFromFiling`, sharing `apply` and the event writing; `syncFromFiling` must select only
-needs **of its filing** (it already does, by `form_submission_id`), so it can never withdraw a need
-raised from an alarm. The alarm page's form posts to `POST /alarms/{id}/maintenance-need`.
-
-**Tests it needs.** One need per (alarm, type) under a double press; the CHECK refusing a row with
-both sources or none; the unit scope (another unit's supervisor refused, a parent's allowed); the
-alarm cleared, closed and reopened leaving the need untouched; a filing voided on the same asset
-not withdrawing the alarm's need; the condition refreshed; the list's source column and Excel file;
-the alarm timeline's `NEED_RAISED`.
-
-**Docs it changes.** schema.md (the columns, the CHECK, the index), alarms.md (the press, the
-timeline event, what clearing does not do), forms.md (the plant-wide type list shared with forms),
-security.md §7b (the permission), reports.md §9 if the condition wording changes, README.
-
-**The other way to join them**, for a site that plans in its CMMS only and does not use needs, is
-the outbound action on the alarm directly (phase 2 below), with no need in between.
-
-## Phases
+### 6. Phases
 
 | Phase | What ships | Estimate |
 |---|---|---|
-| 1 | «ثبت نیاز نگهداری» from an alarm, as designed in «From an alarm to a need» (one migration, the need's source made explicit) | 2 days with its tests and docs |
-| 2 | Outbound actions on alarms and needs in the panel: the configuration page, the press with its questions, the outbox delivery with the existing guard and signing, the timeline, the bounded `externalId` answer | 4–6 days, one migration |
-| 3 | `POST /integration/v1/external-refs` and later states on the timeline | 1–2 days |
-| 4 | The press on the tablet, queued offline | decide after §62 |
+| 1 | «ثبت نیاز نگهداری» from an alarm | **built — V67** |
+| 2 | `/outbound-actions` (configuration), the press with its questions on the need page, the outbox delivery with the existing guard and signing, the «درخواست‌های خارجی» card and timeline lines, the bounded `externalId` answer, the need list's column, filter and Excel column | 4–6 days, one migration (`outbound_actions`, `outbound_action_questions`, `need_action_requests`, the permission and its derived grant, receivers serving actions) |
+| 3 | `POST /integration/v1/need-requests/{requestId}/status` — a later number or state from the other system, authenticated by an integration key with a new scope (`needs:write-status`), idempotent by (request, state) | 1–2 days |
+| 4 | The external reference published in the integration API (§68 if needs are published there) | with §68 |
+| 5 | The press on the tablet, queued offline | decide after §62 |
 | — | §48's generic outbox: if it is built first, phase 2 writes into it instead of a table of its own | — |
 
-## Still open
+### 7. Tests each phase needs
 
-- Which systems exist, and can each answer with its own number synchronously, or only later?
-- Whether a need raised from an alarm should be offered automatically for `HIGH`-priority danger
-  alarms, or only on request (recommended: only on request; an automatic need repeats alarm
-  flooding in a second queue).
-- Whether the person's name goes in the request, or only a user code.
+Phase 2: the press refused without the permission, outside the need's unit, on a closed need, and
+when the action's filters do not match; one open request per (action, need) under a double press;
+delivery after commit only (a rolled-back press sends nothing); the SSRF guard on a receiver pointing
+at a private address; a body over 4 KB and unknown fields ignored; a `url` outside the allowed hosts
+shown as text; «ارسال دوباره» re-sending the same id; nothing coming back moving the need; the Excel
+column last. Phase 3: an unknown request id refused without saying whether it exists; a state
+reported twice written once; a key without the scope refused.
 
-## What would make it urgent
+### 8. Declined, and still open
 
-A maintenance team asking for a work order from an alarm, or supervisors copying alarm details by
-hand into the CMMS.
+- **Declined: actions on the alarm page.** Decided 2026-12-13 — the need is the one place. It also
+  removes the question of what a work order means once the alarm returns to normal.
+- **Declined: an automatic need when an alarm opens.** A chattering condition would flood the need
+  list, and ISA-18.2's point is that an alarm asks a person for a response. If a site asks later, it
+  is a rule setting with its own deduplication (one live need per asset and type), never a default.
+- **Declined: a payload mapping in the panel** (§2).
+- **Open:** which systems exist, and whether each can answer with its own number synchronously or
+  only later (decides how much of phase 3 is needed).
+- **Open:** whether the person's name goes in the request, or only a user code (§48's personal-data
+  question).
+- **Open:** whether finishing a need should be *offered* when the other system reports `COMPLETED`
+  (a prompt, never an automatic close).
 
+### What would make phase 2 urgent
+
+A maintenance team asking for a work order from a need, or planners copying need details by hand
+into the CMMS.
+
+# 67. «خروجی اکسل» on the lists that still have none — **not built; recorded 2026-12-13**
+
+*Asked on 2026-12-13 ("wherever there is a report or a list, an Excel file should be possible"), then
+deferred the same day: "not now — keep it in the roadmap only".*
+
+**What has a file today** ([reports.md](reports.md) §10): the six management reports, the asset
+parameters report, the asset history (V67), the alarm queue, maintenance needs, asset conditions,
+the form-filing lists, the log-sheet list and the master-data exports.
+
+**What has none**, found by reading every list template on 2026-12-13, in the order proposed (most
+asked for, then cheapest):
+
+| # | List | Path | Note |
+|---|---|---|---|
+| 1 | Audit log | `/audit-logs` | Already filtered and paged; the file follows the filters. The `changes` column is JSON — write it as text, cut at the cell limit (32,767) with a marker |
+| 2 | NFC fault reports | `/nfc-fault-reports` | Scoped by unit (`NfcFaultReportService.findVisible`) |
+| 3 | Asset status requests | `/asset-status-requests` | Scoped by unit |
+| 4 | Alarm rules, and one asset's rules | `/alarm-rules`, `/alarm-rules/assets/{id}` | The rule, its scope (default / class fields / asset), parameters, thresholds, counts, priority, active |
+| 5 | Webhook receivers and the delivery log | `/alarm-webhooks` | **Never** the key or the secret — not even masked |
+| 6 | Devices and tablets | `/devices`, `/tablets` | Never a public key or a code hash; last seen, status, app build, undelivered count |
+| 7 | Web and API sessions, login attempts | `/web-sessions`, `/api-sessions`, `/login-attempts` | IP addresses are personal data: same authority as the page, nothing more |
+| 8 | Integration keys | `/integration-keys` | Never the key or its hash; prefix, scope, status, last used |
+| 9 | Reference lists, documents, log-sheet categories, forms | `/lookup-lists`, `/reference-documents`, `/log-sheet-categories`, `/forms` | A list's items already export as the import template; this is the list of lists |
+| 10 | Batch import jobs | `/batch-import` | The job list, not the row errors (those already download per job) |
+
+**The rule each must follow** is §10's: the button carries the page's query string; the file reads
+**through the page's own scoped service call** with the page's filters and order, every page of it;
+it reuses the page's authority (`GET …/export` reuses the list's — [security.md](security.md) §4);
+Persian headers; numbers as numeric cells; `excel.export.max-rows` with the first-row note when cut;
+a new column only ever appended last; rows gathered before the streaming workbook writes them
+(AGENTS.md #260). A secret is never a column, masked or not.
+
+**Tests each needs:** the file equals the page (same filter, same rows, same order) for a scoped
+user and a plant-wide one; a row outside scope never appears; the ceiling note; for 5, 6 and 8, a
+test that reads every cell and finds no secret.
+
+**Estimate:** about half a day each for 1–4, less for the rest; one shared helper for "a list page's
+query → rows" would make 5–10 an hour each.
+
+# 68. The integration API for form filings — the same key, a form scope — **not built; recorded 2026-12-13**
+
+*Asked on 2026-12-13: "the API we give for log sheets (the integration key) should include forms too —
+grant a key access to some forms, as for log sheets, and with the same filters and the key it can
+read the form data." Deferred the same day: "not now — keep it in the roadmap only".*
+
+**What exists.** `/integration/v1/**` publishes **finished log sheets** to a key, with a log-sheet
+scope per key ([integration-api.md](integration-api.md), [security.md](security.md) §7). Form
+filings are not published at all.
+
+**The shape proposed** (designed and partly written on 2026-12-13, then taken out of V67 so the
+migration ships only what is built):
+
+- **Per-key form scope.** `api_keys.form_scope` `NONE` (the default — every existing key reads no
+  form, so the upgrade widens nothing) / `ALL` / `SELECTED`, and `api_key_forms (api_key_id,
+  form_definition_id)` for `SELECTED`, both FKs cascading. `SELECTED` with no form listed reads
+  nothing, never everything. Chosen on the key's page with the forms as checkboxes; each row is
+  written separately so the audit trail names each form granted or withdrawn.
+- **Endpoints.** `GET /integration/v1/form-submissions` — `from` / `to` (half-open, on
+  `submitted_at`, server time), `status` (`SUBMITTED`, `APPROVED`, `VOIDED`; never `DRAFT`), `formId`
+  or `formCode`, `unitId`, `assetId` (a filing that names the asset in a field or a line), `page`,
+  `size` (default 50, at most 200), newest first with `id` as the tie-break — the same parameters and
+  error codes as the log-sheet list where they mean the same thing. `GET
+  /integration/v1/form-submissions/{id}` — one filing in full: the frozen field list
+  (`field_definitions_snapshot`), the answers with each value in the shape its `dataType` documents,
+  attachments as metadata (the bytes through the existing attachment path, if a key may read them at
+  all is a separate decision), the action log, and — if §66 phase 4 is built — the needs it raised.
+  A filing outside the key's scope is `404`, the same answer as one that does not exist.
+- **Indexes.** `idx_form_submissions_submitted (submitted_at, id) WHERE submitted_at IS NOT NULL` and
+  `idx_form_submissions_form_submitted (form_definition_id, submitted_at, id) WHERE …` serve the two
+  list shapes; measure before adding more.
+- **What changes together**, per CLAUDE.md: `integration-api.md`, `log-sheets.md` §7, README,
+  `security.md` §7 (the scope), `schema.md`, and the key page. An integrator reading form data must
+  be told the four traps of §12 again in form terms — above all that a filing's answers may change
+  after it was first published (reopen and resubmit), so an incremental pull keys on `updatedAt`, not
+  only `submittedAt`.
+
+**Tests it needs:** a key with `NONE` refused on every form endpoint; `SELECTED` with no forms reading
+nothing; a form outside the key's list `404` by id and absent from the list; `DRAFT` never published;
+the half-open window; paging stable under inserts; a voided filing published with its status; the
+key page writing one audit row per form granted.
+
+**Estimate:** 2–3 days with its tests and the integrator's guide.

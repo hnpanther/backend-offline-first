@@ -126,25 +126,31 @@
     </ul>
 
     <th:block th:if="${card.recentRounds() != null}"
-              th:with="columns=${@assetCardView.columns(card, fieldDefs)}">
-        <div th:if="${#lists.isEmpty(card.recentRounds())}" class="small text-muted">
+              th:with="columns=${@assetCardView.columns(card, fieldDefs)},
+                       history=${@assetCardView.history(card)}">
+        <div th:if="${#lists.isEmpty(history)}" class="small text-muted">
             دور پذیرفته‌شده‌ای از این تجهیز پیش از این لاگ‌شیت ثبت نشده است.
         </div>
         <!--/* One row per parameter, one column per round (newest first): every parameter is on
              screen, and older rounds scroll sideways past the sticky parameter name. A native
              <details> folds it away without a script, which the panel CSP would refuse inline. */-->
-        <details th:unless="${#lists.isEmpty(card.recentRounds())}" class="asset-card-history-fold" open>
+        <!--/* 2026-12-13: an accepted form filing that recorded readings on the asset is a column
+             too, marked «فرم» with the form's title in its tooltip. */-->
+        <details th:unless="${#lists.isEmpty(history)}" class="asset-card-history-fold" open>
         <summary class="small text-muted"
-                 th:text="'سوابق ' + ${#lists.size(card.recentRounds())} + ' دور اخیر'">سوابق ۳ دور اخیر</summary>
+                 th:text="${card.recentFilings() == null}
+                          ? ('سوابق ' + ${#lists.size(card.recentRounds())} + ' دور اخیر')
+                          : ('سوابق ' + ${#lists.size(card.recentRounds())} + ' دور و ' + ${#lists.size(card.recentFilings())} + ' فرم اخیر')">سوابق ۳ دور اخیر</summary>
         <div class="table-responsive">
             <table class="table table-sm table-bordered small mb-1 asset-card-history">
                 <thead>
                 <tr>
                     <th scope="col" class="asset-card-history-param">پارامتر</th>
-                    <th scope="col" th:each="round : ${card.recentRounds()}" class="text-center text-nowrap"
-                        th:with="stamp=${@dateUtils.format(round.acceptedAt())}"
-                        th:title="${stamp}"
-                        th:attr="data-round-severity=${round.maxSeverity() != null ? round.maxSeverity() : 'OK'}">
+                    <th scope="col" th:each="round : ${history}" class="text-center text-nowrap"
+                        th:with="stamp=${@dateUtils.format(round.at())}"
+                        th:title="${round.fromForm() ? ('فرم: ' + (round.title() != null ? round.title() : ('#' + round.id())) + ' — ' + stamp) : stamp}"
+                        th:attr="data-round-severity=${round.maxSeverity() != null ? round.maxSeverity() : 'OK'},
+                                 data-history-source=${round.fromForm() ? 'form' : 'round'}">
                         <!--/* The label is computed in th:with: th:attr is evaluated in Thymeleaf's
                              restricted mode, which refuses a bean reference, and the editor
                              fragment then fails for every asset with a breached round. */-->
@@ -155,6 +161,7 @@
                               th:attr="aria-label=${dotLabel}"></span>
                         <span th:text="${#strings.substringBefore(stamp, ' ')}">۱۴۰۵/۰۹/۱۷</span>
                         <span class="d-block text-muted" th:text="${#strings.substringAfter(stamp, ' ')}">۱۴:۰۰</span>
+                        <span th:if="${round.fromForm()}" class="badge bg-info-subtle text-info-emphasis">فرم</span>
                     </th>
                 </tr>
                 </thead>
@@ -167,7 +174,7 @@
                            title="هشدار باز روی این پارامتر" aria-label="هشدار باز روی این پارامتر"></i>
                         <span th:text="${column.label()}">فشار</span>
                     </th>
-                    <td th:each="round : ${card.recentRounds()}" class="text-center"
+                    <td th:each="round : ${history}" class="text-center"
                         th:with="value=${@assetCardView.valueOf(round, column.key())},
                                  hit=${@assetCardView.breached(round, column.key())}"
                         th:classappend="${hit} ? 'asset-card-history-breach'"

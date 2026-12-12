@@ -13,6 +13,13 @@ import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
 import com.hnp.backendofflinefirst.repository.AlarmRepository;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
+import com.hnp.backendofflinefirst.repository.FormDefinitionRepository;
+import com.hnp.backendofflinefirst.repository.FormParameterReadingRepository;
+import com.hnp.backendofflinefirst.repository.FormSubmissionRepository;
+import com.hnp.backendofflinefirst.entity.FormDefinition;
+import com.hnp.backendofflinefirst.entity.FormParameterReading;
+import com.hnp.backendofflinefirst.entity.FormSubmission;
+import com.hnp.backendofflinefirst.domain.ReadingSource;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +63,9 @@ public class AssetCardService {
     private final AssetConditionService conditionService;
     private final MaintenanceNeedService needService;
     private final ObjectMapper objectMapper;
+    private final FormParameterReadingRepository formReadingRepository;
+    private final FormSubmissionRepository formSubmissionRepository;
+    private final FormDefinitionRepository formDefinitionRepository;
 
     /**
      * One card per asset id that still exists. {@code excludeSheetId} is the round being filled,
@@ -76,6 +86,7 @@ public class AssetCardService {
         Map<Long, List<AssetCardDto.RecentRound>> rounds = perAsset == 0
                 ? Map.of()
                 : roundsByAsset(ids, Long.MAX_VALUE, Long.MAX_VALUE, excludeSheetId, perAsset);
+        Map<Long, List<AssetCardDto.RecentFiling>> filings = perAsset == 0 ? Map.of() : filingsByAsset(ids, perAsset);
 
         long asOf = System.currentTimeMillis();
         Map<Long, AssetCardDto> cards = new LinkedHashMap<>();
@@ -94,7 +105,8 @@ public class AssetCardService {
                     conditions.get(asset.getId()) != null && conditions.get(asset.getId()).getReviewedState() != null,
                     toLiveNeeds(needs.get(asset.getId()), viewerUnits),
                     asOf,
-                    historyMaxRounds));
+                    historyMaxRounds,
+                    filings.get(asset.getId())));
         }
         return cards;
     }
@@ -125,6 +137,24 @@ public class AssetCardService {
     @Transactional(readOnly = true)
     public AssetCardDto.HistoryPage history(Long assetId, Long excludeSheetId,
                                             Long beforeAt, Long beforeSheetId, Integer limit) {
+        return history(assetId, excludeSheetId, beforeAt, beforeSheetId, null, ReadingSource.ROUND, limit);
+    }
+
+    /**
+     * Older history of one asset from the chosen source (2026-12-13), newest first.
+     * {@code ROUND} is exactly the rounds-only history. Otherwise rounds and accepted filings
+     * share one order — time descending, at one instant a round before a filing, then the id
+     * descending — and one ceiling counted from the newest occasion: the top {@code cap + 1} of
+     * each source are read (two bounded index scans), merged, and sliced, so no cursor reaches
+     * past the ceiling.
+     */
+    @Transactional(readOnly = true)
+    public AssetCardDto.HistoryPage history(Long assetId, Long excludeSheetId, Long beforeAt, Long beforeSheetId,
+                                            Long beforeFilingId, ReadingSource source, Integer limit) {
+        ReadingSource wanted = source == null ? ReadingSource.ROUND : source;
+        if (wanted != ReadingSource.ROUND) {
+            return mixedHistory(assetId, excludeSheetId, beforeAt, beforeSheetId, beforeFilingId, wanted, limit);
+        }
         int cap = appSettingsService.getAssetCardHistoryMaxRounds();
         if (assetId == null || cap == 0) {
             return new AssetCardDto.HistoryPage(List.of(), null, cap, null);
@@ -150,6 +180,148 @@ public class AssetCardService {
         AssetCardDto.RecentRound last = page.get(page.size() - 1);
         return new AssetCardDto.HistoryPage(List.copyOf(page),
                 new AssetCardDto.Cursor(last.acceptedAt(), last.logSheetId()), cap, null);
+    }
+
+    /** One round or filing in the mixed history: its time, its rank at one instant, its id. */
+    private record Occasion(long at, int rank, long id, AssetCardDto.RecentRound round,
+                            AssetCardDto.RecentFiling filing) {
+
+        static final Comparator<Occasion> NEWEST_FIRST = Comparator
+                .comparingLong(Occasion::at).reversed()
+                .thenComparingInt(Occasion::rank)
+                .thenComparing(Comparator.comparingLong(Occasion::id).reversed());
+
+        boolean olderThan(long cursorAt, int cursorRank, long cursorId) {
+            return at < cursorAt || (at == cursorAt && (rank > cursorRank || (rank == cursorRank && id < cursorId)));
+        }
+    }
+
+    private AssetCardDto.HistoryPage mixedHistory(Long assetId, Long excludeSheetId, Long beforeAt,
+                                                  Long beforeSheetId, Long beforeFilingId, ReadingSource source,
+                                                  Integer limit) {
+        int cap = appSettingsService.getAssetCardHistoryMaxRounds();
+        if (assetId == null || cap == 0) {
+            return new AssetCardDto.HistoryPage(List.of(), null, cap, null, List.of());
+        }
+        int size = limit == null ? DEFAULT_HISTORY_PAGE : Math.clamp(limit, 1, MAX_HISTORY_PAGE);
+        List<Occasion> all = new ArrayList<>();
+        if (source.includesRounds()) {
+            for (AssetCardDto.RecentRound round : roundsByAsset(List.of(assetId), Long.MAX_VALUE, Long.MAX_VALUE,
+                    excludeSheetId, cap + 1).getOrDefault(assetId, List.of())) {
+                all.add(new Occasion(round.acceptedAt(), 0, round.logSheetId(), round, null));
+            }
+        }
+        if (source.includesForms()) {
+            for (AssetCardDto.RecentFiling filing : filingsByAsset(List.of(assetId), cap + 1)
+                    .getOrDefault(assetId, List.of())) {
+                all.add(new Occasion(filing.readAt(), 1, filing.formSubmissionId(), null, filing));
+            }
+        }
+        all.sort(Occasion.NEWEST_FIRST);
+        boolean beyondCap = all.size() > cap;
+        long at = beforeAt == null ? Long.MAX_VALUE : beforeAt;
+        int rank = beforeFilingId != null ? 1 : 0;
+        long id = beforeFilingId != null ? beforeFilingId : beforeSheetId != null ? beforeSheetId : Long.MAX_VALUE;
+        List<Occasion> older = (beyondCap ? all.subList(0, cap) : all).stream()
+                .filter(occasion -> occasion.olderThan(at, rank, id))
+                .toList();
+        boolean more = older.size() > size;
+        List<Occasion> page = more ? older.subList(0, size) : older;
+        AssetCardDto.Cursor next = null;
+        if (more) {
+            Occasion last = page.get(page.size() - 1);
+            next = last.round() != null
+                    ? new AssetCardDto.Cursor(last.at(), last.id(), null)
+                    : new AssetCardDto.Cursor(last.at(), null, last.id());
+        }
+        return new AssetCardDto.HistoryPage(
+                page.stream().map(Occasion::round).filter(Objects::nonNull).toList(),
+                next, cap, !more && beyondCap ? Boolean.TRUE : null,
+                page.stream().map(Occasion::filing).filter(Objects::nonNull).toList());
+    }
+
+    /**
+     * The newest accepted filings of each asset, at most {@code perAsset} each, newest first.
+     * One statement for the filings of every asset (a bounded index scan per asset), and — only
+     * when some asset has one — one for their readings and one each for the filings and forms
+     * behind the titles.
+     */
+    Map<Long, List<AssetCardDto.RecentFiling>> filingsByAsset(List<Long> ids, int perAsset) {
+        List<Object[]> rows = formReadingRepository.findRecentFilingsForAssets(ids.toArray(Long[]::new), perAsset);
+        if (rows.isEmpty()) {
+            return Map.of();
+        }
+        record Pair(long asset, long filing) { }
+        Map<Pair, Long> readAt = new LinkedHashMap<>();
+        Set<Long> filingIds = new java.util.LinkedHashSet<>();
+        Set<Long> assetIds = new java.util.LinkedHashSet<>();
+        for (Object[] row : rows) {
+            Long asset = longOf(row[0]);
+            Long filing = longOf(row[1]);
+            Long at = longOf(row[2]);
+            if (asset == null || filing == null || at == null) {
+                continue;
+            }
+            readAt.putIfAbsent(new Pair(asset, filing), at);
+            filingIds.add(filing);
+            assetIds.add(asset);
+        }
+        Map<Pair, List<FormParameterReading>> samples = new java.util.HashMap<>();
+        for (FormParameterReading sample : formReadingRepository.findActiveForAssetsAndSubmissions(assetIds, filingIds)) {
+            Pair pair = new Pair(sample.getAssetId(), sample.getFormSubmissionId());
+            if (readAt.containsKey(pair)) {
+                samples.computeIfAbsent(pair, key -> new ArrayList<>()).add(sample);
+            }
+        }
+        Map<Long, String> titles = filingTitles(filingIds);
+        Map<Long, List<AssetCardDto.RecentFiling>> byAsset = new LinkedHashMap<>();
+        for (Map.Entry<Pair, Long> entry : readAt.entrySet()) {
+            Pair pair = entry.getKey();
+            List<FormParameterReading> own = new ArrayList<>(samples.getOrDefault(pair, List.of()));
+            own.sort(Comparator.comparing(FormParameterReading::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+            Map<String, String> values = new LinkedHashMap<>();
+            List<String> breached = new ArrayList<>();
+            String worst = null;
+            for (FormParameterReading sample : own) {
+                String text = ParameterSampleHistory.readingText(sample.getValueText(), sample.getNumericValue());
+                if (text != null && sample.getFieldKey() != null) {
+                    values.putIfAbsent(sample.getFieldKey(), text);
+                }
+                String severity = sample.getSeverity();
+                if ("DANGER".equals(severity) || "WARNING".equals(severity)) {
+                    breached.add(sample.getFieldKey());
+                    worst = "DANGER".equals(severity) || "DANGER".equals(worst) ? "DANGER" : "WARNING";
+                }
+            }
+            byAsset.computeIfAbsent(pair.asset(), key -> new ArrayList<>()).add(new AssetCardDto.RecentFiling(
+                    pair.filing(), entry.getValue(), titles.get(pair.filing()),
+                    worst == null ? FieldValidationSeverity.OK.name() : worst,
+                    breached.isEmpty() ? null : breached, values));
+        }
+        return byAsset;
+    }
+
+    private Map<Long, String> filingTitles(Set<Long> filingIds) {
+        Map<Long, Long> formOf = new java.util.HashMap<>();
+        for (FormSubmission filing : formSubmissionRepository.findAllById(filingIds)) {
+            if (filing.getFormDefinitionId() != null) {
+                formOf.put(filing.getId(), filing.getFormDefinitionId());
+            }
+        }
+        Map<Long, String> formTitles = new java.util.HashMap<>();
+        if (!formOf.isEmpty()) {
+            for (FormDefinition form : formDefinitionRepository.findAllById(new java.util.HashSet<>(formOf.values()))) {
+                formTitles.put(form.getId(), form.getTitle());
+            }
+        }
+        Map<Long, String> titles = new java.util.HashMap<>();
+        formOf.forEach((filing, form) -> {
+            String title = formTitles.get(form);
+            if (title != null) {
+                titles.put(filing, title);
+            }
+        });
+        return titles;
     }
 
     // ------------------------------------------------------------------ parts

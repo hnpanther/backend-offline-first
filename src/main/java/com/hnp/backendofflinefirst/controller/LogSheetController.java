@@ -80,6 +80,10 @@ public class LogSheetController {
      * online only. Reuses the bundle's authority: the bundle already carries the newest of these
      * rounds, and this is more of the same, for the same round. Refused unless the round is
      * visible to the caller and names this asset, so it cannot page through any asset's history.
+     *
+     * <p>{@code source} (2026-12-13): {@code round} — the default, and all a tablet before it
+     * asks — {@code form} or {@code all}. Accepted form filings are the asset's readings exactly as
+     * the card's {@code recentFilings} carries them; an unknown value reads rounds.
      */
     @GetMapping("/{id}/assets/{assetId}/history")
     @PreAuthorize("hasAuthority('GET:/api/log-sheets/{id}/bundle')")
@@ -87,6 +91,8 @@ public class LogSheetController {
                                                                 @PathVariable Long assetId,
                                                                 @RequestParam(required = false) Long beforeAt,
                                                                 @RequestParam(required = false) Long beforeSheetId,
+                                                                @RequestParam(required = false) Long beforeFilingId,
+                                                                @RequestParam(required = false) String source,
                                                                 @RequestParam(required = false) Integer limit) {
         LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(id);
         if (!logSheetEntryRepository.existsByLogSheetIdAndAssetId(sheet.getId(), assetId)) {
@@ -94,7 +100,10 @@ public class LogSheetController {
         }
         return ResponseEntity.ok()
                 .cacheControl(org.springframework.http.CacheControl.noStore())
-                .body(assetCardService.history(assetId, sheet.getId(), beforeAt, beforeSheetId, limit));
+                .body(assetCardService.history(assetId, sheet.getId(), beforeAt, beforeSheetId, beforeFilingId,
+                        com.hnp.backendofflinefirst.domain.ReadingSource.parse(
+                                source, com.hnp.backendofflinefirst.domain.ReadingSource.ROUND),
+                        limit));
     }
 
     /**

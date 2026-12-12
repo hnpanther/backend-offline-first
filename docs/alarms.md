@@ -375,6 +375,7 @@ request, a retry, two processors, a late round — same readings, same answer.
 |---|---|---|
 | **Acknowledge** («دیدم — در حال پیگیری») | holders of `POST:/alarms/{id}/acknowledge` in whose scope it is | only an `OPEN` alarm; optional note; closes it if it already returned to normal |
 | **Close** («تعیین تکلیف») | holders of `POST:/alarms/{id}/close` in whose scope it is | a live alarm; **a reason in words is required** |
+| **Raise a maintenance need** («ثبت نیاز نگهداری», V67) | holders of `POST:/alarms/{id}/maintenance-need` in whose scope it is (granted *derived from* the close permission) | any state, closed included — work an alarm called for may be recorded after it was closed; once per (alarm, type) |
 
 Both are optimistically locked (`alarms.version`): a supervisor's decision colliding with an
 evaluation in the same instant fails cleanly with «دوباره نگاه کنید», and the evaluation is
@@ -391,6 +392,36 @@ not change. A live `DANGER` alarm suggests `DANGER`, a live `WARNING` alarm `WAR
 engineer's review still stands over it and is flagged stale ([schema.md](schema.md), *Maintenance
 needs and asset condition*). An alarm already live when V58 was installed got its condition from
 V59's backfill.
+
+### From an alarm to the work it calls for — a maintenance need (V67)
+
+An alarm says a parameter needs a person; what that person decides to **do** is a piece of work,
+and work has its own record: a maintenance need ([forms.md](forms.md), *Maintenance needs*). The
+alarm's page has a card «نیاز نگهداری» listing every need raised from it (linked to the need's page
+for a holder of `GET:/maintenance-needs`) and, for a holder of `POST:/alarms/{id}/maintenance-need`,
+a form: the type, the priority and a description. `MaintenanceNeedService.raiseFromAlarm`:
+
+- requires the alarm to be visible to the actor (`AlarmService.requireVisible`), and gives the need
+  **the alarm's unit**, asset, asset code and name;
+- takes the type from the reference list in `maintenance.need_type_list` (an **active** item, its
+  label stamped) or, with no list chosen, as free text — never both; the Settings page refuses a list
+  code that does not exist;
+- defaults the priority from the alarm's (`HIGH` → `HIGH`, `LOW` → `LOW`, otherwise `MEDIUM`) and the
+  description from the alarm — «آلارم #id — parameter, last value, severity, expected action», cut to
+  2,000 characters — when the person leaves them;
+- refuses a second need of the same type for the same alarm by name and number («… قبلاً ثبت شده است
+  (#id)»), with `ux_maintenance_needs_alarm_type` as the last word when two people press at once;
+- writes the need's `RAISED` event (note «از آلارم #id») and an alarm event **`NEED_RAISED`**
+  («ثبت نیاز نگهداری», comment «نیاز نگهداری #id — type») with the actor, so the alarm's timeline
+  says when its work was recorded; and asks for the asset's condition to be recomputed, because a
+  live `HIGH` need suggests `MONITORING`.
+
+**The two stay independent.** Closing the alarm does not close the need, and finishing the need does
+not close the alarm: «the reading is back to normal» and «the bearing was replaced» are different
+facts, each decided by a person. The system never closes a need raised from an alarm — the
+`SOURCE_WITHDRAWN` closure belongs to a form filing's void or reopen. Any follow-up beyond the need
+itself — a work order in a CMMS, a request to another system — starts **from the need's page** and is
+tracked there ([roadmap §66](roadmap.md)), never from the alarm.
 
 ---
 
@@ -712,6 +743,7 @@ description.
 - **History depth.** Raising looks at the newest 200 readings after the watermark; a live alarm
   recounts at most its newest 1000. An alarm open for years on a daily round stops counting its
   oldest readings, and is never withdrawn on a truncated history.
-- **No follow-up form** is created from an alarm: turning one into work is a person's decision, and not built.
+- **Nothing is raised automatically.** Turning an alarm into work is a person's decision: since V67
+  that person raises a maintenance need from the alarm's page (§5); no rule creates one by itself.
 - **No email or SMS** from this server: it has no SMTP or SMS dependency, and on a plant LAN the
   receiver is the right place for both.

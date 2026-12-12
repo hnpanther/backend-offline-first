@@ -26,6 +26,41 @@ public class AssetCardViewHelper {
      * A parameter that already has a live alarm when the round is opened: its key, the label to
      * print and the worst severity ({@code DANGER} or {@code WARNING}).
      */
+    /**
+     * One column of the card's history (2026-12-13): an accepted round or an accepted form filing,
+     * newest first. {@code title} is the form's title for a filing and null for a round.
+     */
+    public record HistoryColumn(boolean fromForm, long id, long at, String maxSeverity,
+                                List<String> breachedFields, Map<String, String> values, String title) {
+    }
+
+    /**
+     * The card's rounds and filings in one order — time descending, a round before a filing at one
+     * instant — for the history table. Empty when the card holds neither.
+     */
+    public List<HistoryColumn> history(AssetCardDto card) {
+        if (card == null) {
+            return List.of();
+        }
+        List<HistoryColumn> out = new ArrayList<>();
+        if (card.recentRounds() != null) {
+            for (AssetCardDto.RecentRound round : card.recentRounds()) {
+                out.add(new HistoryColumn(false, round.logSheetId(), round.acceptedAt(), round.maxSeverity(),
+                        round.breachedFields(), round.values(), null));
+            }
+        }
+        if (card.recentFilings() != null) {
+            for (AssetCardDto.RecentFiling filing : card.recentFilings()) {
+                out.add(new HistoryColumn(true, filing.formSubmissionId(), filing.readAt(), filing.maxSeverity(),
+                        filing.breachedFields(), filing.values(), filing.formTitle()));
+            }
+        }
+        out.sort(java.util.Comparator.comparingLong(HistoryColumn::at).reversed()
+                .thenComparing(HistoryColumn::fromForm)
+                .thenComparing(java.util.Comparator.comparingLong(HistoryColumn::id).reversed()));
+        return out;
+    }
+
     public record AlarmedField(String key, String label, String severity) {
     }
 
@@ -123,13 +158,14 @@ public class AssetCardViewHelper {
      * ones: a reading does not vanish from history because its field was renamed.
      */
     public List<Column> columns(AssetCardDto card, List<FieldDefinition> defs) {
-        if (card == null || card.recentRounds() == null || card.recentRounds().isEmpty()) {
+        List<HistoryColumn> history = history(card);
+        if (history.isEmpty()) {
             return List.of();
         }
         Map<String, Boolean> answered = new LinkedHashMap<>();
-        for (AssetCardDto.RecentRound round : card.recentRounds()) {
-            if (round.values() != null) {
-                round.values().keySet().forEach(key -> answered.put(key, Boolean.TRUE));
+        for (HistoryColumn column : history) {
+            if (column.values() != null) {
+                column.values().keySet().forEach(key -> answered.put(key, Boolean.TRUE));
             }
         }
         List<Column> columns = new ArrayList<>();
@@ -154,6 +190,19 @@ public class AssetCardViewHelper {
         }
         String value = round.values().get(key);
         return value == null ? "" : value;
+    }
+
+    public String valueOf(HistoryColumn column, String key) {
+        if (column == null || column.values() == null || key == null) {
+            return "";
+        }
+        String value = column.values().get(key);
+        return value == null ? "" : value;
+    }
+
+    public boolean breached(HistoryColumn column, String key) {
+        return column != null && column.breachedFields() != null && key != null
+                && column.breachedFields().contains(key);
     }
 
     /**

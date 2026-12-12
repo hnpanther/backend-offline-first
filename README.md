@@ -364,6 +364,17 @@ This project implements a periodic industrial inspection ("round") system where:
   needs it raised; an NFC fault report on a log sheet's page has its id and opens in the review
   queue. On the tablet, «سوابق بیشتر» reaches back at most the number of rounds set in «تنظیمات»
   (default 10).
+- ✅ **Form readings in an asset's history, and work raised from an alarm (2026-12-13, `V67`).**
+  A reading taken on a form filing now stands beside the rounds wherever an asset's history is read:
+  the asset card (panel and tablet, offline too), «سوابق بیشتر», «پارامترهای دارایی» (table, chart and
+  file) and «تاریخچه دارایی» (which also gains «خروجی اکسل»). Each place says where a reading came
+  from — a «فرم» / «لاگ‌شیت» badge and a link — and offers «همه / فقط لاگ‌شیت / فقط فرم»; an asset no
+  form ever touched costs one index probe more. From an alarm's page a supervisor raises «نیاز
+  نگهداری» (type from a reference list chosen in «تنظیمات», or free text; priority and description
+  from the alarm), once per type; the need is followed on its own page, and closing either never
+  closes the other. The parameter info mark on a filled sheet and on the tablet also shows the
+  rate-of-change limit («حداکثر تغییر مجاز نسبت به قرائت قبلی»), and an asset's own limit now
+  reaches the tablet.
 - ✅ **A deadline change says what it changed.** Extending or reopening a round writes «مهلت تکمیل از X به Y تغییر کرد.» as the first line of the action's comment, with the supervisor's own explanation from the next line — so a later reader does not have to reconstruct the previous deadline from surrounding rows.
 - ✅ **Fine-grained RBAC** with authorities `METHOD:path` (one DB row per authority; some URLs reuse a parent authority — export, options, draft, bulk delete) and 5 default system roles: `ADMIN`, `HIGH_USER`, `SUPERVISOR`, `SENIOR_OPERATOR`, `OPERATOR`.
 - ✅ **Full audit trail** (field-level entity change history) with async writes and configurable retention/cleanup (manual or background).

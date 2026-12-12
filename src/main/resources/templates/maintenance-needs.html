@@ -30,8 +30,9 @@
 
     <div class="operations-note">
         <i class="bi bi-info-circle me-1"></i>
-        هر نیاز با ثبت نهایی یک فرم میدانی ساخته می‌شود که «تولید نیاز نگهداری» برایش تنظیم شده است.
-        باطل کردن یا بازگشایی فرم فقط نیازهایی را می‌بندد که هنوز کسی کارشان را شروع نکرده است.
+        نیاز با ثبت نهایی یک فرم میدانی ساخته می‌شود که «تولید نیاز نگهداری» برایش تنظیم شده است، یا با
+        «ثبت نیاز نگهداری» در صفحهٔ یک آلارم. باطل کردن یا بازگشایی فرم فقط نیازهای همان فرم را که هنوز کسی کارشان
+        را شروع نکرده است می‌بندد؛ نیازی که از آلارم ثبت شده را سامانه هرگز نمی‌بندد.
     </div>
 
     <div class="card shadow-sm border-0 mb-3 operations-filter-card">
@@ -47,6 +48,14 @@
                         <option th:each="s : ${states}" th:value="${s.name()}" th:text="${s.labelFa()}"
                                 th:selected="${stateFilter == s.name()}"></option>
                         <option value="ALL" th:selected="${stateFilter == 'ALL'}">همه</option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-2">
+                    <label for="needSource" class="form-label small fw-semibold text-muted">منبع</label>
+                    <select id="needSource" name="source" class="form-select form-select-sm" data-auto-submit>
+                        <option value="" th:selected="${sourceFilter == ''}">همه</option>
+                        <option value="FORM" th:selected="${sourceFilter == 'FORM'}">از فرم</option>
+                        <option value="ALARM" th:selected="${sourceFilter == 'ALARM'}">از آلارم</option>
                     </select>
                 </div>
                 <div class="col-auto">
@@ -78,7 +87,7 @@
                         <th class="enterprise-primary-column">تجهیز</th>
                         <th>نوع نیاز</th>
                         <th>واحد عملیاتی</th>
-                        <th>فرم مبدأ</th>
+                        <th>منبع</th>
                         <th>ثبت</th>
                         <th>وضعیت</th>
                         <th class="text-center enterprise-operation-column">عملیات</th>
@@ -108,7 +117,7 @@
                                      ? (${unitById.get(n.operationalUnitId).name} ?: ${unitById.get(n.operationalUnitId).code})
                                      : '—'"></td>
                         <!--/* The filing whose answers raised it (V58): its form's title and id. */-->
-                        <td><th:block th:replace="~{fragments/reading-source :: source(null, ${n.formSubmissionId})}"></th:block></td>
+                        <td><th:block th:replace="~{fragments/reading-source :: needSource(${n})}"></th:block></td>
                         <td class="text-nowrap" th:text="${@dateUtils.format(n.raisedAt)}"></td>
                         <td>
                             <span class="badge status-badge"

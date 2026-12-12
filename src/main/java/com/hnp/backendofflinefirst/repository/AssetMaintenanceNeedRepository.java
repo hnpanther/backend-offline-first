@@ -15,6 +15,11 @@ public interface AssetMaintenanceNeedRepository extends JpaRepository<AssetMaint
 
     List<AssetMaintenanceNeed> findByFormSubmissionId(Long formSubmissionId);
 
+    /** The needs raised from one alarm (V67), newest first; {@code ux_maintenance_needs_alarm_type} serves it. */
+    List<AssetMaintenanceNeed> findByAlarmIdOrderByIdDesc(Long alarmId);
+
+    java.util.Optional<AssetMaintenanceNeed> findByAlarmIdAndNeedTypeCode(Long alarmId, String needTypeCode);
+
     /** Row-locked read for a transition: two supervisors finishing the same need, one wins. */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT n FROM AssetMaintenanceNeed n WHERE n.id = :id")
@@ -44,6 +49,9 @@ public interface AssetMaintenanceNeedRepository extends JpaRepository<AssetMaint
             WHERE (:unitIds IS NULL OR n.operationalUnitId IN :unitIds)
               AND (:states IS NULL OR n.state IN :states)
               AND (:assetId IS NULL OR n.assetId = :assetId)
+              AND (:source IS NULL
+                   OR (:source = 'ALARM' AND n.alarmId IS NOT NULL)
+                   OR (:source = 'FORM' AND n.formSubmissionId IS NOT NULL))
             ORDER BY
               CASE n.state
                 WHEN com.hnp.backendofflinefirst.domain.MaintenanceNeedState.OPEN THEN 0
@@ -61,10 +69,14 @@ public interface AssetMaintenanceNeedRepository extends JpaRepository<AssetMaint
             WHERE (:unitIds IS NULL OR n.operationalUnitId IN :unitIds)
               AND (:states IS NULL OR n.state IN :states)
               AND (:assetId IS NULL OR n.assetId = :assetId)
+              AND (:source IS NULL
+                   OR (:source = 'ALARM' AND n.alarmId IS NOT NULL)
+                   OR (:source = 'FORM' AND n.formSubmissionId IS NOT NULL))
             """)
     Page<AssetMaintenanceNeed> search(@Param("unitIds") Collection<Long> unitIds,
                                       @Param("states") Collection<MaintenanceNeedState> states,
                                       @Param("assetId") Long assetId,
+                                      @Param("source") String source,
                                       Pageable pageable);
 
     @Query("""

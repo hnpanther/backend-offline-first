@@ -322,6 +322,26 @@ public class AppSettingsService {
      * business, not the handheld's.
      */
     public static final String KEY_ASSET_CARD_HISTORY_MAX_ROUNDS = "asset_card.history_max_rounds";
+
+    /**
+     * V67 — the code of the reference list (V22) a maintenance need raised from an alarm takes its
+     * type from; empty for free text. Validated against the lists by {@code MaintenanceNeedService}.
+     */
+    public static final String KEY_MAINTENANCE_NEED_TYPE_LIST = "maintenance.need_type_list";
+
+    /** The configured need-type list's code, or null for free text. */
+    public String getMaintenanceNeedTypeList() {
+        return appSettingRepository.findById(KEY_MAINTENANCE_NEED_TYPE_LIST)
+                .map(AppSetting::getValue)
+                .map(String::trim)
+                .filter(value -> !value.isEmpty())
+                .orElse(null);
+    }
+
+    /** Stores the list code; blank clears it. The caller has checked that the list exists. */
+    public void saveMaintenanceNeedTypeList(String code) {
+        saveSetting(KEY_MAINTENANCE_NEED_TYPE_LIST, code == null ? "" : code.trim());
+    }
     public static final int DEFAULT_ASSET_CARD_HISTORY_MAX_ROUNDS = 10;
     public static final int MIN_ASSET_CARD_HISTORY_MAX_ROUNDS = 0;
     public static final int MAX_ASSET_CARD_HISTORY_MAX_ROUNDS = 100;
