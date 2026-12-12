@@ -420,8 +420,23 @@ same card puts a warning mark beside each alarmed parameter in the form ([log-sh
 alarm badge beside an asset with a live alarm («خطر» / «هشدار») **is** the link to it, for holders
 of `GET:/alarms` (a plain badge for anyone else); the register's «آلارم» filter, «فقط دارای آلارم
 باز» (`/asset-entries?alarm=live`), lists only assets with a live alarm, inside the register's own
-scope. The queue's filter shows as a chip with «همهٔ تجهیزها» ("all assets") to clear it. An asset
-outside the viewer's scope gives an empty queue, never another unit's rows.
+scope. An asset outside the viewer's scope gives an empty queue, never another unit's rows.
+
+**The asset filter is searchable (2026-12-12).** «تجهیز» on the queue is a search box over the
+assets the viewer may see (`GET /alarms/options/assets`, by code or name, at most 50 — security.md
+§4); choosing one or «همه تجهیزات» submits the filter like the others, and the chosen asset is named
+even when it has no alarm yet. The maintenance-need list has the same filter.
+
+**Where each reading came from (2026-12-12, V66).** The queue has a «منبع» column and the alarm's
+page a «منبع آخرین قرائت» line: the round («لاگ‌شیت #42») or the form filing by its form's title
+(«بازرسی روانکاری #1102»), each a link (the filing only for holders of `GET:/form-submissions/{id}`).
+The history names the source of every reading event the same way: `alarm_events.form_submission_id`
+(V66) is written by `AlarmLifecycle.recordReading` beside `log_sheet_id`, at most one of the two set.
+Form-line events written before V66 name no source — which filing each came from was never recorded,
+and guessing from times and values could name the wrong one. A filing's own page lists the alarms
+whose newest evidence or history names it (`LogSheetRelatedAlarms.forFormSubmission`, two indexed
+lookups, at most 50), as a log sheet's page does. The queue's Excel file carries the same «منبع آخرین
+قرائت» column.
 
 **Searching the queue (2026-12-08).** «جستجو» (`q`) matches the **asset's code** — read through the
 register, because an alarm keeps the asset's name but not its code — the name the alarm was raised

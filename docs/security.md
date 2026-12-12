@@ -1168,6 +1168,28 @@ the existing `POST:/alarm-rules/{id}` and `POST:/alarm-rules/{id}/delete`, which
 | `POST:/alarm-rules/assets/{assetId}` | `POST:/alarm-rules` | Creating a rule, for one asset |
 | `POST:/alarm-rules/assets/{assetId}/mode` | `POST:/alarm-rules` | Whether the asset still follows the class and default rules is part of the rationalisation |
 
+The 2026-12-12 list filters and links reuse in the same way, and none of them widens a scope:
+
+| Endpoint | Reuses | Why that one |
+|---|---|---|
+| `GET:/alarms/options/assets` — the alarm list's searchable asset filter | `GET:/alarms` | It serves only that page's filter. Options come from `AssetAccessService.findReportableAssets` (the caller's own asset scope, at most 50), so it never names an asset outside it; choosing one only narrows a list already scoped by the alarm's unit (`AssetFilterSupport`) |
+| `GET:/maintenance-needs/options/assets` — the same filter on the need list | `GET:/maintenance-needs` | The same, for the need list |
+| `GET:/nfc-fault-reports?id=` — the review queue narrowed to one report, the target of the id link on a log sheet's page | `GET:/nfc-fault-reports` | A parameter, not an endpoint. A report outside the caller's units answers an empty page, exactly as the queue would not list it (`NfcFaultReportService.findVisible(…, id, …)`) |
+
+The picker on those two lists names the chosen asset from the caller's own asset scope, so an asset
+with no alarm or need yet is still named; an id the caller may not see shows only `#id`. The asset
+register's «تنظیمات اختصاصی» filter (`/asset-entries?own=rule|ranges|fields|any`) is a parameter of
+the existing page and narrows the same scoped query; its «قاعدهٔ اختصاصی» badge links to
+`/alarm-rules/assets/{id}` only for holders of `GET:/alarm-rules` (a plain badge otherwise).
+
+**A filing's page lists the alarms and maintenance needs it raised** (2026-12-12), as a log sheet's
+page lists its alarms: whoever may open the filing (`GET:/form-submissions/{id}` and
+`FormAccessService.requireVisible`) sees each one's id, asset, parameter or type, value, priority and
+state — all derived from that filing's own answers, so nothing the filing does not already say. Each
+row links to the alarm or need only for holders of `GET:/alarms` / `GET:/maintenance-needs`, whose
+pages apply their own unit scope. The other way round, an alarm or a need names its source filing by
+the form's title, linked only for holders of `GET:/form-submissions/{id}`.
+
 The Excel files of 2026-12-08 follow the export rule above — each reuses the authority of the
 page it copies, and each reads **through the page's own scoped service call**, so a file can never
 hold a row the page would not show:

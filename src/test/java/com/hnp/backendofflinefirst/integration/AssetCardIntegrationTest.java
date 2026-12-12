@@ -236,6 +236,33 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("ارتعاش"))));
     }
 
+    @Test
+    @WithAppUser(authorities = {"GET:/alarms", "GET:/maintenance-needs"})
+    @DisplayName("the asset picker of the alarm and need lists offers only assets in the reader's scope")
+    void theAssetPickerStaysInsideTheReadersScope() throws Exception {
+        AssetEntry stranger = asset("S-PICK-" + UUID.randomUUID().toString().substring(0, 6),
+                pump.getClassId(), location("LOC-PICK-" + UUID.randomUUID().toString().substring(0, 6), List.of()),
+                null, null);
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        for (String list : List.of("/alarms", "/maintenance-needs")) {
+            mvc.perform(get(list + "/options/assets").param("q", pump.getAssetCode()))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("\"value\":\"" + pump.getId() + "\"")));
+            mvc.perform(get(list + "/options/assets").param("q", stranger.getAssetCode()))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(not(containsString(stranger.getAssetCode()))));
+            // No alarm or need on the pump yet: the picker still names the chosen asset.
+            mvc.perform(get(list).param("assetId", String.valueOf(pump.getId())))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString(pump.getAssetCode() + " — ")));
+            // One the reader may not see shows only its id.
+            mvc.perform(get(list).param("assetId", String.valueOf(stranger.getId())))
+                    .andExpect(status().isOk())
+                    .andExpect(content().string(containsString("#" + stranger.getId())))
+                    .andExpect(content().string(not(containsString(stranger.getAssetCode()))));
+        }
+    }
+
     // ------------------------------------------------------------------ the bundle and history
 
     @Test
@@ -257,6 +284,45 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
                 first.next().beforeAt(), first.next().beforeSheetId(), 2).getBody();
         assertThat(second.rounds()).extracting(AssetCardDto.RecentRound::acceptedAt).containsExactly(2_000L, 1_000L);
         assertThat(second.next()).isNull();
+    }
+
+    @Test
+    @DisplayName("more history stops at the ceiling counted from the newest round, and says so (V66)")
+    void historyStopsAtTheCeilingCountedFromTheNewestRound() {
+        settings.saveAssetCardRecentRounds(2);
+        settings.saveAssetCardHistoryMaxRounds(3, 2);
+        AssetCardDto card = cards.cardsFor(List.of(pump.getId()), current.getId()).get(pump.getId());
+        assertThat(card.historyMaxRounds()).isEqualTo(3);
+
+        // From the card's last round: only the third newest is inside the ceiling; the fourth is not.
+        AssetCardDto.RecentRound lastOnCard = card.recentRounds().getLast();
+        var page = mobileSheets.assetHistory(current.getId(), pump.getId(),
+                lastOnCard.acceptedAt(), lastOnCard.logSheetId(), null).getBody();
+        assertThat(page.rounds()).extracting(AssetCardDto.RecentRound::acceptedAt).containsExactly(2_000L);
+        assertThat(page.next()).isNull();
+        assertThat(page.maxRounds()).isEqualTo(3);
+        assertThat(page.limitReached()).isTrue();
+
+        // A cursor of the client's own making cannot reach past the ceiling either.
+        var crafted = mobileSheets.assetHistory(current.getId(), pump.getId(), 1_500L, Long.MAX_VALUE, null).getBody();
+        assertThat(crafted.rounds()).isEmpty();
+        assertThat(crafted.limitReached()).isTrue();
+    }
+
+    @Test
+    void theCeilingIsNeverBelowTheCardAndARoundOnlyHistoryIsNotLimited() {
+        assertThatThrownBy(() -> settings.saveAssetCardHistoryMaxRounds(2, 3))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> settings.saveAssetCardHistoryMaxRounds(101, 3))
+                .isInstanceOf(IllegalArgumentException.class);
+        // A row lowered by hand below the card's count reads as the card's count.
+        jdbc.update("UPDATE app_settings SET value = '1' WHERE setting_key = 'asset_card.history_max_rounds'");
+        assertThat(settings.getAssetCardHistoryMaxRounds()).isEqualTo(settings.getAssetCardRecentRounds());
+
+        settings.saveAssetCardHistoryMaxRounds(10, 3);
+        var all = mobileSheets.assetHistory(current.getId(), pump.getId(), null, null, null).getBody();
+        assertThat(all.rounds()).hasSize(4);
+        assertThat(all.limitReached()).isNull();
     }
 
     @Test
@@ -301,6 +367,56 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
         String html = assertLiveAlarmFilter();
         // With GET:/alarms the badge itself is the link to this asset's alarms.
         assertThat(html).contains("/alarms?assetId=" + pump.getId());
+    }
+
+    @Test
+    @DisplayName("«تنظیمات اختصاصی» keeps the assets with their own rule, band or parameters, and the badge opens the rule page")
+    @WithAppUser(authorities = {"GET:/asset-entries", "GET:/alarm-rules", "CAP:SCOPE_PLANT_WIDE"})
+    void theRegisterFiltersAssetsWithSettingsOfTheirOwn() throws Exception {
+        jdbc.update("""
+                INSERT INTO alarm_rules (scope, asset_id, name, trigger_severity, consecutive_readings,
+                    clear_after_readings, priority, expected_action, active, created_at, updated_at)
+                VALUES ('ASSET_FIELDS', ?, ?, 'WARNING', 1, 1, 'HIGH', 'بررسی', true, 1, 1)
+                """, pump.getId(), "own-" + pump.getAssetCode());
+        jdbc.update("UPDATE asset_entries SET field_source = 'RANGES_ONLY', field_overrides = '{}' WHERE id = ?",
+                other.getId());
+        String shared = pump.getAssetCode().substring("P-".length());
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+
+        String rule = page(mvc, shared, "rule");
+        assertThat(rule).contains(pump.getAssetCode()).doesNotContain(other.getAssetCode())
+                .contains("/alarm-rules/assets/" + pump.getId())
+                .contains("value=\"rule\" selected=\"selected\"");
+        assertThat(page(mvc, shared, "ranges")).contains(other.getAssetCode()).doesNotContain(pump.getAssetCode());
+        assertThat(page(mvc, shared, "fields")).doesNotContain(other.getAssetCode()).doesNotContain(pump.getAssetCode());
+        assertThat(page(mvc, shared, "any")).contains(other.getAssetCode()).contains(pump.getAssetCode());
+        // An unknown value is the whole register, never an error.
+        assertThat(page(mvc, shared, "nonsense")).contains(other.getAssetCode()).contains(pump.getAssetCode());
+    }
+
+    @Test
+    @DisplayName("the register's extra filters are drawn once, not a second time under the bar")
+    void theRegisterFiltersAreDrawnOnce() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        String html = mvc.perform(get("/asset-entries")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html.split("name=\"classId\" class=\"form-select form-select-sm\"", -1)).hasSize(2);
+        assertThat(html.split("name=\"alarm\"", -1)).hasSize(2);
+        assertThat(html.split("name=\"own\"", -1)).hasSize(2);
+    }
+
+    @Test
+    void theOwnFilterNarrowsTheSameUnitScope() throws Exception {
+        jdbc.update("UPDATE asset_entries SET field_source = 'RANGES_ONLY', field_overrides = '{}' WHERE id = ?",
+                other.getId());
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        String shared = pump.getAssetCode().substring("P-".length());
+        assertThat(page(mvc, shared, "ranges")).contains(other.getAssetCode()).doesNotContain(pump.getAssetCode());
+    }
+
+    private static String page(MockMvc mvc, String q, String own) throws Exception {
+        return mvc.perform(get("/asset-entries").param("q", q).param("own", own))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
     /** A live alarm on {@code pump}, a closed one on {@code other}: only the pump is listed. */

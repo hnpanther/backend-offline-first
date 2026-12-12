@@ -548,6 +548,9 @@ tail rather than the header.
 If a chip will not read, the operator files an **NFC fault report**, which unlocks manual entry
 for that asset. The report is what turns "the scan was bypassed" from a silent hole into a
 maintenance ticket. `entry_source` records which happened: `PWA_NFC`, `PWA_QR` or `PWA_MANUAL`.
+On the log sheet's page each report carries its id; for holders of `GET:/nfc-fault-reports` the id
+opens the review queue narrowed to that report (`/nfc-fault-reports?id=`, 2026-12-12) — a report
+has no page of its own, and one outside the reader's units gives an empty queue.
 
 `POST /api/nfc-fault-reports/batch` runs **each report in its own transaction** (issue B-09, the
 shape 18e gave the log-sheet batch): one report that throws — two devices racing one
@@ -610,11 +613,13 @@ round's size.
 | `needs` | live maintenance needs (V58), most urgent first: `typeLabel`, `priority`, `restricted`, and — only for a viewer of the need's unit — `needId`, `state`, `raisedAt`, `description` |
 | `recentRounds` | the asset's last accepted rounds, newest first, never the round being filled: `logSheetId`, `acceptedAt`, `maxSeverity`, `breachedFields`, and `values` — each simple answer formatted as the panel formats a previous reading (media, location, signature and line-group answers are left out) |
 | `asOf` | server time the card was read. The tablet shows it as «به‌روز تا» ("up to date as of"), because an alarm may have opened or closed since |
+| `historyMaxRounds` | V66 — how far back «سوابق بیشتر» may reach, counted from the newest round with the card's own included (`asset_card.history_max_rounds`, never below the card's count); absent from a server before V66 |
 
 How many rounds `recentRounds` holds is `asset_card.recent_rounds` (Settings, default 3, 0–10; 0
 keeps the card without history). It is bounded because it multiplies: every round in an inbox, times
 every asset that round names. The history is read through V47's `idx_entries_accepted_history`, one
-bounded index scan per asset.
+bounded index scan per asset. The card also carries `historyMaxRounds` (V66): how far back «سوابق
+بیشتر» may reach — see *More history* below.
 
 **How the history is drawn (2026-12-08): a row per parameter, a column per round.** The panel and
 the tablet put the parameters down the side (in the form's order, with its labels; a key the form no
@@ -665,6 +670,18 @@ returns `{rounds, next}`: older accepted rounds of the asset in the same shape, 
 visible to the caller **and names this asset**, so it cannot page through any asset's history. The
 tablet offers «سوابق بیشتر» ("more history") only when connected and only for a round the server has
 already sent; offline it says the history needs the site server.
+
+**How far back, V66 (2026-12-12).** `asset_card.history_max_rounds` («حداکثر سوابق یک تجهیز با «سوابق
+بیشتر»» in Settings, default 10, 0–100) is the most rounds the history may reach, **counted from the
+asset's newest accepted round, the card's own included**; the card's count is the least an operator
+sees (offline too), this the most (online only). It is never below the card's count: the page refuses
+it and the service reads it so. The server reads the window from the top — at most ceiling + 1
+rounds, one bounded index scan — and returns only what lies inside it and older than the cursor, so
+no cursor, however crafted, reaches past it. Each page carries `maxRounds` and, only when older rounds
+exist beyond the ceiling, `limitReached: true`, so the tablet can say the rest is in the reports
+rather than that there is nothing older; the card's `historyMaxRounds` lets it leave the button out
+when the ceiling is no higher than what the card holds. A round older than the ceiling is the
+reports' business (`/reports/asset-parameters`), not the handheld's.
 
 **The card is a snapshot.** It is never refreshed on the tablet until the next pull, and the tablet
 never sends it back (`assetCard` is not in the sync payload). The bundle's own answers win any merge;

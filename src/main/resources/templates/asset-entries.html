@@ -30,30 +30,11 @@
         </div>
     </div>
 
-    <!-- The class filter rides the toolbar's extraFilters slot, so search, paging and clearing
-         all keep working exactly as they do on every other list. -->
-    <th:block th:with="extraFilters=~{:: assetFilters}">
+    <!-- The filters ride the toolbar's extraFilters slot, so search, paging and clearing all keep
+         working exactly as they do on every other list. They come from a FILE: an inline
+         th:fragment in this page rendered a second «کلاس دارایی» and «آلارم» under the bar. -->
+    <th:block th:with="extraFilters=~{fragments/asset-entry-filters :: filters}">
         <div th:replace="~{fragments/list-toolbar :: search(basePath='/asset-entries')}"></div>
-        <th:block th:fragment="assetFilters">
-        <div class="col-md-3">
-            <label class="form-label small mb-1"><i class="bi bi-diagram-3 me-1"></i>کلاس دارایی</label>
-            <select name="classId" class="form-select form-select-sm">
-                <option value="" th:selected="${filterClassId == null}">همه کلاس‌ها</option>
-                <option th:each="c : ${assetClasses}"
-                        th:value="${c.id}"
-                        th:text="${c.name}"
-                        th:selected="${filterClassId != null and filterClassId == c.id}"></option>
-            </select>
-        </div>
-        <!--/* One choice, not a column: the badge beside the name already answers it per row. */-->
-        <div class="col-md-2">
-            <label class="form-label small mb-1"><i class="bi bi-exclamation-triangle me-1"></i>آلارم</label>
-            <select name="alarm" class="form-select form-select-sm">
-                <option value="" th:selected="${!filterLiveAlarm}">همه تجهیزات</option>
-                <option value="live" th:selected="${filterLiveAlarm}">فقط دارای آلارم باز</option>
-            </select>
-        </div>
-        </th:block>
     </th:block>
 
     <div class="card shadow-sm enterprise-data-card" data-bulk-delete>
@@ -126,11 +107,31 @@
                           the registry rather than only on the asset's own screen.
                         */-->
                         <td>
-                            <span th:if="${ae.fieldSource == 'FULL'}" class="badge bg-warning-subtle text-warning-emphasis status-badge"
-                                  title="پارامترهای این دارایی سفارشی است و از کلاس به‌روز نمی‌شود">سفارشی</span>
-                            <span th:if="${ae.fieldSource == 'RANGES_ONLY'}" class="badge bg-info-subtle text-info-emphasis status-badge"
-                                  title="بازهٔ هشدار و خطر اختصاصی دارد؛ فهرست پارامترها از کلاس می‌آید">بازهٔ اختصاصی</span>
-                            <span th:if="${ae.fieldSource != 'FULL' and ae.fieldSource != 'RANGES_ONLY'}" class="text-muted">—</span>
+                            <!--/* Each badge opens what it names: the asset's parameter page, or its
+                                 alarm-rule page for whoever may read alarm rules. */-->
+                            <a th:if="${ae.fieldSource == 'FULL'}" th:href="@{/asset-entries/{id}/parameters(id=${ae.id})}"
+                               class="badge bg-warning-subtle text-warning-emphasis status-badge text-decoration-none"
+                               title="پارامترهای این دارایی سفارشی است و از کلاس به‌روز نمی‌شود">پارامتر اختصاصی</a>
+                            <a th:if="${ae.fieldSource == 'RANGES_ONLY'}" th:href="@{/asset-entries/{id}/parameters(id=${ae.id})}"
+                               class="badge bg-info-subtle text-info-emphasis status-badge text-decoration-none"
+                               title="بازهٔ هشدار و خطر اختصاصی دارد؛ فهرست پارامترها از کلاس می‌آید">بازهٔ اختصاصی</a>
+                            <th:block th:with="own=${ownAlarmSettings.get(ae.id)}">
+                            <th:block th:if="${own != null}">
+                                <a sec:authorize="hasAuthority('GET:/alarm-rules')"
+                                   th:href="@{/alarm-rules/assets/{id}(id=${ae.id})}" data-own-alarm-rule
+                                   class="badge bg-danger-subtle text-danger-emphasis status-badge text-decoration-none"
+                                   th:title="${@assetCardView.ownAlarmSettingsTitle(own)}">
+                                    <i class="bi bi-bell" aria-hidden="true"></i> قاعدهٔ اختصاصی
+                                </a>
+                                <span sec:authorize="!hasAuthority('GET:/alarm-rules')" data-own-alarm-rule
+                                      class="badge bg-danger-subtle text-danger-emphasis status-badge"
+                                      th:title="${@assetCardView.ownAlarmSettingsTitle(own)}">
+                                    <i class="bi bi-bell" aria-hidden="true"></i> قاعدهٔ اختصاصی
+                                </span>
+                            </th:block>
+                            <span th:if="${own == null and ae.fieldSource != 'FULL' and ae.fieldSource != 'RANGES_ONLY'}"
+                                  class="text-muted">—</span>
+                            </th:block>
                         </td>
                         <td th:text="${ae.subFunctionId == null ? '—' : (subFunctionLabelById[ae.subFunctionId] ?: ae.subFunctionId)}"></td>
                         <td>

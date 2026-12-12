@@ -457,6 +457,23 @@
                             لاگ‌شیت روی تبلت را بیشتر می‌کند.
                         </div>
                     </div>
+                    <div class="col-md-6">
+                        <label class="form-label enterprise-required-label" for="assetCardHistoryMaxRounds">
+                            حداکثر سوابق یک تجهیز با «سوابق بیشتر»
+                        </label>
+                        <input type="number" id="assetCardHistoryMaxRounds" name="assetCardHistoryMaxRounds"
+                               class="form-control"
+                               th:value="${assetCardHistoryMaxRounds}"
+                               th:min="${minAssetCardHistoryMaxRounds}" th:max="${maxAssetCardHistoryMaxRounds}"
+                               step="1" required>
+                        <div class="form-text">
+                            محدوده: <span th:text="${minAssetCardHistoryMaxRounds}"></span> تا
+                            <span th:text="${maxAssetCardHistoryMaxRounds}"></span> (پیش‌فرض ۱۰)، از جدیدترین دور
+                            پذیرفته‌شده و شامل دورهای خود کارت؛ کمتر از تعداد دورهای اخیر پذیرفته نمی‌شود و برابر
+                            آن یعنی «سوابق بیشتر» نمایش داده نمی‌شود. فقط با اتصال به سرور؛ دورهای قدیمی‌تر در
+                            گزارش‌ها دیده می‌شوند.
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

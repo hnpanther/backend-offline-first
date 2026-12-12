@@ -316,6 +316,56 @@ public class AppSettingsService {
     }
 
     /**
+     * V66: how far back «سوابق بیشتر» («more history») may reach, counted from the asset's newest
+     * accepted round — the card's own rounds included. The card's count is the least an operator
+     * sees, offline too; this is the most, online only. A round older than that is the reports'
+     * business, not the handheld's.
+     */
+    public static final String KEY_ASSET_CARD_HISTORY_MAX_ROUNDS = "asset_card.history_max_rounds";
+    public static final int DEFAULT_ASSET_CARD_HISTORY_MAX_ROUNDS = 10;
+    public static final int MIN_ASSET_CARD_HISTORY_MAX_ROUNDS = 0;
+    public static final int MAX_ASSET_CARD_HISTORY_MAX_ROUNDS = 100;
+
+    /**
+     * The effective ceiling: never below the card's own count, so «more history» can never hide a
+     * round the card already showed, whatever the two rows hold.
+     */
+    public int getAssetCardHistoryMaxRounds() {
+        int stored = readClampedNonNegativeInt(KEY_ASSET_CARD_HISTORY_MAX_ROUNDS,
+                DEFAULT_ASSET_CARD_HISTORY_MAX_ROUNDS,
+                MIN_ASSET_CARD_HISTORY_MAX_ROUNDS, MAX_ASSET_CARD_HISTORY_MAX_ROUNDS);
+        return Math.max(stored, getAssetCardRecentRounds());
+    }
+
+    /**
+     * Refuses a ceiling out of range or below the card's count. Either value may be {@code null}
+     * (a stale settings page): the stored value stands in for it.
+     */
+    public void validateAssetCardHistoryMaxRounds(Integer maxRounds, Integer recentRounds) {
+        if (maxRounds == null) {
+            return;
+        }
+        if (maxRounds < MIN_ASSET_CARD_HISTORY_MAX_ROUNDS || maxRounds > MAX_ASSET_CARD_HISTORY_MAX_ROUNDS) {
+            throw new IllegalArgumentException("حداکثر سوابق یک تجهیز باید بین "
+                    + MIN_ASSET_CARD_HISTORY_MAX_ROUNDS + " و " + MAX_ASSET_CARD_HISTORY_MAX_ROUNDS + " باشد.");
+        }
+        int recent = recentRounds != null ? recentRounds : getAssetCardRecentRounds();
+        if (maxRounds < recent) {
+            throw new IllegalArgumentException(
+                    "حداکثر سوابق یک تجهیز نمی‌تواند کمتر از تعداد دورهای اخیر کارت تجهیز باشد.");
+        }
+    }
+
+    /** Saves the ceiling when supplied; {@code null} leaves the stored value as it is. */
+    @Transactional
+    public void saveAssetCardHistoryMaxRounds(Integer maxRounds, Integer recentRounds) {
+        validateAssetCardHistoryMaxRounds(maxRounds, recentRounds);
+        if (maxRounds != null) {
+            saveSetting(KEY_ASSET_CARD_HISTORY_MAX_ROUNDS, String.valueOf(maxRounds));
+        }
+    }
+
+    /**
      * The tablet's local retention, read as one object because bootstrap ships all three
      * together and the settings page renders all three together.
      */

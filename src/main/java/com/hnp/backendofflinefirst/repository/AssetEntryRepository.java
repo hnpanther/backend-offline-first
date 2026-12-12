@@ -94,52 +94,79 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
                                              Pageable pageable);
 
     /**
-     * {@link #filterList} narrowed to assets with a live alarm — the register's «فقط دارای آلارم
-     * باز». A separate statement rather than a flag inside {@code filterList}, for the reason that
-     * query and its scoped twin are separate: the default page keeps its measured plan. The
-     * subquery reads {@code ux_alarms_one_live_per_asset_and_field}, a partial index over live alarms
-     * only, so it costs the number of live alarms, never the size of the alarm history.
+     * {@link #filterList} narrowed — the register's «فقط دارای آلارم باز» and «تنظیمات اختصاصی»
+     * filters. A separate statement rather than flags inside {@code filterList}, for the reason
+     * that query and its scoped twin are separate: the default page keeps its measured plan, and
+     * only a page that asked for a narrowing pays for one.
+     *
+     * <p>The live-alarm subquery reads {@code ux_alarms_one_live_per_asset_and_field}, a partial
+     * index over live alarms only. The own-setting branch is {@link #OWN_SETTING_SQL}: a
+     * {@code field_source} comparison on the row already read, or three EXISTS on the asset's id,
+     * each over a table with an index leading on {@code asset_id}.
      */
-    @Query("""
-            SELECT a FROM AssetEntry a
-            WHERE (:classId IS NULL OR a.classId = :classId)
-              AND a.id IN (SELECT al.assetId FROM Alarm al
-                           WHERE al.state <> com.hnp.backendofflinefirst.domain.AlarmState.CLOSED)
-              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
-                   OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.assetNameFa, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\')
-            """)
-    Page<AssetEntry> filterListWithLiveAlarm(@Param("q") String q,
-                                             @Param("classId") Long classId,
-                                             Pageable pageable);
+    @Query(value = """
+            SELECT a.* FROM asset_entries a
+            WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
+            """ + LIVE_ALARM_SQL + OWN_SETTING_SQL + TEXT_SQL,
+            countQuery = """
+            SELECT count(*) FROM asset_entries a
+            WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
+            """ + LIVE_ALARM_SQL + OWN_SETTING_SQL + TEXT_SQL,
+            nativeQuery = true)
+    Page<AssetEntry> filterListNarrowed(@Param("q") String q,
+                                        @Param("classId") Long classId,
+                                        @Param("liveOnly") boolean liveOnly,
+                                        @Param("own") String own,
+                                        Pageable pageable);
 
-    /** {@link #filterVisibleByUnitIds} narrowed to assets with a live alarm. */
+    /** {@link #filterVisibleByUnitIds} narrowed the same way as {@link #filterListNarrowed}. */
     @Query(value = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
             SELECT a.* FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
             WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
-              AND a.id IN (SELECT al.asset_id FROM alarms al WHERE al.state <> 'CLOSED')
-              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\')
-            """,
+            """ + LIVE_ALARM_SQL + OWN_SETTING_SQL + TEXT_SQL,
             countQuery = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
             SELECT count(*) FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
             WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
-              AND a.id IN (SELECT al.asset_id FROM alarms al WHERE al.state <> 'CLOSED')
+            """ + LIVE_ALARM_SQL + OWN_SETTING_SQL + TEXT_SQL,
+            nativeQuery = true)
+    Page<AssetEntry> filterVisibleByUnitIdsNarrowed(@Param("unitIds") Collection<Long> unitIds,
+                                                    @Param("q") String q,
+                                                    @Param("classId") Long classId,
+                                                    @Param("liveOnly") boolean liveOnly,
+                                                    @Param("own") String own,
+                                                    Pageable pageable);
+
+    /** «فقط دارای آلارم باز». */
+    String LIVE_ALARM_SQL = """
+              AND (:liveOnly = FALSE OR a.id IN (SELECT al.asset_id FROM alarms al WHERE al.state <> 'CLOSED'))
+            """;
+
+    /**
+     * «تنظیمات اختصاصی» — {@code :own} is {@code AssetOwnSettingFilter.param()} or null. «rule»
+     * is alarm behaviour of the asset's own: an asset rule (V65), an exception (V42), or «only its
+     * own rules» (V65).
+     */
+    String OWN_SETTING_SQL = """
+              AND (CAST(:own AS TEXT) IS NULL
+                   OR (CAST(:own AS TEXT) IN ('ranges', 'any') AND a.field_source = 'RANGES_ONLY')
+                   OR (CAST(:own AS TEXT) IN ('fields', 'any') AND a.field_source = 'FULL')
+                   OR (CAST(:own AS TEXT) IN ('rule', 'any')
+                       AND (EXISTS (SELECT 1 FROM alarm_rules r WHERE r.asset_id = a.id)
+                            OR EXISTS (SELECT 1 FROM alarm_rule_asset_exceptions x WHERE x.asset_id = a.id)
+                            OR EXISTS (SELECT 1 FROM alarm_asset_settings st
+                                       WHERE st.asset_id = a.id AND st.own_rules_only))))
+            """;
+
+    /** The register's free-text search, as in {@link #filterVisibleByUnitIds}. */
+    String TEXT_SQL = """
               AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
                    OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
                    OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
                    OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\')
-            """,
-            nativeQuery = true)
-    Page<AssetEntry> filterVisibleByUnitIdsWithLiveAlarm(@Param("unitIds") Collection<Long> unitIds,
-                                                         @Param("q") String q,
-                                                         @Param("classId") Long classId,
-                                                         Pageable pageable);
+            """;
+
 
     /** Unrestricted listing (admin). Prefer {@link #findVisibleByUnitIds} for unit-scoped users. */
     @Query("""

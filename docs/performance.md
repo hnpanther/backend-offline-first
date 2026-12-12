@@ -1124,6 +1124,30 @@ planned 400 filings a day (about 146,000 a year) the first page no longer depend
 the table. Deep pages still pay `OFFSET` and the count. Keyset paging would change the page
 numbers on the panel and is not done.
 
+### The 2026-12-12 list filters, sources and history ceiling
+
+Not timed on the operational database; each is bounded by construction, and the reasoning is here
+so a later measurement knows what to compare.
+
+- **«سوابق بیشتر» with a ceiling (V66).** Each page now reads the window from the asset's newest
+  round — at most `asset_card.history_max_rounds` + 1 rounds (≤ 101) through
+  `idx_entries_accepted_history` — instead of `limit` + 1 from the cursor, then slices it in Java.
+  At the default 10 that is 11 rows a page, fewer than the old default page of 21.
+- **The register's «تنظیمات اختصاصی».** A separate statement (`filterListNarrowed` and its scoped
+  twin), so the default page keeps its measured plan. `ranges`/`fields` compare `field_source` on
+  the row already read; `rule` adds three EXISTS on the asset id, each on an index leading on
+  `asset_id` (`idx_alarm_rules_asset`, `uq_alarm_rule_asset_exceptions_asset_field`, the
+  `alarm_asset_settings` primary key). The badge per row is one grouped statement for the page
+  (`AlarmRuleRepository.ownAlarmSettingsFor`).
+- **Sources on the alarm and need pages.** `FormFilingLabels`: two primary-key lookups for a whole
+  page (filings, then their forms), never one per row.
+- **A filing's page.** Alarms: two partial-index lookups (`idx_alarms_form_submission`,
+  `idx_alarm_events_form_submission`, V66), at most 50 ids, then the rows by id — the form twin of
+  the log-sheet page's V61 path. Needs: `ux_maintenance_needs_submission_type` leads on
+  `form_submission_id`.
+- **The asset pickers.** `findReportableAssets` with at most 50 rows, the same query the alarm
+  rules page's picker already runs.
+
 ### Excel exports (R-21)
 
 `ExcelUtils.writeWorkbook` builds an `SXSSFWorkbook` with a window of 100 rows: older rows go to

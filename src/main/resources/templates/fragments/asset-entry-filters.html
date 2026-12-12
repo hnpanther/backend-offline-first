@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!--
+  The extra filters on /asset-entries, for the shared list toolbar's `extraFilters` slot.
+
+  In its own file for the reason fragments/log-sheet-filters.html gives: an inline
+  `th:fragment` in the page renders twice — once where the toolbar includes it and once in
+  place. The register drew a second «کلاس دارایی» and «آلارم» under its filter bar that way.
+-->
+<th:block th:fragment="filters">
+    <div class="col-md-3">
+        <label class="form-label small mb-1" for="assetFilterClass"><i class="bi bi-diagram-3 me-1"></i>کلاس دارایی</label>
+        <select id="assetFilterClass" name="classId" class="form-select form-select-sm">
+            <option value="" th:selected="${filterClassId == null}">همه کلاس‌ها</option>
+            <option th:each="c : ${assetClasses}"
+                    th:value="${c.id}"
+                    th:text="${c.name}"
+                    th:selected="${filterClassId != null and filterClassId == c.id}"></option>
+        </select>
+    </div>
+    <!--/* One choice, not a column: the badge beside the name already answers it per row. */-->
+    <div class="col-md-2">
+        <label class="form-label small mb-1" for="assetFilterAlarm"><i class="bi bi-exclamation-triangle me-1"></i>آلارم</label>
+        <select id="assetFilterAlarm" name="alarm" class="form-select form-select-sm">
+            <option value="" th:selected="${!filterLiveAlarm}">همه تجهیزات</option>
+            <option value="live" th:selected="${filterLiveAlarm}">فقط دارای آلارم باز</option>
+        </select>
+    </div>
+    <!--/* What the asset carries of its own rather than from its class (AssetOwnSettingFilter). */-->
+    <div class="col-md-3">
+        <label class="form-label small mb-1" for="assetFilterOwn"><i class="bi bi-sliders me-1"></i>تنظیمات اختصاصی</label>
+        <select id="assetFilterOwn" name="own" class="form-select form-select-sm">
+            <option value="" th:selected="${filterOwn == ''}">همه تجهیزات</option>
+            <option value="any" th:selected="${filterOwn == 'any'}">هر نوع تنظیم اختصاصی</option>
+            <option value="rule" th:selected="${filterOwn == 'rule'}">قاعدهٔ آلارم اختصاصی</option>
+            <option value="ranges" th:selected="${filterOwn == 'ranges'}">بازهٔ اختصاصی</option>
+            <option value="fields" th:selected="${filterOwn == 'fields'}">پارامتر اختصاصی</option>
+        </select>
+    </div>
+</th:block>
+
+</body>
+</html>

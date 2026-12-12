@@ -39,14 +39,7 @@
             <div class="operations-filter-heading"><i class="bi bi-funnel" aria-hidden="true"></i>فیلتر نیازها<span>با انتخاب هر گزینه، فهرست به‌روز می‌شود.</span></div>
             <form th:action="@{/maintenance-needs}" method="get" class="row g-3 align-items-end enterprise-filter-bar">
                 <input type="hidden" name="page" value="0">
-                <input th:if="${assetFilter != null}" type="hidden" name="assetId" th:value="${assetFilter}">
-                <div th:if="${assetFilter != null}" class="col-12">
-                    <span class="badge text-bg-light border" data-asset-filter>
-                        <i class="bi bi-gear me-1" aria-hidden="true"></i>فقط نیازهای تجهیز
-                        <strong th:text="${assetFilterName} ?: ${'#' + assetFilter}">P-101</strong>
-                    </span>
-                    <a th:href="@{/maintenance-needs(state=${stateFilter})}" class="small ms-2">همهٔ تجهیزها</a>
-                </div>
+                <div th:replace="~{fragments/asset-filter :: picker(url=@{/maintenance-needs/options/assets}, inputId='needAsset')}"></div>
                 <div class="col-sm-6 col-lg-5">
                     <label for="needState" class="form-label small fw-semibold text-muted">وضعیت</label>
                     <select id="needState" name="state" class="form-select form-select-sm" data-auto-submit>
@@ -85,6 +78,7 @@
                         <th class="enterprise-primary-column">تجهیز</th>
                         <th>نوع نیاز</th>
                         <th>واحد عملیاتی</th>
+                        <th>فرم مبدأ</th>
                         <th>ثبت</th>
                         <th>وضعیت</th>
                         <th class="text-center enterprise-operation-column">عملیات</th>
@@ -113,6 +107,8 @@
                         <td th:text="${n.operationalUnitId != null and unitById.get(n.operationalUnitId) != null}
                                      ? (${unitById.get(n.operationalUnitId).name} ?: ${unitById.get(n.operationalUnitId).code})
                                      : '—'"></td>
+                        <!--/* The filing whose answers raised it (V58): its form's title and id. */-->
+                        <td><th:block th:replace="~{fragments/reading-source :: source(null, ${n.formSubmissionId})}"></th:block></td>
                         <td class="text-nowrap" th:text="${@dateUtils.format(n.raisedAt)}"></td>
                         <td>
                             <span class="badge status-badge"
@@ -129,7 +125,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(needs)}" class="enterprise-empty-row">
-                        <td colspan="8" class="text-center text-muted py-4 enterprise-empty-cell"
+                        <td colspan="9" class="text-center text-muted py-4 enterprise-empty-cell"
                             th:text="${stateFilter == 'LIVE'} ? 'نیاز نگهداری جاری در محدوده شما نیست' : 'نیازی با این فیلترها یافت نشد'"></td>
                     </tr>
                 </tbody>

@@ -61,11 +61,7 @@
                                      ? (${unitById.get(need.operationalUnitId).name} ?: ${unitById.get(need.operationalUnitId).code}) : '—'"></dd>
                         <dt class="col-sm-4">فرم مبدأ</dt>
                         <dd class="col-sm-8">
-                            <a sec:authorize="hasAuthority('GET:/form-submissions/{id}')"
-                               th:href="@{/form-submissions/{id}(id=${need.formSubmissionId})}"
-                               th:text="'ارسال #' + ${need.formSubmissionId}"></a>
-                            <span sec:authorize="!hasAuthority('GET:/form-submissions/{id}')"
-                                  th:text="'ارسال #' + ${need.formSubmissionId}"></span>
+                            <th:block th:replace="~{fragments/reading-source :: source(null, ${need.formSubmissionId})}"></th:block>
                         </dd>
                         <dt class="col-sm-4">ثبت</dt>
                         <dd class="col-sm-8">

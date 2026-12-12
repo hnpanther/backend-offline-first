@@ -33,6 +33,27 @@ public class AssetCardViewHelper {
         return AssetCriticality.labelOf(stored);
     }
 
+    /**
+     * The tooltip of the register's «قاعدهٔ اختصاصی» badge: what the asset carries of its own in
+     * alarm behaviour, in one line — e.g. «۲ قاعدهٔ اختصاصی · ۱ استثنا · فقط قواعد خودش».
+     */
+    public String ownAlarmSettingsTitle(com.hnp.backendofflinefirst.service.alarm.AlarmRuleService.OwnAlarmSettings own) {
+        if (own == null) {
+            return "";
+        }
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        if (own.rules() > 0) {
+            parts.add(String.format(java.util.Locale.forLanguageTag("fa-IR"), "%d قاعدهٔ اختصاصی", own.rules()));
+        }
+        if (own.exceptions() > 0) {
+            parts.add(String.format(java.util.Locale.forLanguageTag("fa-IR"), "%d استثنا روی قاعدهٔ کلاس", own.exceptions()));
+        }
+        if (own.ownRulesOnly()) {
+            parts.add("فقط قواعد خودش");
+        }
+        return String.join(" · ", parts);
+    }
+
     public String alarmLevelLabel(String level) {
         if ("DANGER".equals(level)) {
             return "خطر";

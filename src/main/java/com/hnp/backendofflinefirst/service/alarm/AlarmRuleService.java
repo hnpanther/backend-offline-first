@@ -150,6 +150,27 @@ public class AlarmRuleService {
                 .map(AlarmAssetSetting::isOwnRulesOnly).orElse(false);
     }
 
+    /**
+     * What an asset carries of its own in alarm behaviour, for the asset register's badge: its own
+     * rules (V65), its exceptions to a class rule (V42) and «only its own rules» (V65).
+     */
+    public record OwnAlarmSettings(int rules, int exceptions, boolean ownRulesOnly) {
+    }
+
+    /** The assets among these with alarm behaviour of their own — one statement for a register page. */
+    @Transactional(readOnly = true)
+    public Map<Long, OwnAlarmSettings> ownAlarmSettings(Collection<Long> assetIds) {
+        if (assetIds == null || assetIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, OwnAlarmSettings> out = new LinkedHashMap<>();
+        for (Object[] row : ruleRepository.ownAlarmSettingsFor(assetIds)) {
+            out.put(((Number) row[0]).longValue(), new OwnAlarmSettings(
+                    ((Number) row[1]).intValue(), ((Number) row[2]).intValue(), Boolean.TRUE.equals(row[3])));
+        }
+        return out;
+    }
+
     /** The assets among these that follow only their own rules — one statement for a whole round. */
     @Transactional(readOnly = true)
     public Set<Long> ownRulesOnlyAssets(Collection<Long> assetIds) {

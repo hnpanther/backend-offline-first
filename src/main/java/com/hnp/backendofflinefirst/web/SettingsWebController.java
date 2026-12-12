@@ -75,6 +75,9 @@ public class SettingsWebController {
         model.addAttribute("assetCardRecentRounds", appSettingsService.getAssetCardRecentRounds());
         model.addAttribute("minAssetCardRecentRounds", AppSettingsService.MIN_ASSET_CARD_RECENT_ROUNDS);
         model.addAttribute("maxAssetCardRecentRounds", AppSettingsService.MAX_ASSET_CARD_RECENT_ROUNDS);
+        model.addAttribute("assetCardHistoryMaxRounds", appSettingsService.getAssetCardHistoryMaxRounds());
+        model.addAttribute("minAssetCardHistoryMaxRounds", AppSettingsService.MIN_ASSET_CARD_HISTORY_MAX_ROUNDS);
+        model.addAttribute("maxAssetCardHistoryMaxRounds", AppSettingsService.MAX_ASSET_CARD_HISTORY_MAX_ROUNDS);
         model.addAttribute("auditEligibleCount", auditRetentionService.countRowsEligibleForPurge());
         AuditRetentionProgress auditProgress = auditRetentionService.getProgress();
         model.addAttribute("auditRetentionProgress", auditProgress);
@@ -155,6 +158,8 @@ public class SettingsWebController {
                        String tokenExpiryLockSubmitted,
                        // V57 — rounds of history on the asset card. Optional: a stale page keeps it.
                        @RequestParam(required = false) Integer assetCardRecentRounds,
+                       // V66 — how far back «more history» reaches. Optional for the same reason.
+                       @RequestParam(required = false) Integer assetCardHistoryMaxRounds,
                        RedirectAttributes ra) {
         try {
             // Checked before anything is written, so an out-of-range retention value cannot leave
@@ -164,6 +169,7 @@ public class SettingsWebController {
             AppSettingsService.validateOfflineSessionLimitHours(offlineSessionLimitHours);
             AppSettingsService.validateTokenExpiryGraceMinutes(tokenExpiryGraceMinutes);
             AppSettingsService.validateAssetCardRecentRounds(assetCardRecentRounds);
+            appSettingsService.validateAssetCardHistoryMaxRounds(assetCardHistoryMaxRounds, assetCardRecentRounds);
             appSettingsService.saveAll(excelExportMaxRows, auditRetentionDays, jwtExpiryMinutes);
             // Saved after the others so a rejected limit does not leave the page reporting
             // success for settings that did land. Both calls validate before writing.
@@ -202,6 +208,7 @@ public class SettingsWebController {
                 appSettingsService.saveTokenExpiryLockEnabled(Boolean.TRUE.equals(tokenExpiryLockEnabled));
             }
             appSettingsService.saveAssetCardRecentRounds(assetCardRecentRounds);
+            appSettingsService.saveAssetCardHistoryMaxRounds(assetCardHistoryMaxRounds, assetCardRecentRounds);
             ra.addFlashAttribute("successMessage", FaMessages.settingsSaved());
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));

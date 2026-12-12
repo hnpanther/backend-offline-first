@@ -347,6 +347,21 @@ public class MaintenanceNeedService {
         return eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(needId);
     }
 
+    /**
+     * Every need raised from one filing, newest first, whatever its state — for the filing's own
+     * page (2026-12-12). The caller has already checked that the filing is visible; a need is
+     * derived from the filing's own answers, so it tells that reader nothing the filing does not.
+     */
+    @Transactional(readOnly = true)
+    public List<AssetMaintenanceNeed> forFiling(Long submissionId) {
+        if (submissionId == null) {
+            return List.of();
+        }
+        return needRepository.findByFormSubmissionId(submissionId).stream()
+                .sorted(java.util.Comparator.comparing(AssetMaintenanceNeed::getId).reversed())
+                .toList();
+    }
+
     /** Live needs of these assets, most urgent first; the caller decides what each viewer sees. */
     @Transactional(readOnly = true)
     public Map<Long, List<AssetMaintenanceNeed>> liveForAssets(Collection<Long> assetIds) {

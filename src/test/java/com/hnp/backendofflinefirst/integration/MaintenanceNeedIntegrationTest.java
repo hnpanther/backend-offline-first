@@ -520,7 +520,15 @@ class MaintenanceNeedIntegrationTest extends AbstractPostgresIntegrationTest {
 
         mvc.perform(get("/maintenance-needs"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("data-need-state=\"OPEN\"")));
+                .andExpect(content().string(containsString("data-need-state=\"OPEN\"")))
+                // The source filing, by its form's title, and a link to it (2026-12-12).
+                .andExpect(content().string(containsString(form.getTitle() + " #" + filing)))
+                .andExpect(content().string(containsString("/form-submissions/" + filing)));
+        // The filing's own page lists the need it raised, linked to the need.
+        mvc.perform(get("/form-submissions/" + filing))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-form-related-needs")))
+                .andExpect(content().string(containsString("/maintenance-needs/" + need.getId())));
         mvc.perform(get("/maintenance-needs").param("assetId", String.valueOf(pump.getId())).param("state", "bogus"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("data-asset-filter")));

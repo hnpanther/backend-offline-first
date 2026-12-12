@@ -95,6 +95,7 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
     private static final long DAY = 86_400_000L;
 
     @Autowired WebApplicationContext context;
+    @Autowired com.hnp.backendofflinefirst.service.alarm.LogSheetRelatedAlarms relatedAlarms;
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired OperationalUnitRepository unitRepository;
@@ -383,12 +384,46 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(events(alarm)).contains(com.hnp.backendofflinefirst.domain.AlarmEventType.RAISED);
         assertThat(eventRepository.findByAlarmIdOrderByOccurredAtAscIdAsc(alarm.getId()).get(0).getBreachCause())
                 .isEqualTo("BAND_DANGER");
+        // V66: the event names the filing its reading came from, as a round's event names the round.
+        var raised = eventRepository.findByAlarmIdOrderByOccurredAtAscIdAsc(alarm.getId()).get(0);
+        assertThat(raised.getFormSubmissionId()).isEqualTo(submissionId);
+        assertThat(raised.getLogSheetId()).isNull();
 
         round(f.pumpA(), 3, 120);
         alarm = live(rule, f.pumpA());
         assertThat(alarm.getOccurrenceCount()).isEqualTo(2);
         assertThat(alarm.getLogSheetId()).isNotNull();
         assertThat(alarmRepository.findLiveForAssets(List.of(f.pumpA()))).hasSize(1);
+        var occurred = eventRepository.findByAlarmIdOrderByOccurredAtAscIdAsc(alarm.getId()).getLast();
+        assertThat(occurred.getLogSheetId()).isEqualTo(alarm.getLogSheetId());
+        assertThat(occurred.getFormSubmissionId()).isNull();
+        // The filing's page still lists the alarm through its event, now that a round is the newest evidence.
+        assertThat(relatedAlarms.forFormSubmission(submissionId)).extracting(Alarm::getId).containsExactly(alarm.getId());
+    }
+
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {"GET:/alarms", "GET:/form-submissions/{id}",
+            com.hnp.backendofflinefirst.security.Capabilities.SCOPE_PLANT_WIDE})
+    @org.junit.jupiter.api.DisplayName("an alarm raised by a form line names its form and filing, with a link, on the list, the page and the history")
+    void anAlarmFromAFormNamesTheFiling() throws Exception {
+        Long rule = defaultRule("DANGER", 1);
+        long at = day(2);
+        Long submissionId = acceptedForm(at);
+        formParameterReadingRepository.save(sample(submissionId, at, true));
+        alarmQueue.requestForm(submissionId, "COMPLETED");
+        processor.drain();
+        Alarm alarm = live(rule, f.pumpA());
+
+        var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        String source = "فرم آلارم #" + submissionId;
+        String link = "/form-submissions/" + submissionId;
+        mvc.perform(get("/alarms").param("state", "ALL"))
+                .andExpect(content().string(containsString(source)))
+                .andExpect(content().string(containsString(link)));
+        String page = mvc.perform(get("/alarms/" + alarm.getId()))
+                .andReturn().getResponse().getContentAsString();
+        // Once beside «منبع آخرین قرائت» and once on the RAISED row of the history.
+        assertThat(page.split(java.util.regex.Pattern.quote("href=\"" + link + "\""), -1)).hasSize(3);
     }
 
     @Test

@@ -133,7 +133,9 @@ class AlarmListIntegrationTest extends AbstractPostgresIntegrationTest {
         byte[] file = mvc.perform(get("/alarms/export").param("q", suffix).param("state", "ALL"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         List<List<String>> rows = read(file);
-        assertThat(rows.getFirst()).startsWith("شناسه", "شدت", "اولویت", "کد تجهیز");
+        assertThat(rows.getFirst()).startsWith("شناسه", "شدت", "اولویت", "کد تجهیز")
+                // The source was added last, so a sheet built on the earlier positions still reads.
+                .endsWith("یادداشت بستن", "منبع آخرین قرائت");
         List<String> codes = rows.stream().skip(1).map(row -> row.get(3) + "/" + row.get(6)).toList();
         assertThat(codes).containsExactly(
                 pump.getAssetCode() + "/جریان موتور",      // OPEN first

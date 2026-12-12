@@ -242,8 +242,8 @@ public class AlarmEvaluationService {
         // winner's alarm live.
         alarm = alarmRepository.saveAndFlush(alarm);
 
-        lifecycle.record(alarm, AlarmEventType.RAISED, null, newest.logSheetId(), newest.severity(),
-                newest.value(), run.size() + " قرائت پیاپی — " + rule.getName(), now, newest.breachCause());
+        lifecycle.recordReading(alarm, AlarmEventType.RAISED, newest, newest.severity(),
+                run.size() + " قرائت پیاپی — " + rule.getName(), now, true);
         webhookOutbox.enqueue(alarm, AlarmWebhookOutbox.EVENT_RAISED, run, now);
         log.info("Alarm {} raised: rule {}, asset {}, field {}, {} x {}", alarm.getId(), rule.getId(),
                 assetId, definition.getId(), run.size(), alarm.getSeverity());
@@ -271,8 +271,7 @@ public class AlarmEvaluationService {
                 .findFirst().orElse(null);
         if (fromTrigger != null && AlarmCondition.breaches(fromTrigger.severity(), trigger)
                 && breaching.size() > alarm.getOccurrenceCount()) {
-            lifecycle.record(alarm, AlarmEventType.OCCURRED, null, fromTrigger.logSheetId(),
-                    fromTrigger.severity(), fromTrigger.value(), null, now, fromTrigger.breachCause());
+            lifecycle.recordReading(alarm, AlarmEventType.OCCURRED, fromTrigger, fromTrigger.severity(), null, now, true);
         }
 
         alarm.setOccurrenceCount(breaching.size());
@@ -291,8 +290,7 @@ public class AlarmEvaluationService {
                 alarm.setAcknowledgedByUserId(null);
                 alarm.setAckComment(null);
             }
-            lifecycle.record(alarm, AlarmEventType.ESCALATED, null, newest.logSheetId(), worst,
-                    newest.value(), null, now, newest.breachCause());
+            lifecycle.recordReading(alarm, AlarmEventType.ESCALATED, newest, worst, null, now, true);
             webhookOutbox.enqueue(alarm, AlarmWebhookOutbox.EVENT_ESCALATED, breaching, now);
         } else if (worst.ordinal() < alarm.getSeverity().ordinal()) {
             alarm.setSeverity(worst);
@@ -304,16 +302,15 @@ public class AlarmEvaluationService {
         if (clearedBy != null) {
             if (alarm.getReturnedToNormalAt() == null) {
                 alarm.setReturnedToNormalAt(clearedBy.readAt());
-                lifecycle.record(alarm, AlarmEventType.RETURNED_TO_NORMAL, null, clearedBy.logSheetId(),
-                        clearedBy.severity(), clearedBy.value(), null, now);
+                lifecycle.recordReading(alarm, AlarmEventType.RETURNED_TO_NORMAL, clearedBy, clearedBy.severity(),
+                        null, now, false);
             }
             if (alarm.getState() == AlarmState.ACKNOWLEDGED) {
                 lifecycle.close(alarm, AlarmCloseReason.RETURNED_TO_NORMAL, null, null, now);
             }
         } else if (alarm.getReturnedToNormalAt() != null) {
             alarm.setReturnedToNormalAt(null);
-            lifecycle.record(alarm, AlarmEventType.REACTIVATED, null, newest.logSheetId(),
-                    newest.severity(), newest.value(), null, now, newest.breachCause());
+            lifecycle.recordReading(alarm, AlarmEventType.REACTIVATED, newest, newest.severity(), null, now, true);
         }
 
         alarm.setUpdatedAt(now);
@@ -410,8 +407,8 @@ public class AlarmEvaluationService {
         alarm.setCreatedAt(now);
         alarm.setUpdatedAt(now);
         alarm = alarmRepository.saveAndFlush(alarm);
-        lifecycle.record(alarm, AlarmEventType.RAISED, null, newest.logSheetId(), newest.severity(),
-                newest.value(), run.size() + " قرائت پیاپی — " + rule.getName(), now, newest.breachCause());
+        lifecycle.recordReading(alarm, AlarmEventType.RAISED, newest, newest.severity(),
+                run.size() + " قرائت پیاپی — " + rule.getName(), now, true);
         webhookOutbox.enqueue(alarm, AlarmWebhookOutbox.EVENT_RAISED, run, now);
         log.info("Alarm {} raised from form {}: rule {}, asset {}, field {}", alarm.getId(),
                 sample.getFormSubmissionId(), rule.getId(), sample.getAssetId(), sample.getFieldDefinitionId());

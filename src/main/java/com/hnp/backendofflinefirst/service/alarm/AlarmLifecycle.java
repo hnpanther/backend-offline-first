@@ -42,12 +42,30 @@ public class AlarmLifecycle {
     public void record(Alarm alarm, AlarmEventType type, Long actorUserId, Long logSheetId,
                        FieldValidationSeverity severity, String value, String comment, long at,
                        String breachCause) {
+        record(alarm, type, actorUserId, logSheetId, null, severity, value, comment, at, breachCause);
+    }
+
+    /**
+     * An event about one reading, naming where it was read: the round, or — since V66 — the form
+     * filing. Exactly one of the two is set for a reading; both are null for an event that is not
+     * about a reading (an acknowledgement, a de-escalation).
+     */
+    public void recordReading(Alarm alarm, AlarmEventType type, com.hnp.backendofflinefirst.domain.AlarmCondition.Reading reading,
+                              FieldValidationSeverity severity, String comment, long at, boolean withCause) {
+        record(alarm, type, null, reading.logSheetId(), reading.formSubmissionId(), severity, reading.value(),
+                comment, at, withCause ? reading.breachCause() : null);
+    }
+
+    private void record(Alarm alarm, AlarmEventType type, Long actorUserId, Long logSheetId, Long formSubmissionId,
+                        FieldValidationSeverity severity, String value, String comment, long at,
+                        String breachCause) {
         AlarmEvent event = new AlarmEvent();
         event.setAlarmId(alarm.getId());
         event.setEventType(type);
         event.setOccurredAt(at);
         event.setActorUserId(actorUserId);
         event.setLogSheetId(logSheetId);
+        event.setFormSubmissionId(formSubmissionId);
         event.setSeverity(severity);
         event.setValueText(trim(value));
         event.setComment(trim(comment));

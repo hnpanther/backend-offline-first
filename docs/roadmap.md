@@ -8519,9 +8519,9 @@ rewritten.
 
 ## Progress — 2026-12-12, the first pass
 
-By reading the code of both repositories, with the fixes below run through the suites; the
-fault-injection matrix and the live disconnect test are **not run yet**. Findings are in the PWA's
-`docs/issue.md` under *Sync review (backend roadmap §62)*.
+By reading the code of both repositories, with the fixes below run through the suites, and — the
+same day — the **live disconnect test in the browser** (below). The fault-injection matrix is **not
+run live yet**; it is mapped to the tests below. Findings are in the PWA's `docs/issue.md` under *Sync review (backend roadmap §62)*.
 
 **Inventory, the device half — done.** The PWA's `docs/sync.md` has always said *when* each store
 empties (*How long a round stays on this device*); it now also lists *every code path that deletes
@@ -8538,6 +8538,8 @@ deletes, and when — is still to be written.
 | S-01 | 6 | `serverReachable` stayed false on an idle tablet after the server returned: buttons disabled, new rounds unpulled until the operator pressed refresh | `useServerReachabilityRecovery` (PWA), mounted in `AppLayout`; writes only the false → true edge | `useServerReachabilityRecovery.test.ts` |
 | S-02 | 1 | `deleteLogSheet` / `removeLogSheet`, `deleteFormSubmission` and `deleteAttachmentsForLogSheet` deleted a round, a filing or a round's files with no check at all; nothing called them yet | removed, so the next screen cannot pick them up | — (the absence; `cleanupRetention.test.ts` and `retentionRoundTrip.test.ts` cover the one path that may delete a round) |
 | S-03 | security, performance | a free-text answer was checked for presence only: one key of `form_data` could hold tens of megabytes or an object | `FormDataValidationSupport.MAX_FREE_TEXT_LENGTH` (8,000 characters, one scalar) on every write path; the panel and the tablet stop typing at it | `FormDataValidationSupportTest` (four tests), `ErrorTranslatorTest` |
+| S-04 | 4 | found live: a valid signature read «پاسخ‌ها پس از امضا تغییر کرده‌اند» on a final filing waiting to be sent, and a real change after signing was never flagged — the signature's `useWatch` was switched off unless a field filtered a lookup by its parent, so the fingerprint covered the values the form opened with | the watch depends on `readOnly` alone (PWA `DynamicClassForm.tsx`; rounds use the same component) | `signatureVerdict.test.ts`, `signatureWatch.test.ts` |
+| S-05 | 6 | found live: after an offline final submit the form page said «این فرم ارسال شده…» while the filing was only on the device | `formReadOnlyNotice` words it from `syncStatus` — «در انتظار ارسال» until the server holds it | `formReadOnlyNotice.test.ts` |
 
 **Checked and left as they are:** the purge rules (`isEligibleForLocalPurge`,
 `isEligibleForFormLocalPurge`, each re-checked inside its transaction); the database reset on a
@@ -8546,9 +8548,38 @@ delete, a delivered owner, or a server 404); form-draft deletion (only after the
 `OK` or `NOT_FOUND` to the discard); the batch, line-row and JSON-body ceilings; unknown keys
 stripped on rounds and filings.
 
+**Live disconnect test, 2026-12-12 — browser only.** The production PWA build behind a local proxy
+whose `/api` could be switched to answer 502 (nginx in front of a stopped backend) while the device
+kept its network; backend on a test database. A round filled offline survived a reload, its final
+submit waited as «تکمیل شده — در انتظار ارسال», and with the server back the S-01 probe restored the
+flag and the batch was delivered in **14 s**, `SUBMITTED` with the values typed. A filing with a line
+group, a photo and a signature survived a reload, was delivered in **4 s** in order (draft, files,
+final), and raised the need its answers named. It found S-04 and S-05; S-04's fix has its tests but
+has not been re-run live.
+
+**Fault matrix, 2026-12-12 — mapped to the tests that pin each answer.** «Live» means the browser run
+above; nothing here has been run on the APK or a real tablet yet.
+
+| Fault | What must happen | Pinned by | Result |
+|---|---|---|---|
+| Server down or link lost in the middle of a batch | what an earlier request delivered stays delivered; the rest stays `pending`, never `failed`; a gateway with no backend is transient | PWA `submitBatchFailures.test.ts`, `submitChunks.test.ts`, `offlineBehaviour.test.ts` | pass; live (502 proxy) |
+| The server committed but the answer was lost | the resend is answered `DUPLICATE` (or `SUPERSEDED`, kept once) and stored once | `LateWorkKeptIntegrationTest` (`aReplayOfADeliveredRoundIsStillDuplicate`, `aReplayOfASupersededRoundIsAnsweredSupersededAndKeptOnce`); PWA `attachmentIdTaken.test.ts` for a file | pass (tests) |
+| The same delivery twice at once | one winner, the other told so | `LogSheetOwnershipSubmitRaceIntegrationTest`, `FormSubmissionIntegrationTest.simultaneousEditsOfTheSameDisplayedVersionHaveExactlyOneWinner` | pass (tests) |
+| Tab or app killed mid-entry | every saved answer is on the device when it reopens | PWA `logSheetWriteRace.test.ts`, `editorRecovery.test.ts` | pass; live (reload, round and filing) |
+| Storage full | no capture that cannot be stored; a write that fails keeps the form open | photo/audio/video refused below the threshold (`storageQuota.test.ts`, `AttachmentFieldInput`); persistent storage requested at start | **partial** — a failed IndexedDB write shows the browser's own message (often English) and nothing names quota; low, open |
+| Tablet clock wrong | the server's measured clock decides deadlines; a completion in the server's future is stored as the receipt time with the claim kept (B-17); a clock set back cannot stretch the offline lock | `LateWorkKeptIntegrationTest` (two tests), PWA `serverClock.test.ts`, `serverClockDecisions.test.ts`, the offline-lock tests | pass (tests) |
+| Two tablets on one round | the later submit is a void that keeps its readings, answers (V14) and photos (V15) for review | `LogSheetOwnershipSubmitRaceIntegrationTest.aSubmitVoidedBecauseSomebodyElseCompletedTheRoundKeepsItsAnswers`, `LogSheetExpiryFinalizeIntegrationTest.aSheetTakenOverBySomebodyElseIsNotCompletedByTheOldAssignee` | pass (tests) |
+| Round reassigned while the tablet was offline | late progress goes to the new holder; the old holder's draft is archived on the tablet, never overwritten | `LateWorkKeptIntegrationTest.lateProgressStillOpenRoundAfterReassignmentGoesToTheNewHolderNotTheOld`, PWA `reassignRoundTrip.test.ts`, `liveReassignRoundTrip.test.ts` | pass (tests) |
+| Sign-out, or another operator signs in, with unsent work | nothing is deleted; each operator's work is sent only under their own session | `useAuth.signOut` deletes nothing; sync and upload filter by owner (PWA `docs/sync.md`, *Attachment upload*); `attachmentHandover.test.ts` | pass by design — but a manual sign-out does not say how much is unsent (open, low); work of an operator who never signs in again is roadmap §42 |
+| App update with unsent work | a database from a newer build is reset only when nothing is unsent | PWA `dbVersionGuard.test.ts` | pass (tests) |
+| Device revoked and wiped | the one deliberate deletion: ordered on a page showing the tablet's last undelivered count, confirmed with the device's key | `DeviceWipeIntegrationTest`, PWA wipe tests | pass (tests); by design |
+| Definition changed while a draft is open | the round answers from its frozen copy; a filing keeps the schema version its first draft froze | `LogSheetCustomQuestionsIntegrationTest.aFrozenRoundKeepsAnsweringFromItsOwnCopyEvenIfTheRowIsSwitchedOff`, `FormSubmissionIntegrationTest.firstDraftFreezesSchemaAndLaterDefinitionEditDoesNotChangeIt` | pass (tests) |
+
 **Still open before §62 is done:** the server half of the inventory; a named test per invariant
-(2–5 are covered by tests that exist but are not yet cited one by one); the fault-injection
-matrix; the live disconnect test in the browser and the APK.
+(2–5 are covered by tests that exist but are not yet cited one by one); injecting the matrix's
+faults live rather than reading them from tests; the two low gaps the matrix found (quota wording,
+an unsent count at sign-out); the live test on the APK and a real tablet, and a live re-run of
+S-04.
 
 ## What would make it more urgent
 
@@ -9108,29 +9139,121 @@ subject. The request may carry a person's name (who pressed it), the same person
 
 ## From an alarm to a need
 
-Today the two are parallel. An alarm is raised by readings (alarms.md). A maintenance need is
-raised **only** by an accepted form filing whose form maps fields to a need
-(`asset_maintenance_needs.form_submission_id` is NOT NULL). They meet only on the asset: the asset
-card lists both, and both feed the asset's condition (reports.md §9). So the path from an alarm to a
-need today is a person filing a defect form on the same asset.
+### How a need is raised today (V58), the part this builds on
+
+A maintenance need is not a form type: **any form becomes one** when its fields page («تولید نیاز
+نگهداری») maps four roles to its fields — the asset (`asset`, required), the need type (`select`,
+`multiselect`, `lookup`, `lookupmulti` or `text`, required, one need per chosen value), the priority
+(optional; «کم/پایین/low», «متوسط/عادی/medium», «زیاد/بالا/فوری/high/urgent», anything else
+`MEDIUM`) and the description (optional). The mapping is `form_definitions.maintenance_need_mapping`.
+
+`MaintenanceNeedService.syncFromFiling` runs on every status change of a filing:
+
+- Accepted (`SUBMITTED` or `APPROVED`): one need per (filing, type), read from the filing's frozen
+  fields, guarded by `ux_maintenance_needs_submission_type`, so a re-sync raises nothing twice. The
+  need copies the asset's code and name, the type's label, the priority, the description, the filer
+  as `raised_by_user_id` and **the filing's unit**, which decides who sees it.
+- Not accepted any more — voided, or reopened (back to `DRAFT`): every need still `OPEN` is closed
+  as `SOURCE_WITHDRAWN`. A restore or a resubmission re-opens exactly those, updated from the
+  corrected answers (the asset included). A type removed by the correction stays withdrawn.
+- A need a person started, finished or cancelled is never touched by the system.
+
+The need's own life is `/maintenance-needs`: `OPEN → IN_PROGRESS → DONE`, or `CANCELLED`; finishing
+and cancelling need a note; a closed need is final; every step is a timeline event. It is seen by
+whoever holds `GET:/alarms` and moved by whoever holds `POST:/alarms/{id}/close`, within the need's
+unit (security.md §7b). A live `HIGH` need suggests `MONITORING` for the asset's condition.
+
+So an alarm reaches a need today only through a person: they see the alarm, file the defect form on
+the same asset, and the accepted filing raises the need. The two then meet only on the asset card
+and in the asset's condition.
+
+### The gap
 
 The natural chain for a work request is **alarm → need → work request**: the need is where
-maintenance planning already happens, and it outlives the alarm. Two ways to join them, both cheap:
+maintenance planning already happens, and it outlives the alarm. Filing a form to say what the
+alarm page already knows (the asset, the parameter, the value, the expected action) is double entry,
+and the need does not remember which alarm it answered.
 
-- **«ثبت نیاز نگهداری» on the alarm page** (recommended). It raises a need on the alarm's asset with
-  the type chosen from a list, the priority suggested from the alarm's, and a link to the alarm.
-  This needs one migration: `form_submission_id` and `form_definition_id` become nullable, an
-  `alarm_id` is added, and a CHECK requires exactly one source. The need's access follows the
-  alarm's unit, as it follows the filing's unit today. A need raised from an alarm is never
-  withdrawn by the system when the alarm clears: somebody decided it was work.
-- **The outbound action on the alarm directly**, for a site that plans in its CMMS only and does not
-  use needs.
+### The shape proposed — «ثبت نیاز نگهداری» on the alarm page
+
+**The press.** On an open or acknowledged alarm's page (and later its row on `/alarms`), a person
+who may move needs presses «ثبت نیاز نگهداری» and answers three things:
+
+| Question | Default | Rule |
+|---|---|---|
+| Need type, one or several | none | From **one plant-wide list of need types**, so a need from an alarm and a need from a form name the same work the same way. The list is a reference list (§31, V22) chosen once in «تنظیمات» (`maintenance.need-type-list`); until one is chosen the press offers free text, stored as both code and label, exactly as a `text` type field does today |
+| Priority | from the alarm: `HIGH` → `HIGH`, `MEDIUM` → `MEDIUM`, `LOW` → `LOW` | editable |
+| Description | prefilled, editable: the parameter's label, the last value and its severity, and the rule's expected action | at most 2,000 characters, like a filing's |
+
+**What is stored.** The same `asset_maintenance_needs` row, with its source made explicit:
+
+- `form_submission_id` and `form_definition_id` become nullable, and a new nullable `alarm_id`
+  references `alarms(id)`. A CHECK requires **exactly one source**:
+  `(form_submission_id IS NOT NULL) <> (alarm_id IS NOT NULL)`.
+- `ux_maintenance_needs_alarm_type` on `(alarm_id, need_type_code) WHERE alarm_id IS NOT NULL`: a
+  double press, or two people at once, raise one need per (alarm, type). The second press answers
+  «این نیاز برای این آلارم قبلاً ثبت شده است» and links the existing need.
+- `operational_unit_id` is **the alarm's unit** (alarms.md §6), as it is the filing's unit today; the
+  asset, its code and name, and the type's label are copied at raising, as now.
+- `raised_by_user_id` is the person who pressed — unlike a filing's need, a person decided this.
+- A new event type `RAISED_FROM_ALARM` is not needed: `RAISED` with the need's source is enough. The
+  alarm's own timeline gains `NEED_RAISED` with the need id, so whoever reads the alarm later sees
+  that work was asked for.
+
+**What it never does.**
+
+- **The system never withdraws it.** Clearing, closing, withdrawing or reopening the alarm leaves
+  the need as it is: a person decided it was work, and a fixed reading does not undo a worn bearing.
+  This is the opposite of a filing's need, which follows its filing, and the reason the source must
+  be a column rather than inferred.
+- **Finishing the need does not close the alarm.** An alarm closes by its own rule (readings back in
+  band for clear-after). The need's page shows the alarm's state, and the alarm's page the need's,
+  so neither is closed blind.
+- **No need is raised automatically when an alarm opens.** An «auto-raise need of type X» switch on
+  a rule was weighed and left out of phase 1: a chattering condition would flood the needs list, and
+  ISA-18.2's point is that an alarm asks a person for a response. If a site asks for it later, it is
+  a rule setting with its own deduplication (one live need per asset and type), not a default.
+
+**Access.** The press needs a new permission, `POST:/alarms/{id}/maintenance-need`, and
+visibility of the alarm (`AlarmService.requireVisible`, the unit rule). The migration grants it,
+derived, to every role holding `POST:/alarms/{id}/close` — the same people V58 lets move needs — so
+nothing changes for today's roles, and a site can later separate «answers alarms» from «raises work»
+without a code change. The integration API is unchanged until §66 phase 3.
+
+**Where it shows.** The needs list and its Excel file gain a «منبع» column (the filing number or the
+alarm id, each a link); the asset card lists the need as today; the asset's condition is refreshed
+as for any raised need. The tablet shows it on the asset card through the bundle as it shows every
+live need; raising one from the tablet is §66 phase 4 and waits for §62.
+
+**Migration (`V66` or whichever number is next when built).** Nullable `form_submission_id` and
+`form_definition_id`; `alarm_id BIGINT REFERENCES alarms(id) ON DELETE RESTRICT`; the
+exactly-one-source CHECK; `ux_maintenance_needs_alarm_type`; `NEED_RAISED` added to the alarm event
+type CHECK; the new permission and its derived grant. Every existing row has a filing and no alarm,
+so it satisfies the CHECK unchanged.
+
+**Code.** `MaintenanceNeedService.raiseFromAlarm(alarmId, types, priority, description, actor)`
+beside `syncFromFiling`, sharing `apply` and the event writing; `syncFromFiling` must select only
+needs **of its filing** (it already does, by `form_submission_id`), so it can never withdraw a need
+raised from an alarm. The alarm page's form posts to `POST /alarms/{id}/maintenance-need`.
+
+**Tests it needs.** One need per (alarm, type) under a double press; the CHECK refusing a row with
+both sources or none; the unit scope (another unit's supervisor refused, a parent's allowed); the
+alarm cleared, closed and reopened leaving the need untouched; a filing voided on the same asset
+not withdrawing the alarm's need; the condition refreshed; the list's source column and Excel file;
+the alarm timeline's `NEED_RAISED`.
+
+**Docs it changes.** schema.md (the columns, the CHECK, the index), alarms.md (the press, the
+timeline event, what clearing does not do), forms.md (the plant-wide type list shared with forms),
+security.md §7b (the permission), reports.md §9 if the condition wording changes, README.
+
+**The other way to join them**, for a site that plans in its CMMS only and does not use needs, is
+the outbound action on the alarm directly (phase 2 below), with no need in between.
 
 ## Phases
 
 | Phase | What ships | Estimate |
 |---|---|---|
-| 1 | «ثبت نیاز نگهداری» from an alarm (one migration, the need's source made explicit) | 1–2 days |
+| 1 | «ثبت نیاز نگهداری» from an alarm, as designed in «From an alarm to a need» (one migration, the need's source made explicit) | 2 days with its tests and docs |
 | 2 | Outbound actions on alarms and needs in the panel: the configuration page, the press with its questions, the outbox delivery with the existing guard and signing, the timeline, the bounded `externalId` answer | 4–6 days, one migration |
 | 3 | `POST /integration/v1/external-refs` and later states on the timeline | 1–2 days |
 | 4 | The press on the tablet, queued offline | decide after §62 |

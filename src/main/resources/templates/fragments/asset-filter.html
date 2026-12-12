@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!--
+  The searchable asset filter of the alarm and maintenance-need lists (2026-12-12), drawn by
+  remote-select.js: a search box over a <select> whose options come from `url`, an endpoint that
+  reuses the list's own authority and offers only the assets the caller may see. Choosing an
+  asset — or «همه تجهیزات» — submits the form (data-auto-submit, panel-csp.js), like the list's
+  other filters. No inline script: the panel CSP holds.
+
+  Reads `assetFilter` (the chosen id) and `assetFilterName` (its label, or null when the caller
+  may not see it) from the model.
+-->
+<div th:fragment="picker(url, inputId)" class="col-sm-12 col-lg-4">
+    <label th:for="${inputId}" class="form-label small fw-semibold text-muted">
+        <i class="bi bi-gear me-1" aria-hidden="true"></i>تجهیز
+    </label>
+    <select th:id="${inputId}" name="assetId" class="form-select form-select-sm remote-select" data-auto-submit
+            th:attr="data-remote-url=${url},data-asset-filter=${assetFilter}"
+            data-placeholder="جستجوی کد یا نام تجهیز…" data-empty-label="همه تجهیزات">
+        <option value="" th:selected="${assetFilter == null}">همه تجهیزات</option>
+        <option th:if="${assetFilter != null}" th:value="${assetFilter}" selected
+                th:text="${assetFilterName} ?: ${'#' + assetFilter}">P-101</option>
+    </select>
+</div>
+
+</body>
+</html>

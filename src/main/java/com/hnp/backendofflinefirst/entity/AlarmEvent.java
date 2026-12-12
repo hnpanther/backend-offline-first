@@ -40,6 +40,10 @@ public class AlarmEvent {
     @Column(name = "log_sheet_id")
     private Long logSheetId;
 
+    /** The form filing whose reading this event is about (V66); null for a round or no reading. */
+    @Column(name = "form_submission_id")
+    private Long formSubmissionId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "severity", length = 10)
     private FieldValidationSeverity severity;

@@ -356,6 +356,14 @@ This project implements a periodic industrial inspection ("round") system where:
   queue searches by asset code, asset name or parameter. Editing an
   asset opens its form in a dialog over the list, which keeps its filters, page and scroll; without
   JavaScript the old full-page edit still works.
+- ✅ **Settings of an asset's own, sources and links (2026-12-12, `V66`).** The asset register filters
+  «تنظیمات اختصاصی» — an alarm rule of the asset's own, its own bands, its own parameters, or any —
+  and each row's badge opens what it names (the asset's rule page or parameter page). The alarm and
+  maintenance-need lists filter by an asset you can search for. An alarm and a need name the round or
+  form filing they came from, by the form's title, with a link; a filing's page lists the alarms and
+  needs it raised; an NFC fault report on a log sheet's page has its id and opens in the review
+  queue. On the tablet, «سوابق بیشتر» reaches back at most the number of rounds set in «تنظیمات»
+  (default 10).
 - ✅ **A deadline change says what it changed.** Extending or reopening a round writes «مهلت تکمیل از X به Y تغییر کرد.» as the first line of the action's comment, with the supervisor's own explanation from the next line — so a later reader does not have to reconstruct the previous deadline from surrounding rows.
 - ✅ **Fine-grained RBAC** with authorities `METHOD:path` (one DB row per authority; some URLs reuse a parent authority — export, options, draft, bulk delete) and 5 default system roles: `ADMIN`, `HIGH_USER`, `SUPERVISOR`, `SENIOR_OPERATOR`, `OPERATOR`.
 - ✅ **Full audit trail** (field-level entity change history) with async writes and configurable retention/cleanup (manual or background).

@@ -367,6 +367,30 @@ class NfcFaultReportServiceTest {
     }
 
     /**
+     * The link on a log sheet's page opens the queue filtered to one report. Inside the caller's
+     * units it is that report, whatever the status filter says; outside them it is an empty page,
+     * as the queue itself would not list it.
+     */
+    @Test
+    void oneReportByIdRespectsTheUnitScope() {
+        authenticate(1L, "SUPERVISOR");
+        when(scopeService.getAccessibleUnitIds(1L)).thenReturn(Set.of(10L));
+        NfcFaultReport mine = new NfcFaultReport();
+        mine.setOperationalUnitId(10L);
+        NfcFaultReport theirs = new NfcFaultReport();
+        theirs.setOperationalUnitId(20L);
+        when(repository.findById(5L)).thenReturn(java.util.Optional.of(mine));
+        when(repository.findById(6L)).thenReturn(java.util.Optional.of(theirs));
+        Pageable pageable = PageRequest.of(0, 25);
+
+        assertThat(service.findVisible(NfcFaultReportStatus.REVIEWED, "x", 5L, pageable).getContent())
+                .containsExactly(mine);
+        assertThat(service.findVisible(null, null, 6L, pageable)).isEmpty();
+        assertThat(service.findVisible(null, null, 7L, pageable)).isEmpty();
+        verify(repository, never()).search(any(), any(), any(), any());
+    }
+
+    /**
      * Scoped to no unit at all. The query must not be reached: {@code IN ()} is not portable, and
      * on some dialects an empty list matches everything — which would show one supervisor every
      * other unit's reports.

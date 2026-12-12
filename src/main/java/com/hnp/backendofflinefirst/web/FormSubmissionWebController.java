@@ -101,6 +101,8 @@ public class FormSubmissionWebController {
     private final com.hnp.backendofflinefirst.service.FormSubmissionExportService submissionExportService;
     private final com.hnp.backendofflinefirst.service.ReferenceDocumentService referenceDocumentService;
     private final InstructionBlockService instructionBlockService;
+    private final com.hnp.backendofflinefirst.service.alarm.LogSheetRelatedAlarms relatedAlarms;
+    private final com.hnp.backendofflinefirst.service.MaintenanceNeedService maintenanceNeedService;
 
     private static final String FORM_PRESENT_MARKER = "fd_present";
     private static final String FORM_FIELD_PREFIX = "fd_";
@@ -361,6 +363,12 @@ public class FormSubmissionWebController {
         // The form's reference documents (V60), as the fill page shows them: today's list, read
         // through this filing's own route so whoever may see the filing may open them.
         model.addAttribute("referenceDocuments", referenceDocumentService.forForm(form.getId()));
+        // What this filing's readings and answers raised (2026-12-12), as a log sheet's page shows
+        // its alarms: the alarms whose newest evidence or history names this filing (V66), and the
+        // maintenance needs raised from it (V58). Each row links to its page only for whoever may
+        // open it; both are derived from this filing's own answers.
+        model.addAttribute("relatedAlarms", relatedAlarms.forFormSubmission(id));
+        model.addAttribute("relatedNeeds", maintenanceNeedService.forFiling(id));
         return "form-submission-detail";
     }
 

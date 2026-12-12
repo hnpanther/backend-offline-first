@@ -119,11 +119,23 @@ public class AssetAccessService {
      * outside whatever its alarms say.
      */
     public Page<AssetEntry> findVisibleFiltered(String text, Long classId, boolean liveAlarmOnly, Pageable pageable) {
+        return findVisibleFiltered(text, classId, liveAlarmOnly, null, pageable);
+    }
+
+    /**
+     * The register's filter with «تنظیمات اختصاصی» as well. Narrowing is a separate statement:
+     * a page that asks for neither keeps the plain query and its measured plan.
+     */
+    public Page<AssetEntry> findVisibleFiltered(String text, Long classId, boolean liveAlarmOnly,
+                                                com.hnp.backendofflinefirst.domain.AssetOwnSettingFilter own,
+                                                Pageable pageable) {
         String q = LikePatterns.escape(text);
+        String ownParam = own == null ? null : own.param();
+        boolean narrowed = liveAlarmOnly || own != null;
         Set<Long> unitIds = visibleUnitIds();
         if (unitIds == null) {
-            return liveAlarmOnly
-                    ? assetEntryRepository.filterListWithLiveAlarm(q, classId, pageable)
+            return narrowed
+                    ? assetEntryRepository.filterListNarrowed(q, classId, liveAlarmOnly, ownParam, pageable)
                     : assetEntryRepository.filterList(q, classId, pageable);
         }
         // Not the same as null: a unit-scoped user mapped to no unit sees nothing, and binding
@@ -131,8 +143,8 @@ public class AssetAccessService {
         if (unitIds.isEmpty()) {
             return Page.empty(pageable);
         }
-        return liveAlarmOnly
-                ? assetEntryRepository.filterVisibleByUnitIdsWithLiveAlarm(unitIds, q, classId, pageable)
+        return narrowed
+                ? assetEntryRepository.filterVisibleByUnitIdsNarrowed(unitIds, q, classId, liveAlarmOnly, ownParam, pageable)
                 : assetEntryRepository.filterVisibleByUnitIds(unitIds, q, classId, pageable);
     }
 

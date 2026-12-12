@@ -29,7 +29,19 @@ public class LogSheetRelatedAlarms {
 
     @Transactional(readOnly = true)
     public List<Alarm> forSheet(long sheetId) {
-        List<Long> ids = alarms.findIdsRelatedToLogSheet(sheetId, LIMIT);
+        return inOrder(alarms.findIdsRelatedToLogSheet(sheetId, LIMIT));
+    }
+
+    /**
+     * The same for a form filing's page (2026-12-12): the alarms whose newest evidence is this
+     * filing, or whose history names it (V66). Two indexed lookups, then the rows by id.
+     */
+    @Transactional(readOnly = true)
+    public List<Alarm> forFormSubmission(long submissionId) {
+        return inOrder(alarms.findIdsRelatedToFormSubmission(submissionId, LIMIT));
+    }
+
+    private List<Alarm> inOrder(List<Long> ids) {
         if (ids.isEmpty()) {
             return List.of();
         }

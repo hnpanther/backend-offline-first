@@ -62,6 +62,7 @@ public class AssetEntryWebController {
     private final com.hnp.backendofflinefirst.service.InstructionBlockService instructionBlockService;
     private final InstructionBlockEditor instructionBlockEditor;
     private final com.hnp.backendofflinefirst.repository.FieldDefinitionRepository fieldDefinitionRepository;
+    private final com.hnp.backendofflinefirst.service.alarm.AlarmRuleService alarmRuleService;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/asset-entries')")
@@ -69,6 +70,8 @@ public class AssetEntryWebController {
                        @RequestParam(required = false) String q,
                        @RequestParam(required = false) Long classId,
                        @RequestParam(required = false) String alarm,
+                       // «تنظیمات اختصاصی»: rule / ranges / fields / any; anything else is no filter.
+                       @RequestParam(required = false) String own,
                        @RequestParam(defaultValue = "0") int page,
                        @RequestParam(required = false) Integer size,
                        Model model) {
@@ -82,8 +85,9 @@ public class AssetEntryWebController {
         // the point: the filter has to exist BEFORE the permission is granted, not after.
         // «فقط دارای آلارم باز»: any other value of alarm is the whole register, never a refusal.
         boolean liveAlarmOnly = "live".equals(alarm);
+        var ownFilter = com.hnp.backendofflinefirst.domain.AssetOwnSettingFilter.parse(own);
         var result = assetAccessService.findVisibleFiltered(
-                WebListSupport.searchTerm(q), classId, liveAlarmOnly, pageable);
+                WebListSupport.searchTerm(q), classId, liveAlarmOnly, ownFilter, pageable);
         List<AssetEntry> entries = result.getContent();
         model.addAttribute("activePage", "asset-entries");
         model.addAttribute("assetEntries", entries);
@@ -95,6 +99,10 @@ public class AssetEntryWebController {
                 entries.stream().map(AssetEntry::getId).toList()));
         model.addAttribute("filterClassId", classId);
         model.addAttribute("filterLiveAlarm", liveAlarmOnly);
+        model.addAttribute("filterOwn", ownFilter == null ? "" : ownFilter.param());
+        // Which assets of this page have alarm behaviour of their own — one statement for the page.
+        model.addAttribute("ownAlarmSettings", alarmRuleService.ownAlarmSettings(
+                entries.stream().map(AssetEntry::getId).toList()));
         WebListSupport.addPagination(model, result, q, page, pageSize);
         // Every class, parents and sub-classes alike — the label map below has to
         // resolve a sub-class's name too, and a sub-class is a legitimate choice here.

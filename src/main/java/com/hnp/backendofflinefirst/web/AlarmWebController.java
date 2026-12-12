@@ -61,6 +61,8 @@ public class AlarmWebController {
     private final UserRepository userRepository;
     private final AlarmWebhookDeliveryRepository deliveryRepository;
     private final OperationalListExportService exportService;
+    private final com.hnp.backendofflinefirst.ui.AssetFilterSupport assetFilterSupport;
+    private final com.hnp.backendofflinefirst.ui.FormFilingLabels formFilingLabels;
 
     /**
      * Whether the queue offers «دیدم — در حال پیگیری» on each row. Off (2026-11-18): an alarm is
@@ -91,11 +93,10 @@ public class AlarmWebController {
         model.addAttribute("stateFilter", filter.state());
         model.addAttribute("severityFilter", filter.severityName());
         model.addAttribute("textFilter", filter.q() == null ? "" : filter.q());
-        // The asset's name comes from a row the reader could already see, never from a lookup:
-        // a filter on an asset with no visible alarm names nothing.
+        // The picker's label comes from the caller's own asset scope (AssetFilterSupport), so an
+        // asset with no alarm yet is still named; one the caller may not see shows only its id.
         model.addAttribute("assetFilter", filter.assetId());
-        model.addAttribute("assetFilterName", filter.assetId() == null || result.isEmpty()
-                ? null : result.getContent().getFirst().getAssetName());
+        model.addAttribute("assetFilterName", assetFilterSupport.labelOf(filter.assetId()));
         model.addAttribute("openCount", alarmService.countVisible(AlarmState.OPEN));
         model.addAttribute("acknowledgedCount", alarmService.countVisible(AlarmState.ACKNOWLEDGED));
         WebListSupport.addPagination(model, result, null, page, pageSize);
@@ -107,6 +108,18 @@ public class AlarmWebController {
      * The queue as an Excel file: exactly the rows the page shows for the same parameters, in the
      * same order and scope, up to the export ceiling. Reuses {@code GET:/alarms} (security.md §4).
      */
+    /**
+     * The asset picker of the filter: assets the caller may see, by code or name. Reuses
+     * {@code GET:/alarms} (security.md §4): it serves only this page's filter.
+     */
+    @GetMapping("/options/assets")
+    @PreAuthorize("hasAuthority('GET:/alarms')")
+    @org.springframework.web.bind.annotation.ResponseBody
+    public List<com.hnp.backendofflinefirst.dto.SelectOptionDto> assetOptions(
+            @RequestParam(required = false) String q, @RequestParam(defaultValue = "30") int limit) {
+        return assetFilterSupport.options(q, limit);
+    }
+
     @GetMapping("/export")
     @PreAuthorize("hasAuthority('GET:/alarms')")
     public void export(@RequestParam Map<String, String> params, HttpServletResponse response) throws IOException {
@@ -202,6 +215,11 @@ public class AlarmWebController {
         model.addAttribute("assetById", assetById);
         model.addAttribute("unitById", unitById);
         model.addAttribute("userById", userById);
+        // The title of each filing an alarm or event names (fragments/reading-source).
+        Set<Long> submissionIds = new HashSet<>();
+        alarms.forEach(alarm -> addIfPresent(submissionIds, alarm.getFormSubmissionId()));
+        events.forEach(event -> addIfPresent(submissionIds, event.getFormSubmissionId()));
+        model.addAttribute("formTitleBySubmission", formFilingLabels.titlesBySubmission(submissionIds));
     }
 
     private static void addIfPresent(Set<Long> ids, Long id) {

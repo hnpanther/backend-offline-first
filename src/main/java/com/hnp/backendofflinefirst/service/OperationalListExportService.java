@@ -64,6 +64,7 @@ public class OperationalListExportService {
     private final ReadingBreachCauseText breachCauses;
     private final AppSettingsService appSettingsService;
     private final DateUtils dateUtils;
+    private final com.hnp.backendofflinefirst.ui.FormFilingLabels formFilingLabels;
 
     @Transactional(readOnly = true)
     public void exportAlarms(AlarmListFilter filter, HttpServletResponse response) throws IOException {
@@ -73,6 +74,8 @@ public class OperationalListExportService {
         Map<Long, String> users = users(alarms.stream()
                 .flatMap(alarm -> java.util.stream.Stream.of(alarm.getAcknowledgedByUserId(), alarm.getClosedByUserId()))
                 .toList());
+        Map<Long, String> formTitles = formFilingLabels.titlesBySubmission(
+                alarms.stream().map(Alarm::getFormSubmissionId).toList());
         List<String[]> rows = new ArrayList<>(alarms.size());
         for (Alarm alarm : alarms) {
             AssetEntry asset = alarm.getAssetId() == null ? null : assets.get(alarm.getAssetId());
@@ -97,13 +100,16 @@ public class OperationalListExportService {
                     alarm.getAckComment(),
                     alarm.getClosedAt() == null ? "" : dateUtils.format(alarm.getClosedAt()),
                     alarm.getCloseReason() == null ? "" : alarm.getCloseReason().labelFa(),
-                    alarm.getCloseComment()
+                    alarm.getCloseComment(),
+                    // Last, so a sheet built on the 2026-12-08 column positions still reads.
+                    readingSource(alarm.getLogSheetId(), alarm.getFormSubmissionId(), formTitles)
             });
         }
         write(response, "alarms-export.xlsx", "alarms", new String[]{
                 "شناسه", "شدت", "اولویت", "کد تجهیز", "نام تجهیز", "اهمیت تجهیز", "پارامتر", "آخرین مقدار",
                 "واحد اندازه‌گیری", "علت", "تکرار", "واحد عملیاتی", "اولین قرائت", "آخرین قرائت", "وضعیت",
-                "بازگشت به حالت عادی", "پیگیری‌کننده", "یادداشت پیگیری", "زمان بستن", "علت بستن", "یادداشت بستن"
+                "بازگشت به حالت عادی", "پیگیری‌کننده", "یادداشت پیگیری", "زمان بستن", "علت بستن", "یادداشت بستن",
+                "منبع آخرین قرائت"
         }, rows);
     }
 
@@ -113,6 +119,8 @@ public class OperationalListExportService {
         List<AssetMaintenanceNeed> needs = needService.findVisible(states, assetId, exportPage()).getContent();
         Map<Long, String> units = units(needs.stream().map(AssetMaintenanceNeed::getOperationalUnitId).toList());
         Map<Long, String> users = users(needs.stream().map(AssetMaintenanceNeed::getRaisedByUserId).toList());
+        Map<Long, String> formTitles = formFilingLabels.titlesBySubmission(
+                needs.stream().map(AssetMaintenanceNeed::getFormSubmissionId).toList());
         List<String[]> rows = new ArrayList<>(needs.size());
         for (AssetMaintenanceNeed need : needs) {
             rows.add(new String[]{
@@ -129,13 +137,26 @@ public class OperationalListExportService {
                     need.getStartedAt() == null ? "" : dateUtils.format(need.getStartedAt()),
                     need.getClosedAt() == null ? "" : dateUtils.format(need.getClosedAt()),
                     need.getCloseNote(),
-                    need.getFormSubmissionId() == null ? "" : String.valueOf(need.getFormSubmissionId())
+                    need.getFormSubmissionId() == null ? "" : String.valueOf(need.getFormSubmissionId()),
+                    need.getFormSubmissionId() == null ? "" : formTitles.getOrDefault(need.getFormSubmissionId(), "")
             });
         }
         write(response, "maintenance-needs-export.xlsx", "needs", new String[]{
                 "شناسه", "اولویت", "کد تجهیز", "نام تجهیز", "نوع نیاز", "شرح", "واحد عملیاتی", "ثبت‌کننده",
-                "زمان ثبت", "وضعیت", "شروع اقدام", "زمان بستن", "یادداشت بستن", "شمارهٔ فرم"
+                "زمان ثبت", "وضعیت", "شروع اقدام", "زمان بستن", "یادداشت بستن", "شمارهٔ فرم", "فرم مبدأ"
         }, rows);
+    }
+
+    /** As the page's «منبع» column words it (fragments/reading-source), without the link. */
+    static String readingSource(Long logSheetId, Long formSubmissionId, Map<Long, String> formTitles) {
+        if (logSheetId != null) {
+            return "لاگ‌شیت #" + logSheetId;
+        }
+        if (formSubmissionId != null) {
+            String title = formTitles.get(formSubmissionId);
+            return (title != null ? title : "فرم") + " #" + formSubmissionId;
+        }
+        return "";
     }
 
     @Transactional(readOnly = true)

@@ -22,6 +22,9 @@ import java.util.Map;
  *                         {@code WARNING}, {@code DANGER}, {@code CRITICAL} or {@code UNKNOWN}
  * @param conditionReviewed whether an engineer set it rather than the system suggesting it
  * @param needs            live maintenance needs (V58), most urgent first; absent when none
+ * @param historyMaxRounds how many rounds, counted from the newest and the card's own included,
+ *                         «more history» may reach (V66); the tablet offers the button only when
+ *                         this is more than the card holds
  * @param asOf             server time (epoch millis) the card was read — what an offline tablet
  *                         shows as «به‌روز تا», because an alarm may have opened or closed since
  */
@@ -34,7 +37,8 @@ public record AssetCardDto(String criticality,
                            String condition,
                            boolean conditionReviewed,
                            List<LiveNeed> needs,
-                           long asOf) {
+                           long asOf,
+                           Integer historyMaxRounds) {
 
     public static final String NORMAL = "NORMAL";
 
@@ -82,9 +86,16 @@ public record AssetCardDto(String criticality,
                               Map<String, String> values) {
     }
 
-    /** A page of older rounds for the online history; {@code next} is absent on the last page. */
+    /**
+     * A page of older rounds for the online history; {@code next} is absent on the last page.
+     *
+     * @param maxRounds    the ceiling in force (V66), counted from the newest round
+     * @param limitReached present and {@code true} only when older rounds exist beyond the
+     *                     ceiling, so the tablet can say the rest is in the reports rather than
+     *                     that there is nothing older
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record HistoryPage(List<RecentRound> rounds, Cursor next) {
+    public record HistoryPage(List<RecentRound> rounds, Cursor next, Integer maxRounds, Boolean limitReached) {
     }
 
     /** Keyset cursor: rounds strictly older than this pair. */

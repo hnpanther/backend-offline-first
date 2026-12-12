@@ -98,4 +98,19 @@ public interface AlarmRepository extends JpaRepository<Alarm, Long> {
             LIMIT :limit
             """, nativeQuery = true)
     List<Long> findIdsRelatedToLogSheet(@Param("sheetId") long sheetId, @Param("limit") int limit);
+
+    /**
+     * Alarm ids tied to one form filing: the alarm's newest filing, or any event that names it.
+     * Indexed on both columns (V66). Capped by the caller. Does not load alarm rows.
+     */
+    @Query(value = """
+            SELECT id FROM (
+                SELECT a.id AS id FROM alarms a WHERE a.form_submission_id = :submissionId
+                UNION
+                SELECT e.alarm_id AS id FROM alarm_events e WHERE e.form_submission_id = :submissionId
+            ) related
+            ORDER BY id DESC
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<Long> findIdsRelatedToFormSubmission(@Param("submissionId") long submissionId, @Param("limit") int limit);
 }

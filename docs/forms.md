@@ -167,8 +167,9 @@ change what an old filing raised. A resubmission or a re-sync raises nothing twi
 per (filing, type). The need records the asset's code and name, the type's label, the priority, the
 description, and the filing's unit, which decides who sees it.
 
-**What later changes to the filing do.** A reopened and resubmitted filing updates a need nobody has
-started yet, including which asset it is on. A type removed by the correction, or a voided filing,
+**What later changes to the filing do.** Reopening a filing returns it to a draft, so its needs
+still `OPEN` are withdrawn (`SOURCE_WITHDRAWN`) while it is corrected; resubmitting it re-opens them,
+updated from the corrected answers, including which asset they are on. A type removed by the correction, or a voided filing,
 withdraws only the needs still `OPEN` (`SOURCE_WITHDRAWN`); restoring the filing re-opens exactly
 those. A need a person has started, finished or cancelled is never touched by the system.
 
@@ -178,7 +179,17 @@ need is final. Every step is a line in the need's timeline. Who may see and move
 [security.md](security.md) §7b. «خروجی اکسل» on the list (`GET /maintenance-needs/export`, reusing
 `GET:/maintenance-needs`) writes the list's rows — the same `state` and `assetId`, scope and order,
 every page of them — with the need's type, description, unit, who raised it and when, its state,
-start and closure, and the filing number.
+start and closure, the filing number and (2026-12-12) its form's title («فرم مبدأ»).
+
+**Which filing raised it, and what a filing raised (2026-12-12).** A need comes from exactly one
+filing (one per filing and type). The list has a «فرم مبدأ» column and the need's page a «فرم مبدأ»
+line, both naming the filing by its form's title and id («بازرسی روانکاری #1102», `FormFilingLabels`,
+two primary-key lookups for a page) and linking to it for holders of `GET:/form-submissions/{id}`. The
+other way round, the filing's page has a section «آلارم‌ها و نیازهای نگهداری این ارسال»: every need
+raised from it, whatever its state (`MaintenanceNeedService.forFiling`), and every alarm whose newest
+evidence or history names it ([alarms.md](alarms.md), *Where each reading came from*), each linked
+for whoever may open it ([security.md](security.md) §4). The need list's «تجهیز» filter is a search
+box over the assets the viewer may see (`GET /maintenance-needs/options/assets`).
 
 **The condition.** A live `HIGH` need suggests `MONITORING` for its asset's condition («وضعیت سلامت
 تجهیزات», `/asset-conditions`) unless an alarm suggests worse. The condition is recomputed when a

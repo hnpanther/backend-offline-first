@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+
+<!--
+  Where a reading came from (2026-12-12): a round («لاگ‌شیت #42») or a form filing («بازرسی
+  روانکاری #1102»). Used by the alarm list, an alarm's page and its history, and the
+  maintenance-need list and page.
+
+  `formTitleBySubmission` (FormFilingLabels) supplies the form's title; a filing it does not know
+  shows its bare id. The filing link needs GET:/form-submissions/{id}; without it the source is
+  named but not linked. A null pair draws «—».
+-->
+<th:block th:fragment="source(logSheetId, formSubmissionId)">
+    <a th:if="${logSheetId != null}" th:href="@{/log-sheets/{id}(id=${logSheetId})}"
+       class="text-nowrap" data-source-log-sheet>
+        <i class="bi bi-journal-check me-1" aria-hidden="true"></i><span th:text="'لاگ‌شیت #' + ${logSheetId}">لاگ‌شیت #1</span>
+    </a>
+    <th:block th:if="${logSheetId == null and formSubmissionId != null}"
+              th:with="title=${formTitleBySubmission != null ? formTitleBySubmission.get(formSubmissionId) : null}">
+        <a sec:authorize="hasAuthority('GET:/form-submissions/{id}')" data-source-form
+           th:href="@{/form-submissions/{id}(id=${formSubmissionId})}">
+            <i class="bi bi-ui-checks me-1" aria-hidden="true"></i><span th:text="${title != null ? title + ' #' + formSubmissionId : 'فرم #' + formSubmissionId}">فرم #1</span>
+        </a>
+        <span sec:authorize="!hasAuthority('GET:/form-submissions/{id}')" data-source-form>
+            <i class="bi bi-ui-checks me-1" aria-hidden="true"></i><span th:text="${title != null ? title + ' #' + formSubmissionId : 'فرم #' + formSubmissionId}">فرم #1</span>
+        </span>
+    </th:block>
+    <span th:if="${logSheetId == null and formSubmissionId == null}" class="text-muted">—</span>
+</th:block>
+
+</body>
+</html>

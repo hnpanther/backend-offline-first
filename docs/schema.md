@@ -89,6 +89,7 @@ each index exists.
 | V62 | `V62__form_instruction_blocks.sql` | Read-only instruction text on a form. `instruction_blocks` (owner `FORM`, body at most 2000 characters, at most 20 active, retired rather than deleted). Nullable `form_schema_versions.layout` and `form_submissions.layout_snapshot`. A form with no instruction keeps `layout` null, so an existing schema version is unchanged. |
 | V63 | `V63__instruction_block_owners.sql` | The same texts on a class, an asset, a template and a custom log sheet. Drops the form-only foreign key, widens the owner check to `FORM`, `CLASS`, `ASSET`, `TEMPLATE`, `LOG_SHEET`, and adds nullable `log_sheets.layout_snapshot`. A round with no instruction keeps that column null. |
 | V64 | `V64__reference_document_images.sql` | A reference document may be a **JPG or PNG picture** as well as a PDF. Replaces `ck_reference_documents_pdf` with `ck_reference_documents_type` (`application/pdf`, `image/jpeg`, `image/png`). The type is the one the file's signature proved at upload. Every existing row is a PDF and stays valid. See [§ Reference documents](#reference_documents-and-reference_document_links). |
+| V66 | `V66__asset_history_ceiling_and_form_alarm_links.sql` | Two changes of the 2026-12-12 request in one version. (1) One `app_settings` row, `asset_card.history_max_rounds` (`10`, bounds 0–100, never below `asset_card.recent_rounds`): how far back the asset card's «سوابق بیشتر» may reach, counted from the asset's newest accepted round ([log-sheets.md](log-sheets.md) §3). (2) `alarm_events.form_submission_id` (FK SET NULL): the form filing whose reading an event is about, as `log_sheet_id` names the round — events written before V66 keep it null, because which filing each came from was never recorded. Partial indexes `idx_alarms_form_submission` and `idx_alarm_events_form_submission` for a filing's page, the form twin of V61. |
 | V65 | `V65__alarm_rules_for_one_asset.sql` | **An alarm rule for one asset, and whether an asset still follows the general rules** ([alarms.md](alarms.md) §2). `alarm_rules` gains the scope `ASSET_FIELDS` and a nullable `asset_id` (CASCADE), set exactly for that scope (`ck_alarm_rules_asset_scope`), with `uq_alarm_rules_id_asset` as the target of a composite key. `alarm_rule_asset_fields` lists an asset rule's parameters, one asset rule per pair (`uq_alarm_rule_asset_fields_asset_field`). `alarm_asset_settings.own_rules_only` says whether the asset's other parameters raise nothing. No row anywhere is exactly the V18 behaviour, so nothing existing changes meaning. |
 
 **The next new change is `V55__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
@@ -2794,6 +2795,7 @@ lives here; anything the *operator of the server* sets lives in `application.pro
 | `device.offline_session_end_at_token_expiry` | `false` | **V55** (issue R-13) — whether the tablet also ends a session, **offline too**, once its sign-in token has expired plus the grace below. Seeded **off**, and off is the fallback for a missing or unreadable row, for the same reason as the V28 switch. The lock signs out and deletes nothing; the token's own life is `auth.jwt.expiry_minutes`. |
 | `device.offline_session_token_grace_minutes` | `60` | **V55** — minutes past the token's expiry before that lock, so an operator finishing a round at the end of a shift is not stopped mid-entry. Bounds 0–720, refused outside them by the Settings page; read clamped. Measured on the server's clock as the tablet measured it, like the V28 hours. |
 | `asset_card.recent_rounds` | `3` | **V57** — how many accepted rounds the asset card carries per asset in a round's bundle (items 3 and 5 of the 2026-12-07 request). Bounds 0–10; 0 keeps the card without history. It is bounded because it multiplies: every round in an inbox, times every asset it names. |
+| `asset_card.history_max_rounds` | `10` | **V66** — how far back «سوابق بیشتر» («more history») may reach, online only, counted from the asset's newest accepted round with the card's own rounds included. Bounds 0–100; the Settings page refuses a value below `asset_card.recent_rounds`, and `getAssetCardHistoryMaxRounds` reads it as never below that count, whatever the two rows hold. |
 
 **A missing row is not an error.** `AppSettingsService` falls back to the same default the seed
 carries, so a database restored from an older dump keeps working. The seed exists so the plant's
@@ -2919,6 +2921,7 @@ One row per **condition** — (`asset_id`, `field_definition_id`) since V18 — 
 | `field_key`, `field_label`, `field_unit`, `asset_name` | frozen when raised — renaming a parameter later must not change what an old alarm was about |
 | `operational_unit_id` | the unit responsible for the round that raised it; **fixed** thereafter. FK SET NULL |
 | `log_sheet_id` | the round of the newest breaching reading. FK SET NULL |
+| `form_submission_id` | V40 — the form filing of the newest breaching reading, when that reading is an accepted form line; `log_sheet_id` is then cleared. FK SET NULL |
 | `state` | `OPEN` / `ACKNOWLEDGED` / `CLOSED` — CHECK |
 | `severity` | the worst reading behind it — `WARNING` or `DANGER` |
 | `trigger_severity`, `consecutive_readings`, `clear_after_readings`, `priority`, `expected_action` | the rule's parameters **frozen** onto the alarm |
@@ -2935,6 +2938,7 @@ One row per **condition** — (`asset_id`, `field_definition_id`) since V18 — 
 | `idx_alarms_asset_field_last_reading` (`asset_id`, `field_definition_id`, `last_reading_at`) | the watermark lookup, per (asset, parameter) |
 | `idx_alarms_rule_state` (`alarm_rule_id`, `state`) | closing a switched-off rule's live alarms, and «has this rule ever raised anything» before a delete |
 | `idx_alarms_log_sheet` (`log_sheet_id`) WHERE `log_sheet_id IS NOT NULL` (V61) | the alarms whose newest breaching round is this log sheet |
+| `idx_alarms_form_submission` (`form_submission_id`) WHERE `form_submission_id IS NOT NULL` (V66) | the alarms whose newest breaching reading is this form filing — the filing's page |
 
 Excluded from `audit_log` (`AuditEntitySupport`): its timeline is `alarm_events`.
 
@@ -2942,9 +2946,14 @@ Excluded from `audit_log` (`AuditEntitySupport`): its timeline is `alarm_events`
 
 Append-only timeline: `event_type` (`RAISED`, `OCCURRED`, `ESCALATED`, `DEESCALATED`,
 `RETURNED_TO_NORMAL`, `REACTIVATED`, `ACKNOWLEDGED`, `CLOSED`), `occurred_at`, `actor_user_id`
-(NULL = the system), `log_sheet_id` (SET NULL), `severity`, `value_text`, `comment`. CASCADE from
-`alarms`. Index (`alarm_id`, `occurred_at`). Partial index `idx_alarm_events_log_sheet`
-(`log_sheet_id`) WHERE `log_sheet_id IS NOT NULL` (V61) — the events that name one round.
+(NULL = the system), `log_sheet_id` (SET NULL), `form_submission_id` (V66, SET NULL), `severity`,
+`value_text`, `comment`. CASCADE from `alarms`. An event about a reading names where it was read —
+the round or, since V66, the form filing (`AlarmLifecycle.recordReading`); at most one of the two is
+set, and both are null for an event that is not about a reading (an acknowledgement, a
+de-escalation) and for every form-line event written before V66. Index (`alarm_id`, `occurred_at`).
+Partial indexes `idx_alarm_events_log_sheet` (`log_sheet_id`, V61) and
+`idx_alarm_events_form_submission` (`form_submission_id`, V66), each WHERE the column is not null —
+the events that name one round, or one filing.
 
 ## `alarm_evaluation_requests`
 
@@ -3170,7 +3179,9 @@ These PostgreSQL definitions cover the queue polling, lookup, filing-history and
 CREATE INDEX idx_alarm_eval_due ON public.alarm_evaluation_requests USING btree (next_attempt_at, id);
 CREATE INDEX idx_alarm_events_alarm ON public.alarm_events USING btree (alarm_id, occurred_at);
 CREATE INDEX idx_alarm_events_log_sheet ON public.alarm_events USING btree (log_sheet_id) WHERE (log_sheet_id IS NOT NULL);
+CREATE INDEX idx_alarm_events_form_submission ON public.alarm_events USING btree (form_submission_id) WHERE (form_submission_id IS NOT NULL);
 CREATE INDEX idx_alarms_log_sheet ON public.alarms USING btree (log_sheet_id) WHERE (log_sheet_id IS NOT NULL);
+CREATE INDEX idx_alarms_form_submission ON public.alarms USING btree (form_submission_id) WHERE (form_submission_id IS NOT NULL);
 CREATE INDEX idx_alarm_webhook_deliveries_endpoint ON public.alarm_webhook_deliveries USING btree (endpoint_id) WHERE (endpoint_id IS NOT NULL);
 CREATE INDEX idx_alarm_webhook_due ON public.alarm_webhook_deliveries USING btree (state, next_attempt_at, id);
 CREATE INDEX idx_alarm_webhook_endpoint_rules_rule ON public.alarm_webhook_endpoint_rules USING btree (alarm_rule_id);

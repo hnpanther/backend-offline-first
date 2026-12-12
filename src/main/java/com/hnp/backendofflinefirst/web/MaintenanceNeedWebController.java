@@ -54,6 +54,8 @@ public class MaintenanceNeedWebController {
     private final OperationalUnitRepository unitRepository;
     private final UserRepository userRepository;
     private final OperationalListExportService exportService;
+    private final com.hnp.backendofflinefirst.ui.AssetFilterSupport assetFilterSupport;
+    private final com.hnp.backendofflinefirst.ui.FormFilingLabels formFilingLabels;
 
     /**
      * @param state {@code LIVE} (default: open and in progress), a single state, or {@code ALL};
@@ -74,12 +76,16 @@ public class MaintenanceNeedWebController {
         model.addAttribute("needs", result.getContent());
         model.addAttribute("stateFilter", stateFilter);
         model.addAttribute("assetFilter", assetId);
-        model.addAttribute("assetFilterName", assetId == null || result.isEmpty()
-                ? null : result.getContent().getFirst().getAssetName());
+        // From the caller's own asset scope (AssetFilterSupport): an asset with no need yet is
+        // still named; one the caller may not see shows only its id.
+        model.addAttribute("assetFilterName", assetFilterSupport.labelOf(assetId));
         model.addAttribute("openCount", needService.countVisible(MaintenanceNeedState.OPEN));
         model.addAttribute("inProgressCount", needService.countVisible(MaintenanceNeedState.IN_PROGRESS));
         model.addAttribute("states", MaintenanceNeedState.values());
         model.addAttribute("unitById", units(result.getContent()));
+        // The source form's title of each row (fragments/reading-source) — one lookup for the page.
+        model.addAttribute("formTitleBySubmission", formFilingLabels.titlesBySubmission(
+                result.getContent().stream().map(AssetMaintenanceNeed::getFormSubmissionId).toList()));
         WebListSupport.addPagination(model, result, null, page, pageSize);
         return "maintenance-needs";
     }
@@ -88,6 +94,18 @@ public class MaintenanceNeedWebController {
      * The list as an Excel file: the same {@code state} and {@code assetId}, scope and order as the
      * page. Reuses {@code GET:/maintenance-needs} (security.md §4).
      */
+    /**
+     * The asset picker of the filter: assets the caller may see, by code or name. Reuses
+     * {@code GET:/maintenance-needs} (security.md §4): it serves only this page's filter.
+     */
+    @GetMapping("/options/assets")
+    @PreAuthorize("hasAuthority('GET:/maintenance-needs')")
+    @org.springframework.web.bind.annotation.ResponseBody
+    public List<com.hnp.backendofflinefirst.dto.SelectOptionDto> assetOptions(
+            @RequestParam(required = false) String q, @RequestParam(defaultValue = "30") int limit) {
+        return assetFilterSupport.options(q, limit);
+    }
+
     @GetMapping("/export")
     @PreAuthorize("hasAuthority('GET:/maintenance-needs')")
     public void export(@RequestParam(required = false) String state,
@@ -111,6 +129,8 @@ public class MaintenanceNeedWebController {
         model.addAttribute("need", need);
         model.addAttribute("events", events);
         model.addAttribute("unitById", units(List.of(need)));
+        model.addAttribute("formTitleBySubmission", formFilingLabels.titlesBySubmission(
+                List.of(need.getFormSubmissionId())));
         Set<Long> userIds = new HashSet<>();
         events.forEach(event -> addIfPresent(userIds, event.getActorUserId()));
         addIfPresent(userIds, need.getRaisedByUserId());

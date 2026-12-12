@@ -438,9 +438,15 @@
                     <!-- No actions column: delete is deliberately not exposed in the panel.
                          See the note on the fault-reports page — the endpoint and its ADMIN-only
                          permission still exist, they are simply not surfaced today. -->
-                    <thead><tr><th class="enterprise-primary-column">دارایی</th><th>منبع</th><th>گزارش‌دهنده</th><th>توضیحات</th><th>زمان ثبت</th></tr></thead>
+                    <thead><tr><th>شناسه</th><th class="enterprise-primary-column">دارایی</th><th>منبع</th><th>گزارش‌دهنده</th><th>توضیحات</th><th>زمان ثبت</th></tr></thead>
                     <tbody>
                     <tr th:each="r : ${nfcFaultReports}">
+                        <!--/* A report has no page of its own: the review queue filtered to this id is it. */-->
+                        <td class="text-nowrap">
+                            <a sec:authorize="hasAuthority('GET:/nfc-fault-reports')"
+                               th:href="@{/nfc-fault-reports(id=${r.id})}" th:text="'#' + ${r.id}"></a>
+                            <span sec:authorize="!hasAuthority('GET:/nfc-fault-reports')" th:text="'#' + ${r.id}"></span>
+                        </td>
                         <td class="enterprise-primary-cell">
                             <code th:if="${assetCodeById[r.assetId] != null}" th:text="${assetCodeById[r.assetId]}"></code>
                             <span th:text="${assetNameById[r.assetId]} ?: ('#' + ${r.assetId})"></span>
@@ -531,8 +537,11 @@
                     ۵۰ آلارم جدیدتر نشان داده می‌شود.
                 </p>
             </div>
-            <div th:if="${#lists.isEmpty(relatedAlarms)}" class="card-body text-muted">
-                آلارمی برای این لاگ شیت ثبت نشده است.
+            <!--/* The same empty note as the other tables on this page — a bare card-body inherited
+                 the section's large body text and read as a heading. */-->
+            <div th:if="${#lists.isEmpty(relatedAlarms)}" class="log-detail-table-empty">
+                <i class="bi bi-bell-slash" aria-hidden="true"></i>
+                <strong>آلارمی برای این لاگ شیت ثبت نشده است.</strong>
             </div>
         </section>
 

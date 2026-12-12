@@ -620,7 +620,10 @@ them (AGENTS.md #260), which is why the ceiling exists.
 The operational lists have the same button and the same rule — the file is the page, every page of
 it, through the page's own scoped query: the alarm queue ([alarms.md](alarms.md) §6), maintenance needs
 ([forms.md](forms.md), *Maintenance needs raised from a form*), the condition list (§9) and the
-form-filing list ([forms.md](forms.md), *The filing list as an Excel file*).
+form-filing list ([forms.md](forms.md), *The filing list as an Excel file*). Since 2026-12-12 the alarm
+file has «منبع آخرین قرائت» (the round, or the form's title and filing id) and the need file «فرم
+مبدأ», as their pages show (`OperationalListExportService.readingSource`) — each as the **last**
+column, so a sheet built on the earlier column positions still reads.
 
 ## Report performance at scale
 

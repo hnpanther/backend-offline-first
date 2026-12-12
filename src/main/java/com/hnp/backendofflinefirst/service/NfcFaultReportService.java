@@ -170,6 +170,25 @@ public class NfcFaultReportService {
         return repository.search(unitIds, status, likeOrNull(q), pageable);
     }
 
+    /**
+     * One report by id, as a page of zero or one — the target of the link on a log sheet's page.
+     *
+     * <p>A report has no page of its own; the review queue filtered to it is that page. The
+     * status and search filters do not apply: the id is the filter. A report outside the caller's
+     * units answers an empty page, exactly as the queue would not list it.
+     */
+    public Page<NfcFaultReport> findVisible(NfcFaultReportStatus status, String q, Long id, Pageable pageable) {
+        if (id == null) {
+            return findVisible(status, q, pageable);
+        }
+        Collection<Long> unitIds = visibleUnitIdsOrNull();
+        return repository.findById(id)
+                .filter(report -> unitIds == null || unitIds.contains(report.getOperationalUnitId()))
+                .<Page<NfcFaultReport>>map(report -> new org.springframework.data.domain.PageImpl<>(
+                        List.of(report), pageable, 1))
+                .orElseGet(() -> Page.empty(pageable));
+    }
+
     /** Open reports in the caller's scope — the backlog figure, independent of the page shown. */
     public long countOpenVisible() {
         Collection<Long> unitIds = visibleUnitIdsOrNull();

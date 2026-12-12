@@ -72,6 +72,7 @@ public class AssetCardService {
         Map<Long, AssetCondition> conditions = conditionService.conditionsFor(ids);
         Set<Long> viewerUnits = live.isEmpty() && needs.isEmpty() ? Set.of() : assetAccessService.visibleUnitIds();
         int perAsset = appSettingsService.getAssetCardRecentRounds();
+        int historyMaxRounds = appSettingsService.getAssetCardHistoryMaxRounds();
         Map<Long, List<AssetCardDto.RecentRound>> rounds = perAsset == 0
                 ? Map.of()
                 : roundsByAsset(ids, Long.MAX_VALUE, Long.MAX_VALUE, excludeSheetId, perAsset);
@@ -92,7 +93,8 @@ public class AssetCardService {
                     conditionOf(conditions.get(asset.getId())),
                     conditions.get(asset.getId()) != null && conditions.get(asset.getId()).getReviewedState() != null,
                     toLiveNeeds(needs.get(asset.getId()), viewerUnits),
-                    asOf));
+                    asOf,
+                    historyMaxRounds));
         }
         return cards;
     }
@@ -123,21 +125,31 @@ public class AssetCardService {
     @Transactional(readOnly = true)
     public AssetCardDto.HistoryPage history(Long assetId, Long excludeSheetId,
                                             Long beforeAt, Long beforeSheetId, Integer limit) {
-        if (assetId == null) {
-            return new AssetCardDto.HistoryPage(List.of(), null);
+        int cap = appSettingsService.getAssetCardHistoryMaxRounds();
+        if (assetId == null || cap == 0) {
+            return new AssetCardDto.HistoryPage(List.of(), null, cap, null);
         }
         int size = limit == null ? DEFAULT_HISTORY_PAGE : Math.clamp(limit, 1, MAX_HISTORY_PAGE);
         long at = beforeAt == null ? Long.MAX_VALUE : beforeAt;
         long sheet = beforeSheetId == null ? Long.MAX_VALUE : beforeSheetId;
-        List<AssetCardDto.RecentRound> found = roundsByAsset(List.of(assetId), at, sheet, excludeSheetId, size + 1)
-                .getOrDefault(assetId, List.of());
-        if (found.size() <= size) {
-            return new AssetCardDto.HistoryPage(found, null);
+        // The ceiling counts from the newest round, not from the cursor, so the window is read from
+        // the top: at most cap + 1 rounds (≤ 101), one bounded index scan. The extra row says
+        // whether anything lies beyond the ceiling. A cursor is a client value; slicing the window
+        // here means no cursor, however crafted, reaches past it.
+        List<AssetCardDto.RecentRound> window = roundsByAsset(List.of(assetId), Long.MAX_VALUE, Long.MAX_VALUE,
+                excludeSheetId, cap + 1).getOrDefault(assetId, List.of());
+        boolean beyondCap = window.size() > cap;
+        List<AssetCardDto.RecentRound> older = (beyondCap ? window.subList(0, cap) : window).stream()
+                .filter(round -> round.acceptedAt() < at
+                        || (round.acceptedAt() == at && round.logSheetId() < sheet))
+                .toList();
+        if (older.size() <= size) {
+            return new AssetCardDto.HistoryPage(older, null, cap, beyondCap ? Boolean.TRUE : null);
         }
-        List<AssetCardDto.RecentRound> page = found.subList(0, size);
+        List<AssetCardDto.RecentRound> page = older.subList(0, size);
         AssetCardDto.RecentRound last = page.get(page.size() - 1);
         return new AssetCardDto.HistoryPage(List.copyOf(page),
-                new AssetCardDto.Cursor(last.acceptedAt(), last.logSheetId()));
+                new AssetCardDto.Cursor(last.acceptedAt(), last.logSheetId()), cap, null);
     }
 
     // ------------------------------------------------------------------ parts

@@ -61,14 +61,17 @@ public class NfcFaultReportWebController {
     @PreAuthorize("hasAuthority('GET:/nfc-fault-reports')")
     public String list(@RequestParam(required = false) String status,
                        @RequestParam(required = false) String q,
+                       // One report, from the link on a log sheet's page (a report has no page of its own).
+                       @RequestParam(required = false) Long id,
                        @RequestParam(defaultValue = "0") int page,
                        @RequestParam(required = false) Integer size,
                        Model model) {
         NfcFaultReportStatus statusFilter = parseStatus(status);
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
         Page<NfcFaultReport> result = nfcFaultReportService.findVisible(
-                statusFilter, WebListSupport.searchTerm(q),
+                statusFilter, WebListSupport.searchTerm(q), id,
                 WebListSupport.unsortedPageable(page, pageSize));
+        model.addAttribute("idFilter", id);
 
         model.addAttribute("activePage", "nfc-fault-reports");
         model.addAttribute("reports", result.getContent());

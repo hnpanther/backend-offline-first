@@ -20,7 +20,7 @@ class AssetCardViewHelperTest {
     }
 
     private static AssetCardDto card(List<AssetCardDto.LiveAlarm> alarms, List<AssetCardDto.RecentRound> rounds) {
-        return new AssetCardDto(null, null, "WARNING", alarms, rounds, null, false, null, 0L);
+        return new AssetCardDto(null, null, "WARNING", alarms, rounds, null, false, null, 0L, null);
     }
 
     private static FieldDefinition def(String key, String label) {

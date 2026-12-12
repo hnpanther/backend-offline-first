@@ -93,22 +93,11 @@
                             th:text="${alarm.operationalUnitId != null and unitById[alarm.operationalUnitId] != null}
                                      ? (${unitById[alarm.operationalUnitId].name} ?: ${unitById[alarm.operationalUnitId].code})
                                      : '—'"></dd>
-                        <dt class="col-sm-4">آخرین لاگ‌شیت</dt>
+                        <!--/* The round or the form filing of the newest reading; the history
+                             below names the source of every reading event. */-->
+                        <dt class="col-sm-4">منبع آخرین قرائت</dt>
                         <dd class="col-sm-8">
-                            <a th:if="${alarm.logSheetId != null}" th:href="@{/log-sheets/{id}(id=${alarm.logSheetId})}"
-                               th:text="'#' + ${alarm.logSheetId}"></a>
-                            <span th:if="${alarm.logSheetId == null}">—</span>
-                        </dd>
-                        <dt class="col-sm-4">فرم</dt>
-                        <dd class="col-sm-8">
-                            <a th:if="${alarm.formSubmissionId != null}"
-                               sec:authorize="hasAuthority('GET:/form-submissions/{id}')"
-                               th:href="@{/form-submissions/{id}(id=${alarm.formSubmissionId})}"
-                               th:text="'#' + ${alarm.formSubmissionId}"></a>
-                            <span th:if="${alarm.formSubmissionId != null}"
-                                  sec:authorize="!hasAuthority('GET:/form-submissions/{id}')"
-                                  th:text="'#' + ${alarm.formSubmissionId}"></span>
-                            <span th:if="${alarm.formSubmissionId == null}">—</span>
+                            <th:block th:replace="~{fragments/reading-source :: source(${alarm.logSheetId}, ${alarm.formSubmissionId})}"></th:block>
                         </dd>
                         <dt class="col-sm-4" th:if="${alarm.acknowledgedAt != null}">دیده‌شده توسط</dt>
                         <dd class="col-sm-8" th:if="${alarm.acknowledgedAt != null}">
@@ -180,7 +169,7 @@
                         <th>زمان</th>
                         <th>رویداد</th>
                         <th>مقدار</th>
-                        <th>لاگ‌شیت</th>
+                        <th>منبع</th>
                         <th>انجام‌دهنده</th>
                         <th>توضیح</th>
                     </tr>
@@ -197,9 +186,12 @@
                                   th:classappend="${e.severity.name() == 'DANGER'} ? 'bg-danger' : 'bg-warning text-dark'"
                                   th:text="${e.severity.name() == 'DANGER'} ? 'خطر' : 'هشدار'"></span>
                         </td>
+                        <!--/* A form filing since V66; an event before V66 or not about a reading names none. */-->
                         <td>
-                            <a th:if="${e.logSheetId != null}" th:href="@{/log-sheets/{id}(id=${e.logSheetId})}"
-                               th:text="'#' + ${e.logSheetId}"></a>
+                            <!--/* Nested: th:replace runs before th:if on one element. */-->
+                            <th:block th:if="${e.logSheetId != null or e.formSubmissionId != null}">
+                                <th:block th:replace="~{fragments/reading-source :: source(${e.logSheetId}, ${e.formSubmissionId})}"></th:block>
+                            </th:block>
                         </td>
                         <td th:text="${e.actorUserId != null and userById[e.actorUserId] != null}
                                      ? (${userById[e.actorUserId].fullName} ?: ${userById[e.actorUserId].username})
