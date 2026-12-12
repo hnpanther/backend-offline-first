@@ -45,6 +45,10 @@ public final class ErrorTranslator {
     private static String translateEntryLimits(String english) {
         String number = "(-?[0-9]+(?:\\.[0-9]+)?)";
         return english
+                // Free text (§62): before «must be at most N», which would otherwise take the number
+                // and leave the English word «characters» behind it.
+                .replaceAll("': must be at most ([0-9]+) characters", "» حداکثر $1 نویسه می‌پذیرد")
+                .replace("': must be plain text", "» باید متن ساده باشد")
                 .replace("': must be a whole number", "» باید عدد صحیح باشد")
                 .replaceAll("': must be between " + number + " and " + number,
                         "» باید بین $1 و $2 باشد")

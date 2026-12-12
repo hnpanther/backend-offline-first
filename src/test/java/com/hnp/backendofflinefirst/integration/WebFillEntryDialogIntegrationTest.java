@@ -323,6 +323,35 @@ class WebFillEntryDialogIntegrationTest extends AbstractPostgresIntegrationTest 
 
     // ── helpers ─────────────────────────────────────────────────────────────────────────────
 
+    // Roadmap §62: a free-text answer is at most 8,000 characters. The input stops typing there, and
+    // a value past it — a client that ignores the input — is refused with the worded sentence and
+    // stores nothing. The two numbers must stay the same, which is why the attribute is pinned here.
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {FILL, COMPLETE, "GET:/log-sheets/{id}/fill"})
+    void aFreeTextAnswerStopsAndIsRefusedAtTheSameLength() throws Exception {
+        Fixture f = seed();
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                        "/log-sheets/{id}/entries/{entryId}/editor", f.sheetId(), f.firstEntryId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.matchesPattern(
+                        "(?s).*name=\"fd_" + f.firstEntryId() + "_temp\"[^>]*maxlength=\""
+                                + com.hnp.backendofflinefirst.domain.FormDataValidationSupport.MAX_FREE_TEXT_LENGTH
+                                + "\".*|(?s).*maxlength=\""
+                                + com.hnp.backendofflinefirst.domain.FormDataValidationSupport.MAX_FREE_TEXT_LENGTH
+                                + "\"[^>]*name=\"fd_" + f.firstEntryId() + "_temp\".*")));
+
+        String tooLong = "ب".repeat(com.hnp.backendofflinefirst.domain.FormDataValidationSupport.MAX_FREE_TEXT_LENGTH + 1);
+        mockMvc.perform(post("/log-sheets/{id}/entries/{entryId}/draft", f.sheetId(), f.firstEntryId())
+                        .param("fd_" + f.firstEntryId() + "_temp", tooLong)
+                        .with(csrf()))
+                .andExpect(status().is4xxClientError())
+                .andExpect(content().string(containsString("حداکثر 8000 نویسه می‌پذیرد")));
+
+        assertThat(entry(f.firstEntryId()).getFormData() == null
+                || !entry(f.firstEntryId()).getFormData().containsKey("temp")).isTrue();
+    }
+
     private void save(Long sheetId, Long entryId, String key, String value) throws Exception {
         mockMvc.perform(post("/log-sheets/{id}/entries/{entryId}/draft", sheetId, entryId)
                         .param("fd_" + entryId + "_" + key, value)

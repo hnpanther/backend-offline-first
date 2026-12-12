@@ -91,4 +91,17 @@ class ErrorTranslatorTest {
         assertThat(ErrorTranslator.toFa("Custom log sheet due date must be in the future."))
                 .contains("آینده");
     }
+
+    // Roadmap §62: the free-text ceiling reaches the operator in Persian, with the number, and the
+    // English word «characters» is not left behind by the entry-limit pattern «must be at most N».
+    @Test
+    void translatesTheFreeTextCeilingAndPlainTextRefusal() {
+        String fa = ErrorTranslator.toFa(
+                "Form data validation failed (asset 'Pump' / P-6): field 'یادداشت': must be at most 8000 characters"
+                        + "; field 'شرح': must be plain text");
+
+        assertThat(fa).contains("یادداشت» حداکثر 8000 نویسه می‌پذیرد");
+        assertThat(fa).contains("شرح» باید متن ساده باشد");
+        assertThat(fa).doesNotContain("characters").doesNotContain("plain text");
+    }
 }

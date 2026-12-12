@@ -302,6 +302,8 @@
             var area = document.createElement('textarea');
             area.className = 'form-control form-control-sm';
             area.rows = 2;
+            // FormDataValidationSupport.MAX_FREE_TEXT_LENGTH (roadmap §62): typing stops where the server would refuse.
+            area.maxLength = 8000;
             area.setAttribute('data-column', column.key);
             area.value = value == null ? '' : String(value);
             box.appendChild(area);
@@ -349,6 +351,7 @@
         var input = document.createElement('input');
         input.className = 'form-control form-control-sm';
         input.type = type === 'number' ? 'number' : 'text';
+        if (input.type === 'text') input.maxLength = 8000;
         input.setAttribute('data-column', column.key);
         if (!column.followsParameter) {
             input.value = value == null ? '' : String(value);

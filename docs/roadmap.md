@@ -21,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §64, §65) — nothing in the description is running. §62 is a review to be done, not a feature. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §64, §65) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -8420,7 +8420,7 @@ system to keep alive at 3 a.m.
 
 <a id="sync-review-priority"></a>
 
-# 62. The next priority — one review of sync, offline work and data loss, for log sheets **and forms** — **decided 2026-12-08, not started**
+# 62. The next priority — one review of sync, offline work and data loss, for log sheets **and forms** — **decided 2026-12-08, started 2026-12-12 (first pass done; matrix and live test open)**
 
 **Decided by the owner on 2026-12-08: this review comes before any other item in this file**,
 §63–§65 included. It is a review with fixes, not a feature. Nothing else is to be started until its
@@ -8448,7 +8448,9 @@ The live test of 2026-12-08 already found one cross-cutting fact no single-issue
 again until some other request succeeds. Every server-only action that disables itself on that
 flag stays disabled after the site server returns. That covers «سوابق بیشتر», plant-wide asset
 search and the form list's online actions. Reference documents were changed not to depend on it
-(PWA `AGENTS.md`, *The bundled PDF viewer*). The rest is input to this review.
+(PWA `AGENTS.md`, *The bundled PDF viewer*). **Fixed on 2026-12-12 (S-01):** while the network is
+up and the flag is false, `useServerReachabilityRecovery` asks `/api/health` at 15 s, 30 s, then
+every minute, and turns the flag back on when the server answers; see *Progress* below.
 
 ## Scope — both paths, every stage
 
@@ -8514,6 +8516,39 @@ rewritten.
 - `docs/issue.md` says which findings remain open and why.
 
 **Estimate:** 4–6 days for the review and the matrix. Fixes depend on what it finds.
+
+## Progress — 2026-12-12, the first pass
+
+By reading the code of both repositories, with the fixes below run through the suites; the
+fault-injection matrix and the live disconnect test are **not run yet**. Findings are in the PWA's
+`docs/issue.md` under *Sync review (backend roadmap §62)*.
+
+**Inventory, the device half — done.** The PWA's `docs/sync.md` has always said *when* each store
+empties (*How long a round stays on this device*); it now also lists *every code path that deletes
+operator work* and the condition that guards it (*Who may delete operator work*). Every deletion
+in a work store is behind a server-confirmed condition or the operator's own action, with one
+exception, found and removed (S-02), and one deliberate deletion by age: keystrokes of a filing
+never saved even once go after 30 days (PWA issue P-12). The server half — which tables and files the backend itself
+deletes, and when — is still to be written.
+
+**Fixed:**
+
+| Id | Invariant | What | Fix | Test |
+|---|---|---|---|---|
+| S-01 | 6 | `serverReachable` stayed false on an idle tablet after the server returned: buttons disabled, new rounds unpulled until the operator pressed refresh | `useServerReachabilityRecovery` (PWA), mounted in `AppLayout`; writes only the false → true edge | `useServerReachabilityRecovery.test.ts` |
+| S-02 | 1 | `deleteLogSheet` / `removeLogSheet`, `deleteFormSubmission` and `deleteAttachmentsForLogSheet` deleted a round, a filing or a round's files with no check at all; nothing called them yet | removed, so the next screen cannot pick them up | — (the absence; `cleanupRetention.test.ts` and `retentionRoundTrip.test.ts` cover the one path that may delete a round) |
+| S-03 | security, performance | a free-text answer was checked for presence only: one key of `form_data` could hold tens of megabytes or an object | `FormDataValidationSupport.MAX_FREE_TEXT_LENGTH` (8,000 characters, one scalar) on every write path; the panel and the tablet stop typing at it | `FormDataValidationSupportTest` (four tests), `ErrorTranslatorTest` |
+
+**Checked and left as they are:** the purge rules (`isEligibleForLocalPurge`,
+`isEligibleForFormLocalPurge`, each re-checked inside its transaction); the database reset on a
+schema rollback (refuses while anything is unsent); attachment deletion (only the operator's own
+delete, a delivered owner, or a server 404); form-draft deletion (only after the server answers
+`OK` or `NOT_FOUND` to the discard); the batch, line-row and JSON-body ceilings; unknown keys
+stripped on rounds and filings.
+
+**Still open before §62 is done:** the server half of the inventory; a named test per invariant
+(2–5 are covered by tests that exist but are not yet cited one by one); the fault-injection
+matrix; the live disconnect test in the browser and the APK.
 
 ## What would make it more urgent
 
@@ -8991,3 +9026,126 @@ turn into 51 calls to the CMMS.
 - Operators or supervisors phone the CMMS team or the control room to ask when a machine was last
   serviced.
 - A CBM decision needs a historian trend beside the round's readings.
+
+---
+
+<a id="outbound-actions"></a>
+
+# 66. Sending an alarm or a need to another system on request — «صدور درخواست کار», «ارسال به …» — **not built; recorded 2026-12-12**
+
+*Asked on 2026-12-12: "a user should be able to press, on an alarm, «issue a work request» or
+«issue a work order» or «send to system X», so a request goes to an address where something is
+created there — but we do not want to tie the application to one particular job."*
+
+## The decision proposed
+
+This system does not learn SAP PM, Maximo or any other product. It offers **outbound actions**: a
+button an administrator defines in the panel, which sends **one documented request in our own
+contract** to a receiver registered in the panel. Turning that request into a work order in a given
+product is the job of an adapter on the organisation's side, the same rule §48 and §65 already
+follow. A manual action and an automatic event (§48) are two triggers of **one** delivery machinery,
+never two.
+
+## What exists today, and is most of it
+
+| Piece | State |
+|---|---|
+| Receivers registered in the panel, each with an `X-API-Key`, a generated signing secret behind `X-Webhook-Signature`, and the SSRF guard (`AlarmWebhookTargetPolicy`, `app.alarm.webhook.allowed-hosts`) | built for alarm events — V21, [alarms.md](alarms.md) §7 |
+| An outbox written in the triggering transaction and delivered after commit, at least once, with `X-Event-Id`, backoff, a give-up and «ارسال دوباره» | built for alarm events — `alarm_webhook_deliveries` |
+| Maintenance needs with a lifecycle and a timeline | built — V58, [forms.md](forms.md) «Maintenance needs raised from a form» |
+| A button a person presses to send something | none |
+| Anything read back from the receiver | none: the guard deliberately keeps no response body |
+| A link from an alarm to a maintenance need | none — see «From an alarm to a need» below |
+
+## The shape
+
+**1. An action is configuration, from closed lists.**
+
+| Setting | Meaning |
+|---|---|
+| Label | the button's text, e.g. «صدور درخواست کار» |
+| Subject kind | `ALARM`, `MAINTENANCE_NEED`, later `ASSET` or `FORM_SUBMISSION` — a closed list |
+| Shown when | optional filters: alarm rules, classes, units, priority, state (an action on a closed alarm is never offered) |
+| Receiver | one registered receiver. Never an address typed at the moment of pressing |
+| Who may press it | a permission. Each action seeds no permission of its own; one `POST:/outbound-actions/{id}/run` is checked together with the subject's own visibility |
+| Questions | at most a few inputs from a closed list (short text, long text, a choice from a fixed list), e.g. «شرح» and «اولویت» |
+| One open request | on by default: a second press while a request for the same (action, subject) is pending or accepted is refused, unless the person chooses «ارسال دوباره» explicitly |
+
+**2. The request is our contract, versioned once.** `action.requested.v1`, CloudEvents-shaped like
+§48: `id` (the request's UUID, also `X-Event-Id`), `type`, `time` (server), `source`, `subject`
+(business keys: the asset's code, the parameter's key, the alarm's or need's id), `data` — who
+pressed it, the subject's facts (value, severity, rule, priority, unit, the asset's name and
+criticality) and the answers. No database ids except the subject's own, no internal columns.
+**Declined: a payload template or mapping in the panel.** It becomes a scripting surface, an
+injection surface and a contract nobody owns, and every migration would break somebody's
+template. The adapter maps.
+
+**3. Delivery is the outbox.** The request row is written in the transaction that records the
+press. It is delivered after commit, never from inside the request thread, with the existing
+backoff and give-up. The subject's timeline shows each state: «در صف», «ارسال شد», «پذیرفته شد —
+WO-12345», «رد شد», «ناموفق». «ارسال دوباره» re-sends the **same** request id, so a receiver that
+already created the work order recognises it.
+
+**4. What comes back — bounded, and only what we asked for.**
+
+- A `2xx` answer may carry `{"externalId": "...", "url": "..."}`. Only those two fields are read.
+  The body is capped (for example 4 KB) and anything else is discarded. `url` is shown as a link
+  only when its host is in the allowed list, and otherwise as text.
+- A receiver that creates the work order later reports it through `POST /integration/v1/external-refs`
+  (§48 step 4), authenticated by an integration key. The same endpoint may report a later state,
+  such as «انجام شد», as a line on the timeline. **It never closes the alarm or the need by itself**:
+  closing an alarm stays a person's decision with a reason (alarms.md §5).
+- The external number is stored read-only beside the subject, shown on its page and in its Excel
+  file, and published in the integration API.
+
+**5. Where the button lives.** The panel's alarm and need pages first. On the tablet, a press is
+only an intent, so it could wait in the outbox of the device and be sent on reconnection. Until
+that is built, the button on the tablet is absent, or says it needs the server (§62 invariant 6).
+
+**6. Audit and data.** Every press is an `audit_log` row with the person, the action and the
+subject. The request may carry a person's name (who pressed it), the same personal-data question
+§48 leaves open. Delivered rows are kept for a bounded time, like `api_key_usage`.
+
+## From an alarm to a need
+
+Today the two are parallel. An alarm is raised by readings (alarms.md). A maintenance need is
+raised **only** by an accepted form filing whose form maps fields to a need
+(`asset_maintenance_needs.form_submission_id` is NOT NULL). They meet only on the asset: the asset
+card lists both, and both feed the asset's condition (reports.md §9). So the path from an alarm to a
+need today is a person filing a defect form on the same asset.
+
+The natural chain for a work request is **alarm → need → work request**: the need is where
+maintenance planning already happens, and it outlives the alarm. Two ways to join them, both cheap:
+
+- **«ثبت نیاز نگهداری» on the alarm page** (recommended). It raises a need on the alarm's asset with
+  the type chosen from a list, the priority suggested from the alarm's, and a link to the alarm.
+  This needs one migration: `form_submission_id` and `form_definition_id` become nullable, an
+  `alarm_id` is added, and a CHECK requires exactly one source. The need's access follows the
+  alarm's unit, as it follows the filing's unit today. A need raised from an alarm is never
+  withdrawn by the system when the alarm clears: somebody decided it was work.
+- **The outbound action on the alarm directly**, for a site that plans in its CMMS only and does not
+  use needs.
+
+## Phases
+
+| Phase | What ships | Estimate |
+|---|---|---|
+| 1 | «ثبت نیاز نگهداری» from an alarm (one migration, the need's source made explicit) | 1–2 days |
+| 2 | Outbound actions on alarms and needs in the panel: the configuration page, the press with its questions, the outbox delivery with the existing guard and signing, the timeline, the bounded `externalId` answer | 4–6 days, one migration |
+| 3 | `POST /integration/v1/external-refs` and later states on the timeline | 1–2 days |
+| 4 | The press on the tablet, queued offline | decide after §62 |
+| — | §48's generic outbox: if it is built first, phase 2 writes into it instead of a table of its own | — |
+
+## Still open
+
+- Which systems exist, and can each answer with its own number synchronously, or only later?
+- Whether a need raised from an alarm should be offered automatically for `HIGH`-priority danger
+  alarms, or only on request (recommended: only on request; an automatic need repeats alarm
+  flooding in a second queue).
+- Whether the person's name goes in the request, or only a user code.
+
+## What would make it urgent
+
+A maintenance team asking for a work order from an alarm, or supervisors copying alarm details by
+hand into the CMMS.
+

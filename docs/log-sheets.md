@@ -1422,7 +1422,7 @@ Two different questions, answered in two different places — and only one of th
 
 | | Answered by | A value outside it |
 |---|---|---|
-| **Is this an answer at all?** Required, a number that is not one, an option not in the list, a **number outside its entry limit** (`entryRange` / `integerOnly`, roadmap §40) | `FormDataValidationSupport` | **refused** — never stored |
+| **Is this an answer at all?** Required, a number that is not one, an option not in the list, a **number outside its entry limit** (`entryRange` / `integerOnly`, roadmap §40), a **free-text answer that is not one string or is longer than 8,000 characters** (`MAX_FREE_TEXT_LENGTH`, roadmap §62) | `FormDataValidationSupport` | **refused** — never stored |
 | **Is this answer normal?** The warning / danger bands, the alerting options, the state condition, and — for a number — `validation.rateOfChange.maxDelta` against the previous accepted sample. The limit may come from the class or from that asset's own band layer | `FieldValidationSupport.evaluateValue`, then `RateOfChangeApplier` on the live write | **stored and judged** — `max_severity`, `breached_fields`, `breach_causes` (`BAND_WARNING`, `BAND_DANGER`, `RATE`, or both), and an alarm if a rule counts it. The alarm copies the cause onto the value it shows |
 
 An entry limit is the first kind: what is *possible* — a count out of a fixed total, a dial's
@@ -1437,6 +1437,18 @@ it blocks a true reading. Where each path refuses it:
 | Tablet — entry | the form will not save it, and says why as it is typed |
 | Tablet — progress push | `VALIDATION_ERROR`; the device keeps the value, the push is retried after the operator corrects it |
 | Tablet — final submit | **`VALIDATION_ERROR`** — the one outcome the app answers with correct-and-resubmit, so the operator fixes the value rather than losing the round. Reached only by a build that predates the limit, since a current one refuses at entry |
+
+**Free text has one ceiling too (roadmap §62, 2026-12-12).** A `text` or `textarea` answer — and a
+text cell of a line group, and a string in any type that has no check of its own — is at most
+`FormDataValidationSupport.MAX_FREE_TEXT_LENGTH` (8,000) characters, counted in code points, and a
+`text` / `textarea` answer is one scalar, never an object or a list. Before, a free-text answer was
+checked for presence only, so a client holding the sync permission could store megabytes in one key
+of `form_data`, read again by every bundle, report page, export and integration-API page. The
+longest answers measured on the test database were 151 characters in a round and 347 in a filing.
+The panel inputs (`fill-field-input.html`, `line-group.js`) and the tablet's fields stop typing at
+the same number, so the refusal — `VALIDATION_ERROR` at sync, «فیلد «…» حداکثر 8000 نویسه می‌پذیرد»
+on the panel — is reached only by a client that ignores them. It runs on every write path the entry
+limit runs on, round and form alike.
 
 Nothing in the bands, the severity or the alarm evaluation reads the limit, so a value inside it
 is judged exactly as it would have been without one.

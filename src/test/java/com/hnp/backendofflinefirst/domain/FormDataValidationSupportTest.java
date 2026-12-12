@@ -437,4 +437,72 @@ class FormDataValidationSupportTest {
         assertThat(FormDataValidationSupport.validate(
                 Map.of("pump", Map.of("code", "P-1")), List.of(pump))).isEmpty();
     }
+
+    // Roadmap §62 (2026-12-12): a text answer used to be checked for presence only, so one answer
+    // of form_data could hold megabytes or an object, read again by every bundle and report.
+    @Test
+    void aFreeTextAnswerIsOneScalarOfAtMostTheCeiling() {
+        FieldDefinition note = numberField("note", false, null);
+        note.setDataType("text");
+        FieldDefinition remark = numberField("remark", false, null);
+        remark.setDataType("textarea");
+        String atLimit = "ب".repeat(FormDataValidationSupport.MAX_FREE_TEXT_LENGTH);
+
+        assertThat(FormDataValidationSupport.validate(Map.of("note", atLimit, "remark", atLimit),
+                List.of(note, remark))).isEmpty();
+        // A number or boolean an older client sent as text is still one scalar.
+        assertThat(FormDataValidationSupport.validate(Map.of("note", 42, "remark", true),
+                List.of(note, remark))).isEmpty();
+
+        var tooLong = FormDataValidationSupport.validate(Map.of("remark", atLimit + "ب"), List.of(remark));
+        assertThat(tooLong).singleElement().satisfies(issue ->
+                assertThat(issue.message()).isEqualTo("must be at most 8000 characters"));
+
+        assertThat(FormDataValidationSupport.validate(Map.of("note", Map.of("x", "y")), List.of(note)))
+                .singleElement().satisfies(issue -> assertThat(issue.message()).isEqualTo("must be plain text"));
+        assertThat(FormDataValidationSupport.validate(Map.of("note", List.of("a", "b")), List.of(note)))
+                .singleElement().satisfies(issue -> assertThat(issue.message()).isEqualTo("must be plain text"));
+    }
+
+    @Test
+    void theCeilingCountsCharactersNotUtf16Units() {
+        FieldDefinition note = numberField("note", false, null);
+        note.setDataType("text");
+        // One code point outside the BMP is two UTF-16 units; 8,000 of them are still 8,000 characters.
+        String emoji = new String(Character.toChars(0x1F600)).repeat(FormDataValidationSupport.MAX_FREE_TEXT_LENGTH);
+
+        assertThat(FormDataValidationSupport.validate(Map.of("note", emoji), List.of(note))).isEmpty();
+    }
+
+    @Test
+    void aTypeWithNoCheckOfItsOwnStillCannotCarryAnUnboundedString() {
+        FieldDefinition legacy = numberField("when", false, null);
+        legacy.setDataType("date");
+
+        assertThat(FormDataValidationSupport.validate(Map.of("when", "1405/09/21"), List.of(legacy))).isEmpty();
+        assertThat(FormDataValidationSupport.validate(
+                Map.of("when", "x".repeat(FormDataValidationSupport.MAX_FREE_TEXT_LENGTH + 1)), List.of(legacy)))
+                .singleElement().satisfies(issue ->
+                        assertThat(issue.message()).isEqualTo("must be at most 8000 characters"));
+    }
+
+    @Test
+    void aLineCellOfTextHasTheSameCeiling() {
+        Map<String, Object> definition = LineGroups.definition("FREE", null, 0, 5, List.of(
+                Map.of("key", "note", "label", "توضیح", "dataType", "textarea",
+                        "required", false, "followsParameter", false, "validation", Map.of())));
+        FieldDefinition group = new FieldDefinition();
+        group.setKey("obs");
+        group.setLabel("مشاهدات");
+        group.setDataType(LineGroups.TYPE);
+        group.setValidation(definition);
+        String tooLong = "ب".repeat(FormDataValidationSupport.MAX_FREE_TEXT_LENGTH + 1);
+
+        assertThat(FormDataValidationSupport.validate(
+                Map.of("obs", List.of(Map.of("note", "نشتی"))), List.of(group))).isEmpty();
+        assertThat(FormDataValidationSupport.validate(
+                Map.of("obs", List.of(Map.of("note", tooLong))), List.of(group)))
+                .singleElement().satisfies(issue ->
+                        assertThat(issue.message()).contains("must be at most 8000 characters"));
+    }
 }

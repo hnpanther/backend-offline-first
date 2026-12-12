@@ -359,8 +359,45 @@ public final class FormDataValidationSupport {
                     issues.add(new ValidationIssue(display, problem));
                 }
             }
-            default -> { /* text, textarea, date, etc. — required check only */ }
+            case "text", "textarea" -> validateFreeText(display, value, issues);
+            default -> {
+                // date and older types: the required check above, plus the same ceiling on a
+                // string, so no type in this branch can carry an unbounded value.
+                if (value instanceof String s && codePoints(s) > MAX_FREE_TEXT_LENGTH) {
+                    issues.add(new ValidationIssue(display, "must be at most " + MAX_FREE_TEXT_LENGTH + " characters"));
+                }
+            }
         }
+    }
+
+    /**
+     * The longest free-text answer the server keeps, in characters (roadmap §62, 2026-12-12).
+     *
+     * <p>Until then a {@code text} or {@code textarea} answer was checked for presence only, so a
+     * client holding the sync permission could store tens of megabytes, or a nested object, in one
+     * answer of {@code form_data} — and every bundle, report page, export and integration-API page
+     * would then read it. The longest real answers measured were 151 characters in a round and 347
+     * in a filing, so 8,000 refuses nothing an operator types; the panel and the tablet stop typing
+     * at the same number, so the refusal is reached only by a client that ignores them.
+     */
+    public static final int MAX_FREE_TEXT_LENGTH = 8_000;
+
+    /**
+     * A free-text answer is one scalar — a string, or a number or boolean an older client sent
+     * as one — never an object or a list, and at most {@link #MAX_FREE_TEXT_LENGTH} characters.
+     */
+    private static void validateFreeText(String display, Object value, List<ValidationIssue> issues) {
+        if (value instanceof Map<?, ?> || value instanceof Collection<?> || value instanceof Object[]) {
+            issues.add(new ValidationIssue(display, "must be plain text"));
+            return;
+        }
+        if (value instanceof String s && codePoints(s) > MAX_FREE_TEXT_LENGTH) {
+            issues.add(new ValidationIssue(display, "must be at most " + MAX_FREE_TEXT_LENGTH + " characters"));
+        }
+    }
+
+    private static int codePoints(String s) {
+        return s.codePointCount(0, s.length());
     }
 
     /**

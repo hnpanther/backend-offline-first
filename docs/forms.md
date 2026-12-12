@@ -462,6 +462,9 @@ The Jalali date/time control offers a clear action for a populated editable valu
 the existing null representation. Drafts may still be saved with required fields empty.
 A blocked save shows the summary beside the action buttons and marks the affected fields.
 The operator can correct the values in place. Date ranges are checked against recording time.
+A free-text answer, header or line cell, is at most 8,000 characters and one string, on the draft
+and the final alike (roadmap §62; the rule and its reasons are in
+[log-sheets.md](log-sheets.md#what-is-refused-and-what-is-only-judged)).
 
 Successful draft and final answer saves record the authenticated saver separately from the
 original reporter and approver. The panel detail header displays the saved name. The PWA stores

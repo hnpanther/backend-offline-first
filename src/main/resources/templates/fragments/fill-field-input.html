@@ -229,8 +229,8 @@
         <label class="form-check-label" th:for="${fname}">بله</label>
     </div>
 
-    <!-- textarea -->
-    <textarea th:if="${field.dataType == 'textarea'}" class="form-control fill-field" rows="3"
+    <!-- textarea; maxlength is FormDataValidationSupport.MAX_FREE_TEXT_LENGTH (roadmap §62), the server's refusal -->
+    <textarea th:if="${field.dataType == 'textarea'}" class="form-control fill-field" rows="3" maxlength="8000"
               th:name="${fname}" th:attr="data-required=${field.required},aria-required=${field.required}"
               placeholder="توضیحات را وارد کنید"
               th:text="${current}"></textarea>
@@ -554,7 +554,7 @@
                     and !@attachmentView.isLocationField(field.dataType)
                     and !@attachmentView.isDateTimeField(field.dataType)}"
            class="form-control fill-field"
-           th:name="${fname}" type="text"
+           th:name="${fname}" type="text" maxlength="8000"
            th:attr="data-required=${field.required},aria-required=${field.required}"
            placeholder="مقدار را وارد کنید"
            th:value="${current}">

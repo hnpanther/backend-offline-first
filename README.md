@@ -261,6 +261,9 @@ This project implements a periodic industrial inspection ("round") system where:
   longer than eight options gets a search box on the panel and the tablet (Persian-aware: «ي/ی»,
   «ك/ک», ZWNJ, digits); a field whose definition allows it also takes an answer that is not
   listed, judged by the server and shown with «· دستی».
+- ✅ **A free-text answer is at most 8,000 characters** (roadmap §62, 2026-12-12) — on the panel,
+  the tablet and the server, rounds and forms alike; longer, or not one string, is refused, and the
+  inputs stop typing at that length. See [docs/log-sheets.md](docs/log-sheets.md#what-is-refused-and-what-is-only-judged).
 - ✅ **An entry limit on a number field** (roadmap §40). Beside the warning and danger bands, a
   number field may say what can be entered **at all** — «کمترین / بیشترین مقدار مجاز» and «فقط
   عدد صحیح» — for a value that cannot physically be otherwise: lamps lit out of a panel's total, a
