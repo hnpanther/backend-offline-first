@@ -39,6 +39,12 @@ public enum ApiKeyUsageOutcome {
      */
     FORBIDDEN,
 
+    /**
+     * V69: refused with 429 because the key already had as many attachment downloads running as
+     * {@code app.integration.attachments.max-concurrent-per-key} allows. Nothing was read.
+     */
+    THROTTLED,
+
     /** Authenticated, but the requested log sheet does not exist or is not exposable. */
     NOT_FOUND,
 

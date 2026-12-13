@@ -34,6 +34,16 @@ public record IntegrationErrorResponse(String error, String message) {
     /** No log sheet with that id is exposable through this API. */
     public static final String NOT_FOUND = "not_found";
 
+    /**
+     * V69: this key already has as many attachment downloads running as it is allowed
+     * ({@code app.integration.attachments.max-concurrent-per-key}). Answered 429 with
+     * {@code Retry-After}; nothing was read.
+     */
+    public static final String TOO_MANY_REQUESTS = "too_many_requests";
+
+    /** V69: the file store did not answer. Answered 503 with {@code Retry-After}; try again. */
+    public static final String STORAGE_UNAVAILABLE = "storage_unavailable";
+
     /** Anything unhandled. Never carries the exception text. */
     public static final String INTERNAL_ERROR = "internal_error";
 
@@ -52,6 +62,17 @@ public record IntegrationErrorResponse(String error, String message) {
 
     public static IntegrationErrorResponse notFound(String message) {
         return new IntegrationErrorResponse(NOT_FOUND, message);
+    }
+
+    public static IntegrationErrorResponse tooManyRequests(int limit) {
+        return new IntegrationErrorResponse(TOO_MANY_REQUESTS,
+                "This API key already has " + limit + " attachment download(s) in progress. "
+                        + "Wait for one to finish and retry.");
+    }
+
+    public static IntegrationErrorResponse storageUnavailable() {
+        return new IntegrationErrorResponse(STORAGE_UNAVAILABLE,
+                "The file store is not answering. Retry later; the file is not lost.");
     }
 
     public static IntegrationErrorResponse internalError() {

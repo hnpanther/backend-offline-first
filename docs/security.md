@@ -1174,6 +1174,7 @@ The 2026-12-12 list filters and links reuse in the same way, and none of them wi
 |---|---|---|
 | `GET:/alarms/options/assets` — the alarm list's searchable asset filter | `GET:/alarms` | It serves only that page's filter. Options come from `AssetAccessService.findReportableAssets` (the caller's own asset scope, at most 50), so it never names an asset outside it; choosing one only narrows a list already scoped by the alarm's unit (`AssetFilterSupport`) |
 | `GET:/maintenance-needs/options/assets` — the same filter on the need list | `GET:/maintenance-needs` | The same, for the need list |
+| `GET:/reports/options/assets` — the suggestions of the asset box on «پارامترهای دارایی» and «تاریخچه دارایی» (2026-12-13) | `GET:/reports` | It serves only those two pages. `AssetAccessService.suggestReportableAssets` reads the same reporting scope the pages resolve an asset in, answers nothing below three characters and at most 15 rows, so it lists nothing the page's own search would not |
 | `GET:/nfc-fault-reports?id=` — the review queue narrowed to one report, the target of the id link on a log sheet's page | `GET:/nfc-fault-reports` | A parameter, not an endpoint. A report outside the caller's units answers an empty page, exactly as the queue would not list it (`NfcFaultReportService.findVisible(…, id, …)`) |
 
 The picker on those two lists names the chosen asset from the caller's own asset scope, so an asset
@@ -1849,10 +1850,30 @@ or the mobile DTOs, so the default for anything new is that it is **not** publis
 adds a line to those records. Integration tests assert the absence by scanning the serialised JSON,
 so a field added to a shared type fails the build rather than shipping.
 
-**Attachments are announced, never served.** Metadata only — id, kind, mime type, size, duration.
-No bytes, no URL, no download endpoint. Publishing the id keeps the file addressable later without
-changing the response shape; publishing a link now would commit to serving plant photographs to an
-external system, which is a decision nobody has taken.
+**Attachments: announced to every key, served only to a key allowed files (V69).** The metadata —
+id, kind, mime type, size, duration, `sha256`, `contentPath` — goes to any key that reads the
+owner. The bytes were withheld until 2026-12-13 because serving plant photographs to an external
+system was a decision nobody had taken; V69 makes it the administrator's decision **per key**:
+`api_keys.attachment_access`, off by default and off for every existing key, set in the scope
+dialog by the scope's authority (`POST:/integration-keys/{id}/scope`, no new permission), saved on
+the key row so the change is one audited update, and read per request
+(`ApiKeyScopeService.attachmentAccessOf`).
+
+`IntegrationAttachmentService` serves a file only through its owner and only as the detail
+announces it — the grant, then the owner as this key reads it (a finished round inside the
+category/status scope; a submitted, approved or voided filing inside the form scope — a reopened
+filing is a draft and its files go with it), then the row belongs to that owner, is live (not a
+void's evidence, V15) and not marked for displacement (`reclaimed_at`), then the owner's answers
+name it. Every failure after the grant is the same `404`, so an id is not a probe; a missing grant
+is `403` before anything is read, as a key with no form access is on the form path. The response
+streams from the `BlobStore` with the type proved at upload, `Content-Disposition: attachment` with
+the id as the name, `nosniff`, `private, no-store`, the stored SHA-256 as a strong `ETag`, and
+`Range`. Each key may have `app.integration.attachments.max-concurrent-per-key` (2) downloads
+running at once — a semaphore per key in `IntegrationApiKeyFilter`, per JVM like the login lockout;
+one more is `429` before anything is read and recorded as `THROTTLED`. A store that does not
+answer is `503 storage_unavailable`. Every download is one `api_key_usage` row with its path. There
+is no presigned link: a URL that works without the key would leave the plant's control and the
+usage log.
 
 ## Every request is recorded, including the refusals
 

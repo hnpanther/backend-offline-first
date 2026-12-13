@@ -2168,8 +2168,10 @@ and its `completed_at` is its deadline — which is exactly what the row says.
 
 The detail response carries the sheet, the parameter schema frozen at generation, every asset,
 and the values recorded against each — with `maxSeverity` and `breachedFields` per asset, which
-is the part an external maintenance system will actually act on. **Attachments are announced,
-never served**: id, kind, mime type, size and duration, with no bytes and no download endpoint.
+is the part an external maintenance system will actually act on. Attachments are announced with
+id, kind, mime type, size, duration, `sha256` and a `contentPath`; since V69 the bytes are served at
+that path to a key allowed files, through the round and only while its answers name the file
+([integration-api.md](integration-api.md) §9, [security.md](security.md) §7).
 
 > **`OK` can mean «the threshold did not apply», not only «inside the band».** A parameter with a
 > state condition is `OK` in a state the condition excludes — suppressed by design — so an

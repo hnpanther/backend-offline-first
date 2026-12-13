@@ -439,6 +439,24 @@ Per-asset reading history and trend chart. Its asset picker uses the **reporting
 (ownership *or* responsibility through a log sheet), not the registry scope — see
 [hierarchy.md](hierarchy.md#5-access-scope--the-part-that-must-be-right).
 
+**The asset box suggests while typing (2026-12-13)** — here and on «تاریخچه دارایی» (§8). From the
+third character (`ReportWebController.ASSET_SUGGEST_MIN_LENGTH`) `asset-typeahead.js` asks
+`GET /reports/options/assets?q=` (the page's own `GET:/reports`) after a 250 ms pause and lists up
+to 15 assets of the same reporting scope whose code, name, Persian name or tag contains the text —
+**ranked by the code**: the exact code, then codes starting with it, then codes containing it,
+then a name or tag match, by code within each rank (`AssetAccessService.suggestReportableAssets`).
+Choosing one (click, or the arrow keys and Enter) sets `assetId`, keeps only the code in the box,
+clears a parameter chosen for the previous asset, and submits — the page opens on that asset with
+no «اعمال». Enter with nothing highlighted searches what was typed, and the «انتخاب از فهرست»
+select stays. **Typing clears the asset chosen earlier** (and its parameter): the controller prefers
+`assetId` over `q`, so a leftover id used to reopen the previous asset while the box showed a new
+code (found live on 2026-12-13; it predates the box). Each suggestion reads in its own direction
+(`unicode-bidi: plaintext`), so a Latin name ending in « /» or «( Close )» is not reordered by the RTL
+page. Persian and Arabic-Indic digits are sent as ASCII. Fewer than three
+characters ask nothing; the server answers an empty list for them too. The search is a `LIKE
+'%…%'` over the scope like the page's own, bounded by `LIMIT 15`; on the plant's ~30,000 assets it
+is a sequential scan of one table, measured in `performance.md` «Asset suggestions».
+
 «خروجی اکسل» on the history table downloads that table for the asset, parameter and dates
 currently on the page (`GET /reports/asset-parameters/export`, the same `GET:/reports`
 authority). The asset is checked against reporting scope again while the file is built; an
@@ -540,7 +558,7 @@ therefore disagreed about the same reading — the sheet showed «دمای ور�
 ## 8. تاریخچه دارایی — `/reports/asset-history`
 
 One asset's timeline, merging two kinds of event that are stored separately and must stay
-separate:
+separate. Its asset box suggests while typing, exactly as §7 describes.
 
 | Event kind | Source table | Means |
 |---|---|---|
@@ -685,6 +703,10 @@ characters cut with «…[بریده شد]», dates in the panel's Jalali format
 | `/web-sessions`, `/api-sessions`, `/login-attempts` | `…/export` | one each; a web session's «شناسه» is the first 12 characters of its digest, never the session id; a login attempt has no id of its own (its identity is user + address) |
 | `/integration-keys` | `/integration-keys/export` | «کلیدها» (with the log-sheet scope and, last, «فرم‌های مجاز»), «درخواست‌ها»; the prefix only, never the key, its hash or its key id |
 | `/lookup-lists`, `/log-sheet-categories`, `/forms`, `/reference-documents`, `/batch-import` | `…/export` | the list of lists; a list's items keep their own import-template export |
+
+**The rule from here on (AGENTS.md §7a).** Every list page and every report must have «خروجی
+اکسل» and a «شناسه» column; a new one is not finished without both, and is added to the table above
+in the same change.
 
 **Every list shows «شناسه».** The lists that had no id column gained one, first — the column picker
 remembers hidden columns by position, so a user who had hidden a column sees the choice shift once

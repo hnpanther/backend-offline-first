@@ -470,6 +470,47 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
                                                @Param("q") String q,
                                                Pageable pageable);
 
+    /**
+     * The report pages' asset suggestions (2026-12-13), every asset: matches on code, name, Persian
+     * name or tag, ranked so the code a person is typing comes first — the exact code, then codes
+     * starting with it, then codes containing it, then a name or tag match — and by code within a
+     * rank. {@code q} is already LIKE-escaped.
+     */
+    @Query(value = """
+            SELECT a.* FROM asset_entries a
+            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+            ORDER BY CASE
+                       WHEN LOWER(a.asset_code) = LOWER(:exact) THEN 0
+                       WHEN LOWER(a.asset_code) LIKE LOWER(CONCAT(:q, '%')) ESCAPE '\\' THEN 1
+                       WHEN LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\' THEN 2
+                       ELSE 3
+                     END, a.asset_code, a.id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<AssetEntry> suggestAll(@Param("q") String q, @Param("exact") String exact, @Param("limit") int limit);
+
+    /** {@link #suggestAll} within the reporting scope of these units. */
+    @Query(value = AssetUnitScopeSql.REPORTABLE_ASSETS_CTE + """
+            SELECT a.* FROM asset_entries a
+            INNER JOIN reportable_assets r ON a.id = r.id
+            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+            ORDER BY CASE
+                       WHEN LOWER(a.asset_code) = LOWER(:exact) THEN 0
+                       WHEN LOWER(a.asset_code) LIKE LOWER(CONCAT(:q, '%')) ESCAPE '\\' THEN 1
+                       WHEN LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\' THEN 2
+                       ELSE 3
+                     END, a.asset_code, a.id
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<AssetEntry> suggestReportableByUnitIds(@Param("unitIds") Collection<Long> unitIds, @Param("q") String q,
+                                                @Param("exact") String exact, @Param("limit") int limit);
+
     @Query(value = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
             SELECT a.* FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id

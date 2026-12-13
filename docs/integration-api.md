@@ -7,7 +7,8 @@
 > wrong.
 >
 > **What it is.** One read-only HTTP surface: **finished log sheets** and — for a key the plant
-> allows — **finished form filings** (§17), by date range or by id. `GET` only, JSON only,
+> allows — **finished form filings** (§17), by date range or by id, and — for a key the plant
+> allows that too — **the files attached to them** (§9). `GET` only, JSON only,
 > authenticated by an API key on its own filter chain — no user account, no session, no OAuth.
 >
 > For the reasoning behind the design (why a separate filter chain, why only finished sheets, why
@@ -27,7 +28,7 @@
 6. [Choosing which rounds you receive](#6-choosing-which-rounds-you-receive)
 7. [`GET /log-sheets/{id}` — the detail](#7-get-log-sheetsid--the-detail)
 8. [Values, by field type](#8-values-by-field-type)
-9. [Attachments](#9-attachments)
+9. [Attachments — metadata, and downloading the files](#9-attachments--metadata-and-downloading-the-files)
 10. [Errors](#10-errors)
 11. [Recipes](#11-recipes)
 12. [Four things that will catch you out](#12-four-things-that-will-catch-you-out)
@@ -46,26 +47,31 @@
 | Base path | `/integration/v1` |
 | Authentication | `X-API-Key: lsk_<keyId>_<secret>` header, on every request |
 | Methods | `GET` only |
-| Content type | `application/json; charset=UTF-8` |
+| Content type | `application/json; charset=UTF-8` — except a downloaded file, which is the file's own type (§9) |
 | Language | Field names and error codes are English. **Data is Persian** — labels, names, units and free text are the plant's own, in Persian, UTF-8 |
 | Timestamps | ISO-8601 in **UTC**, e.g. `2026-08-19T07:12:33Z` |
 | Paging | `page` (zero-based) + `size`; `size` defaults to 50 and is capped (200 as shipped) |
 | Ordering | By completion instant ascending, then by id — stable across pages |
-| Rate limit | None enforced today, but **every request is logged and attributed to your key** |
+| Rate limit | None on JSON requests, but **every request is logged and attributed to your key**; file downloads are limited to a few at once per key (§9.4) |
 
 ```bash
 curl -s -H "X-API-Key: lsk_a1b2c3_d4e5f6" \
   "https://plant.example/integration/v1/log-sheets?from=2026-08-01&to=2026-09-01"
 ```
 
-Four endpoints, and that is the whole API:
+Six endpoints, and that is the whole API:
 
 | Method | Path | Returns |
 |---|---|---|
 | `GET` | `/integration/v1/log-sheets` | one page of finished log sheets |
 | `GET` | `/integration/v1/log-sheets/{id}` | one finished log sheet, in full |
+| `GET` | `/integration/v1/log-sheets/{id}/attachments/{attachmentId}/content` | one file of that log sheet — only for a key allowed attachment files ([§9](#9-attachments--metadata-and-downloading-the-files)) |
 | `GET` | `/integration/v1/form-submissions` | one page of finished form filings — only for a key allowed forms ([§17](#17-form-filings--get-form-submissions)) |
 | `GET` | `/integration/v1/form-submissions/{id}` | one finished form filing, in full |
+| `GET` | `/integration/v1/form-submissions/{id}/attachments/{attachmentId}/content` | one file of that filing — for a key allowed forms **and** attachment files |
+
+You never build the two file paths yourself: every attachment in a detail carries its own
+`contentPath`.
 
 ---
 
@@ -146,6 +152,10 @@ Ask the plant what your key's scope is; nothing in a response states it.
 
 **Form filings are a separate grant** ([§17.2](#172-your-keys-access-to-forms)): a key reads none
 until the plant allows all forms or a list of them, whatever its log-sheet scope.
+
+**Attachment files are a third grant** ([§9.2](#92-your-keys-access-to-files)): every key sees that
+an attachment exists and what it is, but only a key the plant allowed to download attachments
+receives the bytes. It never widens the two scopes above.
 
 **Every rejection is the same `401`.** Missing, malformed, unknown, wrong secret, disabled,
 revoked, expired — one answer:
@@ -464,7 +474,9 @@ curl -H "X-API-Key: lsk_a1b2c3_d4e5f6" \
           "attachments": [
             { "id": "b94ecdd6-…", "kind": "IMAGE", "mimeType": "image/jpeg",
               "sizeBytes": 20481, "width": 1280, "height": 960,
-              "durationMs": null, "capturedAt": "2026-08-14T14:08:00.230Z" }
+              "durationMs": null, "capturedAt": "2026-08-14T14:08:00.230Z",
+              "sha256": "9f2c…e41a",
+              "contentPath": "/integration/v1/log-sheets/1201/attachments/b94ecdd6-…/content" }
           ] }
       ],
       "maxSeverity": "WARNING",
@@ -602,37 +614,146 @@ Two things never to do:
 
 ---
 
-## 9. Attachments
+## 9. Attachments — metadata, and downloading the files
 
-Attachments are **announced, never served**: id, kind, mime type, size, pixel dimensions, duration
-and capture time — no bytes, no base64, no URL and no download endpoint on this API.
+A photograph, a voice note, a video or a signature's drawing is an **attachment**. Every detail
+response announces each one with its metadata; the bytes are a separate request, to the
+`contentPath` the metadata gives, and only for a key allowed to download them.
+
+### 9.1 What the detail says about each attachment
+
+Wherever a value holds files — a photo field, a voice note, a signature's drawing, a photo in a row
+of a form's line group — its `attachments` lists them:
 
 ```json
-{ "id": "b94ecdd6-…", "kind": "AUDIO", "mimeType": "audio/webm",
-  "sizeBytes": 8351, "width": null, "height": null,
-  "durationMs": 3058, "capturedAt": "2026-08-14T14:08:00.230Z" }
+{ "id": "b94ecdd6-3f0a-4c1e-9a55-0d2f6c1e7a10", "kind": "IMAGE", "mimeType": "image/jpeg",
+  "sizeBytes": 20481, "width": 1280, "height": 960,
+  "durationMs": null, "capturedAt": "2026-08-14T14:08:00.230Z",
+  "sha256": "9f2c…e41a",
+  "contentPath": "/integration/v1/log-sheets/1201/attachments/b94ecdd6-3f0a-4c1e-9a55-0d2f6c1e7a10/content" }
 ```
 
 | Field | Notes |
 |---|---|
-| `id` | Stable identifier. Store it: it is what makes the file addressable later without this shape changing |
-| `kind` | `IMAGE`, `AUDIO` or `VIDEO` |
-| `mimeType` | Verified server-side from the file's magic bytes, never from the uploader's claim |
-| `sizeBytes` | Size on disk |
+| `id` | Stable identifier; never reused |
+| `kind` | `IMAGE`, `AUDIO` or `VIDEO` (a signature's drawing is an `IMAGE`) |
+| `mimeType` | Verified server-side from the file's magic bytes, never from the uploader's claim — and the `Content-Type` the download will carry |
+| `sizeBytes` | Size of the file |
 | `width` / `height` | Pixels, for an image or video |
 | `durationMs` | Length of an audio or video note |
 | `capturedAt` | When it was uploaded |
+| `sha256` | Hex SHA-256 of the bytes, computed by the server at upload. Your dedupe key and integrity check, and the download's `ETag`. `null` for an old file stored before the digest was recorded |
+| `contentPath` | Where to `GET` the bytes, relative to the server root. Use it as given — do not assemble it |
 
-A photograph on a round with fifty of them would turn a JSON response into a hundred-megabyte
-base64 document, and you asked to know that a photo exists — not to receive it. If your use case
-genuinely needs the bytes, that is a conversation with the plant, not a parameter.
+The metadata is published to **every** key that may read the round or filing, whatever its file
+grant, and the shape never depends on the grant — your parser does not change when the plant
+switches it on.
 
-**An attachment whose file has since been deleted** is published as a record with its `id` and
-every other field null. Reported rather than dropped, because silently omitting it would tell you
-the operator never took a photograph.
+**An attachment whose row has since been deleted** is published with its `id` and every other field
+— `contentPath` included — `null`. Reported rather than dropped, because silently omitting it would
+tell you the operator never took a photograph. Media of a **voided sync** (evidence kept when a
+round's submission was discarded) is not on this surface at all, as it is not to any reader of the
+live round.
 
-Media attached to a **voided sync** (evidence kept when a round's submission was discarded) is not
-visible on this surface at all, as it is not to any reader of the live round.
+### 9.2 Your key's access to files
+
+The plant ticks «اجازه دریافت فایل پیوست‌ها» ("allow downloading attachment files") on your key's
+page. **It is off by default**, and was off for every key issued before it existed. Without it, a
+download is `403 forbidden` with the message *"This API key may not download attachments…"* — the
+metadata keeps flowing. The grant is read on every request: a withdrawal applies to your very next
+download.
+
+It **never widens** what you read. A file is served only through its owner, and only when:
+
+1. the owner is a round or filing **your key may already read in full** — a finished round inside
+   your category and status scope, or a submitted, approved or voided filing of a form your key is
+   allowed. A filing **reopened for correction** is a draft again: its files are `404` until it is
+   submitted again, exactly like its detail;
+2. the attachment **belongs to that owner** — the round or filing in the path;
+3. the owner's **answers still name it** — the rule by which the detail announces it. A file
+   uploaded and then replaced, or never attached to an answer, is not part of the record and is not
+   served.
+
+Any of the three failing is the same `404 not_found`, so an id cannot be probed. On the form path, a
+key that may read **no form at all** is `403` first, as on the filing endpoints.
+
+### 9.3 Downloading
+
+```
+GET /integration/v1/log-sheets/{id}/attachments/{attachmentId}/content
+GET /integration/v1/form-submissions/{id}/attachments/{attachmentId}/content
+X-API-Key: lsk_…
+```
+
+```bash
+curl -s -H "X-API-Key: $KEY" -o photo.jpg -D headers.txt \
+  "https://plant.example/integration/v1/log-sheets/1201/attachments/b94ecdd6-…/content"
+```
+
+A `200` is the file itself, streamed:
+
+| Header | Value |
+|---|---|
+| `Content-Type` | the verified type — `image/jpeg`, `image/png`, `image/webp`, `audio/webm`, `video/mp4`, … |
+| `Content-Length` | the size |
+| `Content-Disposition` | `attachment; filename="<attachmentId>.<ext>"` — the name is the id; nothing the operator typed |
+| `ETag` | `"<sha256>"` — strong |
+| `X-Content-SHA256` | the same digest, without quotes |
+| `Accept-Ranges` | `bytes` |
+| `Cache-Control` | `no-store, private` — keep your copy in your store, not in a proxy |
+| `X-Content-Type-Options` | `nosniff` |
+
+Two optional request headers save the plant's line:
+
+* **`If-None-Match: "<sha256>"`** — you already have this file. Answered `304 Not Modified` with no
+  body, from the digest alone. In practice you rarely need it: compare `sha256` from the detail with
+  what you stored and do not request the file at all.
+* **`Range: bytes=<start>-<end>`** — resume an interrupted download of a large video. Answered
+  `206 Partial Content` with `Content-Range`.
+
+**Verify what you received**: the SHA-256 of the body must equal `X-Content-SHA256` (or the
+metadata's `sha256`). A mismatch is a broken transfer — discard it and download again.
+
+### 9.4 Limits, and the errors only downloads have
+
+* **A few at a time.** Files stream from the plant's own server over the line the field tablets sync
+  on. Each key may have **2** downloads running at once (a plant setting,
+  `app.integration.attachments.max-concurrent-per-key`). One more is answered at once with
+  `429 too_many_requests` and `Retry-After: 2`; nothing was read. Download sequentially, or with at
+  most that many workers, and honour `Retry-After`. JSON requests are never held back by downloads.
+* **`404` with the message "…is not available on the server"** — the record names the file but its
+  bytes are missing from the plant's store (a disk restored without its files, for instance). It
+  will not appear by retrying; tell the plant the id.
+* **`503 storage_unavailable`** with `Retry-After: 30` — the plant's file store did not answer. The
+  file is not lost: retry later, with backoff.
+
+### 9.5 The recipe
+
+Pull the record, then fetch only the files you do not already have:
+
+```python
+detail = get(f"/integration/v1/log-sheets/{sheet_id}")          # or /form-submissions/{id}
+for value in all_values(detail):          # assets[].values[], sheetForm.values[], or values[] of a filing
+    for a in value["attachments"]:
+        if a["contentPath"] is None:      # the row was deleted after the round: nothing to fetch
+            continue
+        if a["sha256"] and store.has(a["sha256"]):
+            continue                      # already have these exact bytes
+        r = http_get(a["contentPath"], headers={"X-API-Key": KEY})
+        if r.status == 429:
+            sleep(int(r.headers["Retry-After"])); retry()
+        elif r.status == 503:
+            backoff_and_retry_later()
+        elif r.status == 200:
+            body = r.content
+            assert sha256_hex(body) == r.headers["X-Content-SHA256"]
+            store.put(a["id"], a["sha256"], a["mimeType"], body)
+        # 403: ask the plant for the file grant. 404: not available — record the id, move on.
+```
+
+Keep files keyed by `sha256` (or `id`), and store them in your own system: this API is a feed, not
+a file server you link users to. A link to `contentPath` in your own UI would need your key in the
+browser, which must never happen ([§3](#3-your-key)).
 
 ---
 
@@ -652,8 +773,10 @@ whoever reads your logs and may be reworded.
 |---|---|---|
 | 400 | `invalid_request` | A parameter is missing, unparseable, out of range, unknown, or in an impossible combination. The message names the parameter |
 | 401 | `unauthorized` | Anything wrong with the key. One answer for every reason ([§3](#3-your-key)) |
-| 403 | `forbidden` | The key is valid but limited, and the request names a **status** outside its scope. The message lists what it may read ([§3](#3-your-key)). Also: the key may read no form filing at all and called `/form-submissions` ([§17.2](#172-your-keys-access-to-forms)) |
-| 404 | `not_found` | No finished round (or filing) with that id — including an id whose round is still in flight or whose filing is a draft |
+| 403 | `forbidden` | The key is valid but limited, and the request names a **status** outside its scope. The message lists what it may read ([§3](#3-your-key)). Also: the key may read no form filing at all and called `/form-submissions` ([§17.2](#172-your-keys-access-to-forms)); or it may not download attachment files and asked for one ([§9.2](#92-your-keys-access-to-files)) |
+| 404 | `not_found` | No finished round (or filing) with that id — including an id whose round is still in flight or whose filing is a draft. For a file: not this owner's, not named by its answers, or its bytes missing on the server (§9.4) |
+| 429 | `too_many_requests` | A file download while the key already has as many running as the plant allows. Wait `Retry-After` seconds ([§9.4](#94-limits-and-the-errors-only-downloads-have)) |
+| 503 | `storage_unavailable` | A file download while the plant's file store is not answering. Retry later; the file is not lost |
 | 500 | `internal_error` | Something broke. Never carries exception text, a table name or SQL. Retry with backoff; if it persists, the plant's logs have the detail |
 
 Worth knowing: a 400 is a **client bug you can fix from the message**, and this API prefers one
@@ -670,6 +793,7 @@ Retry policy that matches the server's behaviour:
 | 401 | **do not retry in a loop.** Stop, alert, and ask the plant to check the key's usage log |
 | 403 | **do not retry** — drop the status you are not given, or ask the plant to widen the key |
 | 404 | treat as "not available"; do not retry the same id on a schedule |
+| 429 | wait `Retry-After` seconds, then retry the same download; lower your number of parallel downloads |
 | 5xx | retry with exponential backoff and a jitter, and keep your window `from` where it was |
 
 ---
@@ -803,7 +927,8 @@ meaningless for a stopped one, so on a stopped one the reading is recorded, publ
 | Rows per page | `size`, default 50, capped at 200 (per-installation configuration; the response echoes the effective value) |
 | Values in one list filter | 100 |
 | Requests per minute | not enforced — but see below |
-| Response size | bounded by the page cap; no response carries file bytes |
+| Response size | bounded by the page cap; only a file download carries bytes, one file per request |
+| Parallel file downloads | 2 per key (plant setting); one more is `429` |
 
 There is no rate limiter today. What there is instead is **a complete, attributed usage log**, so
 a client that polls every second is both visible and attributable. Practical guidance:
@@ -828,7 +953,9 @@ Stated plainly, so nobody designs around a feature that is not coming without as
 * **No writes.** `GET` only. Nothing external can raise, assign, fill, complete, approve or void a
   round through this surface.
 * **No in-flight rounds.** See [§2](#2-what-a-log-sheet-is).
-* **No file bytes.** See [§9](#9-attachments).
+* **No file bytes inside JSON, and no bulk archive.** A file is one request to its `contentPath`,
+  for a key allowed files ([§9](#9-attachments--metadata-and-downloading-the-files)). No base64, no
+  zip of a month, no link that works without your key.
 * **No push, no webhooks, no streaming.** You poll.
 * **No user authentication.** An API key cannot reach the mobile API or the admin panel, and no
   user account of any role can reach this API. The separation is the design, not a URL convention.
@@ -879,6 +1006,9 @@ server's configured page sizes and plant zone.
 - [ ] 400 and 401 do not retry in a loop; 5xx backs off.
 - [ ] Filters chosen deliberately — `assets`, and `severity` if you only act on exceptions.
 - [ ] Poll interval agreed with the plant, and a `User-Agent` that identifies your system.
+- [ ] If you take files: the plant has granted it on your key; you skip files whose `sha256` you
+      already hold, verify each body against `X-Content-SHA256`, download at most two at once and
+      honour `Retry-After` on `429` and `503`.
 
 ## 17. Form filings — `GET /form-submissions`
 
@@ -1003,7 +1133,8 @@ Each item:
 * **A `lines` value** is the list of row objects as stored, each keyed by the field's `columns`
   plus a `rowId`. A line group of an equipment's parameters (`columns` empty) carries
   `parameterKey`, `parameterLabel`, `parameterUnit`, `parameterValue` and `parameterSeverity` per
-  row. The metadata of every photo named inside any row is in that value's `attachments`.
+  row. The metadata of every photo named inside any row is in that value's `attachments`, each with
+  its `contentPath` under `/integration/v1/form-submissions/{id}/attachments/…` (§9).
 * **`actions`** is the review history, oldest first: `SUBMIT`, `APPROVE`, `UNAPPROVE`, `VOID`,
   `UNVOID`, `REOPEN`. `comment` is the reviewer's own text, if any — typically the reason for a void.
 * **`revisionCount`** is how many earlier versions of the answers exist; each reopening that was

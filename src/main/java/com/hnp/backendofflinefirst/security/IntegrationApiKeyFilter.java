@@ -14,6 +14,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -63,6 +64,17 @@ public class IntegrationApiKeyFilter extends OncePerRequestFilter {
     private static final int MAX_USER_AGENT_LENGTH = 512;
     private static final int MAX_PATH_LENGTH = 512;
 
+    /**
+     * V69: how many attachment downloads one key may have running at once. A file is streamed
+     * from the plant server's disk or bucket; a consumer that opens fifty at once would take the
+     * line the tablets sync over. Per JVM, like the login lockout (roadmap §19).
+     */
+    @org.springframework.beans.factory.annotation.Value("${app.integration.attachments.max-concurrent-per-key:2}")
+    private int maxConcurrentDownloadsPerKey = 2;
+
+    private final java.util.concurrent.ConcurrentMap<Long, java.util.concurrent.Semaphore> downloadSlots =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private final ApiKeyAuthenticator apiKeyAuthenticator;
     private final ApiKeyUsageWriteService usageWriteService;
     private final ObjectMapper objectMapper;
@@ -88,6 +100,18 @@ public class IntegrationApiKeyFilter extends OncePerRequestFilter {
         }
 
         ApiKey key = result.key();
+        java.util.concurrent.Semaphore slot = null;
+        if (isAttachmentDownload(request)) {
+            int limit = Math.max(1, maxConcurrentDownloadsPerKey);
+            slot = downloadSlots.computeIfAbsent(key.getId(), id -> new java.util.concurrent.Semaphore(limit));
+            if (!slot.tryAcquire()) {
+                // Refused before anything is read, and recorded like every other refusal.
+                response.setHeader(HttpHeaders.RETRY_AFTER, "2");
+                writeError(response, HttpStatus.TOO_MANY_REQUESTS, IntegrationErrorResponse.tooManyRequests(limit));
+                record(request, response, result, startedAt, null);
+                return;
+            }
+        }
         IntegrationClient client = IntegrationClient.from(key);
         SecurityContextHolder.getContext().setAuthentication(new IntegrationAuthenticationToken(client));
         // The MDC "user" slot names the calling system, so every log line this request produces
@@ -99,9 +123,18 @@ public class IntegrationApiKeyFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             record(request, response, result, startedAt, resultCountOf(request));
         } finally {
+            if (slot != null) {
+                slot.release();
+            }
             MDC.remove(RequestMdcFilter.MDC_USER);
             SecurityContextHolder.clearContext();
         }
+    }
+
+    /** {@code /integration/v1/…/attachments/{id}/content} — the only routes that stream a file. */
+    static boolean isAttachmentDownload(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri != null && uri.endsWith("/content") && uri.contains("/attachments/");
     }
 
     private void writeError(HttpServletResponse response, HttpStatus status,
@@ -150,6 +183,9 @@ public class IntegrationApiKeyFilter extends OncePerRequestFilter {
         }
         if (status == HttpStatus.FORBIDDEN.value()) {
             return ApiKeyUsageOutcome.FORBIDDEN;
+        }
+        if (status == HttpStatus.TOO_MANY_REQUESTS.value()) {
+            return ApiKeyUsageOutcome.THROTTLED;
         }
         if (status >= 500) {
             return ApiKeyUsageOutcome.ERROR;

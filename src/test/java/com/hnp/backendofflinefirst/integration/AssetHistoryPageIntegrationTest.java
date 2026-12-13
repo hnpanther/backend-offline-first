@@ -29,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import java.util.List;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
@@ -68,6 +70,8 @@ class AssetHistoryPageIntegrationTest extends AbstractPostgresIntegrationTest {
 
     MockMvc mockMvc;
     Long assetId;
+    String assetCode;
+    Long subFunctionId;
     Long responsibleUnitId;
     Long otherUnitId;
 
@@ -127,7 +131,87 @@ class AssetHistoryPageIntegrationTest extends AbstractPostgresIntegrationTest {
                         .redirectedUrl("/"));
     }
 
+    @Test
+    @WithAppUser(username = "history-suggest-admin", roles = "ADMIN", authorities = "GET:/reports")
+    void theAssetBoxSuggestsTheTypedCodeFirstThenCodesStartingWithItThenTheRest() throws Exception {
+        Long prefixed = extraAsset(assetCode + "-B", "Second Pump");
+        Long containing = extraAsset("Z-" + assetCode, "Third Pump");
+        Long named = extraAsset("N-" + System.nanoTime(), "Pump of " + assetCode);
+
+        String json = mockMvc.perform(get("/reports/options/assets").param("q", assetCode))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        List<String> ids = com.jayway.jsonpath.JsonPath.read(json, "$[*].value");
+        assertThat(ids).containsExactly(String.valueOf(assetId), String.valueOf(prefixed),
+                String.valueOf(containing), String.valueOf(named));
+        assertThat(json).contains(assetCode + " — History Pump");
+
+        // Lower case and Persian digits are the box's business; the server matches case-blind.
+        mockMvc.perform(get("/reports/options/assets").param("q", assetCode.toLowerCase()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].value").value(String.valueOf(assetId)));
+    }
+
+    @Test
+    @WithAppUser(username = "history-suggest-short", roles = "ADMIN", authorities = "GET:/reports")
+    void fewerThanThreeCharactersAreAnsweredWithNothing() throws Exception {
+        mockMvc.perform(get("/reports/options/assets").param("q", "AH"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(0)));
+        mockMvc.perform(get("/reports/options/assets").param("q", "  AH  "))
+                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(0)));
+        mockMvc.perform(get("/reports/options/assets"))
+                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(0)));
+    }
+
+    @Test
+    @WithAppUser(username = "history-suggest-sup", roles = "SUPERVISOR", authorities = "GET:/reports")
+    void suggestionsFollowTheReportingScopeLikeThePage() throws Exception {
+        linkSupervisor(otherUnitId);
+        mockMvc.perform(get("/reports/options/assets").param("q", assetCode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", org.hamcrest.Matchers.hasSize(0)));
+
+        linkSupervisor(responsibleUnitId);
+        mockMvc.perform(get("/reports/options/assets").param("q", assetCode))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].value").value(String.valueOf(assetId)));
+    }
+
+    @Test
+    @WithAppUser(username = "history-suggest-nobody", roles = "OPERATOR")
+    void withoutTheReportsAuthorityNothingIsSuggested() throws Exception {
+        mockMvc.perform(get("/reports/options/assets").param("q", assetCode))
+                .andExpect(status().is3xxRedirection());
+    }
+
+    @Test
+    @WithAppUser(username = "history-suggest-page", roles = "ADMIN", authorities = "GET:/reports")
+    void bothAssetReportsCarryTheSuggestingBox() throws Exception {
+        for (String page : List.of("/reports/asset-history", "/reports/asset-parameters")) {
+            String html = mockMvc.perform(get(page)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(html).contains("class=\"form-control form-control-sm asset-typeahead\"")
+                    .contains("data-suggest-url=\"/reports/options/assets\"")
+                    .contains("/js/asset-typeahead.js");
+        }
+    }
+
     // -----------------------------------------------------------------------
+
+    private Long extraAsset(String code, String name) {
+        long now = System.currentTimeMillis();
+        AssetEntry asset = new AssetEntry();
+        asset.setAssetCode(code);
+        asset.setAssetName(name);
+        asset.setSubFunctionId(subFunctionId);
+        // One active asset per position (ux_asset_entries_active_sub_function); a retired one
+        // is still a history someone looks for, and the box suggests it like the page lists it.
+        asset.setActive(false);
+        asset.setCreatedAt(now);
+        asset.setUpdatedAt(now);
+        return assetEntryRepository.save(asset).getId();
+    }
 
     /**
      * Makes the authenticated principal a supervisor of {@code unitId}.
@@ -184,7 +268,9 @@ class AssetHistoryPageIntegrationTest extends AbstractPostgresIntegrationTest {
         sf = hierarchyService.saveSubFunction(sf);
 
         AssetEntry asset = new AssetEntry();
-        asset.setAssetCode("AHP-A-" + nano);
+        assetCode = "AHP-A-" + nano;
+        subFunctionId = sf.getId();
+        asset.setAssetCode(assetCode);
         asset.setAssetName("History Pump");
         asset.setSubFunctionId(sf.getId());
         asset.setActive(true);

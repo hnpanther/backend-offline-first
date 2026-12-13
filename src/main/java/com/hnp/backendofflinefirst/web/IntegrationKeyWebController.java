@@ -210,7 +210,8 @@ public class IntegrationKeyWebController {
                             : (scope.categoryNames().isEmpty() ? "همه" : String.join("، ", scope.categoryNames())),
                     unrestricted ? ""
                             : (scope.statusLabels().isEmpty() ? "همه وضعیت‌های پایانی" : String.join("، ", scope.statusLabels())),
-                    formScope == null ? "بدون دسترسی به فرم‌ها" : formScope.summary()
+                    formScope == null ? "بدون دسترسی به فرم‌ها" : formScope.summary(),
+                    k.isAttachmentAccess() ? "مجاز" : "فقط مشخصات"
             };
         });
         Pageable usagePage = exportSupport.unsorted();
@@ -226,7 +227,7 @@ public class IntegrationKeyWebController {
         exportSupport.writeSheets(response, "integration-keys-export.xlsx", List.of(
                 new ExcelUtils.ReportSheet("کلیدها", new String[]{
                         "شناسه", "سیستم مقصد", "پیشوند کلید", "توضیح", "ساخت", "انقضا", "آخرین استفاده", "وضعیت",
-                        "دلیل ابطال", "دستهٔ مجاز", "وضعیت مجاز", "فرم‌های مجاز"
+                        "دلیل ابطال", "دستهٔ مجاز", "وضعیت مجاز", "فرم‌های مجاز", "دریافت فایل پیوست"
                 }, keyRows),
                 new ExcelUtils.ReportSheet("درخواست‌ها", new String[]{
                         "شناسه", "زمان", "سیستم", "درخواست", "فیلترها", "نتیجه", "کد پاسخ", "تعداد رکورد",
@@ -258,6 +259,7 @@ public class IntegrationKeyWebController {
             case "EXPIRED_KEY" -> "کلید منقضی";
             case "BAD_REQUEST" -> "درخواست نادرست";
             case "FORBIDDEN" -> "خارج از محدوده کلید";
+            case "THROTTLED" -> "دانلود هم‌زمان بیش از حد";
             case "NOT_FOUND" -> "یافت نشد";
             default -> "خطا";
         };
@@ -272,6 +274,7 @@ public class IntegrationKeyWebController {
                          @RequestParam(required = false) List<String> statuses,
                          @RequestParam(required = false) String formScope,
                          @RequestParam(required = false) List<Long> formIds,
+                         @RequestParam(defaultValue = "false") boolean attachmentAccess,
                          RedirectAttributes ra) {
         try {
             // The panel is Persian throughout, so the expiry field is the shared Jalali
@@ -279,7 +282,7 @@ public class IntegrationKeyWebController {
             Long expiry = dateUtils.parseInput(expiresAt);
             IntegrationKeyScope scope = apiKeyScopeService.parse(categoryIds, statuses);
             IntegrationFormScope forms = apiKeyScopeService.parseFormScope(formScope, formIds);
-            var issued = apiKeyService.create(clientName, description, expiry, scope, forms,
+            var issued = apiKeyService.create(clientName, description, expiry, scope, forms, attachmentAccess,
                     SecurityUtils.currentUserId());
             // Flash, so it survives exactly one redirect and then no longer exists anywhere.
             ra.addFlashAttribute("createdApiKey", issued.apiKey());
@@ -318,11 +321,13 @@ public class IntegrationKeyWebController {
                            @RequestParam(required = false) List<String> statuses,
                            @RequestParam(required = false) String formScope,
                            @RequestParam(required = false) List<Long> formIds,
+                           @RequestParam(defaultValue = "false") boolean attachmentAccess,
                            RedirectAttributes ra) {
         try {
-            // Both scopes in one transaction: the dialog edits them together (V68).
+            // Both scopes and the attachment grant in one transaction: the dialog edits them
+            // together (V68, V69). An unticked box posts nothing, which is «not allowed».
             apiKeyService.updateScope(id, apiKeyScopeService.parse(categoryIds, statuses),
-                    apiKeyScopeService.parseFormScope(formScope, formIds),
+                    apiKeyScopeService.parseFormScope(formScope, formIds), attachmentAccess,
                     SecurityUtils.currentUserId());
             ra.addFlashAttribute("successMessage", FaMessages.integrationKeyScopeUpdated());
         } catch (IllegalArgumentException | IllegalStateException e) {

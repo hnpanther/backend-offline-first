@@ -305,10 +305,10 @@ public class IntegrationFormSubmissionService {
             Object raw = formData.get(field.getKey());
             if (LineGroups.isLines(field.getDataType())) {
                 values.add(new IntegrationLogSheetDetail.Value(field.getKey(), field.getLabel(), field.getUnit(),
-                        field.getDataType(), raw, lineAttachments(raw, attachmentsById)));
+                        field.getDataType(), raw, lineAttachments(raw, attachmentsById, ownerPath(filing))));
                 continue;
             }
-            List<IntegrationLogSheetDetail.Attachment> refs = attachmentsFor(raw, attachmentsById);
+            List<IntegrationLogSheetDetail.Attachment> refs = attachmentsFor(raw, attachmentsById, ownerPath(filing));
             if (SignatureValues.isSignatureField(field.getDataType())) {
                 if (definitions == null && raw != null) {
                     definitions = FieldDefinitionSnapshot.toFieldDefinitions(snapshot);
@@ -342,8 +342,13 @@ public class IntegrationFormSubmissionService {
         return out;
     }
 
+    private static String ownerPath(FormSubmission filing) {
+        return "/integration/v1/form-submissions/" + filing.getId();
+    }
+
     private static List<IntegrationLogSheetDetail.Attachment> lineAttachments(Object rawRows,
-                                                                              Map<String, Attachment> attachmentsById) {
+                                                                              Map<String, Attachment> attachmentsById,
+                                                                              String ownerPath) {
         if (!(rawRows instanceof List<?> rows)) {
             return List.of();
         }
@@ -351,7 +356,7 @@ public class IntegrationFormSubmissionService {
         for (Object row : rows) {
             if (row instanceof Map<?, ?> cells) {
                 for (Object cell : cells.values()) {
-                    out.addAll(attachmentsFor(cell, attachmentsById));
+                    out.addAll(attachmentsFor(cell, attachmentsById, ownerPath));
                 }
             }
         }
@@ -359,7 +364,8 @@ public class IntegrationFormSubmissionService {
     }
 
     private static List<IntegrationLogSheetDetail.Attachment> attachmentsFor(Object rawValue,
-                                                                             Map<String, Attachment> attachmentsById) {
+                                                                             Map<String, Attachment> attachmentsById,
+                                                                             String ownerPath) {
         if (!AttachmentReferences.looksLikeAttachmentValue(rawValue)) {
             return List.of();
         }
@@ -369,18 +375,10 @@ public class IntegrationFormSubmissionService {
             if (attachment == null) {
                 // Named by the answer but not live: reported as existing-but-unresolvable rather
                 // than dropped, so the consumer is not told no photo was ever taken.
-                out.add(new IntegrationLogSheetDetail.Attachment(id, null, null, null, null, null, null, null));
+                out.add(IntegrationLogSheetDetail.Attachment.unresolved(id));
                 continue;
             }
-            out.add(new IntegrationLogSheetDetail.Attachment(
-                    attachment.getId(),
-                    attachment.getKind() == null ? null : attachment.getKind().name(),
-                    attachment.getMimeType(),
-                    attachment.getSizeBytes(),
-                    attachment.getWidth(),
-                    attachment.getHeight(),
-                    attachment.getDurationMs(),
-                    iso(attachment.getUploadedAt())));
+            out.add(IntegrationLogSheetDetail.Attachment.of(attachment, iso(attachment.getUploadedAt()), ownerPath));
         }
         return out;
     }

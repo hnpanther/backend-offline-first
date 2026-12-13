@@ -374,7 +374,8 @@ public class IntegrationLogSheetService {
                 continue;
             }
             Object raw = formData.get(field.getKey());
-            List<IntegrationLogSheetDetail.Attachment> refs = attachmentsFor(raw, attachmentsById);
+            List<IntegrationLogSheetDetail.Attachment> refs = attachmentsFor(raw, attachmentsById,
+                    "/integration/v1/log-sheets/" + logSheetId);
             if (SignatureValues.isSignatureField(field.getDataType())) {
                 // A signature publishes its drawing as an attachment AND a value saying who
                 // signed, when, and whether it still vouches for the answers beside it — the
@@ -432,7 +433,7 @@ public class IntegrationLogSheetService {
     }
 
     private List<IntegrationLogSheetDetail.Attachment> attachmentsFor(
-            Object rawValue, Map<String, Attachment> attachmentsById) {
+            Object rawValue, Map<String, Attachment> attachmentsById, String ownerPath) {
         if (!AttachmentReferences.looksLikeAttachmentValue(rawValue)) {
             return List.of();
         }
@@ -443,18 +444,10 @@ public class IntegrationLogSheetService {
                 // A reference whose row is gone — a photo deleted after the sheet was filled.
                 // Reported as existing-but-unresolvable rather than dropped, because silently
                 // omitting it would tell the consumer the operator never took a photo.
-                out.add(new IntegrationLogSheetDetail.Attachment(id, null, null, null, null, null, null, null));
+                out.add(IntegrationLogSheetDetail.Attachment.unresolved(id));
                 continue;
             }
-            out.add(new IntegrationLogSheetDetail.Attachment(
-                    attachment.getId(),
-                    attachment.getKind() == null ? null : attachment.getKind().name(),
-                    attachment.getMimeType(),
-                    attachment.getSizeBytes(),
-                    attachment.getWidth(),
-                    attachment.getHeight(),
-                    attachment.getDurationMs(),
-                    iso(attachment.getUploadedAt())));
+            out.add(IntegrationLogSheetDetail.Attachment.of(attachment, iso(attachment.getUploadedAt()), ownerPath));
         }
         return out;
     }

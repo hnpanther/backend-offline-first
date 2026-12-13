@@ -42,6 +42,27 @@ public class IntegrationApiExceptionHandler {
                 .body(IntegrationErrorResponse.notFound(e.getMessage()));
     }
 
+    /** An attachment that is not downloadable at that address (V69) — every reason the same 404. */
+    @ExceptionHandler(com.hnp.backendofflinefirst.service.IntegrationAttachmentService.NotDownloadableException.class)
+    public ResponseEntity<IntegrationErrorResponse> notDownloadable(
+            com.hnp.backendofflinefirst.service.IntegrationAttachmentService.NotDownloadableException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(IntegrationErrorResponse.notFound(e.getMessage()));
+    }
+
+    /**
+     * The file store (disk or S3) did not answer (roadmap §63). 503, so the consumer retries
+     * rather than concluding the file is gone.
+     */
+    @ExceptionHandler(com.hnp.backendofflinefirst.storage.StorageUnavailableException.class)
+    public ResponseEntity<IntegrationErrorResponse> storageUnavailable(
+            com.hnp.backendofflinefirst.storage.StorageUnavailableException e) {
+        log.warn("Integration API: file store unavailable: {}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, "30")
+                .body(IntegrationErrorResponse.storageUnavailable());
+    }
+
     /**
      * A status the key may not read, asked for by name (V20). 403 rather than 400: the request is
      * well-formed, and this key is not allowed it. Safe to explain — the statuses are a public,

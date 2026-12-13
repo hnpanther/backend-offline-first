@@ -17,6 +17,9 @@ import java.util.Optional;
 public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Long> {
     List<LogSheetEntry> findByLogSheetId(Long logSheetId);
 
+    /** One asset's entry on one round, unlocked — a read that decides nothing it then writes. */
+    Optional<LogSheetEntry> findFirstByLogSheetIdAndAssetId(Long logSheetId, Long assetId);
+
     /**
      * One asset's entries on finished rounds, newest reading first — the history an alarm is
      * judged against.

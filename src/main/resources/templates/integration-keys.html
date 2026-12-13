@@ -68,8 +68,8 @@
         این کلیدها فقط به سرویس یکپارچه‌سازی <bdi><code>/integration/v1/**</code></bdi> دسترسی دارند و
         <strong>هیچ ارتباطی با حساب‌های کاربری ندارند</strong>: با آن‌ها نمی‌توان وارد پنل یا اپ موبایل شد.
         دسترسی فقط خواندنی است و تنها لاگ‌شیت‌های <strong>پایان‌یافته</strong> را برمی‌گرداند؛
-        لاگ‌شیت در حال انجام هرگز از این مسیر خارج نمی‌شود. فایل پیوست (عکس/صدا) ارسال نمی‌شود و
-        تنها مشخصات آن اعلام می‌گردد.
+        لاگ‌شیت در حال انجام هرگز از این مسیر خارج نمی‌شود. مشخصات پیوست‌ها همیشه اعلام
+        می‌شود، ولی خود فایل فقط به کلیدی داده می‌شود که «اجازه دریافت فایل پیوست‌ها» را داشته باشد.
         ثبت‌های فرم فقط برای کلیدی خوانده می‌شود که در «محدوده دسترسی» به فرم‌ها مجاز شده باشد، و
         پیش‌نویس هرگز از این مسیر خارج نمی‌شود.
     </div>
@@ -175,6 +175,11 @@
                                     <span th:each="name : ${formScope.formNames}" class="badge bg-primary-subtle text-dark border me-1" th:text="${name}"></span>
                                 </th:block>
                             </div>
+                            <div>
+                                <span class="text-muted">پیوست:</span>
+                                <span th:if="${k.attachmentAccess}" class="badge bg-warning-subtle text-dark border">دریافت فایل مجاز</span>
+                                <span th:unless="${k.attachmentAccess}" class="text-muted">فقط مشخصات</span>
+                            </div>
                         </td>
                         <td class="text-center text-nowrap enterprise-operation-column">
                             <a class="btn btn-sm btn-outline-secondary"
@@ -190,7 +195,8 @@
                                     th:data-categories="${scope != null} ? ${scope.categoryIds} : ''"
                                     th:data-statuses="${scope != null} ? ${scope.statuses} : ''"
                                     th:data-form-scope="${keyFormScopes[k.id] != null} ? ${keyFormScopes[k.id].mode} : 'NONE'"
-                                    th:data-forms="${keyFormScopes[k.id] != null} ? ${keyFormScopes[k.id].formIds} : ''">
+                                    th:data-forms="${keyFormScopes[k.id] != null} ? ${keyFormScopes[k.id].formIds} : ''"
+                                    th:data-attachment-access="${k.attachmentAccess} ? 'yes' : 'no'">
                                 <i class="bi bi-funnel"></i>
                             </button>
                             <form th:if="${!k.revoked and k.active}"
@@ -283,6 +289,7 @@
                                 <span th:case="'EXPIRED_KEY'" class="badge bg-secondary status-badge">کلید منقضی</span>
                                 <span th:case="'BAD_REQUEST'" class="badge bg-warning text-dark status-badge">درخواست نادرست</span>
                                 <span th:case="'FORBIDDEN'" class="badge bg-warning text-dark status-badge">خارج از محدوده کلید</span>
+                                <span th:case="'THROTTLED'" class="badge bg-secondary status-badge">دانلود هم‌زمان بیش از حد</span>
                                 <span th:case="'NOT_FOUND'" class="badge bg-secondary status-badge">یافت نشد</span>
                                 <span th:case="*" class="badge bg-danger status-badge">خطا</span>
                             </span>

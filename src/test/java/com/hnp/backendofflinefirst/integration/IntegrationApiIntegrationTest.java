@@ -92,6 +92,7 @@ class IntegrationApiIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired UserRepository userRepository;
     @Autowired AssetHierarchyService hierarchyService;
     @Autowired org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    @Autowired com.hnp.backendofflinefirst.service.AttachmentStorageService attachmentStorageService;
 
     MockMvc mockMvc;
 
@@ -520,6 +521,132 @@ class IntegrationApiIntegrationTest extends AbstractPostgresIntegrationTest {
         // Nothing resembling file content, and no field that could carry it.
         String body = result.getResponse().getContentAsString();
         assertThat(body).doesNotContain("storageKey").doesNotContain("data:image").doesNotContain("base64");
+    }
+
+    // ── Attachment files (V69) ───────────────────────────────────────────────
+
+    /** Real bytes behind the fixture's photo, with the digest recorded as an upload would. */
+    private byte[] storePhotoBytes() throws java.io.IOException {
+        byte[] bytes = new byte[600];
+        bytes[0] = (byte) 0xFF;
+        bytes[1] = (byte) 0xD8;
+        bytes[2] = (byte) 0xFF;
+        for (int i = 3; i < bytes.length; i++) {
+            bytes[i] = (byte) (i % 251);
+        }
+        String storageKey = attachmentStorageService.store(fixture.attachmentId, bytes, "image/jpeg");
+        Attachment row = attachmentRepository.findById(fixture.attachmentId).orElseThrow();
+        row.setStorageKey(storageKey);
+        row.setSizeBytes((long) bytes.length);
+        row.setSha256(com.hnp.backendofflinefirst.service.AttachmentStorageService.sha256Hex(bytes));
+        attachmentRepository.save(row);
+        cleanups.add(() -> attachmentStorageService.delete(storageKey));
+        return bytes;
+    }
+
+    private void allowAttachments(boolean allowed) {
+        apiKeyService.updateScope(apiKeyId, com.hnp.backendofflinefirst.domain.IntegrationKeyScope.UNRESTRICTED,
+                com.hnp.backendofflinefirst.domain.IntegrationFormScope.NONE, allowed, null);
+    }
+
+    @Test
+    void theDetailSaysWhereEachFileIsAndItsDigest() throws Exception {
+        byte[] bytes = storePhotoBytes();
+        JsonNode attachment = valueNamed(json(mockMvc.perform(get(BASE + "/" + fixture.submitted)
+                .header("X-API-Key", apiKey)).andReturn()), "photo").get("attachments").get(0);
+        assertThat(attachment.get("contentPath").asText()).isEqualTo(
+                "/integration/v1/log-sheets/" + fixture.submitted + "/attachments/" + fixture.attachmentId + "/content");
+        assertThat(attachment.get("sha256").asText())
+                .isEqualTo(com.hnp.backendofflinefirst.service.AttachmentStorageService.sha256Hex(bytes));
+    }
+
+    @Test
+    void aKeyAllowedAttachmentsDownloadsTheRoundsPhoto() throws Exception {
+        byte[] bytes = storePhotoBytes();
+        allowAttachments(true);
+        String path = "/integration/v1/log-sheets/" + fixture.submitted + "/attachments/" + fixture.attachmentId + "/content";
+        String sha = com.hnp.backendofflinefirst.service.AttachmentStorageService.sha256Hex(bytes);
+
+        MvcResult ok = mockMvc.perform(get(path).header("X-API-Key", apiKey))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(ok.getResponse().getContentAsByteArray()).isEqualTo(bytes);
+        assertThat(ok.getResponse().getContentType()).isEqualTo("image/jpeg");
+        assertThat(ok.getResponse().getHeader(HttpHeaders.ETAG)).isEqualTo("\"" + sha + "\"");
+        assertThat(ok.getResponse().getHeader("X-Content-SHA256")).isEqualTo(sha);
+        assertThat(ok.getResponse().getHeader(HttpHeaders.CONTENT_DISPOSITION))
+                .startsWith("attachment").contains(fixture.attachmentId + ".jpg");
+        assertThat(ok.getResponse().getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(ok.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
+
+        // The consumer already has it: answered from the header alone.
+        mockMvc.perform(get(path).header("X-API-Key", apiKey).header(HttpHeaders.IF_NONE_MATCH, "\"" + sha + "\""))
+                .andExpect(status().isNotModified());
+        // A resumed download.
+        MvcResult part = mockMvc.perform(get(path).header("X-API-Key", apiKey).header(HttpHeaders.RANGE, "bytes=0-9"))
+                .andExpect(status().isPartialContent()).andReturn();
+        assertThat(part.getResponse().getContentAsByteArray()).isEqualTo(java.util.Arrays.copyOf(bytes, 10));
+
+        ApiKeyUsage usage = awaitUsage(u -> path.equals(u.getPath()) && u.getStatusCode() == 200);
+        assertThat(usage.getResultCount()).isEqualTo(1);
+    }
+
+    @Test
+    void withoutTheGrantTheFileIsRefusedAndTheMetadataStays() throws Exception {
+        storePhotoBytes();
+        String path = "/integration/v1/log-sheets/" + fixture.submitted + "/attachments/" + fixture.attachmentId + "/content";
+        mockMvc.perform(get(path).header("X-API-Key", apiKey))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("forbidden"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("download attachments")));
+        // Withdrawn after being granted: the next request is refused.
+        allowAttachments(true);
+        mockMvc.perform(get(path).header("X-API-Key", apiKey)).andExpect(status().isOk());
+        allowAttachments(false);
+        mockMvc.perform(get(path).header("X-API-Key", apiKey)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void everyOtherRouteToTheRoundsFileIsTheSameNotFound() throws Exception {
+        allowAttachments(true);
+        String id = fixture.attachmentId;
+        // The row exists but its bytes were never written: named, with its own message.
+        mockMvc.perform(get("/integration/v1/log-sheets/" + fixture.submitted + "/attachments/" + id + "/content")
+                        .header("X-API-Key", apiKey))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("not available")));
+        storePhotoBytes();
+        // Another finished round's path, a round still being walked, an unknown id.
+        for (String path : List.of(
+                "/integration/v1/log-sheets/" + fixture.submittedOtherUnit + "/attachments/" + id + "/content",
+                "/integration/v1/log-sheets/" + fixture.inProgress + "/attachments/" + id + "/content",
+                "/integration/v1/log-sheets/" + fixture.submitted + "/attachments/" + UUID.randomUUID() + "/content")) {
+            mockMvc.perform(get(path).header("X-API-Key", apiKey))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error").value("not_found"));
+        }
+        // Through a form's path: this key may read no form at all, which is said before anything is read.
+        mockMvc.perform(get("/integration/v1/form-submissions/" + Long.MAX_VALUE + "/attachments/" + id + "/content")
+                        .header("X-API-Key", apiKey))
+                .andExpect(status().isForbidden());
+        // Marked for displacement at a field's ceiling: no longer part of the record.
+        Attachment row = attachmentRepository.findById(id).orElseThrow();
+        row.setReclaimedAt(System.currentTimeMillis());
+        attachmentRepository.save(row);
+        mockMvc.perform(get("/integration/v1/log-sheets/" + fixture.submitted + "/attachments/" + id + "/content")
+                        .header("X-API-Key", apiKey))
+                .andExpect(status().isNotFound());
+        row.setReclaimedAt(null);
+        attachmentRepository.save(row);
+        // Named by no answer of the round: the detail does not announce it, so it is not served.
+        LogSheetEntry entry = logSheetEntryRepository.findFirstByLogSheetIdAndAssetId(fixture.submitted, fixture.assetId)
+                .orElseThrow();
+        Map<String, Object> answers = new LinkedHashMap<>(entry.getFormData());
+        answers.remove("photo");
+        entry.setFormData(answers);
+        logSheetEntryRepository.save(entry);
+        mockMvc.perform(get("/integration/v1/log-sheets/" + fixture.submitted + "/attachments/" + id + "/content")
+                        .header("X-API-Key", apiKey))
+                .andExpect(status().isNotFound());
     }
 
     // ── The round's own questions ────────────────────────────────────────────

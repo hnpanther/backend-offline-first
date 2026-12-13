@@ -67,6 +67,29 @@ public class ReportWebController {
         return "reports";
     }
 
+    /** Characters typed before the asset pickers of the two asset reports start suggesting. */
+    static final int ASSET_SUGGEST_MIN_LENGTH = 3;
+
+    /** Suggestions one request returns — a picker, not a directory download. */
+    static final int ASSET_SUGGEST_LIMIT = 15;
+
+    /**
+     * The asset suggestions of «پارامترهای دارایی» and «تاریخچه دارایی» (2026-12-13): after
+     * {@value #ASSET_SUGGEST_MIN_LENGTH} characters, assets of the reporting scope whose code — first —
+     * or name or tag contains them, the exact code first, then codes starting with it. Reuses
+     * {@code GET:/reports} (security.md §4): it serves only those two pages' pickers and returns
+     * nothing the pages themselves would not list.
+     */
+    @GetMapping("/options/assets")
+    @PreAuthorize("hasAuthority('GET:/reports')")
+    @org.springframework.web.bind.annotation.ResponseBody
+    public List<com.hnp.backendofflinefirst.dto.SelectOptionDto> assetSuggestions(@RequestParam(required = false) String q) {
+        return assetAccessService.suggestReportableAssets(q, ASSET_SUGGEST_MIN_LENGTH, ASSET_SUGGEST_LIMIT).stream()
+                .map(asset -> com.hnp.backendofflinefirst.dto.SelectOptionDto.of(String.valueOf(asset.getId()),
+                        com.hnp.backendofflinefirst.ui.AssetFilterSupport.label(asset)))
+                .toList();
+    }
+
     @GetMapping("/asset-inventory/export")
     @PreAuthorize("hasAuthority('GET:/reports')")
     public void exportAssetInventory(HttpServletResponse response) throws IOException {

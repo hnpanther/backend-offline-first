@@ -39,10 +39,16 @@
                 <input type="hidden" name="page" value="0">
                 <div class="col-lg-4">
                     <label class="form-label small fw-semibold text-muted">دارایی</label>
-                    <input type="search" name="q" class="form-control form-control-sm" th:value="${assetSearch}"
-                           placeholder="کد یا نام دارایی…" autofocus>
-                    <div class="form-text">کد دقیق یا نام را بنویسید و «اعمال» بزنید — یا از فهرست انتخاب کنید.</div>
-                    <select name="assetId" class="form-select form-select-sm mt-2">
+                    <!--/* 2026-12-13: from the third character the box suggests assets of the
+                         caller's reporting scope, the code first (asset-typeahead.js,
+                         GET /reports/options/assets); choosing one opens the page on it.
+                         Enter with nothing highlighted still searches what was typed. */-->
+                    <input type="search" name="q" id="assetParameterAssetSearch" class="form-control form-control-sm asset-typeahead"
+                           th:value="${assetSearch}" placeholder="کد یا نام دارایی…" autofocus
+                           th:data-suggest-url="@{/reports/options/assets}" data-min-length="3"
+                           data-asset-select="#assetParameterAsset" data-clear-on-change="#assetParameterField">
+                    <div class="form-text">از حرف سوم، دارایی‌ها با اولویت کد پیشنهاد می‌شوند؛ یکی را انتخاب کنید — یا کد دقیق را بنویسید و «اعمال» بزنید.</div>
+                    <select name="assetId" id="assetParameterAsset" class="form-select form-select-sm mt-2">
                         <option value="" th:selected="${selectedAssetId == null}">— انتخاب از فهرست (اختیاری) —</option>
                         <option th:each="a : ${assetOptions}" th:value="${a.id}"
                                 th:selected="${selectedAssetId != null and selectedAssetId == a.id}"
@@ -51,7 +57,7 @@
                 </div>
                 <div class="col-lg-3" th:if="${selectedAsset != null}">
                     <label class="form-label small fw-semibold text-muted">پارامتر (نمودار)</label>
-                    <select name="fieldKey" class="form-select form-select-sm">
+                    <select name="fieldKey" id="assetParameterField" class="form-select form-select-sm">
                         <option value="" th:selected="${selectedFieldKey == null or selectedFieldKey == ''}">همه — فقط جدول</option>
                         <!--/* A parameter that has been switched off is still offered here, and
                              labelled. Its readings are still stored and still charted; what
@@ -254,6 +260,7 @@
         <p class="mb-0">یک دارایی انتخاب کنید تا تاریخچه پارامترها و نمودار روند نمایش داده شود.</p>
     </div>
 
+    <script th:src="@{/js/asset-typeahead.js}"></script>
     <script th:if="${hasChart}" type="application/json" id="parameterChartSeries" th:inline="javascript">
 /*[[${chartSeries}]]*/
     </script>

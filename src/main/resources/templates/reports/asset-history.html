@@ -41,10 +41,16 @@
             <form th:action="@{/reports/asset-history}" method="get" class="row g-3 align-items-end enterprise-filter-bar">
                 <div class="col-lg-5">
                     <label class="form-label small fw-semibold text-muted">دارایی</label>
-                    <input type="search" name="q" class="form-control form-control-sm" th:value="${assetSearch}"
-                           placeholder="کد یا نام دارایی…" autofocus>
-                    <div class="form-text">کد دقیق یا نام را بنویسید و «اعمال» بزنید — یا از فهرست انتخاب کنید.</div>
-                    <select name="assetId" class="form-select form-select-sm mt-2">
+                    <!--/* 2026-12-13: from the third character the box suggests assets of the
+                         caller's reporting scope, the code first (asset-typeahead.js,
+                         GET /reports/options/assets); choosing one opens the page on it.
+                         Enter with nothing highlighted still searches what was typed. */-->
+                    <input type="search" name="q" id="assetHistoryAssetSearch" class="form-control form-control-sm asset-typeahead"
+                           th:value="${assetSearch}" placeholder="کد یا نام دارایی…" autofocus
+                           th:data-suggest-url="@{/reports/options/assets}" data-min-length="3"
+                           data-asset-select="#assetHistoryAsset">
+                    <div class="form-text">از حرف سوم، دارایی‌ها با اولویت کد پیشنهاد می‌شوند؛ یکی را انتخاب کنید — یا کد دقیق را بنویسید و «اعمال» بزنید.</div>
+                    <select name="assetId" id="assetHistoryAsset" class="form-select form-select-sm mt-2">
                         <option value="" th:selected="${selectedAssetId == null}">— انتخاب از فهرست (اختیاری) —</option>
                         <option th:each="a : ${assetOptions}" th:value="${a.id}"
                                 th:selected="${selectedAssetId != null and selectedAssetId == a.id}"
@@ -238,6 +244,7 @@
 
     <!-- Inside #pageContent: the layout fragment copies only ~{::#pageContent}, so a script
          after that div is dropped at render time and would never run. -->
+    <script th:src="@{/js/asset-typeahead.js}"></script>
     <script th:src="@{/js/asset-history-filter.js}"></script>
 </div>
 </body>

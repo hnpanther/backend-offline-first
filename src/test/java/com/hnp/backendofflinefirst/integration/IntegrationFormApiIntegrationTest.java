@@ -56,10 +56,13 @@ class IntegrationFormApiIntegrationTest extends AbstractPostgresIntegrationTest 
     @Autowired OperationalUnitRepository unitRepository;
     @Autowired UserRepository userRepository;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.hnp.backendofflinefirst.service.AttachmentStorageService attachmentStorageService;
+    @Autowired com.hnp.backendofflinefirst.security.IntegrationApiKeyFilter integrationApiKeyFilter;
 
     private MockMvc mockMvc;
     private final List<Long> keyIds = new ArrayList<>();
     private final List<Long> filingIds = new ArrayList<>();
+    private final List<String> storedFiles = new ArrayList<>();
     private String tag;
     private long t0;
     private OperationalUnit unitA;
@@ -118,6 +121,7 @@ class IntegrationFormApiIntegrationTest extends AbstractPostgresIntegrationTest 
 
     @AfterEach
     void tearDown() throws InterruptedException {
+        storedFiles.forEach(attachmentStorageService::delete);
         for (Long id : keyIds) {
             deleteKey(id);
         }
@@ -313,6 +317,180 @@ class IntegrationFormApiIntegrationTest extends AbstractPostgresIntegrationTest 
         assertThat(items.get("dataType").asText()).isEqualTo("lines");
         assertThat(items.get("value").get(0).get("equipment").get("assetId").asLong()).isEqualTo(motorId);
         assertThat(items.get("value").get(0).get("qty").asInt()).isEqualTo(2);
+    }
+
+    // ── Attachment files (V69) ──────────────────────────────────────────────
+
+    private static byte[] jpegBytes() {
+        byte[] bytes = new byte[300];
+        bytes[0] = (byte) 0xFF;
+        bytes[1] = (byte) 0xD8;
+        bytes[2] = (byte) 0xFF;
+        for (int i = 3; i < bytes.length; i++) {
+            bytes[i] = (byte) (i * 7);
+        }
+        return bytes;
+    }
+
+    /** A photo stored as an upload stores it, on {@code filingId}, optionally on a line's cell. */
+    private String storedPhoto(Long filingId, String fieldKey, String lineRowId, String lineColumnKey) throws Exception {
+        String id = UUID.randomUUID().toString();
+        byte[] bytes = jpegBytes();
+        String storageKey = attachmentStorageService.store(id, bytes, "image/jpeg");
+        storedFiles.add(storageKey);
+        jdbc.update("""
+                INSERT INTO attachments (id, form_submission_id, field_key, line_row_id, line_column_key, kind,
+                    mime_type, size_bytes, sha256, storage_key, uploaded_at)
+                VALUES (?, ?, ?, ?, ?, 'IMAGE', 'image/jpeg', ?, ?, ?, ?)""",
+                id, filingId, fieldKey, lineRowId, lineColumnKey, bytes.length,
+                com.hnp.backendofflinefirst.service.AttachmentStorageService.sha256Hex(bytes), storageKey, t0 + 2_100);
+        return id;
+    }
+
+    private void namePhoto(Long filingId, String attachmentId) {
+        jdbc.update("UPDATE form_submissions SET form_data = form_data || CAST(? AS jsonb) WHERE id = ?",
+                "{\"photo\":{\"type\":\"attachment\",\"ids\":[\"" + attachmentId + "\"]}}", filingId);
+    }
+
+    private String key(IntegrationFormScope formScope, boolean attachments) {
+        var issued = apiKeyService.create("IF " + tag + " " + keyIds.size(), "form api test", null,
+                IntegrationKeyScope.UNRESTRICTED, formScope, attachments, null);
+        keyIds.add(issued.key().getId());
+        return issued.apiKey();
+    }
+
+    private static String contentPath(Long filingId, String attachmentId) {
+        return BASE + "/" + filingId + "/attachments/" + attachmentId + "/content";
+    }
+
+    @Test
+    void aFilingsPhotoIsDownloadableOnlyByAKeyAllowedAttachments() throws Exception {
+        String photo = storedPhoto(approvedB, "photo", null, null);
+        namePhoto(approvedB, photo);
+        String sha = com.hnp.backendofflinefirst.service.AttachmentStorageService.sha256Hex(jpegBytes());
+
+        String metadataOnly = key(IntegrationFormScope.ALL);
+        JsonNode announced = objectMapper.readTree(mockMvc.perform(get(BASE + "/" + approvedB)
+                        .header("X-API-Key", metadataOnly)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).get("values").get(1).get("attachments").get(0);
+        assertThat(announced.get("contentPath").asText()).isEqualTo(contentPath(approvedB, photo));
+        assertThat(announced.get("sha256").asText()).isEqualTo(sha);
+        mockMvc.perform(get(contentPath(approvedB, photo)).header("X-API-Key", metadataOnly))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").value("forbidden"));
+
+        String allowed = key(IntegrationFormScope.ALL, true);
+        var response = mockMvc.perform(get(contentPath(approvedB, photo)).header("X-API-Key", allowed))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(response.getContentAsByteArray()).isEqualTo(jpegBytes());
+        assertThat(response.getContentType()).isEqualTo("image/jpeg");
+        assertThat(response.getHeader("ETag")).isEqualTo("\"" + sha + "\"");
+        assertThat(response.getHeader("Content-Disposition")).startsWith("attachment").contains(photo + ".jpg");
+        mockMvc.perform(get(contentPath(approvedB, photo)).header("X-API-Key", allowed)
+                        .header("If-None-Match", "\"" + sha + "\""))
+                .andExpect(status().isNotModified());
+    }
+
+    @Test
+    void aPhotoOnALineIsReachableThroughItsFiling() throws Exception {
+        String photo = storedPhoto(lineFiling, "items", "r1", "picture");
+        jdbc.update("""
+                UPDATE form_submissions SET form_data = jsonb_set(form_data, '{items,0,picture}', CAST(? AS jsonb))
+                WHERE id = ?""", "{\"type\":\"attachment\",\"ids\":[\"" + photo + "\"]}", lineFiling);
+        String key = key(IntegrationFormScope.ALL, true);
+        JsonNode items = objectMapper.readTree(mockMvc.perform(get(BASE + "/" + lineFiling).header("X-API-Key", key))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("values").get(3);
+        assertThat(items.get("attachments").get(0).get("contentPath").asText()).isEqualTo(contentPath(lineFiling, photo));
+        mockMvc.perform(get(contentPath(lineFiling, photo)).header("X-API-Key", key))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void everyOtherRouteToAFilingsFileIsRefusedTheSameWay() throws Exception {
+        String photo = storedPhoto(approvedB, "photo", null, null);
+        namePhoto(approvedB, photo);
+        String onDraft = storedPhoto(draft, "photo", null, null);
+        namePhoto(draft, onDraft);
+        String unnamed = storedPhoto(submittedA, "photo", null, null);
+        String key = key(IntegrationFormScope.ALL, true);
+
+        for (String path : List.of(
+                contentPath(submittedA, photo),                  // another filing's path
+                contentPath(draft, onDraft),                     // a draft is never an owner here
+                contentPath(submittedA, unnamed),                // named by no answer
+                contentPath(approvedB, UUID.randomUUID().toString()),
+                "/integration/v1/log-sheets/" + Long.MAX_VALUE + "/attachments/" + photo + "/content")) {
+            mockMvc.perform(get(path).header("X-API-Key", key))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error").value("not_found"));
+        }
+        // A form outside the key's list: the same 404 — and a key with no form access: 403.
+        mockMvc.perform(get(contentPath(approvedB, photo))
+                        .header("X-API-Key", key(IntegrationFormScope.selected(Set.of(formTwo)), true)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get(contentPath(approvedB, photo))
+                        .header("X-API-Key", key(IntegrationFormScope.NONE, true)))
+                .andExpect(status().isForbidden());
+        // Reopened for correction: the filing is a draft again, and its file goes with it.
+        jdbc.update("UPDATE form_submissions SET status = 'DRAFT', submitted_at = NULL WHERE id = ?", approvedB);
+        mockMvc.perform(get(contentPath(approvedB, photo)).header("X-API-Key", key))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aKeyAtItsConcurrentDownloadLimitIsToldToWait() throws Exception {
+        String photo = storedPhoto(approvedB, "photo", null, null);
+        namePhoto(approvedB, photo);
+        String key = key(IntegrationFormScope.ALL, true);
+        Long keyId = keyIds.get(keyIds.size() - 1);
+        var slots = (java.util.concurrent.ConcurrentMap<Long, java.util.concurrent.Semaphore>)
+                org.springframework.test.util.ReflectionTestUtils.getField(integrationApiKeyFilter, "downloadSlots");
+        // Every slot of this key taken, as by downloads still streaming.
+        slots.put(keyId, new java.util.concurrent.Semaphore(0));
+        try {
+            mockMvc.perform(get(contentPath(approvedB, photo)).header("X-API-Key", key))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.error").value("too_many_requests"))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                            .exists("Retry-After"));
+            // Listing is not a download, and is never held back by one.
+            mockMvc.perform(window(get(BASE).header("X-API-Key", key))).andExpect(status().isOk());
+        } finally {
+            slots.remove(keyId);
+        }
+        String outcome = null;
+        for (int attempt = 0; attempt < 100 && outcome == null; attempt++) {
+            List<String> rows = jdbc.queryForList(
+                    "SELECT outcome FROM api_key_usage WHERE api_key_id = ? AND status_code = 429", String.class, keyId);
+            if (rows.isEmpty()) {
+                Thread.sleep(50);
+            } else {
+                outcome = rows.get(0);
+            }
+        }
+        assertThat(outcome).isEqualTo("THROTTLED");
+        // And the slot is given back after a download, success or not.
+        mockMvc.perform(get(contentPath(approvedB, photo)).header("X-API-Key", key)).andExpect(status().isOk());
+        mockMvc.perform(get(contentPath(approvedB, photo)).header("X-API-Key", key)).andExpect(status().isOk());
+        mockMvc.perform(get(contentPath(approvedB, photo)).header("X-API-Key", key)).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithAppUser(authorities = {"GET:/integration-keys", "POST:/integration-keys/{id}/scope"})
+    void thePageGrantsAndWithdrawsAttachmentDownloads() throws Exception {
+        key(IntegrationFormScope.NONE);
+        Long keyId = keyIds.get(keyIds.size() - 1);
+        assertThat(jdbc.queryForObject("SELECT attachment_access FROM api_keys WHERE id = ?", Boolean.class, keyId))
+                .as("off unless an administrator ticks it").isFalse();
+        mockMvc.perform(post("/integration-keys/" + keyId + "/scope").with(csrf())
+                        .param("formScope", "ALL").param("attachmentAccess", "true"))
+                .andExpect(status().is3xxRedirection());
+        assertThat(jdbc.queryForObject("SELECT attachment_access FROM api_keys WHERE id = ?", Boolean.class, keyId)).isTrue();
+        // The box unticked posts nothing, which is «not allowed».
+        mockMvc.perform(post("/integration-keys/" + keyId + "/scope").with(csrf()).param("formScope", "ALL"))
+                .andExpect(status().is3xxRedirection());
+        assertThat(jdbc.queryForObject("SELECT attachment_access FROM api_keys WHERE id = ?", Boolean.class, keyId)).isFalse();
     }
 
     // ── The key's page ──────────────────────────────────────────────────────

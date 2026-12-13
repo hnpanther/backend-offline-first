@@ -74,6 +74,17 @@ public class ApiKeyService {
     @Transactional
     public IssuedApiKey create(String clientName, String description, Long expiresAt,
                                IntegrationKeyScope scope, IntegrationFormScope formScope, Long actorUserId) {
+        return create(clientName, description, expiresAt, scope, formScope, false, actorUserId);
+    }
+
+    /**
+     * Issues a key with both scopes and the attachment grant (V69), all in the issuing
+     * transaction. The grant is off unless the administrator ticks it.
+     */
+    @Transactional
+    public IssuedApiKey create(String clientName, String description, Long expiresAt,
+                               IntegrationKeyScope scope, IntegrationFormScope formScope,
+                               boolean attachmentAccess, Long actorUserId) {
         Objects.requireNonNull(scope, "scope");
         Objects.requireNonNull(formScope, "formScope");
         String name = require(clientName, "Client name is required.");
@@ -111,14 +122,16 @@ public class ApiKeyService {
         key.setCreatedAt(now);
         key.setCreatedByUserId(actorUserId);
         key.setExpiresAt(expiresAt);
+        key.setAttachmentAccess(attachmentAccess);
         apiKeyRepository.save(key);
         scopeService.write(key, scope);
         scopeService.writeFormScope(key, formScope);
 
         // The key id, never the key. Whoever can read this log line can already read the
         // admin page; what they must not be able to do is replay the credential.
-        log.info("Issued integration API key {} (keyId={}) for client '{}' by user {}, scope {}, forms {}",
-                key.getId(), key.getKeyId(), key.getClientName(), actorUserId, describe(scope), describe(formScope));
+        log.info("Issued integration API key {} (keyId={}) for client '{}' by user {}, scope {}, forms {}, attachments {}",
+                key.getId(), key.getKeyId(), key.getClientName(), actorUserId, describe(scope), describe(formScope),
+                attachmentAccess);
         return new IssuedApiKey(key, credentials.presentedKey());
     }
 
@@ -172,6 +185,23 @@ public class ApiKeyService {
         scopeService.writeFormScope(key, formScope);
         log.info("User {} set the form scope of integration API key {} (client='{}') to {}",
                 actorUserId, id, key.getClientName(), describe(formScope));
+        return key;
+    }
+
+    /**
+     * Changes both scopes and the attachment grant (V69) in one transaction — the dialog edits all
+     * three together. The grant is saved on the key row, so the change is one audited update.
+     */
+    @Transactional
+    public ApiKey updateScope(Long id, IntegrationKeyScope scope, IntegrationFormScope formScope,
+                              boolean attachmentAccess, Long actorUserId) {
+        ApiKey key = updateScope(id, scope, formScope, actorUserId);
+        if (key.isAttachmentAccess() != attachmentAccess) {
+            key.setAttachmentAccess(attachmentAccess);
+            apiKeyRepository.save(key);
+            log.info("User {} {} attachment downloads for integration API key {} (client='{}')",
+                    actorUserId, attachmentAccess ? "allowed" : "withdrew", id, key.getClientName());
+        }
         return key;
     }
 

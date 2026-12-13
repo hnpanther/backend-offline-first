@@ -1203,6 +1203,33 @@ polls by asset over months. The fix then is a projection (`form_submission_asset
 written on submit), not a GIN index on `form_data`, which would index every answer of every filing
 to serve one key.
 
+### Asset suggestions on the two asset reports (2026-12-13)
+
+`GET /reports/options/assets?q=` (reports.md §7) is one query: `LIKE '%…%'` on code, name, Persian
+name and tag, ordered by how the code matches, `LIMIT 15` — no count, unlike the page's own search.
+Measured on `logsheet_perf` (234,981 assets, about eight times the plant), administrator path,
+`EXPLAIN ANALYZE`: **1.4 s cold** (5,543 pages read from disk), **150–160 ms warm** for `P-001`,
+`ASET-00-P` and `pump` alike — a parallel sequential scan with a top-N sort in 26 kB. It runs at
+most once per 250 ms pause in typing, and an older request is aborted when a newer one starts.
+
+It does **not** use V56's trigram index, deliberately: that index is partial on `active`, and the
+reports look up retired assets too, whose history is exactly what someone opens these pages for.
+At the plant's ~30,000 assets the same scan is a few tens of milliseconds. Revisit — a second
+trigram index without the `WHERE active` — if a warm suggestion passes 300 ms on a real register.
+
+### Attachment downloads on the integration API (V69)
+
+A download reads the key row, the owner by primary key (round with its scope check, or filing),
+the attachment by primary key, and — for a round's asset photo — that one entry; then one
+existence check on the store (a `stat` on disk, a `HEAD` on S3) and the stream. The bytes are never
+held in memory: the `Resource` is copied to the socket in chunks, and a `Range` request reads only
+its part. `If-None-Match` with the published `sha256` is answered `304` after the same reads and
+without opening the file. The limit that matters is the plant's line, not the database: each key
+may have two downloads running at once (`app.integration.attachments.max-concurrent-per-key`),
+so one consumer's back-fill of a year's photos cannot take the bandwidth the tablets sync on. Not
+measured on a large store; the shape is the panel's own attachment download, which streams the
+same way.
+
 ### Excel exports (R-21)
 
 `ExcelUtils.writeWorkbook` builds an `SXSSFWorkbook` with a window of 100 rows: older rows go to

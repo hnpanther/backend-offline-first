@@ -44,6 +44,10 @@ document.querySelectorAll('.js-edit-scope').forEach(function (button) {
         form.querySelectorAll('input.scope-form').forEach(function (box) {
             box.checked = forms.indexOf(box.value) !== -1;
         });
+        // The attachment grant (V69): 'yes' / 'no' rather than a boolean string, so nothing on the
+        // way can read «false» as true.
+        var attachmentBox = form.querySelector('input.scope-attachment-access');
+        if (attachmentBox) attachmentBox.checked = button.dataset.attachmentAccess === 'yes';
         var formScope = form.querySelector('.js-form-scope');
         if (formScope) syncFormScope(formScope);
         bootstrap.Modal.getOrCreateInstance(modalEl).show();

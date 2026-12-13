@@ -9252,6 +9252,7 @@ A new administration page, `/outbound-actions`, beside the webhook receivers.
 | Questions | at most five inputs from a closed list — short text, long text (≤ 2,000), a choice from a fixed list, a date — e.g. «شرح کار», «تاریخ مورد نیاز» |
 | One open request | on by default: a second press while a request of the same action for the same need is queued, sent or accepted is refused with its number, unless the person chooses «ارسال دوباره» |
 | Active | an action switched off disappears from every need page; its past requests stay on the timelines |
+| Body and answer (2b) | «استاندارد» (§2) or «نگاشت‌شده» — the target's own key names, constants, the supervisors' personnel codes — and where the answer carries the number; the receiver's credentials ([§10](#10-shaping-the-request-for-the-receiving-system--credentials-key-names-constants-supervisors-and-the-answer-written-2026-12-13-not-built)) |
 
 ### 2. The request is our contract, versioned once
 
@@ -9264,9 +9265,14 @@ parameter key and label, last value, severity, rule's expected action — or the
 code, filing id) and the answers to the action's questions. No database id other than the need's,
 no internal columns.
 
-**Declined: a payload template or mapping in the panel.** It becomes a scripting surface, an
-injection surface and a contract nobody owns, and every migration would break somebody's template.
-The adapter maps.
+**Declined: a payload template** — a text with placeholders, an expression language, a script.
+It becomes a scripting surface, an injection surface and a contract nobody owns, and every
+migration would break somebody's template. **Reconsidered on 2026-12-13 for a bounded mapping**
+(§10): a target system often has its own fixed keys, needs a constant such as `class = "PM"`, a
+credential header and the supervisors' personnel codes, and an adapter written only to rename keys
+is a project of its own for a plant with no IT team. §10 allows exactly that and nothing more —
+named fields from a closed catalogue, constants, key names — and keeps the v1 envelope above as
+the default shape.
 
 ### 3. Delivery is the outbox
 
@@ -9323,6 +9329,7 @@ V67's), and on the asset card's need line for a viewer of the need's unit.
 |---|---|---|
 | 1 | «ثبت نیاز نگهداری» from an alarm | **built — V67** |
 | 2 | `/outbound-actions` (configuration), the press with its questions on the need page, the outbox delivery with the existing guard and signing, the «درخواست‌های خارجی» card and timeline lines, the bounded `externalId` answer, the need list's column, filter and Excel column | 4–6 days, one migration (`outbound_actions`, `outbound_action_questions`, `need_action_requests`, the permission and its derived grant, receivers serving actions) |
+| 2b | The receiver's credentials, the mapped body (key names, constants, the supervisors, formats), the answer's paths and success condition, the preview — §10 | 3–4 days, one migration (§10.8) |
 | 3 | `POST /integration/v1/need-requests/{requestId}/status` — a later number or state from the other system, authenticated by an integration key with a new scope (`needs:write-status`), idempotent by (request, state) | 1–2 days |
 | 4 | The external reference published in the integration API (§68 if needs are published there) | with §68 |
 | 5 | The press on the tablet, queued offline | decide after §62 |
@@ -9345,7 +9352,9 @@ reported twice written once; a key without the scope refused.
 - **Declined: an automatic need when an alarm opens.** A chattering condition would flood the need
   list, and ISA-18.2's point is that an alarm asks a person for a response. If a site asks later, it
   is a rule setting with its own deduplication (one live need per asset and type), never a default.
-- **Declined: a payload mapping in the panel** (§2).
+- **Declined: a payload template or expression language in the panel** (§2). A bounded mapping —
+  key names, a closed catalogue of fields, constants, credentials, the answer's paths — is the
+  design since 2026-12-13 (§10).
 - **Open:** which systems exist, and whether each can answer with its own number synchronously or
   only later (decides how much of phase 3 is needed).
 - **Open:** whether the person's name goes in the request, or only a user code (§48's personal-data
@@ -9524,7 +9533,7 @@ organisation's IT, in front of its CMMS. A maintenance planner working only in t
 
 #### The build, file by file (phase 2)
 
-**Migration** (`V69` or whatever is next at the time):
+**Migration** (`V70` or whatever is next at the time; §10.8 adds the 2b columns):
 
 ```sql
 ALTER TABLE alarm_webhook_endpoints ADD COLUMN serves_actions BOOLEAN NOT NULL DEFAULT FALSE;
@@ -9616,6 +9625,290 @@ three answer fields.
 on another need, see the retries and `FAILED`, start it, «ارسال دوباره», see one work order; return a
 `422`, see `REJECTED`; send a 1 MB body, see `SENT` without a number.
 
+### 10. Shaping the request for the receiving system — credentials, key names, constants, supervisors and the answer (written 2026-12-13, not built)
+
+*Asked on 2026-12-13: "sometimes fixed optional parameters must be sent, definable, with the target
+system's authentication header; customisable — say the main JSON fields hold the need's description,
+the asset code and the personnel code, each under the target's own key; or a `class` with a fixed
+value"; and "the personnel codes of the unit's supervisors may need to go too — all of them, or only
+the first; and the key in the answer that carries `externalId` may be the target's own".*
+
+The v1 envelope of §2 stays the default, and the right choice for an adapter we document. §10 is
+for the receiver that is **the target system itself** — a CMMS's own REST endpoint — whose request
+and answer shapes are fixed by its vendor. It adds four things, each from a closed list, and
+nothing that evaluates text:
+
+| Where | Setting | Phase |
+|---|---|---|
+| the receiver | how it authenticates us: a header with a secret, `Bearer`, Basic, up to five fixed headers | 2b |
+| the action | the body: «استاندارد» (§2) or «نگاشت‌شده» — a list of *key ← value* rows | 2b |
+| the action | the supervisors' personnel codes, as one row of the mapping | 2b |
+| the action | where the answer carries the number, the link, the message, and what «success» looks like | 2b |
+
+#### 10.1 The receiver's credentials — «احراز هویت سامانهٔ مقصد»
+
+Credentials belong to the **receiver** (one target system, one credential), not to each action, so
+three actions to one CMMS share one token and one rotation.
+
+| Kind | What is sent | Stored |
+|---|---|---|
+| `API_KEY_HEADER` (today's V21 behaviour) | `<header name>: <key>` — the name editable, `X-API-Key` by default | the key |
+| `BEARER` | `Authorization: Bearer <token>` | the token |
+| `BASIC` | `Authorization: Basic base64(user:password)` | user, password |
+| `NONE` | nothing but the signature | — |
+
+Plus **up to five fixed headers** (name, value, «محرمانه» yes/no) for what a vendor asks besides —
+`X-Tenant: plant-1`, `X-Client-Id: logsheet`. And **fixed query parameters** are simply part of the
+receiver's address (`https://cmms.local/api/wo?site=12&source=logsheet`), which the SSRF guard already
+checks whole.
+
+Rules, each enforced on save by `OutboundCredentialPolicy`:
+
+- **A secret is write-only.** Shown once while typed; afterwards the page shows «تنظیم شده —
+  جایگزینی» and never the value. Not in the Excel file of receivers, not in `audit_log` (the row
+  says «توکن تغییر کرد», with no value — the V21 rule for the API key), not in a log line, never in
+  `need_action_requests.body`, never in the preview (masked as `••••`).
+- **Stored encrypted.** AES-GCM with a key from the environment (`APP_OUTBOUND_SECRETS_KEY`, never in
+  the database or the repository); a database dump alone does not hand out the plant's CMMS token.
+  A missing key at startup with any secret stored is a refused boot with a message, not a silent
+  plaintext fallback. This is new for this codebase — V21's `api_key` and `signing_secret` are
+  stored as written — so the same change moves those two onto the same encryption, with a
+  one-time re-encrypting runner, or records explicitly why not.
+- **Header names** are RFC 7230 tokens, ≤ 64 characters; **values** have no CR or LF (header
+  injection) and are ≤ 1,000 characters. Refused names: `Host`, `Content-Length`, `Content-Type`,
+  `Transfer-Encoding`, `Connection`, `Cookie`, `X-Event-Id`, `X-Webhook-Signature` — what the server
+  owns stays the server's.
+- The **HMAC signature is still sent** whatever the kind: it costs a receiver nothing to ignore and
+  is the only proof of origin for one that checks it.
+- **Declined for 2b: OAuth2 client credentials** (fetch a token from a token endpoint, cache it until
+  expiry, refresh on 401). A second outbound call with its own address to guard, its own failures
+  and a cache; add it when a named target system accepts nothing else. Until then a static
+  `Bearer` token with a long expiry, or the adapter, covers it.
+
+#### 10.2 The body — «استاندارد» or «نگاشت‌شده»
+
+An action's body shape is `STANDARD` (§2's v1 envelope, the default) or `MAPPED`. A mapped body is
+a list of rows, each *a key path in the target's JSON ← one value*:
+
+| Target key path | Value | Format / option | Required |
+|---|---|---|---|
+| `WorkOrder.Description` | field «شرح نیاز» (`need.description`) | — | yes |
+| `WorkOrder.EquipmentCode` | field «کد تجهیز» (`asset.code`) | — | yes |
+| `WorkOrder.RequesterCode` | field «کد پرسنلی درخواست‌دهنده» (`requestedBy.personnelCode`) | — | yes |
+| `WorkOrder.Supervisors` | field «سرپرستان واحد» (`unit.supervisors`) | all, personnel codes — §10.3 | no |
+| `WorkOrder.Class` | constant | text `PM` | — |
+| `WorkOrder.SiteId` | constant | number `12` | — |
+| `WorkOrder.Urgent` | field «پاسخ: فوریت» (`answers.urgency`) | — | yes |
+| `WorkOrder.DueDate` | field «پاسخ: تاریخ مورد نیاز» (`answers.neededBy`) | `yyyy-MM-dd` plant time | no |
+| `Source` | constant | text `logsheet` | — |
+
+which sends, for need #412 of §9:
+
+```json
+{
+  "WorkOrder": {
+    "Description": "لرزش بالا در یاتاقان سمت کوپلینگ",
+    "EquipmentCode": "P-101",
+    "RequesterCode": "10234",
+    "Supervisors": ["10234", "10871"],
+    "Class": "PM",
+    "SiteId": 12,
+    "Urgent": "فوری"
+  },
+  "Source": "logsheet"
+}
+```
+
+(`DueDate` is absent because the question was not answered and the row is «omit when empty».)
+
+**The value of a row** is one of two things, never an expression:
+
+1. **A field from a closed catalogue** — the facts §2 already puts in the envelope, each with a
+   Persian label in the picker: the need (`id`, `description`, `type.code`, `type.label`,
+   `priority`, `state`, `raisedAt`, `raisedBy.personnelCode`), its unit (`code`, `name`,
+   `supervisors` — §10.3), the asset (`code`, `name`, `criticality`, `class.code`, `location` as a
+   list or joined with « / »), the source (`kind`, `parameter.key`, `parameter.label`, `value`,
+   `unit`, `severity`, `expectedAction`, `form.code`, `filing.id`), the request (`id`, `time`,
+   `action.label`), who pressed it (`username`, `personnelCode`, and `fullName` — see below), and
+   every question of the action (`answers.<key>`). A new catalogue entry is a code change, reviewed
+   like any contract change; the panel never offers a column name or a JSON path into our data.
+2. **A constant** — text (≤ 500), a number, `true` / `false`, or `null`. This is how a fixed
+   optional parameter is sent (`class = "PM"`, `siteId = 12`, `notify = false`).
+
+**Options per row:** a **format** where the field has one (a time: ISO-8601 UTC, epoch
+milliseconds, `yyyy-MM-dd` or `yyyy-MM-dd HH:mm` in plant time, Jalali `1405/09/22`; a number field
+from a reading: as number or as text); **when empty**: omit the key (default), send `null`, or send
+`""`; and **required**: the press is **refused** when the value is empty — «کد پرسنلی شما در سامانه
+ثبت نشده است؛ این درخواست بدون آن ارسال نمی‌شود» — so a target's mandatory field fails on our page,
+in words, rather than as a `422` an hour later.
+
+**Key paths** are dotted segments `[A-Za-z_][A-Za-z0-9_-]{0,63}`, at most four deep, at most 60 rows;
+two rows may not write the same path, nor a path and one of its prefixes (`WorkOrder` and
+`WorkOrder.Class`). No array indexes and no concatenation: «"شرح: " + description» is the first
+step to a template language (§2). A target needing a composed text gets a question the person
+answers, or the adapter.
+
+**Option «با پیوست استاندارد»** puts §2's whole envelope under one key as well (e.g. `_logsheet`),
+for a target that stores what it is sent — the full facts travel without a row per fact.
+
+**The name of a person.** `requestedBy.fullName` and a supervisor's name are personal data leaving
+the plant — the open question of §8. They are in the catalogue, but picking one shows «نام افراد از
+سامانه خارج می‌شود» on the row and the audit line names it; personnel codes are not flagged, they
+are the identifier every target already holds.
+
+#### 10.3 The supervisors — all of them, or the first
+
+A row whose value is «سرپرستان واحد» (`unit.supervisors`) has three settings:
+
+| Setting | Choices | Default |
+|---|---|---|
+| **Which units** | the need's unit only (`OWN`) · the need's unit and every unit above it, nearest first (`OWN_AND_ANCESTORS` — the unit's own supervisor, then the department head's unit) · the nearest unit that has any (`NEAREST_WITH_ANY` — walks up until a unit has a supervisor) | `OWN` |
+| **How many** | all (`ALL`) · the first only (`FIRST`) | `ALL` |
+| **As** | personnel codes (`["10234","10871"]`, or `"10234"` for `FIRST`) · objects (`[{"personnelCode","unitCode","level"}]`, `level` 0 for the need's own unit, 1 for its parent …) | codes |
+
+Decisions that make it deterministic:
+
+- **«The first» needs an order, and `unit_supervisors` has none** (its key is `(unit_id, user_id)`).
+  2b adds **«سرپرست اصلی»**: `unit_supervisors.is_primary`, at most one per unit (a partial unique
+  index), set on the unit's page. `FIRST` is the primary supervisor of the nearest unit in the
+  chosen range; with no primary marked there, the first by personnel code — and the unit's page and
+  the action's preview both say «سرپرست اصلی تعیین نشده؛ نخستین بر اساس کد پرسنلی ارسال می‌شود»,
+  so nobody discovers the rule from a work order that went to the wrong person. `ALL` lists each
+  unit's primary first, then the rest by personnel code, the units nearest first; a user
+  supervising two units in the range appears once, at the nearest.
+- **Only active users with a personnel code.** A disabled account is not a supervisor any more; one
+  with no code is skipped and the request's note records «۱ سرپرست بدون کد پرسنلی کنار گذاشته شد».
+  If nothing is left and the row is required, the press is refused with the unit's name.
+- **Resolved at the press and frozen into the body**, like the alarm webhook's supervisors «then»
+  (alarms.md §7): a supervisor changed after the press does not change a retry. «ارسال دوباره»
+  sends the same body; a new press resolves again.
+- The same resolution serves the alarm webhook's payload later if a receiver there asks for «the
+  first» — one class, `UnitSupervisorResolver`, not a second rule.
+
+#### 10.4 The answer — where the number is, and what «success» means
+
+Per action, optional, each a **JSON Pointer** (RFC 6901) into the answer's body, or a response
+header:
+
+| Setting | Default | Example for a vendor answer `{"result":{"woNumber":1873,"link":"…"},"success":true,"messages":[{"text":"ok"}]}` |
+|---|---|---|
+| number («شمارهٔ خارجی») | `/externalId` | `/result/woNumber` (a number is kept as text, `"1873"`) |
+| link | `/url` | `/result/link` |
+| message | `/message` | `/messages/0/text` |
+| success condition | none: any `2xx` succeeds | `/success` equals `true` — a `200` with `"success": false` is `REJECTED`, with the message from the message pointer |
+| from a header instead | — | number from `Location`'s last path segment, or from a named header such as `X-WO-Number` |
+
+The bounds of §4 are unchanged and apply after the pointers: the body read stops at 4 KB (a setting
+up to 64 KB for a verbose vendor), only the pointed values are kept, `externalId` ≤ 100 characters,
+`message` ≤ 500, a `url` is a link only on an allowed host. A pointer that finds nothing is not an
+error — the request is `SENT` without a number, exactly as an empty answer is today. Nothing that
+comes back moves the need (§4).
+
+#### 10.5 Seeing it before it is sent
+
+«پیش‌نمایش» on the action's page builds the body for a need the administrator chooses (one they may
+see) and shows the request exactly — address, headers with secrets as `••••`, body — plus every
+required row that would be empty and which supervisors would be chosen and why. It sends nothing.
+**Declined: a «test send» to the real target** — it would create a real work order. A test target is
+registered as its own receiver (the vendor's test instance), and the action pointed at it until the
+preview and one real press look right.
+
+#### 10.6 Versions — what a change does to a queued request
+
+The mapping, the answer settings and the credentials are read at different moments, deliberately:
+
+- **The body is built at the press and stored** (`need_action_requests.body`, the bytes sent), with
+  the action's `mapping_version`. Editing the mapping changes the next press, never a queued or
+  resent request — the alarm webhook's rule.
+- **Credentials are read at each attempt** — a rotated token must reach a request queued under the
+  old one; storing it in the request would also put a secret in a row.
+- **The answer settings are read at each attempt** too: they describe the target, and fixing a wrong
+  pointer should rescue the next attempt rather than wait for a new press.
+
+Every edit is audited, the mapping as a before/after of its JSON (secrets never in it).
+
+#### 10.7 Tests 2b needs
+
+The body for each catalogue field and format, including a Jalali date at the year boundary and a
+time in plant zone; «omit / null / empty» on an empty value; a required row refusing the press with
+its message and writing nothing; two rows on one path, and a path and its prefix, refused at save;
+a key segment with a dot, a space or 65 characters refused; a constant of each type round-tripping
+with its JSON type; the supervisors in each of the three ranges, `ALL` and `FIRST`, with and without
+a primary, a disabled supervisor, one without a code, and one supervising two units in range; the
+body frozen across a mapping edit and a resend; a header with CR/LF and each reserved name refused;
+a secret absent from the page, the export, `audit_log`, the stored body and the log output; a boot
+refused with secrets and no key; each answer pointer, a pointer to nothing, a number turned into
+text, `"success": false` → `REJECTED`; a 64 KB setting still cutting the read; the preview sending
+nothing (a local echo receiver counts zero requests).
+
+#### 10.8 The migration draft, changed
+
+Added to §9's draft:
+
+```sql
+ALTER TABLE alarm_webhook_endpoints
+    ADD COLUMN auth_kind        VARCHAR(20) NOT NULL DEFAULT 'API_KEY_HEADER'
+        CHECK (auth_kind IN ('NONE','API_KEY_HEADER','BEARER','BASIC')),
+    ADD COLUMN auth_header_name VARCHAR(64),             -- API_KEY_HEADER only; null = X-API-Key
+    ADD COLUMN auth_username    VARCHAR(200),            -- BASIC only
+    ADD COLUMN auth_secret_enc  TEXT;                    -- AES-GCM; key/token/password, never plain
+
+CREATE TABLE outbound_endpoint_headers (
+    endpoint_id BIGINT NOT NULL REFERENCES alarm_webhook_endpoints (id) ON DELETE CASCADE,
+    position    INT NOT NULL CHECK (position BETWEEN 1 AND 5),
+    name        VARCHAR(64) NOT NULL,
+    value_enc   TEXT NOT NULL,                           -- encrypted whether or not secret
+    secret      BOOLEAN NOT NULL DEFAULT FALSE,
+    PRIMARY KEY (endpoint_id, position),
+    UNIQUE (endpoint_id, name)
+);
+
+ALTER TABLE outbound_actions
+    ADD COLUMN body_shape        VARCHAR(10) NOT NULL DEFAULT 'STANDARD'
+        CHECK (body_shape IN ('STANDARD','MAPPED')),
+    ADD COLUMN body_mapping      JSONB,     -- {rows:[{path, field|constant, format, whenEmpty, required, supervisors:{units,count,as}}], standardAt}
+    ADD COLUMN answer_mapping    JSONB,     -- {externalId, url, message, success:{pointer, equals}, fromHeader}
+    ADD COLUMN answer_max_bytes  INT NOT NULL DEFAULT 4096 CHECK (answer_max_bytes BETWEEN 1024 AND 65536),
+    ADD COLUMN mapping_version   INT NOT NULL DEFAULT 1;
+
+ALTER TABLE need_action_requests
+    RENAME COLUMN payload TO body;               -- the bytes sent, whichever shape
+ALTER TABLE need_action_requests
+    ADD COLUMN mapping_version INT NOT NULL DEFAULT 1,
+    ADD COLUMN note            VARCHAR(500);     -- e.g. a supervisor skipped for having no code
+
+ALTER TABLE unit_supervisors ADD COLUMN is_primary BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE UNIQUE INDEX ux_unit_supervisors_primary ON unit_supervisors (unit_id) WHERE is_primary;
+```
+
+`body_mapping` and `answer_mapping` are JSON because they are read whole and validated whole by one
+class (`OutboundBodyMapping.parse`, `OutboundAnswerMapping.parse`, refusing what the panel would
+refuse — the `FieldValidationSupport.build` pattern), never queried by a key inside them.
+
+**New classes:** `OutboundCredentialPolicy` and `OutboundSecretCipher` (the receiver's credentials),
+`OutboundBodyMapping` + `OutboundBodyCatalogue` (the closed list of fields, one entry per row of
+§10.2) + `MappedBodyBuilder` (rows → JSON, pinned by a snapshot test per format),
+`UnitSupervisorResolver` (§10.3), `OutboundAnswerMapping` (pointers, success, header). The panel adds
+«احراز هویت» and «هدرهای ثابت» to the receiver's dialog, a «بدنهٔ درخواست» tab and a «پاسخ مقصد»
+tab to the action's page — one bundled `outbound-mapping.js` (panel CSP), with a node test for the
+path rules it mirrors — and «سرپرست اصلی» on the unit's page.
+
+**Docs in the same change:** the receiver guide gets «When the target is the system itself»;
+[security.md](security.md) the credential storage and the personal-data flag; [schema.md](schema.md)
+the columns; [alarms.md](alarms.md) §7 the receiver's authentication kinds, which alarm receivers
+gain too.
+
+#### 10.9 Still open
+
+- Whether a site needs **OAuth2 client credentials** (§10.1) — decided by the first target system
+  named.
+- Whether **«سرپرست»** should also mean a shift supervisor on duty at the press. Nothing in this
+  system records shifts; if it is needed, it is a roster, not a mapping option.
+- Whether the **personnel codes of the round's operator** (the one whose reading raised the alarm)
+  belong in the catalogue — cheap to add, and a personal-data line like a name.
+
+---
+
 # 67. «خروجی اکسل» on the lists that still have none — **built 2026-12-13**
 
 **Built**, every row of the table below, together with a «شناسه» (id) column on every list that
@@ -9668,7 +9961,8 @@ the id), like the log-sheet list, rather than newest first — an incremental pu
 the two halves of one API should not page in opposite directions. The behaviour is in
 [integration-api.md](integration-api.md) §17; the table of what §52 planned and what was built is
 in §52. Not built: a status dimension on the form scope (a key that reads a form reads its three
-finished statuses), the needs a filing raised (§66 phase 4), and file bytes.
+finished statuses) and the needs a filing raised (§66 phase 4). File bytes were added in V69
+(integration-api.md §9).
 
 
 *Asked on 2026-12-13: "the API we give for log sheets (the integration key) should include forms too —

@@ -219,6 +219,27 @@ public class AssetAccessService {
         return assetEntryRepository.findReportableByUnitIds(unitIds, pageable);
     }
 
+    /**
+     * Assets a person is looking for while typing, within the reporting scope — the same scope as
+     * {@link #findReportableAssets}, ranked by how well the code matches (exact, prefix, contains),
+     * then a name or tag match. Empty below {@code minLength} characters: a two-letter search over
+     * thousands of assets answers nothing useful and costs a scan.
+     */
+    public List<AssetEntry> suggestReportableAssets(String q, int minLength, int limit) {
+        String term = q == null ? "" : q.trim();
+        if (term.length() < minLength) {
+            return List.of();
+        }
+        Set<Long> unitIds = visibleUnitIds();
+        if (unitIds != null && unitIds.isEmpty()) {
+            return List.of();
+        }
+        String escaped = LikePatterns.escape(term);
+        return unitIds == null
+                ? assetEntryRepository.suggestAll(escaped, term, limit)
+                : assetEntryRepository.suggestReportableByUnitIds(unitIds, escaped, term, limit);
+    }
+
     public List<AssetEntry> findAllVisibleAssets() {
         Set<Long> unitIds = visibleUnitIds();
         if (unitIds != null && unitIds.isEmpty()) {

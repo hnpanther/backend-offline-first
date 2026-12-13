@@ -98,6 +98,13 @@ public class ApiKey {
     private String formScope = "NONE";
 
     /**
+     * V69: whether this key may download attachment files. Independent of both scopes and never
+     * widening them — a file is served only through a round or a filing the key may already read.
+     */
+    @Column(name = "attachment_access", nullable = false)
+    private boolean attachmentAccess = false;
+
+    /**
      * Throttled — see {@code ApiKeyService.LAST_USED_THROTTLE_MS}. Written by a
      * {@code @Modifying} query rather than {@code save()}, which keeps a polling integration
      * from producing an {@code audit_log} row per request.

@@ -94,6 +94,22 @@
             هنوز فرمی تعریف نشده است.
         </div>
     </div>
+    <div class="col-12">
+        <label class="form-label mb-1">
+            <i class="bi bi-paperclip me-1" aria-hidden="true"></i>فایل پیوست‌ها
+        </label>
+        <div class="form-check">
+            <input class="form-check-input scope-attachment-access" type="checkbox" name="attachmentAccess" value="true"
+                   th:id="${prefix + '-attachment-access'}">
+            <label class="form-check-label" th:for="${prefix + '-attachment-access'}">
+                اجازه دریافت فایل پیوست‌ها (عکس، صدا، فیلم و امضا)
+            </label>
+        </div>
+        <div class="form-text mt-1">
+            بدون این اجازه، کلید فقط مشخصات پیوست را می‌بیند و خود فایل را نمی‌گیرد. با این اجازه هم فقط فایل
+            لاگ‌شیت‌ها و فرم‌هایی داده می‌شود که در محدوده بالا مجاز است.
+        </div>
+    </div>
 </div>
 </body>
 </html>

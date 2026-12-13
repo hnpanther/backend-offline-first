@@ -400,7 +400,8 @@ This project implements a periodic industrial inspection ("round") system where:
   can be limited (`V20`) to some log-sheet categories and/or some finished statuses; the feed
   filters by category code too. Since `V68` it also publishes **finished form filings**
   (`/integration/v1/form-submissions`) to a key the administrator allows — none by default, all
-  forms, or a ticked list.
+  forms, or a ticked list — and since `V69` **the attachment files** (photos, voice notes, videos,
+  signatures) to a key allowed them, at the `contentPath` each attachment carries.
 - ✅ **Asset and record reporting**.
 - ✅ **Localized (Farsi) error messages** for API responses.
 
@@ -2560,8 +2561,13 @@ before it existed reads exactly what it read before. A **questions-only** round 
 on the list) has `assets: []` and all of its content here, which is why a consumer that reads only
 `assets` would see such a round as empty.
 
-**Attachments are announced, never served.** Metadata only; no bytes, no URL, no download
-endpoint. Publishing the id keeps the file addressable later without changing this shape.
+**Attachments are announced, and served only to a key allowed files (V69).** Every attachment in a
+detail carries its metadata, its `sha256` and a `contentPath`; `GET` on that path returns the file,
+streamed, with an `ETag`, `Range` support and `Content-Disposition: attachment` — but only for a key
+whose page has «اجازه دریافت فایل پیوست‌ها» ticked (off by default), and only through a round or
+filing the same key may already read. Each key may have two downloads running at once
+(`app.integration.attachments.max-concurrent-per-key`). The full contract is
+[docs/integration-api.md §9](docs/integration-api.md#9-attachments--metadata-and-downloading-the-files).
 
 A `404` is returned both for an id that does not exist and for one whose sheet is still in
 progress. The two are deliberately indistinguishable — otherwise the endpoint becomes a probe
@@ -2578,7 +2584,9 @@ for which ids are live work.
 | `unauthorized` | 401 | Any problem with the key — no more detail, by design |
 | `invalid_request` | 400 | A bad date, an unsupported status, a missing parameter |
 | `not_found` | 404 | No **finished** log sheet with that id — or one outside the key's scope |
-| `forbidden` | 403 | The key is limited to some statuses and the request names another (V20); or the key may read no form filing and called `/form-submissions` (V68) |
+| `forbidden` | 403 | The key is limited to some statuses and the request names another (V20); or the key may read no form filing and called `/form-submissions` (V68); or the key may not download attachment files and asked for one (V69) |
+| `too_many_requests` | 429 | A file download while the key already has as many running as allowed (V69); `Retry-After` says when to retry |
+| `storage_unavailable` | 503 | A file download while the file store (disk or S3) is not answering (V69) |
 | `internal_error` | 500 | Anything unhandled. Never carries the exception text |
 
 English rather than Persian on this surface only: the consumer is software whose code has to
@@ -3346,7 +3354,7 @@ The `web/*WebController.java` controllers serve the following Thymeleaf pages (l
 - **Custom log sheets** from the log-sheets list (supervisor+): pick unit + assets (multi-class OK); see [Custom (template-less) log sheets](#custom-template-less-log-sheets)
 - **Voided offline submissions** (`/log-sheets/{id}/void-submissions/{voidId}`) — what a late operator actually sent, with a client-side search box and a **دارای داده / بدون داده** filter. "Has data" means at least one parameter carries a value, not merely that the asset produced rows: a card whose every parameter reads «ثبت نشده» belongs under *بدون داده*
 - My Inbox (`/my-inbox`) — for supervisors and operators
-- Reports (`ADMIN`, `HIGH_USER`, `SUPERVISOR`) — log-sheet and asset-inventory summaries; **parameter history** (`/reports/asset-parameters`) reads **submitted log sheets**, and its history table exports to Excel under the same reporting scope
+- Reports (`ADMIN`, `HIGH_USER`, `SUPERVISOR`) — log-sheet and asset-inventory summaries; **parameter history** (`/reports/asset-parameters`) reads **submitted log sheets**, and its history table exports to Excel under the same reporting scope; the asset box of parameter history and **asset history** suggests assets from the third typed character, the code ranked first, and opens the page on the one chosen
 - Audit logs (change history) — `ADMIN` only
 - **Batch Excel import** (`/batch-import`) — `ADMIN` and `HIGH_USER` (see below)
 - **NFC fault reports** (`/nfc-fault-reports`) — operators report an unreadable or damaged tag; see [review status](#nfc-fault-report-review-status)

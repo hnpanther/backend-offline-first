@@ -107,20 +107,57 @@ public record IntegrationLogSheetDetail(
                         Object value, List<Attachment> attachments) {}
 
     /**
-     * That an attachment exists, and what it is.
+     * That an attachment exists, what it is, and where its bytes are (V69).
      *
-     * <p>No bytes, no URL, and no download endpoint in this phase — by design. Publishing the
-     * id makes the file addressable later without changing this shape; publishing a link now
-     * would commit to serving plant photographs to an external system, which is a decision
-     * nobody has taken.
+     * <p>The metadata is published to every key that reads the owner. The bytes are served at
+     * {@code contentPath} only to a key an administrator allowed to download attachments; any
+     * other key gets {@code 403} there. The shape does not depend on the key, so a consumer's
+     * parser does not change when the grant does.
      *
-     * @param id         the attachment's identifier
-     * @param kind       IMAGE, AUDIO or VIDEO
-     * @param mimeType   verified server-side from the file's magic bytes, never the uploader's claim
-     * @param sizeBytes  size on disk
-     * @param durationMs length of an audio or video note
-     * @param capturedAt when it was uploaded
+     * @param id          the attachment's identifier
+     * @param kind        IMAGE, AUDIO or VIDEO
+     * @param mimeType    verified server-side from the file's magic bytes, never the uploader's claim
+     * @param sizeBytes   size in the store
+     * @param durationMs  length of an audio or video note
+     * @param capturedAt  when it was uploaded
+     * @param sha256      the hex SHA-256 of the bytes, computed at upload — the consumer's dedupe
+     *                    key and integrity check, and the download's {@code ETag}. Null for a file
+     *                    stored before the digest was recorded.
+     * @param contentPath where to GET the bytes, relative to the server root; null when the
+     *                    answer names an attachment whose row is gone
      */
     public record Attachment(String id, String kind, String mimeType, Long sizeBytes,
-                             Integer width, Integer height, Long durationMs, String capturedAt) {}
+                             Integer width, Integer height, Long durationMs, String capturedAt,
+                             String sha256, String contentPath) {
+
+        /** A reference whose row is gone: reported, never dropped — see the callers. */
+        public static Attachment unresolved(String id) {
+            return new Attachment(id, null, null, null, null, null, null, null, null, null);
+        }
+
+        /**
+         * A live attachment of the owner at {@code ownerPath} — {@code /integration/v1/log-sheets/12}
+         * or {@code /integration/v1/form-submissions/7}.
+         */
+        public static Attachment of(com.hnp.backendofflinefirst.entity.Attachment row, String capturedAt,
+                                    String ownerPath) {
+            return new Attachment(
+                    row.getId(),
+                    row.getKind() == null ? null : row.getKind().name(),
+                    row.getMimeType(),
+                    row.getSizeBytes(),
+                    row.getWidth(),
+                    row.getHeight(),
+                    row.getDurationMs(),
+                    capturedAt,
+                    row.getSha256(),
+                    contentPath(ownerPath, row.getId()));
+        }
+
+        public static String contentPath(String ownerPath, String attachmentId) {
+            return ownerPath + "/attachments/"
+                    + java.net.URLEncoder.encode(attachmentId, java.nio.charset.StandardCharsets.UTF_8)
+                    + "/content";
+        }
+    }
 }

@@ -161,6 +161,20 @@ public class ApiKeyScopeService {
         return formScopeOf(key, formIdsOf(apiKeyFormRepository.findByApiKeyId(key.getId())));
     }
 
+    /**
+     * Whether the calling key may download attachment files (V69) — read on every request, like
+     * both scopes, so withdrawing it applies to the consumer's next download.
+     */
+    @Transactional(readOnly = true)
+    public boolean attachmentAccessOf(IntegrationClient client) {
+        if (client == null || client.apiKeyId() == null) {
+            throw new IllegalStateException("No integration client on this request.");
+        }
+        return apiKeyRepository.findById(client.apiKeyId())
+                .map(ApiKey::isAttachmentAccess)
+                .orElseThrow(() -> new IllegalStateException("The authenticated API key no longer exists."));
+    }
+
     /** Every listed key's form scope, in one statement however many keys — for the admin page. */
     @Transactional(readOnly = true)
     public Map<Long, IntegrationFormScope> formScopesOf(Collection<ApiKey> keys) {

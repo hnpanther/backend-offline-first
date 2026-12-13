@@ -42,7 +42,8 @@ public class AssetFilterSupport {
         return assetId == null ? null : assetAccessService.findReportable(assetId).map(AssetFilterSupport::label).orElse(null);
     }
 
-    static String label(AssetEntry asset) {
+    /** {@code code — name}, the Persian name when there is one. */
+    public static String label(AssetEntry asset) {
         String name = asset.getAssetNameFa() != null && !asset.getAssetNameFa().isBlank()
                 ? asset.getAssetNameFa() : asset.getAssetName();
         return asset.getAssetCode() + " — " + name;

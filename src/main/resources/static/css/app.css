@@ -2470,3 +2470,14 @@ body.att-lightbox-open { overflow: hidden; }
 }
 
 .value-change-row > strong::after { content: ':'; }
+
+/* Asset suggestions under the search box of the two asset reports (asset-typeahead.js). */
+.asset-typeahead-wrap { position: relative; }
+.asset-typeahead-menu {
+    position: absolute; top: 100%; inset-inline: 0; z-index: 1060;
+    max-height: 18rem; overflow-y: auto; box-shadow: 0 .5rem 1rem rgba(0, 0, 0, .12);
+}
+/* plaintext: each label takes the direction of its own first letter, so «P-101 — Switch ( Close ) /»
+   reads as stored instead of having its trailing punctuation thrown to the other end by the
+   page's RTL; a Persian name stays right to left. */
+.asset-typeahead-menu .list-group-item { unicode-bidi: plaintext; text-align: right; }
