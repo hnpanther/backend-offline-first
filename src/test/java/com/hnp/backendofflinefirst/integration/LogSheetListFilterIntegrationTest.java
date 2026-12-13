@@ -199,6 +199,24 @@ class LogSheetListFilterIntegrationTest extends AbstractPostgresIntegrationTest 
     }
 
     @Test
+    void theStatusPillsAreAlwaysInViewAndKeepEveryOtherFilter() throws Exception {
+        seed();
+
+        String html = mockMvc.perform(get("/log-sheets")
+                        .param("status", "SUBMITTED").param("q", "abc").param("page", "2").param("dateField", "DUE_AT"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(html).contains("data-status-pills");
+        // One pill per status, each keeping the search and the date column, none keeping the page
+        // or a second status.
+        assertThat(html).contains("href=\"/log-sheets?status=APPROVED&amp;q=abc&amp;dateField=DUE_AT\"")
+                .doesNotContain("status=APPROVED&amp;status=");
+        assertThat(html).contains("href=\"/log-sheets?q=abc&amp;dateField=DUE_AT\"");
+        assertThat(html).containsPattern("class=\"log-sheet-status-pill is-active\"[^>]*aria-current=\"true\"[^>]*data-status=\"SUBMITTED\"");
+    }
+
+    @Test
     void theFilterControlsAreRenderedExactlyOnce() throws Exception {
         seed();
 

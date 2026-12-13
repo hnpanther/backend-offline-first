@@ -350,6 +350,19 @@ This project implements a periodic industrial inspection ("round") system where:
   only work nobody had started. Each asset has one condition at «وضعیت سلامت تجهیزات»: suggested by
   the system from live alarms and urgent needs, and reviewable by an engineer, with a note, to any of
   six states. It is not a CMMS: no planning, parts or cost.
+- ✅ **A form's readings in its Excel file** (2026-12-13). A form's «خروجی اکسل» has, beside the
+  one-column-per-question sheet, a sheet per line group with one row per line — for an
+  asset-parameter group the asset, parameter, reading as a number, unit, verdict and why it breached.
+- ✅ **Work left, on the landing dashboard** (2026-12-13). Beside the alarms, «کارهای مانده» counts the
+  maintenance needs nobody has decided on, those in progress, and the log sheets submitted and not
+  yet approved — whatever their age, in the viewer's scope, each a link to its filtered list. The
+  log-sheet list has status pills above the table, always in view, that keep every other filter.
+- ✅ **What is live on an asset, at a glance** (2026-12-13). A «وضعیت جاری» column on the asset
+  register and on a log sheet's asset table — selectable in the column picker like any other — shows
+  the worst open alarm, the number of live maintenance needs and a condition other than نرمال as small
+  pills, each opening the asset's alarms, needs or condition page for whoever may open them; a quiet
+  asset shows one muted tick. The fill page's asset badges gained the needs pill too. The condition
+  page «وضعیت سلامت تجهیزات» has a search by code, name or tag that also finds healthy equipment.
 - ✅ **One asset's alarms, and editing an asset in place.** In the asset register an alarmed asset's
   «خطر» / «هشدار» badge is the link to the alarm queue filtered to it (`/alarms?assetId=`), the
   «آلارم» filter lists only assets with an open alarm, and the condition shows beside it. The alarm

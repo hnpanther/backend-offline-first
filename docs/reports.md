@@ -175,6 +175,7 @@ belongs on another page.
 | Header | title, the window **as dates** (`rangeFrom` – `rangeTo`), and the period as a three-way segmented control — **امروز / ۷ روز / ۳۰ روز**, plain links with `aria-current="true"` on the active one, no form and no script |
 | Welcome card | the viewer's name and username. For a **plant-wide** viewer (`CAP:SCOPE_PLANT_WIDE`) it also carries the plant at a glance — **قالب‌های لاگ‌شیت فعال** (templates whose `active` is not false — the generator's own reading, so a null counts) · کلاس‌ها · واحدهای عملیاتی — as one line of plain counts: whole-plant `count(*)`s, **not period-bound** and not scoped, which is exactly why a unit-scoped viewer is shown two plain badges instead of numbers that are not about their units (`DashboardService.plantStructureOrNull`) |
 | آلارم‌ها | **only for holders of `GET:/alarms`.** Three counts — **تعیین تکلیف نشده** (live, unacknowledged), **در حال پیگیری** (acknowledged, still live), **باز در محدوده خطر** (live, either state, severity `DANGER`) — each a link to `/alarms` filtered to exactly what it counts (`?state=OPEN`, `?state=ACKNOWLEDGED`, `?state=LIVE&severity=DANGER`). Scoped exactly as the queue is, so the number and the length of the list it opens agree. **Not bound to the period**: an alarm raised last month and never looked at is the one this exists for. A zero is shown calm (`is-quiet`), not in the accent colour. Three indexed `count(*)` queries; see [alarms.md](alarms.md) §6 |
+| کارهای مانده (2026-12-13) | what is waiting on the viewer, **not bound to the period** — three counts, each a link: **نیاز نگهداری تعیین تکلیف نشده** (`OPEN` needs, `/maintenance-needs?state=OPEN`) and **در حال انجام** (`IN_PROGRESS`), for holders of `GET:/maintenance-needs`, scoped by the need's unit as the needs list is (`MaintenanceNeedService.countVisible`); **لاگ‌شیت در انتظار تأیید** (`SUBMITTED`, of any age, `/log-sheets?status=SUBMITTED`) for holders of `GET:/log-sheets`, counted with the list's own predicate (`LogSheetAccessService.countVisible(LogSheetListFilter)`). The period tile «در انتظار تأیید» below counts only rounds *raised in the window*; this one is everything still waiting. A tile the viewer may not open is left out; the section is absent when none remains. Zero is calm (`is-quiet`) |
 | شاخص‌های کلیدی این بازه | six tiles, all read from the totals line: ساخته‌شده · نرخ تکمیل (x از y) · **در انتظار تأیید** (تأییدشده beneath) · باز و گذشته از مهلت (کل باز beneath) · **منقضی‌شده** (لغو‌شده beneath) · قرائت در محدوده خطر (هشدار beneath) |
 | به تفکیک واحد عملیاتی | the per-unit table above, with the drill-down to the log-sheet list for the window; only figures that need a look are coloured |
 | دسترسی سریع | shortcuts, each behind its own permission |
@@ -239,6 +240,7 @@ Three for a scoped viewer, four for a plant-wide one, **independent of the numbe
 | `LogSheetEntryRepository.countBreachesByUnitAndSeverityForSheetsCreatedBetween` | `GROUP BY operational_unit_id, max_severity` |
 | `ReferenceLabelService.operationalUnitLabelsFor` | labels for the ids on the page, not every unit in the plant |
 | `OperationalUnitRepository.count()` | plant-wide viewers only — the denominator above |
+| «کارهای مانده» | up to three indexed `count(*)`s: needs by state (`AssetMaintenanceNeedRepository.countInScope`, twice) and `SUBMITTED` rounds in scope (`idx_log_sheets_unit_status` / `idx_log_sheets_status`). Fixed cost, only for a viewer who may open those lists |
 
 A query per unit would be the most obvious N+1 this system could have, on the one page every
 login opens. See [performance.md](performance.md) §2 for the measurement.
@@ -617,6 +619,7 @@ true now.
 | «تجهیز فعال در محدوده شما» ("active assets in your scope") | `count(*)` of active `asset_entries` in the viewer's scope |
 | `NORMAL` | the active assets in scope **minus** every non-`NORMAL` row counted above. An asset with no row is `NORMAL` by definition; a row reviewed to `NORMAL` is too |
 | The list | non-`NORMAL` rows of active assets, worst first (`CRITICAL`, `DANGER`, `WARNING`, `MONITORING`, `UNKNOWN`), newest change first within a state; a tile filters it to one state |
+| The list **with a search** (`q`, 2026-12-13) | every **active** asset in scope whose code, name, Persian name or NFC tag contains the term (case-insensitive, `%` and `_` taken literally, cut at 100 characters) — **`NORMAL` ones included**, shown as «نرمال» from a transient row that is never saved — worst first, then by code. The «وضعیت» filter still narrows it to one non-`NORMAL` state. The tiles do **not** follow the search: they count the whole scope |
 
 **What each state means** — printed under each tile since 2026-12-08 (`AssetConditionState.meaningFa`),
 because «بحرانی» and «تحت پایش» were read as two kinds of alarm:
@@ -631,8 +634,8 @@ because «بحرانی» and «تحت پایش» were read as two kinds of alarm
 | `UNKNOWN` «نامشخص» | **an engineer's review only** | the condition cannot be told (no access, no reading); ranks below `NORMAL` so it never reads as «better than fine» |
 
 **The list as an Excel file.** «خروجی اکسل» (`GET /asset-conditions/export`, reusing
-`GET:/asset-conditions`) writes the rows of the list — the same state filter, scope and order, every
-page of them up to the export ceiling, `NORMAL` never listed — with the asset's code, name and
+`GET:/asset-conditions`) writes the rows of the list — the same state filter, search, scope and order, every
+page of them up to the export ceiling, `NORMAL` listed only when a search found it — with the asset's code, name and
 criticality, the state, the suggestion and its reason, the review, its note, reviewer and time, and
 the last change.
 
@@ -644,7 +647,10 @@ unit sees in its queue while its condition counts on the owning unit's dashboard
 viewer sees every active asset.
 
 **The cost does not grow with readings.** The page reads only `asset_conditions` (one row per asset
-that ever had a live alarm, a live `HIGH` need or a review) plus one count of active assets. It never
+that ever had a live alarm, a live `HIGH` need or a review) plus one count of active assets. A search
+adds one paged scan of the active assets in scope with a `LIKE '%…%'` on four columns and its count —
+the same shape as the asset register's search, and the condition rows of that one page by primary key
+(in slices of 1,000 for the Excel file). It never
 opens a reading or a filing, and nothing is computed when it opens: the suggestion is written when
 an alarm or a need changes (schema.md, *Maintenance needs and asset condition*).
 
@@ -703,6 +709,7 @@ characters cut with «…[بریده شد]», dates in the panel's Jalali format
 | `/web-sessions`, `/api-sessions`, `/login-attempts` | `…/export` | one each; a web session's «شناسه» is the first 12 characters of its digest, never the session id; a login attempt has no id of its own (its identity is user + address) |
 | `/integration-keys` | `/integration-keys/export` | «کلیدها» (with the log-sheet scope and, last, «فرم‌های مجاز»), «درخواست‌ها»; the prefix only, never the key, its hash or its key id |
 | `/lookup-lists`, `/log-sheet-categories`, `/forms`, `/reference-documents`, `/batch-import` | `…/export` | the list of lists; a list's items keep their own import-template export |
+| `/form-submissions?formId=` | `/form-submissions/export?formId=` | «ارسال‌ها» (one column per question) and, since 2026-12-13, **one sheet per line group**, one row per line — for an asset-parameter group the asset, parameter, reading (a number cell), unit, verdict and breach cause; [forms.md](forms.md) «The filing list as an Excel file». Without `formId`: «ارسال‌ها» only |
 
 **The rule from here on (AGENTS.md §7a).** Every list page and every report must have «خروجی
 اکسل» and a «شناسه» column; a new one is not finished without both, and is added to the table above

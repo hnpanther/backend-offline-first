@@ -67,6 +67,24 @@
         <div th:replace="~{fragments/list-toolbar :: search(basePath='/log-sheets')}"></div>
     </th:block>
 
+    <!--/* Status pills (2026-12-13): the status filter lived only inside the folded «فیلترها» panel,
+         so a supervisor looking for «تکمیل‌شده» did not find it. One link per status, always in
+         view; each keeps every other filter (statusPillQuery: the query string without page, size
+         and status) and goes back to the first page. The select in the panel stays: it is the same
+         parameter, and the export reads it. Plain links, no script — inside the panel CSP. */-->
+    <nav class="log-sheet-status-pills mb-3" aria-label="فیلتر وضعیت" data-status-pills>
+        <a class="log-sheet-status-pill" th:classappend="${#strings.isEmpty(filterStatus)} ? 'is-active'"
+           th:attr="aria-current=${#strings.isEmpty(filterStatus)} ? 'true' : null"
+           th:href="@{/log-sheets} + (${#strings.isEmpty(statusPillQuery)} ? '' : '?' + ${#strings.substring(statusPillQuery, 1)})">همه</a>
+        <a th:each="s : ${statusChoices}" class="log-sheet-status-pill"
+           th:classappend="${filterStatus == s.name()} ? 'is-active'"
+           th:attr="aria-current=${filterStatus == s.name()} ? 'true' : null,data-status=${s.name()}"
+           th:href="@{/log-sheets} + '?status=' + ${s.name()} + ${statusPillQuery}">
+            <span class="log-sheet-status-dot" th:classappend="${@logSheetView.statusBadge(s)}" aria-hidden="true"></span>
+            <span th:text="${@logSheetView.statusLabel(s)}">تکمیل‌شده</span>
+        </a>
+    </nav>
+
     <div class="card shadow-sm enterprise-data-card">
         <div class="card-body p-0">
             <div class="enterprise-table-tools" data-enterprise-tools-slot></div>

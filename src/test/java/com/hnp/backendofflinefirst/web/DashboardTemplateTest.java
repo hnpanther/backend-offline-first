@@ -103,6 +103,28 @@ class DashboardTemplateTest {
         assertThat(html).doesNotContain("http://", "https://");
     }
 
+    @Test
+    void theWorkSectionShowsOnlyTheTilesTheViewerMayOpen() {
+        var summary = PeriodSummary.noAccess(DashboardPeriod.WEEK, DashboardPeriod.WEEK.window(
+                com.hnp.backendofflinefirst.util.DateUtils.TEHRAN, 1_700_000_000_000L));
+
+        String html = render(summary, "WEEK", null,
+                new com.hnp.backendofflinefirst.dto.DashboardWorkPanel(4L, 0L, 7L));
+        assertThat(html).contains("کارهای مانده");
+        assertThat(tile(html, "/maintenance-needs?state=OPEN")).contains(">4<").contains("تعیین تکلیف نشده")
+                .doesNotContain("is-quiet");
+        assertThat(tile(html, "/maintenance-needs?state=IN_PROGRESS")).contains(">0<");
+        assertThat(html).containsPattern("is-quiet\"\\s+href=\"/maintenance-needs\\?state=IN_PROGRESS\"");
+        assertThat(tile(html, "/log-sheets?status=SUBMITTED")).contains(">7<").contains("در انتظار تأیید");
+
+        String sheetsOnly = render(summary, "WEEK", null,
+                new com.hnp.backendofflinefirst.dto.DashboardWorkPanel(null, null, 2L));
+        assertThat(sheetsOnly).as("no needs tile without GET:/maintenance-needs")
+                .doesNotContain("/maintenance-needs").contains("/log-sheets?status=SUBMITTED");
+        assertThat(render(summary, "WEEK")).as("no section when the viewer may open neither list")
+                .doesNotContain("کارهای مانده");
+    }
+
     private static String tile(String html, String href) {
         int start = html.indexOf("href=\"" + href + "\"");
         assertThat(start).as("a tile linking to %s", href).isGreaterThanOrEqualTo(0);
@@ -148,6 +170,12 @@ class DashboardTemplateTest {
 
     private static String render(PeriodSummary summary, String period,
                                  com.hnp.backendofflinefirst.dto.DashboardAlarmPanel alarmPanel) {
+        return render(summary, period, alarmPanel, null);
+    }
+
+    private static String render(PeriodSummary summary, String period,
+                                 com.hnp.backendofflinefirst.dto.DashboardAlarmPanel alarmPanel,
+                                 com.hnp.backendofflinefirst.dto.DashboardWorkPanel workPanel) {
         ClassLoaderTemplateResolver resolver = new ClassLoaderTemplateResolver();
         resolver.setPrefix("templates/");
         resolver.setSuffix(".html");
@@ -170,6 +198,9 @@ class DashboardTemplateTest {
         context.setVariable("rangeToInput", "2025-11-17T00:00");
         if (alarmPanel != null) {
             context.setVariable("alarmPanel", alarmPanel);
+        }
+        if (workPanel != null) {
+            context.setVariable("workPanel", workPanel);
         }
 
         return engine.process("index", Set.of("#pageContent"), context);

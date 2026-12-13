@@ -536,6 +536,41 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("«وضعیت جاری»: open alarms, live needs and a condition, counted; a quiet asset is quiet")
+    void theStatusMarksCountWhatIsLiveOnEachAsset() throws Exception {
+        alarm(pump, 101L, "temp", "دما", "DANGER", "OPEN", mine.getId(), "95", "x");
+        alarm(pump, 102L, "bar", "فشار", "WARNING", "OPEN", theirs.getId(), "9", "x");
+        alarm(other, 103L, "temp", "دما", "WARNING", "CLOSED", mine.getId(), "70", "x");
+        Long alarmId = jdbc.queryForObject("SELECT max(id) FROM alarms WHERE asset_id = ?", Long.class, pump.getId());
+        jdbc.update("""
+                INSERT INTO asset_maintenance_needs (asset_id, need_type_code, need_type_label, priority, state,
+                    operational_unit_id, alarm_id, raised_at, created_at, updated_at)
+                VALUES (?, 'LUB', 'روانکاری', 'HIGH', 'OPEN', ?, ?, 1, 1, 1)
+                """, pump.getId(), mine.getId(), alarmId);
+        jdbc.update("""
+                INSERT INTO asset_maintenance_needs (asset_id, need_type_code, need_type_label, priority, state,
+                    operational_unit_id, alarm_id, raised_at, created_at, updated_at, closed_at, close_note, close_reason)
+                VALUES (?, 'OLD', 'قدیمی', 'LOW', 'DONE', ?, ?, 1, 1, 1, 2, 'انجام شد', 'DONE')
+                """, pump.getId(), mine.getId(), alarmId);
+
+        var marks = cards.marksFor(List.of(pump.getId(), other.getId()));
+
+        assertThat(marks.get(pump.getId()).alarmLevel()).isEqualTo("DANGER");
+        assertThat(marks.get(pump.getId()).alarmCount())
+                .as("another unit's alarm is counted: the card already shows it, restricted")
+                .isEqualTo(2);
+        assertThat(marks.get(pump.getId()).needCount()).as("a closed need is not live").isEqualTo(1);
+        assertThat(marks.get(other.getId()).quiet()).as("a closed alarm is not live").isTrue();
+
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        String html = mvc.perform(get("/asset-entries").param("q", "CARD-"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("وضعیت جاری").contains("data-mark=\"need\"").contains("data-asset-marks=\"quiet\"")
+                // No GET:/maintenance-needs: a plain badge, never a link the viewer cannot follow.
+                .doesNotContain("/maintenance-needs?assetId=");
+    }
+
+    @Test
     void theRegisterFilterKeepsOnlyAssetsWithALiveAlarmInAUnitScope() throws Exception {
         assertLiveAlarmFilter();
     }

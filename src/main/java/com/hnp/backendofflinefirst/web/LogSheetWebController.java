@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.AssetScanMode;
 import com.hnp.backendofflinefirst.domain.FieldCaptureSupport;
@@ -141,7 +142,8 @@ public class LogSheetWebController {
     public String list(@RequestParam Map<String, String> params,
                        @RequestParam(defaultValue = "0") int page,
                        @RequestParam(required = false) Integer size,
-                       Model model) {
+                       Model model,
+                       jakarta.servlet.http.HttpServletRequest request) {
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
         String status = params.get("status");
         String q = params.get("q");
@@ -165,6 +167,11 @@ public class LogSheetWebController {
         model.addAttribute("progressBySheetId", progressViewService.summarise(result.getContent()));
         WebListSupport.addPagination(model, result, q, page, pageSize);
         model.addAttribute("filterStatus", status);
+        // The status pills above the table (2026-12-13): every other filter rides along, the
+        // status is the one each pill sets, and the page goes back to the first.
+        model.addAttribute("statusChoices", LogSheetStatus.values());
+        model.addAttribute("statusPillQuery",
+                com.hnp.backendofflinefirst.web.advice.ListFilterAdvice.queryWithout(request, "status"));
         // Echoed back so the bar shows what is in force. The dates go back as the picker's own
         // hidden-field format rather than as what was typed, so a filter survives a reload
         // whether it arrived from the form or from a pasted link.
@@ -309,6 +316,10 @@ public class LogSheetWebController {
         model.addAttribute("fieldsByAsset", fieldsByAsset);
         model.addAttribute("previousByAsset", previousByAsset(entries, id));
         addAssetCodes(model, entries);
+        // What is live on each asset now — open alarms, needs, a condition — for the «وضعیت جاری»
+        // column (2026-12-13). Three queries whatever the number of assets; no history.
+        model.addAttribute("assetMarks", assetCardService.marksFor(
+                entries.stream().map(LogSheetEntry::getAssetId).filter(Objects::nonNull).toList()));
         List<LogSheetActionLog> history = actionLogger.history(id);
         model.addAttribute("history", history);
 

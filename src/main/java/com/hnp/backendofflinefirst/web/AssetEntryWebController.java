@@ -58,7 +58,6 @@ public class AssetEntryWebController {
     private final LookupListService lookupListService;
     private final ReferenceLabelService labels;
     private final com.hnp.backendofflinefirst.service.AssetCardService assetCardService;
-    private final com.hnp.backendofflinefirst.service.AssetConditionService assetConditionService;
     private final com.hnp.backendofflinefirst.service.InstructionBlockService instructionBlockService;
     private final InstructionBlockEditor instructionBlockEditor;
     private final com.hnp.backendofflinefirst.repository.FieldDefinitionRepository fieldDefinitionRepository;
@@ -91,11 +90,9 @@ public class AssetEntryWebController {
         List<AssetEntry> entries = result.getContent();
         model.addAttribute("activePage", "asset-entries");
         model.addAttribute("assetEntries", entries);
-        // V57: the worst live alarm of each asset on this page — one query for the page.
-        model.addAttribute("assetAlarmLevels", assetCardService.alarmLevels(
-                entries.stream().map(AssetEntry::getId).toList()));
-        // V58: the condition rows of this page — one primary-key lookup; no row means NORMAL.
-        model.addAttribute("assetConditions", assetConditionService.conditionsFor(
+        // What is live on each asset of this page — the worst open alarm (V57), live needs and a
+        // condition other than NORMAL (V58) — for the «وضعیت جاری» column. Three queries for the page.
+        model.addAttribute("assetMarks", assetCardService.marksFor(
                 entries.stream().map(AssetEntry::getId).toList()));
         model.addAttribute("filterClassId", classId);
         model.addAttribute("filterLiveAlarm", liveAlarmOnly);

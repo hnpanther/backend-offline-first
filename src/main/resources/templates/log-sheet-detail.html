@@ -638,11 +638,15 @@
 
                 <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
                 <div class="table-responsive log-detail-table-wrap log-detail-entries-wrap enterprise-table-viewport">
-                    <table class="table table-hover log-detail-table log-detail-entries-table mb-0 enterprise-data-table" data-enterprise-table-key="2">
+                    <!--/* Key "2-marks" rather than "2" (2026-12-13): «وضعیت جاری» sits beside the asset,
+                         and the column picker remembers hidden columns by position, so the old
+                         preference would have hidden the wrong column (AGENTS.md #287). */-->
+                    <table class="table table-hover log-detail-table log-detail-entries-table mb-0 enterprise-data-table" data-enterprise-table-key="2-marks">
                         <thead>
                         <tr>
                             <th class="log-detail-row-number">#</th>
                             <th class="enterprise-primary-column">دارایی</th>
+                            <th title="آلارم باز، نیاز نگهداری و وضعیت سلامت این تجهیز — همین حالا، نه هنگام این دور">وضعیت جاری</th>
                             <th>شناسه NFC</th>
                             <th>کد تابع فرعی</th>
                             <th>تگ فرعی</th>
@@ -684,6 +688,12 @@
                                           th:title="${entry.breachedFields != null ? #strings.listJoin(entry.breachedFields, '، ') : ''}">هشدار</span>
                                 </div>
                             </td>
+                            <td class="log-detail-asset-marks-cell">
+                                <!--/* A block for the condition: th:replace runs before th:if on one element. */-->
+                                <th:block th:if="${entry.assetId != null}">
+                                    <span th:replace="~{fragments/asset-status-marks :: marks(${assetMarks.get(entry.assetId)}, ${entry.assetId})}"></span>
+                                </th:block>
+                            </td>
                             <td class="log-detail-entry-search-source enterprise-technical-cell" dir="auto"><code th:text="${entry.nfcTagId} ?: '—'"></code></td>
                             <td class="log-detail-entry-search-source enterprise-technical-cell" dir="auto"><code th:text="${entry.subFunctionCode}"></code></td>
                             <td class="log-detail-entry-search-source" th:text="${entry.subFunctionTag}"></td>
@@ -702,7 +712,7 @@
                                 <!--/* Readings only. A read-only instruction is for the person filling
                                      the round; repeating it above every asset's values on this
                                      page adds nothing a reviewer came here to see. */-->
-                                <div th:replace="~{fragments/form-data-display :: tableAll(${entry.formData}, ${fieldsByAsset.get(entry.assetId)}, ${attachmentsById}, ${logSheet.id}, ${previousByAsset.get(entry.assetId)})}"></div>
+                                <div th:replace="~{fragments/form-data-display :: tableEntry(${entry.formData}, ${fieldsByAsset.get(entry.assetId)}, ${attachmentsById}, ${logSheet.id}, ${previousByAsset.get(entry.assetId)}, ${entry.breachCauses})}"></div>
                                 <!--/* Superseded readings.
                                      Rendered only where something was actually replaced: a first
                                      fill writes no revision, so an ordinary round shows nothing
@@ -756,13 +766,13 @@
                             </td>
                         </tr>
                         <tr id="detailEntryNoResults" class="d-none">
-                            <td colspan="12" class="log-detail-table-empty">
+                            <td colspan="13" class="log-detail-table-empty">
                                 <i class="bi bi-search" aria-hidden="true"></i>
                                 <strong>آیتمی مطابق جست‌وجو یا فیلتر پیدا نشد</strong>
                             </td>
                         </tr>
                         <tr th:if="${#lists.isEmpty(entries)}">
-                            <td colspan="12" class="log-detail-table-empty">
+                            <td colspan="13" class="log-detail-table-empty">
                                 <i class="bi bi-inbox" aria-hidden="true"></i>
                                 <strong>هیچ آیتمی ثبت نشده است</strong>
                             </td>

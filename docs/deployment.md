@@ -800,6 +800,13 @@ oversubscribe the cores. Leave the default until the plant server is measured; i
 supervisors run reports at the same time and the server has few cores, set it in
 `postgresql.conf` (or `ALTER ROLE logsheet SET max_parallel_workers_per_gather = 0`) and measure again.
 
+**JIT is off for the application, and needs nothing from you.** Since 2026-12-13 each pooled
+connection runs `SET jit = off` (`spring.datasource.hikari.connection-init-sql`): compiling a
+unit-scoped report's plan cost about a second for a query that runs in 0.2 s
+([performance.md](performance.md), «PostgreSQL's JIT»). `postgresql.conf` is left alone, so `psql`
+and other clients keep the server's setting. To give the application JIT back, set
+`SPRING_DATASOURCE_HIKARI_CONNECTION_INIT_SQL=SET jit = on` in the environment file.
+
 ---
 
 ## When it will not start

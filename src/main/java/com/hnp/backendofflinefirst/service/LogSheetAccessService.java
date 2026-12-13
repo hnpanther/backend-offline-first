@@ -183,6 +183,18 @@ public class LogSheetAccessService {
         return out;
     }
 
+    /**
+     * How many rounds the list would show for this filter — the list's own predicate, so the
+     * dashboard's «در انتظار تأیید» and the list it opens cannot disagree (2026-12-13).
+     */
+    public long countVisible(LogSheetListFilter filter) {
+        Collection<Long> unitIds = visibleUnitIdsOrNull();
+        if (unitIds != null && unitIds.isEmpty()) {
+            return 0L;
+        }
+        return logSheetRepository.count(visibleSpecification(filter, unitIds));
+    }
+
     public long countVisible() {
         Collection<Long> unitIds = visibleUnitIdsOrNull();
         if (unitIds != null && unitIds.isEmpty()) {

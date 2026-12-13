@@ -89,4 +89,61 @@ public interface AssetConditionRepository extends JpaRepository<AssetCondition, 
             """, nativeQuery = true)
     long countByStatesInUnits(@Param("unitIds") Collection<Long> unitIds,
                               @Param("states") Collection<String> states);
+
+    // -- searching the dashboard (2026-12-13) -------------------------------------------------
+
+    /**
+     * The text test of a dashboard search: code, name, Persian name or tag contains {@code :q},
+     * which the caller has lower-cased, LIKE-escaped and wrapped in {@code %}. The same four columns
+     * as the report pages' asset suggestions.
+     */
+    String SEARCH_TEXT = """
+            (LOWER(a.asset_code) LIKE :q ESCAPE '\\'
+             OR LOWER(a.asset_name) LIKE :q ESCAPE '\\'
+             OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE :q ESCAPE '\\'
+             OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE :q ESCAPE '\\')
+            """;
+
+    /**
+     * A search reaches every active asset, NORMAL included — a healthy asset has no row here, or a
+     * NORMAL one — so a person looking up their pump learns it is sound instead of finding nothing.
+     * {@code allStates} lists every state; otherwise only {@code states}, which then never holds
+     * NORMAL. Worst first, then by code.
+     */
+    String SEARCH_FROM = """
+            FROM asset_entries a
+            LEFT JOIN asset_conditions c ON c.asset_id = a.id
+            """;
+    String SEARCH_WHERE = " WHERE a.active AND " + SEARCH_TEXT + """
+              AND (:allStates OR c.effective_state IN (:states))
+            """;
+    String SEARCH_ORDER = """
+            ORDER BY CASE COALESCE(c.effective_state, 'NORMAL')
+                       WHEN 'CRITICAL' THEN 0 WHEN 'DANGER' THEN 1 WHEN 'WARNING' THEN 2
+                       WHEN 'MONITORING' THEN 3 WHEN 'UNKNOWN' THEN 4 ELSE 5 END,
+                     a.asset_code, a.id
+            LIMIT :limit OFFSET :offset
+            """;
+
+    @Query(value = "SELECT a.id " + SEARCH_FROM + SEARCH_WHERE + SEARCH_ORDER, nativeQuery = true)
+    List<Long> searchAssetIds(@Param("q") String q, @Param("allStates") boolean allStates,
+                              @Param("states") Collection<String> states,
+                              @Param("limit") int limit, @Param("offset") long offset);
+
+    @Query(value = "SELECT count(*) " + SEARCH_FROM + SEARCH_WHERE, nativeQuery = true)
+    long countSearch(@Param("q") String q, @Param("allStates") boolean allStates,
+                     @Param("states") Collection<String> states);
+
+    @Query(value = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + "SELECT a.id " + SEARCH_FROM
+            + " JOIN scoped_sf s ON s.id = a.sub_function_id " + SEARCH_WHERE + SEARCH_ORDER, nativeQuery = true)
+    List<Long> searchAssetIdsInUnits(@Param("unitIds") Collection<Long> unitIds, @Param("q") String q,
+                                     @Param("allStates") boolean allStates,
+                                     @Param("states") Collection<String> states,
+                                     @Param("limit") int limit, @Param("offset") long offset);
+
+    @Query(value = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + "SELECT count(*) " + SEARCH_FROM
+            + " JOIN scoped_sf s ON s.id = a.sub_function_id " + SEARCH_WHERE, nativeQuery = true)
+    long countSearchInUnits(@Param("unitIds") Collection<Long> unitIds, @Param("q") String q,
+                            @Param("allStates") boolean allStates,
+                            @Param("states") Collection<String> states);
 }

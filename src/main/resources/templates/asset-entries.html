@@ -44,13 +44,15 @@
         <div class="card-body p-0">
             <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
             <div class="enterprise-table-viewport">
-            <table class="table table-hover mb-0 enterprise-data-table" data-enterprise-table-key="0">
+            <!--/* Key "assets-marks" rather than "0" (2026-12-13): «وضعیت جاری» was added beside the name, and
+                 the column picker remembers hidden columns by position (AGENTS.md #287). */-->
+            <table class="table table-hover mb-0 enterprise-data-table" data-enterprise-table-key="assets-marks">
                 <thead class="table-light">
                     <tr>
                         <th:block sec:authorize="hasAuthority('POST:/asset-entries/{id}/delete')">
                             <th:block th:replace="~{fragments/bulk-delete :: headerCheckbox}"></th:block>
                         </th:block>
-                        <th>شناسه</th><th>کد</th><th>نام دارایی</th><th class="enterprise-primary-column">نام فارسی</th><th>شناسه NFC</th><th>سریال NFC</th><th>کلاس</th><th>پارامترها</th><th>تابع فرعی</th><th>فعال</th><th class="enterprise-operation-column">وضعیت عملیاتی</th><th>توضیحات</th><th>تاریخ ایجاد</th><th class="text-center enterprise-operation-column">عملیات</th></tr>
+                        <th>شناسه</th><th>کد</th><th>نام دارایی</th><th class="enterprise-primary-column">نام فارسی</th><th title="آلارم باز، نیاز نگهداری و وضعیت سلامت این تجهیز">وضعیت جاری</th><th>شناسه NFC</th><th>سریال NFC</th><th>کلاس</th><th>پارامترها</th><th>تابع فرعی</th><th>فعال</th><th class="enterprise-operation-column">وضعیت عملیاتی</th><th>توضیحات</th><th>تاریخ ایجاد</th><th class="text-center enterprise-operation-column">عملیات</th></tr>
                 </thead>
                 <tbody>
                     <tr th:each="ae : ${assetEntries}">
@@ -64,39 +66,14 @@
                             <span th:if="${ae.criticality != null}"
                                   class="badge bg-secondary-subtle text-secondary-emphasis status-badge ms-1"
                                   th:text="${T(com.hnp.backendofflinefirst.domain.AssetCriticality).labelOf(ae.criticality)}"></span>
-                            <!--/* Only an open alarm is worth a badge; «عادی» on every row is noise. */-->
-                            <!--/* One element: the badge is the link to this asset's alarms for whoever may
-                                 open them, and a plain badge for anyone else. */-->
-                            <!--/* Nested, not one block: th:if runs before th:with (AGENTS.md #227). */-->
-                            <th:block th:with="level=${assetAlarmLevels.get(ae.id)}">
-                            <th:block th:if="${level == 'DANGER' or level == 'WARNING'}">
-                                <a sec:authorize="hasAuthority('GET:/alarms')"
-                                   class="badge status-badge ms-1 text-decoration-none"
-                                   th:classappend="${level == 'DANGER'} ? 'text-bg-danger' : 'text-bg-warning'"
-                                   th:attr="data-alarm-level=${level}"
-                                   th:href="@{/alarms(assetId=${ae.id})}" title="آلارم‌های باز این تجهیز">
-                                    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-                                    <span th:text="${@assetCardView.alarmLevelLabel(level)}">خطر</span>
-                                </a>
-                                <span sec:authorize="!hasAuthority('GET:/alarms')"
-                                      class="badge status-badge ms-1"
-                                      th:classappend="${level == 'DANGER'} ? 'text-bg-danger' : 'text-bg-warning'"
-                                      th:attr="data-alarm-level=${level}" title="هشدار باز روی این تجهیز">
-                                    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-                                    <span th:text="${@assetCardView.alarmLevelLabel(level)}">خطر</span>
-                                </span>
-                            </th:block>
-                            </th:block>
-                            <!--/* The condition (V58) only when it is not NORMAL; a missing row is NORMAL. */-->
-                            <th:block th:with="cond=${assetConditions.get(ae.id)}">
-                                <a th:if="${cond != null and cond.effectiveState.name() != 'NORMAL'}"
-                                   sec:authorize="hasAuthority('GET:/asset-conditions')" class="ms-1 text-decoration-none"
-                                   th:href="@{/asset-conditions/{id}(id=${ae.id})}" title="وضعیت سلامت">
-                                    <span th:replace="~{fragments/asset-condition :: badge(${cond.effectiveState})}"></span>
-                                </a>
-                            </th:block>
                         </td>
                         <td th:text="${ae.assetNameFa} ?: '—'" class="text-muted enterprise-primary-cell"></td>
+                        <!--/* The open alarm and the condition used to be badges beside the name; they are
+                             a column now, with the live needs, so the picker can hide them and a list of
+                             quiet assets reads as one column of ticks. */-->
+                        <td class="asset-marks-cell">
+                            <span th:replace="~{fragments/asset-status-marks :: marks(${assetMarks.get(ae.id)}, ${ae.id})}"></span>
+                        </td>
                         <td class="enterprise-technical-cell" dir="auto"><code th:text="${ae.nfcTagId} ?: '—'"></code></td>
                         <td class="enterprise-technical-cell" dir="auto"><code th:text="${ae.nfcSerial} ?: '—'" class="text-muted"></code></td>
                         <td th:text="${ae.classId == null ? '—' : (assetClassLabelById[ae.classId] ?: ae.classId)}"></td>
@@ -177,7 +154,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(assetEntries)}" class="enterprise-empty-row">
-                        <td colspan="13" class="text-center text-muted py-5 enterprise-empty-cell">هیچ دارایی ثبت نشده است</td>
+                        <td colspan="16" class="text-center text-muted py-5 enterprise-empty-cell">هیچ دارایی ثبت نشده است</td>
                     </tr>
                 </tbody>
             </table>

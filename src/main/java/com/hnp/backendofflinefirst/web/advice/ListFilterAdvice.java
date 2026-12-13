@@ -87,6 +87,17 @@ public class ListFilterAdvice {
         return encodedQuery(request, NOT_LIST_STATE);
     }
 
+    /**
+     * The current query string minus the pager's own parameters and {@code others}, in the same
+     * {@code &name=value} shape — for links that set one filter and keep the rest, such as the
+     * log-sheet list's status pills (2026-12-13).
+     */
+    public static String queryWithout(HttpServletRequest request, String... others) {
+        Set<String> skipped = new java.util.HashSet<>(PAGER_OWNED);
+        skipped.addAll(java.util.Arrays.asList(others));
+        return encodedQuery(request, skipped);
+    }
+
     private static String encodedQuery(HttpServletRequest request, Set<String> skipped) {
         if (request == null) {
             return "";

@@ -71,8 +71,8 @@ roughly ten for what an ordinary user sees.
 
 | Page | Table scans | Rows | Notes |
 |---|---|---|---|
-| `/` (the landing dashboard) | **4** plant-wide / **6** unit-scoped | 2 unit rows | V16. SQL statements, counted from the Hibernate log. The page itself is 4 either way; a scoped viewer pays 2 more for `visibleUnitIds()` — see the passage below. Since measured: **+2** for a plant-wide viewer (the header's plant-at-a-glance line) and **+3** for a holder of `GET:/alarms` (the alarm counts), both fixed-cost `count(*)`s |
-| `/asset-entries` | **3** | 87 | The pattern the others were made to copy — batch label maps |
+| `/` (the landing dashboard) | **4** plant-wide / **6** unit-scoped | 2 unit rows | V16. SQL statements, counted from the Hibernate log. The page itself is 4 either way; a scoped viewer pays 2 more for `visibleUnitIds()` — see the passage below. Since measured: **+2** for a plant-wide viewer (the header's plant-at-a-glance line), **+3** for a holder of `GET:/alarms` (the alarm counts) and, since 2026-12-13, **+2** for a holder of `GET:/maintenance-needs` and **+1** for a holder of `GET:/log-sheets` («کارهای مانده»), all fixed-cost `count(*)`s |
+| `/asset-entries` | **3** | 87 | The pattern the others were made to copy — batch label maps. Since 2026-12-13 the «وضعیت جاری» column reads live alarms, live needs and conditions for the page's ids — three fixed-cost queries (`AssetCardService.marksFor`), one more than the alarm level and condition it replaced; the log-sheet page pays the same three for its assets |
 | `/main-functions` | 250 → **11** | 250 of 1143 | Was the worst page in the panel; see §4 |
 | `/plant-systems` | 165 → **2** | 164 | Two label columns, two different formats |
 | `/locations` | 152 → **6** | 181 | 147 of the old count were `locations` — parent labels |
@@ -1238,3 +1238,60 @@ kilobyte per cell with `XSSFWorkbook`). The rows are still gathered in memory by
 the workbook is written, so «حداکثر ردیف خروجی» ("maximum export rows") is now capped at 200,000
 (was 1,000,000), and a stored value above that is read as 200,000. `ExcelUtilsStreamingTest`
 writes past the window and reads the file back.
+
+### PostgreSQL's JIT, off on the application's connections (2026-12-13)
+
+**The data-quality page was slow for a unit supervisor, not for an administrator.** On the test
+plant (234,411 active assets, a supervisor of OP-UNIT01 with 7,198 reportable assets) the
+silent-asset section's two scoped queries took **1.08–1.25 s each**; the administrator's
+unrestricted pair took 55–80 ms. The plan was the right one (the per-asset probe the section above
+chose for a unit) and every page was in shared buffers. The difference was **JIT compilation**: the
+scope CTE over `sub_functions` and `asset_entries` pushes the estimated cost past PostgreSQL's
+`jit_above_cost` (100,000), and compiling the plan cost about a second for a query that runs in
+0.18–0.25 s without it.
+
+| Query (warm, three runs) | `jit = on` | `jit = off` |
+|---|---|---|
+| Data quality, unit supervisor: silent count + page | 1,245 + 1,083 ms | **249 + 178 ms** |
+| Data quality, unit supervisor: again | 1,131 + 1,083 ms | **181 + 179 ms** |
+| Data quality, administrator: count + page | 60–219 ms | 55–80 ms |
+| Full scan of `log_sheet_entries` with an aggregate | 15–31 ms | 12 ms |
+| `asset_entries` ⟕ `log_sheet_entries`, grouped by class | 121–378 ms | 114–123 ms |
+| Scope-template directory page (first run) | 537 ms | 57 ms |
+
+No measured query became slower without it, and this workload — short indexed reads and a few
+reports over at most a few hundred thousand rows — is not the one JIT is for. So the pool sets it
+on every connection: `spring.datasource.hikari.connection-init-sql=SET jit = off`, overridable by
+`SPRING_DATASOURCE_HIKARI_CONNECTION_INIT_SQL` (set it to `SET jit = on` to give it back). It is on the
+pool and not in `postgresql.conf` so that every installation gets it, the Docker image and a
+customer's own PostgreSQL alike. It affects only this application's sessions; `psql`, backups and
+other clients keep the server's setting. **When you measure a query by hand, run `SET jit = off`
+first**, or `psql` will show you a second the application never pays.
+
+### The tablet's sign-in waited for the whole form asset directory (2026-12-13)
+
+An operator of OP-UNIT01 (k.sadeghi on the test plant) waited a long time after sign-in before the
+inbox showed any round. The rounds were not the cost: the inbox pull also refreshes the form
+catalogue, the operator's filings, the reference lists and **every form's offline asset
+directory**, and the inbox was published only after all of them. Form PERF-INSP has an offline
+asset field with `HIERARCHY` coverage, which for that unit is **7,316 assets: 74 sequential
+requests of 100**. The tablet clears the directory at sign-out (a shared tablet keeps no colleague's
+data), so it was every sign-in. The SQL alone is about 1.2 s across the 75 pages (median 9 ms,
+worst 90 ms, JIT makes no difference there); the rest is 75 round trips, each authenticated,
+scope-checked and serialised.
+
+Two changes, each compatible with an older peer:
+
+- **The PWA publishes the inbox before the directory** (`useInboxSync.ts`,
+  `pullDirectoriesInBackground`): rounds, forms, filings and lists first, then the inbox, then the
+  directories in the background, one download per session at a time. Nothing a round needs is in a
+  directory, a directory is stored only once its last page has arrived, and a form's asset field
+  already says when its directory has not arrived yet.
+- **A directory page may carry 500 assets** (`AssetFieldQueryService.DIRECTORY_MAX`; the tablet
+  asks for 500): 15 requests instead of 74 for that unit. A tablet that asks for 100 still gets 100,
+  and an older server still answers 100 and the cursor carries on. A search stays at 100
+  (`DIRECTORY_LIMIT`). `ScopeTemplateDirectoryIntegrationTest` pins both.
+
+Not measured end to end on a tablet: the operator's own sign-in needs their device enrolment and
+password, which this review did not use. The SQL was replayed page by page against the test plant.
+

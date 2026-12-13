@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!--
+  The state filter on /asset-conditions, for the shared list toolbar's `extraFilters` slot — in its
+  own file for the reason fragments/log-sheet-filters.html gives (an inline fragment renders twice).
+
+  NORMAL is not offered: without a search it is the remainder and never listed, and with a search
+  «همه وضعیت‌ها» already lists the healthy assets beside the others (2026-12-13).
+-->
+<th:block th:fragment="filters">
+    <div class="col-md-3">
+        <label class="form-label small mb-1" for="conditionFilterState"><i class="bi bi-heart-pulse me-1"></i>وضعیت</label>
+        <select id="conditionFilterState" name="state" class="form-select form-select-sm">
+            <option value="" th:selected="${stateFilter == ''}">همه وضعیت‌ها</option>
+            <option th:each="s : ${listedStates}" th:value="${s.name()}" th:text="${s.labelFa()}"
+                    th:selected="${stateFilter == s.name()}"></option>
+        </select>
+    </div>
+</th:block>
+
+</body>
+</html>

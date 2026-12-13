@@ -869,8 +869,14 @@ when even that is absent) — never inventing a historical band the sheet did no
 A breached value is coloured on the same row: orange for warning, red for danger. The colour is
 the render-time evaluation already printed under the value (`FieldValidationSupport.evaluateValue`
 against that frozen band), so the number and the sentence cannot disagree. An unanswered row is
-not coloured. A jump that is danger only because of the rate limit stays the ordinary colour here;
-that cause is on the alarm, and this cell judges the band.
+not coloured. **A rate-of-change jump is coloured too** (2026-12-13): a parameter whose stored
+cause in `breach_causes` includes `RATE` is red, and the sentence under it says
+«تغییر نسبت به قرائت قبلی بیش از حد مجاز است.» — after the band's own sentence when both fired.
+This reads the verdict stored when the reading was accepted (`FormDataViewHelper.withRateBreach`,
+fragment `tableEntry`), never a fresh comparison: the previous sample that existed then is not
+today's. Before this, sheet 406 showed an asset as خطر with no parameter under it marked, because
+the cell judged only the band. It applies to the sheet page and the panel's fill page; a revision
+and a void show the band only, because neither stores a cause.
 
 The void-submission page uses the same mark and the same colour. It still lists only the keys the
 refused payload carried. The tablet's read-only view of a finished round already colours the
@@ -1832,6 +1838,13 @@ not see answers an empty list rather than an error. The unit filter is that unit
 children. A malformed id is refused with a message naming the parameter. The pager carries the
 whole filter (`filterQuery`, AGENTS.md #105), and the «دسته» column was appended before «جزئیات»,
 because the column picker remembers hidden columns by position.
+
+**Status pills** (2026-12-13). The status select lives in the folded «فیلترها» panel, where it was
+not found, so a row of pills above the table — «همه» and one per status, with the status's colour —
+is always in view. Each is a plain link that sets `status` and keeps every other filter
+(`ListFilterAdvice.queryWithout(request, "status")`: the query string without `page`, `size` and
+`status`), so it lands on the first page of the same search. It is the same parameter the select
+posts and the export reads; nothing new reaches `LogSheetListFilter`.
 
 ### Categories (V19, roadmap §28)
 

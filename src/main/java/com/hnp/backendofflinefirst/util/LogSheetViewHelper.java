@@ -130,6 +130,15 @@ public class LogSheetViewHelper {
         return status == LogSheetStatus.SUBMITTED;
     }
 
+    /**
+     * The list's {@code status} value for «در انتظار تأیید» — the dashboard's tile counts it and
+     * links to it (2026-12-13; {@code DashboardWorkPanel.awaitingApprovalStatus}). Named here for the
+     * same reason as {@link #isAwaitingApproval}: neither the controller nor the template has to
+     * spell the one status, and
+     * {@code CompletedStatusConditionTest} keeps it that way.
+     */
+    public static final String AWAITING_APPROVAL_STATUS = LogSheetStatus.SUBMITTED.name();
+
     /** A round a supervisor has accepted. The precondition for withdrawing that approval. */
     public boolean isApproved(LogSheetStatus status) {
         return status == LogSheetStatus.APPROVED;

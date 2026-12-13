@@ -46,7 +46,15 @@ import java.util.TreeMap;
 public class AssetFieldQueryService {
 
     public static final int SEARCH_LIMIT = 20;
+    /** A directory page when the caller names no size, and the most a search may ask for. */
     public static final int DIRECTORY_LIMIT = 100;
+    /**
+     * The most a directory page may ask for (2026-12-13). The tablet asks for 500: a unit of
+     * 7,316 assets took 74 sequential requests at 100, and every request pays the scope CTE,
+     * authentication and a round trip; the SQL of a 500-row page costs about the same as a
+     * 100-row one (docs/performance.md). A search stays at {@link #DIRECTORY_LIMIT}.
+     */
+    public static final int DIRECTORY_MAX = 500;
 
     private final AssetEntryRepository assetEntryRepository;
     private final ScopeTemplateAssetQuery scopeTemplateAssets;
@@ -137,7 +145,7 @@ public class AssetFieldQueryService {
         if (!FieldCaptureSupport.offlineAsset(dataType, validation)) {
             return new DirectoryPage(List.of(), Map.of(), afterId, false, Map.of());
         }
-        int size = clamp(limit, DIRECTORY_LIMIT);
+        int size = clamp(limit, DIRECTORY_LIMIT, DIRECTORY_MAX);
         List<List<AssetEntry>> arms = new ArrayList<>();
         if (FieldCaptureSupport.includesHierarchy(validation)) {
             arms.add(hierarchyPage(unitIds, afterId, size));
@@ -502,9 +510,13 @@ public class AssetFieldQueryService {
     }
 
     private static int clamp(int limit, int fallback) {
+        return clamp(limit, fallback, DIRECTORY_LIMIT);
+    }
+
+    private static int clamp(int limit, int fallback, int max) {
         if (limit <= 0) {
             return fallback;
         }
-        return Math.min(limit, DIRECTORY_LIMIT);
+        return Math.min(limit, max);
     }
 }

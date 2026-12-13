@@ -270,6 +270,18 @@ public class AssetConditionService {
      */
     @Transactional(readOnly = true)
     public Dashboard dashboard(AssetConditionState filter, int page, int size) {
+        return dashboard(filter, null, page, size);
+    }
+
+    /**
+     * As above, and with a search term (2026-12-13) the list becomes every active asset in scope
+     * whose code, name, Persian name or tag contains it — <b>NORMAL included</b>, so a sound pump is
+     * found and shown as نرمال instead of the page answering «nothing». A NORMAL asset with no row
+     * is listed with a transient NORMAL condition that is never saved. The tiles keep counting the
+     * whole scope: they say how the plant stands, and the search only narrows the list.
+     */
+    @Transactional(readOnly = true)
+    public Dashboard dashboard(AssetConditionState filter, String query, int page, int size) {
         Set<Long> unitIds = assetAccessService.visibleUnitIds();
         int limit = Math.clamp(size, 1, MAX_PAGE);
         long offset = (long) Math.max(page, 0) * limit;
@@ -295,6 +307,10 @@ public class AssetConditionService {
         }
         counts.put(AssetConditionState.NORMAL, Math.max(0, total - notNormal));
 
+        String term = query == null ? "" : query.strip();
+        if (!term.isEmpty()) {
+            return searched(counts, total, unitIds, filter, term, limit, offset);
+        }
         List<String> states = listedStates(filter);
         List<AssetCondition> rows = unitIds == null
                 ? conditionRepository.pageByState(states, limit, offset)
@@ -304,15 +320,67 @@ public class AssetConditionService {
         return new Dashboard(counts, total, rows, rowCount);
     }
 
+    /** The longest search term used; a longer one is cut, never refused. */
+    static final int MAX_SEARCH_LENGTH = 100;
+    private static final int SEARCH_LOAD_SLICE = 1_000;
+
+    private Dashboard searched(Map<AssetConditionState, Long> counts, long total, Set<Long> unitIds,
+                               AssetConditionState filter, String term, int limit, long offset) {
+        String cut = term.length() > MAX_SEARCH_LENGTH ? term.substring(0, MAX_SEARCH_LENGTH) : term;
+        String pattern = "%" + com.hnp.backendofflinefirst.repository.LikePatterns.escape(
+                cut.toLowerCase(java.util.Locale.ROOT)) + "%";
+        boolean allStates = filter == null || filter == AssetConditionState.NORMAL;
+        List<String> states = allStates ? List.of(AssetConditionState.CRITICAL.name()) : List.of(filter.name());
+        List<Long> ids = unitIds == null
+                ? conditionRepository.searchAssetIds(pattern, allStates, states, limit, offset)
+                : conditionRepository.searchAssetIdsInUnits(unitIds, pattern, allStates, states, limit, offset);
+        long rowCount = unitIds == null
+                ? conditionRepository.countSearch(pattern, allStates, states)
+                : conditionRepository.countSearchInUnits(unitIds, pattern, allStates, states);
+        // In slices: an Excel file may list tens of thousands of assets, and one IN list that long
+        // would pass PostgreSQL's limit of 32,767 bind parameters.
+        Map<Long, AssetCondition> found = new LinkedHashMap<>();
+        for (int from = 0; from < ids.size(); from += SEARCH_LOAD_SLICE) {
+            conditionRepository.findAllById(ids.subList(from, Math.min(ids.size(), from + SEARCH_LOAD_SLICE)))
+                    .forEach(row -> found.put(row.getAssetId(), row));
+        }
+        List<AssetCondition> rows = new ArrayList<>(ids.size());
+        for (Long id : ids) {
+            AssetCondition row = found.get(id);
+            rows.add(row != null ? row : normalPlaceholder(id));
+        }
+        return new Dashboard(counts, total, rows, rowCount);
+    }
+
+    /** What the dashboard shows for an asset that has never had a condition row: NORMAL, unsaved. */
+    private static AssetCondition normalPlaceholder(Long assetId) {
+        AssetCondition row = new AssetCondition();
+        row.setAssetId(assetId);
+        row.setSuggestedState(AssetConditionState.NORMAL);
+        row.setEffectiveState(AssetConditionState.NORMAL);
+        return row;
+    }
+
     /**
      * The dashboard's rows for its Excel file: the same states, scope and order as the page,
      * from the first row up to {@code limit}. NORMAL is never listed, here as on the page.
      */
     @Transactional(readOnly = true)
     public List<AssetCondition> exportRows(AssetConditionState filter, int limit) {
+        return exportRows(filter, null, limit);
+    }
+
+    /** As above, with the page's search term: the file then lists what the searched page lists. */
+    @Transactional(readOnly = true)
+    public List<AssetCondition> exportRows(AssetConditionState filter, String query, int limit) {
         Set<Long> unitIds = assetAccessService.visibleUnitIds();
         if (unitIds != null && unitIds.isEmpty()) {
             return List.of();
+        }
+        String term = query == null ? "" : query.strip();
+        if (!term.isEmpty()) {
+            return searched(new EnumMap<>(AssetConditionState.class), 0, unitIds, filter, term,
+                    Math.max(limit, 1), 0).rows();
         }
         List<String> states = listedStates(filter);
         return unitIds == null

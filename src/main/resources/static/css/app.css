@@ -2481,3 +2481,90 @@ body.att-lightbox-open { overflow: hidden; }
    reads as stored instead of having its trailing punctuation thrown to the other end by the
    page's RTL; a Persian name stays right to left. */
 .asset-typeahead-menu .list-group-item { unicode-bidi: plaintext; text-align: right; }
+
+/* What is live on an asset, at a glance (fragments/asset-status-marks.html, 2026-12-13): small
+   pills on one line that wrap when the column is narrow, a count only when there is more than one,
+   and one muted tick for a quiet asset. */
+.asset-status-marks {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem;
+    line-height: 1;
+}
+.asset-status-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    font-weight: 500;
+    font-size: .72rem;
+    padding: .28em .55em;
+    border-radius: 999px;
+}
+a.asset-status-mark:hover,
+a.asset-status-mark:focus-visible,
+.asset-status-mark-link:hover .badge,
+.asset-status-mark-link:focus-visible .badge {
+    filter: brightness(.94);
+    box-shadow: 0 0 0 .12rem rgba(13, 110, 253, .18);
+}
+.asset-status-count {
+    min-width: 1.1em;
+    padding: 0 .3em;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, .55);
+    color: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+.asset-status-quiet {
+    font-size: .9rem;
+    opacity: .55;
+}
+
+/* The log-sheet list's status pills (log-sheets.html, 2026-12-13): one row that scrolls sideways
+   on a narrow screen rather than wrapping into a wall, the chosen status filled. */
+.log-sheet-status-pills {
+    display: flex;
+    gap: .375rem;
+    overflow-x: auto;
+    padding-bottom: .125rem;
+    scrollbar-width: thin;
+}
+.log-sheet-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    flex: 0 0 auto;
+    padding: .3rem .8rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 999px;
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    font-size: .8rem;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+.log-sheet-status-pill:hover,
+.log-sheet-status-pill:focus-visible {
+    border-color: var(--bs-primary);
+    background: var(--bs-primary-bg-subtle);
+    color: var(--bs-body-color);
+}
+.log-sheet-status-pill.is-active {
+    border-color: var(--bs-primary);
+    background: var(--bs-primary);
+    color: #fff;
+    font-weight: 600;
+}
+.log-sheet-status-dot {
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    display: inline-block;
+}
+.log-sheet-status-pill.is-active .log-sheet-status-dot {
+    box-shadow: 0 0 0 .1rem #fff;
+}
+.log-sheet-status-dot.bg-success-dark { background-color: #15803d; }

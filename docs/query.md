@@ -1,6 +1,6 @@
 # PostgreSQL administrator queries
 
-These examples use PostgreSQL 16, `psql` and the schema through V38. See [schema.md](schema.md) for tables, timestamps and frozen form definitions and [reports.md](reports.md) for report clocks. Direct SQL bypasses application role and unit scoping. Use a read-only reporting account, restrict results to authorized units and protect CSVs containing personnel data.
+These examples use PostgreSQL 16, `psql` and the schema through V69 (the bulk blocks in §4–§9 were run against a V69 database on 2026-12-13, each inside a transaction that was rolled back). See [schema.md](schema.md) for tables, timestamps and frozen form definitions and [reports.md](reports.md) for report clocks. Direct SQL bypasses application role and unit scoping. Use a read-only reporting account, restrict results to authorized units and protect CSVs containing personnel data.
 
 ## Set the inputs
 
@@ -93,52 +93,310 @@ ORDER BY recorded_at DESC NULLS LAST, id;
 
 The second query returns the latest answer map attributed to the **asset entry's** recorder. That column cannot identify the last editor of each individual key. The third query returns superseded revisions. Sheet-level answers use `log_sheets.sheet_form_data` and `sheet_form_filled_by_user_id`.
 
-## 4. Mark all open NFC fault reports as reviewed
+## Bulk changes: the rules every block below follows
 
-For authorized maintenance, verify a restorable backup (for example `pg_dump -Fc`) and the active administrator's real ID. `REVIEWED` records review of the report. Physical tag repair is separate. Each block is independent and ends with ROLLBACK by default. To apply it, verify counts and samples within the transaction and replace the last statement with COMMIT. Recount from the beginning after a concurrency failure. Direct SQL bypasses Java auditing, so record time, actor, reason and affected count in the maintenance record.
+**Keep this file in step with the schema.** A change to a table or a workflow these blocks touch —
+a column, a state, an event type, how a condition is suggested — updates this file in the same
+change, and the block is run again against a disposable database ([AGENTS.md](../AGENTS.md) §7,
+CLAUDE.md «The rule that keeps this useful»). A block that silently stops matching the application
+is worse than none.
+
+- **Back up first** (`pg_dump -Fc`, [backup.md](backup.md)) and know the real id of the
+  administrator doing it: every block refuses to write when `actor_id` is not an active user.
+- **Every block ends with `ROLLBACK`.** Read the counts it prints, check a sample inside the same
+  transaction, and only then replace the last statement with `COMMIT`. After a serialization
+  failure start again from the top.
+- **Filters are psql variables, empty meaning "no filter"**: `from_date` and `to_date` are plant
+  dates (`2026-11-01`), the range is **inclusive of both days** in Asia/Tehran and is read as a
+  half-open interval of epoch milliseconds; `unit_id` and `asset_id` are ids. Each block prints what
+  it is about to change before it changes it.
+- **Direct SQL bypasses the application**: no audit log, no webhook, no unit scope. Record the time,
+  actor, reason, filters and affected count in the maintenance record. Nothing here deletes a row.
+- **After closing alarms or needs, run §8 in the same transaction.** The application recomputes an
+  asset's condition (`asset_conditions`) whenever one of its alarms or needs changes; SQL does not,
+  and without §8 the condition page, the asset register and the tablet's card keep saying خطر or
+  تحت پایش about assets with nothing live on them.
+
+## 4. Mark open NFC fault reports as reviewed
+
+`REVIEWED` records that someone looked at the report; repairing the tag is separate. Filter by the
+report's `created_at` and by its unit, or leave the filters empty for every open report.
 
 ```sql
 \set actor_id 7
+\set from_date ''
+\set to_date ''
+\set unit_id ''
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SELECT id, username, active FROM users WHERE id=:'actor_id'::bigint;
-SELECT count(*) AS open_reports FROM nfc_fault_reports WHERE status='OPEN';
+CREATE TEMP TABLE nfc_filter ON COMMIT DROP AS
+SELECT (extract(epoch FROM nullif(:'from_date','')::date::timestamptz)*1000)::bigint AS from_ms,
+       (extract(epoch FROM (nullif(:'to_date','')::date + 1)::timestamptz)*1000)::bigint AS to_ms,
+       nullif(:'unit_id','')::bigint AS unit_id;
+SELECT count(*) AS open_reports FROM nfc_fault_reports n, nfc_filter f
+ WHERE n.status='OPEN' AND (f.from_ms IS NULL OR n.created_at >= f.from_ms) AND (f.to_ms IS NULL OR n.created_at < f.to_ms)
+   AND (f.unit_id IS NULL OR n.operational_unit_id = f.unit_id);
 WITH reviewed AS (
   UPDATE nfc_fault_reports n SET status='REVIEWED', reviewed_by_user_id=u.id,
          reviewed_at=floor(extract(epoch FROM statement_timestamp())*1000)::bigint
-  FROM users u WHERE u.id=:'actor_id'::bigint AND u.active AND n.status='OPEN'
+  FROM users u, nfc_filter f
+  WHERE u.id=:'actor_id'::bigint AND u.active AND n.status='OPEN'
+    AND (f.from_ms IS NULL OR n.created_at >= f.from_ms) AND (f.to_ms IS NULL OR n.created_at < f.to_ms)
+    AND (f.unit_id IS NULL OR n.operational_unit_id = f.unit_id)
   RETURNING n.id
 ) SELECT count(*) AS reviewed_reports FROM reviewed;
 ROLLBACK;
 ```
 
-## 5. Close all live alarms and record each closure in history
+## 5. Close live alarms, all or by date range, unit or asset
 
-Use this procedure after the responsible person has decided how to resolve the alarms. Check the distribution of states and the common cause first. As in `AlarmService.close`, closing an OPEN alarm acknowledges it and closing an ACKNOWLEDGED alarm preserves its acknowledgement. Record a CLOSED event per alarm as `AlarmLifecycle` does. With reason RESOLVED, the latest alarm reading time provides the baseline for new evidence. Evaluation stays enabled and qualifying new evidence can raise a fresh alarm. Preserve evaluation and webhook queues and closed history. [Alarm lifecycle](alarms.md)
+Use this after the responsible person has decided how to resolve the alarms. Check the distribution
+first. As in `AlarmService.close`, closing an `OPEN` alarm acknowledges it and closing an
+`ACKNOWLEDGED` one keeps its acknowledgement; one `CLOSED` event per alarm is written as
+`AlarmLifecycle` does. With reason `RESOLVED` the alarm's latest reading time is the baseline for new
+evidence: evaluation stays on, and a qualifying new reading raises a fresh alarm. The date range is
+on the alarm's `created_at` (when it was raised). Evaluation and webhook queues and closed history
+are left alone; no webhook is sent for these closures. **Then run §8.** [Alarm lifecycle](alarms.md)
 
 ```sql
 \set actor_id 7
 \set close_note 'Reviewed during scheduled maintenance'
+\set from_date ''
+\set to_date ''
+\set unit_id ''
+\set asset_id ''
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SELECT id, username, active FROM users WHERE id=:'actor_id'::bigint;
-SELECT state, count(*) FROM alarms WHERE state IN ('OPEN','ACKNOWLEDGED') GROUP BY state;
+CREATE TEMP TABLE alarm_filter ON COMMIT DROP AS
+SELECT (extract(epoch FROM nullif(:'from_date','')::date::timestamptz)*1000)::bigint AS from_ms,
+       (extract(epoch FROM (nullif(:'to_date','')::date + 1)::timestamptz)*1000)::bigint AS to_ms,
+       nullif(:'unit_id','')::bigint AS unit_id, nullif(:'asset_id','')::bigint AS asset_id;
+SELECT a.state, a.severity, count(*) FROM alarms a, alarm_filter f
+ WHERE a.state IN ('OPEN','ACKNOWLEDGED')
+   AND (f.from_ms IS NULL OR a.created_at >= f.from_ms) AND (f.to_ms IS NULL OR a.created_at < f.to_ms)
+   AND (f.unit_id IS NULL OR a.operational_unit_id = f.unit_id) AND (f.asset_id IS NULL OR a.asset_id = f.asset_id)
+ GROUP BY a.state, a.severity ORDER BY 1, 2;
 WITH operator_input AS (
-  SELECT id AS actor, floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS ts,
+  SELECT u.id AS actor, floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS ts,
          nullif(left(trim(:'close_note'), 980),'') AS note
-  FROM users WHERE id=:'actor_id'::bigint AND active
+  FROM users u WHERE u.id=:'actor_id'::bigint AND u.active
 ), closed AS (
   UPDATE alarms a SET state='CLOSED', close_reason='RESOLVED',
     acknowledged_at=CASE WHEN a.state='OPEN' THEN p.ts ELSE a.acknowledged_at END,
     acknowledged_by_user_id=CASE WHEN a.state='OPEN' THEN p.actor ELSE a.acknowledged_by_user_id END,
     closed_by_user_id=p.actor, closed_at=p.ts, close_comment=p.note,
     updated_at=p.ts, version=a.version+1
-  FROM operator_input p WHERE p.note IS NOT NULL AND a.state IN ('OPEN','ACKNOWLEDGED')
-  RETURNING a.id,a.closed_at,a.closed_by_user_id,a.close_comment
+  FROM operator_input p, alarm_filter f
+  WHERE p.note IS NOT NULL AND a.state IN ('OPEN','ACKNOWLEDGED')
+    AND (f.from_ms IS NULL OR a.created_at >= f.from_ms) AND (f.to_ms IS NULL OR a.created_at < f.to_ms)
+    AND (f.unit_id IS NULL OR a.operational_unit_id = f.unit_id) AND (f.asset_id IS NULL OR a.asset_id = f.asset_id)
+  RETURNING a.id, a.closed_at, a.closed_by_user_id, a.close_comment
 ), events AS (
-  INSERT INTO alarm_events(alarm_id,event_type,occurred_at,actor_user_id,comment)
-  SELECT id,'CLOSED',closed_at,closed_by_user_id,'تعیین تکلیف شد — ' || close_comment FROM closed
+  INSERT INTO alarm_events(alarm_id, event_type, occurred_at, actor_user_id, comment)
+  SELECT id, 'CLOSED', closed_at, closed_by_user_id, 'تعیین تکلیف شد — ' || close_comment FROM closed
   RETURNING alarm_id
 ) SELECT count(*) AS closures_recorded FROM events;
+-- §8 here, before deciding between ROLLBACK and COMMIT.
 ROLLBACK;
 ```
+
+Tested 2026-12-13: 20 live alarms closed with 20 events; §8 then moved 17 asset conditions (16 to
+`NORMAL`, one to `MONITORING` because of an urgent need). A range of `2026-11-11`–`2026-11-20`
+matched an independent count of 18.
+
+## 6. Close live maintenance needs, all or by date range, unit or state
+
+The panel's «انجام شد» or «لغو» in bulk (`MaintenanceNeedService.transition`): `outcome` is `DONE`
+or `CANCELLED` (anything else changes nothing), a note is required as it is in the panel, and each
+need gets the event the panel writes (`DONE` or `CANCELLED`, with the state before). `only_state`
+narrows to `OPEN` (nobody started) or `IN_PROGRESS`; the range is on `raised_at`; the unit is the
+need's own unit. A need raised from an alarm is closed like any other; its alarm is not. **Then
+run §8.**
+
+```sql
+\set actor_id 7
+\set outcome 'CANCELLED'
+\set close_note 'Closed in bulk after the maintenance review'
+\set from_date ''
+\set to_date ''
+\set unit_id ''
+\set only_state ''
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT id, username, active FROM users WHERE id=:'actor_id'::bigint;
+CREATE TEMP TABLE need_filter ON COMMIT DROP AS
+SELECT (extract(epoch FROM nullif(:'from_date','')::date::timestamptz)*1000)::bigint AS from_ms,
+       (extract(epoch FROM (nullif(:'to_date','')::date + 1)::timestamptz)*1000)::bigint AS to_ms,
+       nullif(:'unit_id','')::bigint AS unit_id, nullif(:'only_state','') AS only_state,
+       CASE WHEN :'outcome' IN ('DONE','CANCELLED') THEN :'outcome' END AS outcome;
+SELECT n.state, n.priority, count(*) FROM asset_maintenance_needs n, need_filter f
+ WHERE n.state IN ('OPEN','IN_PROGRESS') AND (f.only_state IS NULL OR n.state = f.only_state)
+   AND (f.from_ms IS NULL OR n.raised_at >= f.from_ms) AND (f.to_ms IS NULL OR n.raised_at < f.to_ms)
+   AND (f.unit_id IS NULL OR n.operational_unit_id = f.unit_id)
+ GROUP BY n.state, n.priority ORDER BY 1, 2;
+WITH operator_input AS (
+  SELECT u.id AS actor, floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS ts,
+         nullif(left(trim(:'close_note'), 1000),'') AS note
+  FROM users u WHERE u.id=:'actor_id'::bigint AND u.active
+), closed AS (
+  UPDATE asset_maintenance_needs n
+     SET state=f.outcome, close_reason=f.outcome, close_note=p.note,
+         closed_at=p.ts, closed_by_user_id=p.actor, updated_at=p.ts
+    FROM operator_input p, need_filter f, asset_maintenance_needs before
+   WHERE before.id = n.id AND p.note IS NOT NULL AND f.outcome IS NOT NULL
+     AND n.state IN ('OPEN','IN_PROGRESS') AND (f.only_state IS NULL OR n.state = f.only_state)
+     AND (f.from_ms IS NULL OR n.raised_at >= f.from_ms) AND (f.to_ms IS NULL OR n.raised_at < f.to_ms)
+     AND (f.unit_id IS NULL OR n.operational_unit_id = f.unit_id)
+  RETURNING n.id, before.state AS state_before, n.state, n.close_note, n.closed_by_user_id, n.closed_at
+), events AS (
+  INSERT INTO asset_maintenance_need_events (need_id, event_type, state_before, state_after, note, actor_user_id, occurred_at)
+  SELECT id, state, state_before, state, close_note, closed_by_user_id, closed_at FROM closed
+  RETURNING need_id
+) SELECT count(*) AS needs_closed FROM events;
+-- §8 here, before deciding between ROLLBACK and COMMIT.
+ROLLBACK;
+```
+
+Tested 2026-12-13: 1,302 open needs cancelled with 1,302 events; §8 then returned 230 conditions
+from `MONITORING` to `NORMAL`.
+
+## 7. Reject pending asset status-change requests
+
+Rejecting is the only bulk decision this file offers. **Approving moves the asset's status**
+(`asset_entries.status`, a row of `asset_status_history`, and only for the asset's newest request —
+`AssetStatusRequestService.decide`), which is a per-asset decision for the panel. A rejected request
+changes nothing on the asset and can still be reopened in the panel. `source` is `LOG_SHEET` or
+`MANUAL`; the range is on `requested_at`.
+
+```sql
+\set actor_id 7
+\set decision_note 'Rejected in bulk: superseded by the plant survey'
+\set from_date ''
+\set to_date ''
+\set source ''
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT id, username, active FROM users WHERE id=:'actor_id'::bigint;
+CREATE TEMP TABLE request_filter ON COMMIT DROP AS
+SELECT (extract(epoch FROM nullif(:'from_date','')::date::timestamptz)*1000)::bigint AS from_ms,
+       (extract(epoch FROM (nullif(:'to_date','')::date + 1)::timestamptz)*1000)::bigint AS to_ms,
+       nullif(:'source','') AS source;
+SELECT r.source, count(*) FROM asset_status_change_requests r, request_filter f
+ WHERE r.status = 'PENDING' AND (f.source IS NULL OR r.source = f.source)
+   AND (f.from_ms IS NULL OR r.requested_at >= f.from_ms) AND (f.to_ms IS NULL OR r.requested_at < f.to_ms)
+ GROUP BY r.source ORDER BY 1;
+WITH operator_input AS (
+  SELECT u.id AS actor, floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS ts,
+         nullif(left(trim(:'decision_note'), 1000),'') AS note
+  FROM users u WHERE u.id=:'actor_id'::bigint AND u.active
+), rejected AS (
+  UPDATE asset_status_change_requests r
+     SET status='REJECTED', decided_by_user_id=p.actor, decided_at=p.ts, decision_note=p.note, updated_at=p.ts
+    FROM operator_input p, request_filter f
+   WHERE p.note IS NOT NULL AND r.status = 'PENDING' AND (f.source IS NULL OR r.source = f.source)
+     AND (f.from_ms IS NULL OR r.requested_at >= f.from_ms) AND (f.to_ms IS NULL OR r.requested_at < f.to_ms)
+  RETURNING r.id
+) SELECT count(*) AS requests_rejected FROM rejected;
+ROLLBACK;
+```
+
+## 8. Recompute every asset's suggested condition
+
+`AssetConditionService.refresh` in SQL, and it must stay equal to it (`suggest`): a live `DANGER`
+alarm → `DANGER` «آلارم خطر باز: …»; else a live `WARNING` alarm → `WARNING` «آلارم هشدار باز: …»; else a
+live `HIGH` need → `MONITORING` «نیاز نگهداری با اولویت زیاد: …»; else `NORMAL` with no reason. Labels
+are the parameter label (else its key), or the need type, each once, in the order the application
+reads them, joined with «، » and cut to 500 characters with «…». An engineer's review is kept: the
+effective state stays the reviewed one. A row is written only when the suggestion or its reason
+changed, a new row only for an asset that is not `NORMAL`, and a `SUGGESTED` event only when the
+state moved — the same rules as the Java. It is idempotent: on a consistent database it changes
+nothing, which is how it was checked (247 rows, 0 changes, before §5 and §6 were run).
+
+```sql
+WITH live_alarm AS (
+  SELECT asset_id, severity, COALESCE(field_label, field_key) AS label, min(id) AS first_id
+  FROM alarms WHERE state <> 'CLOSED' AND severity IN ('DANGER','WARNING')
+  GROUP BY asset_id, severity, COALESCE(field_label, field_key)
+), by_alarm AS (
+  SELECT asset_id,
+         string_agg(label, '، ' ORDER BY first_id) FILTER (WHERE severity='DANGER')  AS danger,
+         string_agg(label, '، ' ORDER BY first_id) FILTER (WHERE severity='WARNING') AS warning
+  FROM live_alarm GROUP BY asset_id
+), urgent_need AS (
+  SELECT asset_id, need_type_label AS label, min(ARRAY[raised_at, id]) AS first_at
+  FROM asset_maintenance_needs
+  WHERE state IN ('OPEN','IN_PROGRESS') AND priority='HIGH'
+  GROUP BY asset_id, need_type_label
+), by_need AS (
+  SELECT asset_id, string_agg(label, '، ' ORDER BY first_at) AS urgent FROM urgent_need GROUP BY asset_id
+), candidate AS (
+  SELECT asset_id FROM asset_conditions UNION SELECT asset_id FROM by_alarm UNION SELECT asset_id FROM by_need
+), suggestion AS (
+  SELECT c.asset_id,
+         CASE WHEN a.danger IS NOT NULL THEN 'DANGER' WHEN a.warning IS NOT NULL THEN 'WARNING'
+              WHEN n.urgent IS NOT NULL THEN 'MONITORING' ELSE 'NORMAL' END AS state,
+         CASE WHEN a.danger IS NOT NULL THEN 'آلارم خطر باز: ' || a.danger
+              WHEN a.warning IS NOT NULL THEN 'آلارم هشدار باز: ' || a.warning
+              WHEN n.urgent IS NOT NULL THEN 'نیاز نگهداری با اولویت زیاد: ' || n.urgent END AS full_reason
+  FROM candidate c LEFT JOIN by_alarm a USING (asset_id) LEFT JOIN by_need n USING (asset_id)
+), stamped AS (
+  SELECT asset_id, state,
+         CASE WHEN full_reason IS NULL OR char_length(full_reason) <= 500 THEN full_reason
+              ELSE left(full_reason, 499) || '…' END AS reason,
+         floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint AS ts
+  FROM suggestion
+), before AS (
+  SELECT asset_id, suggested_state FROM asset_conditions
+), updated AS (
+  UPDATE asset_conditions c
+     SET suggested_state = s.state, suggested_reason = s.reason, suggested_at = s.ts,
+         effective_state = COALESCE(c.reviewed_state, s.state), updated_at = s.ts
+    FROM stamped s, before b
+   WHERE c.asset_id = s.asset_id AND b.asset_id = s.asset_id
+     AND (c.suggested_state <> s.state OR c.suggested_reason IS DISTINCT FROM s.reason)
+  RETURNING c.asset_id, b.suggested_state AS state_before, s.state, s.reason, s.ts
+), inserted AS (
+  INSERT INTO asset_conditions (asset_id, suggested_state, suggested_reason, suggested_at, effective_state, updated_at)
+  SELECT s.asset_id, s.state, s.reason, s.ts, s.state, s.ts FROM stamped s
+   WHERE s.state <> 'NORMAL' AND NOT EXISTS (SELECT 1 FROM before b WHERE b.asset_id = s.asset_id)
+  ON CONFLICT (asset_id) DO NOTHING
+  RETURNING asset_id, NULL::varchar AS state_before, suggested_state AS state, suggested_reason AS reason, suggested_at AS ts
+), events AS (
+  INSERT INTO asset_condition_events (asset_id, event_type, state_before, state_after, note, actor_user_id, occurred_at)
+  SELECT asset_id, 'SUGGESTED', state_before, state, reason, NULL, ts
+    FROM (SELECT * FROM updated UNION ALL SELECT * FROM inserted) moved
+   WHERE state_before IS DISTINCT FROM state
+  RETURNING asset_id
+)
+SELECT (SELECT count(*) FROM updated) AS rows_updated, (SELECT count(*) FROM inserted) AS rows_inserted,
+       (SELECT count(*) FROM events) AS state_changes;
+```
+
+## 9. What is still open, per unit (read only)
+
+The «کارهای مانده» and alarm tiles of the landing dashboard as one table, for every unit at once —
+the starting point for deciding which of §4–§7 to run.
+
+```sql
+SELECT u.code AS unit, w.what, w.count
+FROM (
+  SELECT operational_unit_id AS unit_id, 'alarm ' || state || ' ' || severity AS what, count(*) AS count
+    FROM alarms WHERE state IN ('OPEN','ACKNOWLEDGED') GROUP BY 1, 2
+  UNION ALL
+  SELECT operational_unit_id, 'need ' || state || ' ' || priority, count(*)
+    FROM asset_maintenance_needs WHERE state IN ('OPEN','IN_PROGRESS') GROUP BY 1, 2
+  UNION ALL
+  SELECT operational_unit_id, 'log sheet SUBMITTED (awaiting approval)', count(*)
+    FROM log_sheets WHERE status = 'SUBMITTED' GROUP BY 1, 2
+  UNION ALL
+  SELECT operational_unit_id, 'nfc fault OPEN', count(*)
+    FROM nfc_fault_reports WHERE status = 'OPEN' GROUP BY 1, 2
+) w
+LEFT JOIN operational_units u ON u.id = w.unit_id
+ORDER BY u.code NULLS FIRST, w.what;
+SELECT 'pending status requests' AS what, count(*) FROM asset_status_change_requests WHERE status = 'PENDING';
+```
+
+Approving a backlog of submitted log sheets is deliberately not here: an approval writes the
+sheet's action log and may be withdrawn only by an administrator (V8), and the panel's approval is
+the record a supervisor is accountable for. Use the list filtered to «تکمیل‌شده».
 
 For each new example document the time source, eligible states, access scope and effect of retries. After a schema or workflow change run the example against disposable PostgreSQL data.

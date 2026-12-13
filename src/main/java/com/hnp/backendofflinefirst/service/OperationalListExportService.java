@@ -170,7 +170,12 @@ public class OperationalListExportService {
 
     @Transactional(readOnly = true)
     public void exportConditions(AssetConditionState filter, HttpServletResponse response) throws IOException {
-        List<AssetCondition> conditions = conditionService.exportRows(filter, exportLimit());
+        exportConditions(filter, null, response);
+    }
+
+    /** The condition list with the page's search term, so the file matches the searched page. */
+    public void exportConditions(AssetConditionState filter, String query, HttpServletResponse response) throws IOException {
+        List<AssetCondition> conditions = conditionService.exportRows(filter, query, exportLimit());
         Map<Long, AssetEntry> assets = assets(conditions.stream().map(AssetCondition::getAssetId).toList());
         Map<Long, String> users = users(conditions.stream().map(AssetCondition::getReviewedByUserId).toList());
         List<String[]> rows = new ArrayList<>(conditions.size());

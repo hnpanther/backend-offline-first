@@ -428,6 +428,43 @@ class MaintenanceNeedIntegrationTest extends AbstractPostgresIntegrationTest {
                 .extracting(AssetCondition::getAssetId).doesNotContain(pump.getId());
     }
 
+    @Test
+    @DisplayName("a search finds a sound asset as NORMAL, narrows by state, and never widens the scope")
+    void aSearchFindsHealthyAssetsTooAndKeepsTheScope() throws Exception {
+        conditionService.review(pump.getId(), AssetConditionState.DANGER, "نشتی", ADMIN_ID);
+        entityManager.flush();
+
+        var byCode = conditionService.dashboard(null, fan.getAssetCode(), 0, 20);
+        assertThat(byCode.rows()).extracting(AssetCondition::getAssetId).containsExactly(fan.getId());
+        assertThat(byCode.rows().get(0).getEffectiveState())
+                .as("a fan with no condition row is listed as NORMAL, not left out")
+                .isEqualTo(AssetConditionState.NORMAL);
+        assertThat(byCode.rowCount()).isEqualTo(1);
+        assertThat(conditionRepository.findById(fan.getId()))
+                .as("the placeholder is never saved")
+                .isEmpty();
+
+        // The Persian name, case- and LIKE-safe: «%» is a character, not a wildcard.
+        assertThat(conditionService.dashboard(null, "پمپ تغذیه", 0, 20).rows())
+                .extracting(AssetCondition::getAssetId).contains(pump.getId()).doesNotContain(fan.getId());
+        assertThat(conditionService.dashboard(null, "%", 0, 20).rows()).isEmpty();
+        // Worst first: the reviewed pump leads a search that finds both.
+        String shared = pump.getAssetCode().substring(0, 2);
+        assertThat(conditionService.dashboard(AssetConditionState.DANGER, shared, 0, 20).rows())
+                .extracting(AssetCondition::getAssetId).contains(pump.getId()).doesNotContain(fan.getId());
+
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        mvc.perform(get("/asset-conditions").param("q", fan.getAssetCode()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-condition-asset=\"" + fan.getId() + "\"")))
+                .andExpect(content().string(containsString("name=\"q\"")));
+
+        authenticateScoped(supervisorB, Set.of("GET:/asset-conditions"));
+        assertThat(conditionService.dashboard(null, pump.getAssetCode(), 0, 20).rows())
+                .as("a search reaches only the assets the viewer may see")
+                .isEmpty();
+    }
+
     // ------------------------------------------------------------------ the panel
 
     @Test

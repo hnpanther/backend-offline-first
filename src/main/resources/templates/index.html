@@ -135,6 +135,55 @@
         </div>
     </section>
 
+    <!--/*
+      «کارهای مانده» (2026-12-13): what is waiting on this viewer — maintenance needs nobody has
+      decided on, needs in progress, rounds submitted and not yet approved. Like the alarms, not
+      bound to the period: a round submitted last month and never approved is the one this exists
+      for. Each tile only for whoever may open its list (a null part); the section only when one is
+      present. Counts from the lists' own predicates, so the number and the list agree.
+    */-->
+    <section class="dashboard-section mb-4" th:if="${workPanel != null}" aria-labelledby="dashboardWorkTitle">
+        <div class="dashboard-section-heading">
+            <h5 id="dashboardWorkTitle" class="dashboard-section-title mb-0"><span>کارهای مانده</span></h5>
+            <span class="dashboard-section-chip"><i class="bi bi-infinity" aria-hidden="true"></i>همه زمان‌ها، در محدوده شما</span>
+        </div>
+        <div class="dashboard-metric-grid dashboard-metric-grid-compact mt-3">
+            <a th:if="${workPanel.openNeeds() != null}" data-work-tile="open-needs"
+               class="card dashboard-metric dashboard-metric-link dashboard-metric-rose"
+               th:classappend="${workPanel.openNeeds() == 0} ? ' is-quiet'"
+               th:href="@{/maintenance-needs(state='OPEN')}">
+                <div class="dashboard-metric-head">
+                    <span class="dashboard-metric-icon"><i class="bi bi-tools" aria-hidden="true"></i></span>
+                    <span class="dashboard-metric-category">مشاهده <i class="bi bi-arrow-left" aria-hidden="true"></i></span>
+                </div>
+                <div class="dashboard-metric-value" th:text="${workPanel.openNeeds()}">0</div>
+                <div class="dashboard-metric-label">نیاز نگهداری تعیین تکلیف نشده</div>
+            </a>
+            <a th:if="${workPanel.inProgressNeeds() != null}" data-work-tile="in-progress-needs"
+               class="card dashboard-metric dashboard-metric-link dashboard-metric-amber"
+               th:classappend="${workPanel.inProgressNeeds() == 0} ? ' is-quiet'"
+               th:href="@{/maintenance-needs(state='IN_PROGRESS')}">
+                <div class="dashboard-metric-head">
+                    <span class="dashboard-metric-icon"><i class="bi bi-gear-wide-connected" aria-hidden="true"></i></span>
+                    <span class="dashboard-metric-category">مشاهده <i class="bi bi-arrow-left" aria-hidden="true"></i></span>
+                </div>
+                <div class="dashboard-metric-value" th:text="${workPanel.inProgressNeeds()}">0</div>
+                <div class="dashboard-metric-label">نیاز نگهداری در حال انجام</div>
+            </a>
+            <a th:if="${workPanel.awaitingApproval() != null}" data-work-tile="awaiting-approval"
+               class="card dashboard-metric dashboard-metric-link dashboard-metric-violet"
+               th:classappend="${workPanel.awaitingApproval() == 0} ? ' is-quiet'"
+               th:href="@{/log-sheets(status=${workPanel.awaitingApprovalStatus()})}">
+                <div class="dashboard-metric-head">
+                    <span class="dashboard-metric-icon"><i class="bi bi-patch-question" aria-hidden="true"></i></span>
+                    <span class="dashboard-metric-category">مشاهده <i class="bi bi-arrow-left" aria-hidden="true"></i></span>
+                </div>
+                <div class="dashboard-metric-value" th:text="${workPanel.awaitingApproval()}">0</div>
+                <div class="dashboard-metric-label">لاگ‌شیت در انتظار تأیید</div>
+            </a>
+        </div>
+    </section>
+
     <section class="dashboard-section mb-4" aria-labelledby="dashboardKpiTitle">
         <div class="dashboard-section-heading">
             <h5 id="dashboardKpiTitle" class="dashboard-section-title mb-0"><span>شاخص‌های کلیدی این بازه</span></h5>

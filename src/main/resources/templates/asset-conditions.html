@@ -49,11 +49,22 @@
         </div>
     </div>
 
+    <!--/* Search (2026-12-13): code, name, Persian name or tag. A search reaches every active asset
+         in scope, healthy ones included, so a sound pump is found and shown as «نرمال» rather than
+         the list answering «nothing». The tiles above keep counting the whole scope. */-->
+    <th:block th:with="extraFilters=~{fragments/asset-condition-filters :: filters}">
+        <div th:replace="~{fragments/list-toolbar :: search(basePath='/asset-conditions')}"></div>
+    </th:block>
+
     <div class="card enterprise-data-card">
         <div class="card-body p-0">
             <div class="px-3 pt-3 small text-muted">
-                <span th:if="${stateFilter == ''}">تجهیزهای غیرنرمال</span>
-                <span th:unless="${stateFilter == ''}">
+                <span th:if="${!#strings.isEmpty(q)}">
+                    نتیجهٔ جستجوی «<bdi th:text="${q}"></bdi>» در همهٔ تجهیزهای فعال محدودهٔ شما، نرمال‌ها هم
+                    <span th:unless="${stateFilter == ''}">— فقط وضعیت <strong th:text="${T(com.hnp.backendofflinefirst.domain.AssetConditionState).valueOf(stateFilter).labelFa()}"></strong></span>
+                </span>
+                <span th:if="${#strings.isEmpty(q) and stateFilter == ''}">تجهیزهای غیرنرمال</span>
+                <span th:if="${#strings.isEmpty(q) and stateFilter != ''}">
                     فقط وضعیت <strong th:text="${T(com.hnp.backendofflinefirst.domain.AssetConditionState).valueOf(stateFilter).labelFa()}"></strong>
                     — <a th:href="@{/asset-conditions}">همهٔ غیرنرمال‌ها</a>
                 </span>
@@ -101,7 +112,8 @@
                     </tr>
                     <tr th:if="${#lists.isEmpty(rows)}" class="enterprise-empty-row">
                         <td colspan="7" class="text-center text-muted py-4 enterprise-empty-cell">
-                            تجهیز غیرنرمالی در محدوده شما نیست
+                            <span th:if="${#strings.isEmpty(q)}">تجهیز غیرنرمالی در محدوده شما نیست</span>
+                            <span th:unless="${#strings.isEmpty(q)}">تجهیزی با این کد، نام یا تگ در محدوده شما پیدا نشد</span>
                         </td>
                     </tr>
                 </tbody>

@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
+import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.FormDefinition;
 import com.hnp.backendofflinefirst.entity.FormSubmission;
@@ -36,6 +37,15 @@ import java.util.Set;
  * form's order, labelled as the form labels them today; a key the form no longer has keeps its
  * own column after them, so an old filing's answer is never dropped. Every form at once has no
  * common columns, so that file holds the list's own columns only.
+ *
+ * <p><b>Line groups get a sheet each</b> (2026-12-13). In the first sheet a line group is one cell,
+ * «۳ ردیف», because rows of answers cannot be flattened into one column — which left the very values
+ * an asset-parameter form exists to collect out of the file. Each group of the form now has its own
+ * sheet, one Excel row per line: the filing's id, final time and units, the row's number, and — for
+ * an {@code ASSET_PARAMETERS} group — the header asset, the parameter, the reading, its unit, the
+ * verdict stamped when it was saved and why it breached; then the group's own columns. Values are
+ * written as the first sheet writes them ({@link AnswerText}): a lookup by its label, an asset by its
+ * code and name, a photo as «۱ پیوست». Each sheet stops at the export ceiling with the same note.
  *
  * <p>The list query never reads {@code form_data} (issue R-20); this file must, so it reads the
  * filings by id in chunks and clears the persistence context between them: a 200,000-row file does
@@ -99,9 +109,134 @@ public class FormSubmissionExportService {
             rows.add(cells.toArray());
         }
         String filename = formId == null ? "form-submissions-export.xlsx" : "form-" + formId + "-submissions-export.xlsx";
-        ExcelUtils.writeReport(response, filename,
-                List.of(new ReportSheet("ارسال‌ها", headers.toArray(String[]::new), rows)),
-                max, FaMessages.exportTruncated(max));
+        List<ReportSheet> sheets = new ArrayList<>();
+        sheets.add(new ReportSheet(FIRST_SHEET, headers.toArray(String[]::new), rows));
+        if (formId != null) {
+            sheets.addAll(lineSheets(formId, listed, answers, units, max));
+        }
+        ExcelUtils.writeReport(response, filename, sheets, max, FaMessages.exportTruncated(max));
+    }
+
+    static final String FIRST_SHEET = "ارسال‌ها";
+
+    /**
+     * One sheet per line group of the form, one row per line, in the filings' order. Collection
+     * stops one row past the ceiling — enough for the file to say it was cut — so a form of forty
+     * lines per filing does not hold forty times the ceiling in memory.
+     */
+    private List<ReportSheet> lineSheets(Long formId, List<FormSubmissionListRow> listed,
+                                         Map<Long, Map<String, Object>> answers, Map<Long, String> units, int max) {
+        List<ReportSheet> sheets = new ArrayList<>();
+        Set<String> names = new HashSet<>();
+        names.add(FIRST_SHEET);
+        for (FieldDefinition group : formFieldService.activeDefinitions(formId)) {
+            if (!LineGroups.isLines(group.getDataType())) {
+                continue;
+            }
+            Map<String, Object> validation = group.getValidation();
+            boolean assetParameters = LineGroups.isAssetParameters(validation);
+            String readingKey = LineGroups.valueKey(validation);
+            String assetField = LineGroups.assetFieldKey(validation);
+            List<LineGroups.Column> own = LineGroups.columns(validation).stream()
+                    .filter(column -> !assetParameters || !column.key().equals(readingKey))
+                    .toList();
+
+            List<String> headers = new ArrayList<>(List.of("شناسه ارسال", "وضعیت", "ثبت نهایی", "واحد مربوط", "ردیف"));
+            if (assetParameters) {
+                headers.addAll(List.of("تجهیز", "پارامتر", "مقدار", "واحد اندازه‌گیری", "وضعیت قرائت", "علت"));
+            }
+            own.forEach(column -> headers.add(column.label() == null || column.label().isBlank()
+                    ? column.key() : column.label()));
+
+            List<Object[]> rows = new ArrayList<>();
+            collect:
+            for (FormSubmissionListRow filing : listed) {
+                Map<String, Object> data = answers.getOrDefault(filing.getId(), Map.of());
+                List<Map<String, Object>> lines = LineGroups.parseRows(data.get(group.getKey()));
+                String asset = assetParameters && assetField != null ? AnswerText.of(data.get(assetField)) : null;
+                int number = 0;
+                for (Map<String, Object> line : lines) {
+                    if (rows.size() > max) {
+                        break collect;
+                    }
+                    List<Object> cells = new ArrayList<>(headers.size());
+                    cells.add(filing.getId());
+                    cells.add(statusLabel(filing.getStatus()));
+                    cells.add(filing.getSubmittedAt() == null ? "" : dateUtils.format(filing.getSubmittedAt()));
+                    cells.add(filing.getSubjectUnitId() == null ? "" : units.getOrDefault(filing.getSubjectUnitId(), ""));
+                    cells.add(++number);
+                    if (assetParameters) {
+                        cells.add(text(asset));
+                        cells.add(text(line.get(LineGroups.PARAMETER_LABEL) != null
+                                ? line.get(LineGroups.PARAMETER_LABEL) : line.get(LineGroups.PARAMETER_KEY)));
+                        cells.add(readingCell(readingKey == null ? null : line.get(readingKey)));
+                        cells.add(text(line.get(LineGroups.PARAMETER_UNIT)));
+                        cells.add(severityLabel(line.get(LineGroups.PARAMETER_SEVERITY)));
+                        String cause = com.hnp.backendofflinefirst.domain.ReadingBreachCause.labelOf(
+                                line.get(LineGroups.PARAMETER_BREACH_CAUSE) == null
+                                        ? null : String.valueOf(line.get(LineGroups.PARAMETER_BREACH_CAUSE)));
+                        cells.add(cause == null ? "" : cause);
+                    }
+                    for (LineGroups.Column column : own) {
+                        cells.add(text(AnswerText.of(line.get(column.key()))));
+                    }
+                    rows.add(cells.toArray());
+                }
+            }
+            sheets.add(new ReportSheet(sheetName(group, names), headers.toArray(String[]::new), rows));
+        }
+        return sheets;
+    }
+
+    /** A number stays a number, so the reading can be summed or charted in Excel. */
+    private static Object readingCell(Object value) {
+        if (value instanceof Number number) {
+            return number;
+        }
+        String text = AnswerText.of(value);
+        if (text == null) {
+            return "";
+        }
+        try {
+            return new java.math.BigDecimal(text.trim());
+        } catch (NumberFormatException notANumber) {
+            return text;
+        }
+    }
+
+    private static String text(Object value) {
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    static String severityLabel(Object raw) {
+        if (raw == null) {
+            return "";
+        }
+        return switch (String.valueOf(raw)) {
+            case "OK" -> "عادی";
+            case "WARNING" -> "هشدار";
+            case "DANGER" -> "خطر";
+            default -> "";
+        };
+    }
+
+    /**
+     * The group's label as a sheet name: Excel refuses {@code : \ / ? * [ ]}, more than 31
+     * characters and two sheets of one name, any of which would fail the whole download.
+     */
+    static String sheetName(FieldDefinition group, Set<String> taken) {
+        String base = group.getLabel() == null || group.getLabel().isBlank() ? group.getKey() : group.getLabel();
+        base = org.apache.poi.ss.util.WorkbookUtil.createSafeSheetName(base.strip(), '-');
+        if (base.length() > 28) {
+            base = base.substring(0, 28);
+        }
+        String name = base;
+        for (int n = 2; taken.contains(name.toLowerCase(java.util.Locale.ROOT)) || taken.contains(name); n++) {
+            name = base + " " + n;
+        }
+        taken.add(name);
+        taken.add(name.toLowerCase(java.util.Locale.ROOT));
+        return name;
     }
 
     /** As the list's status filter names them ({@code form-submissions.html}). */

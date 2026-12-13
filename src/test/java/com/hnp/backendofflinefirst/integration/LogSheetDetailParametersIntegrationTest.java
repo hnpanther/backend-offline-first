@@ -242,6 +242,26 @@ class LogSheetDetailParametersIntegrationTest extends AbstractPostgresIntegratio
         assertThat(html).contains("temp");
     }
 
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = "GET:/log-sheets/{id}")
+    void aRateJumpInsideTheBandStillMarksItsParameter() throws Exception {
+        // Sheet 406 (2026-12-13): the asset said خطر and no parameter under it was coloured, because
+        // the jump from the previous reading is stored in breach_causes, not in a band.
+        Long sheetId = seed(Map.of("temp", "42", "bar", "50"));
+        LogSheetEntry entry = logSheetEntryRepository.findByLogSheetId(sheetId).get(0);
+        entry.setMaxSeverity("DANGER");
+        entry.setBreachedFields(java.util.List.of("temp"));
+        entry.setBreachCauses(Map.of("temp", "RATE"));
+        logSheetEntryRepository.saveAndFlush(entry);
+
+        String html = render(sheetId);
+
+        assertThat(html).contains("\u062a\u063a\u06cc\u06cc\u0631 \u0646\u0633\u0628\u062a \u0628\u0647 \u0642\u0631\u0627\u0626\u062a \u0642\u0628\u0644\u06cc");
+        assertThat(html.split("form-data-filled is-danger", -1).length - 1)
+                .as("exactly the one parameter the stored cause names")
+                .isEqualTo(1);
+    }
+
     private void setSeverity(Long sheetId, String severity) {
         LogSheetEntry entry = logSheetEntryRepository.findByLogSheetId(sheetId).get(0);
         entry.setMaxSeverity(severity);

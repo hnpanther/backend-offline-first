@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hnp.backendofflinefirst.domain.AssetCriticality;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.dto.AssetCardDto;
+import com.hnp.backendofflinefirst.dto.AssetStatusMarks;
 import com.hnp.backendofflinefirst.entity.Alarm;
 import com.hnp.backendofflinefirst.domain.AssetConditionState;
 import com.hnp.backendofflinefirst.entity.AssetCondition;
@@ -109,6 +110,37 @@ public class AssetCardService {
                     filings.get(asset.getId())));
         }
         return cards;
+    }
+
+    /**
+     * The at-a-glance marks of these assets (2026-12-13) — open alarms, live needs, a condition
+     * other than NORMAL — for a list of asset rows: the sheet page's assets and the asset register.
+     * Three queries whatever the number of assets, and no history: a card's recent rounds are what
+     * makes {@link #cardsFor} the expensive call, and a list needs none of them. Every id asked
+     * for has an entry, {@link AssetStatusMarks#QUIET} when nothing is live.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, AssetStatusMarks> marksFor(Collection<Long> assetIds) {
+        List<Long> ids = distinct(assetIds);
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<Alarm>> live = liveAlarms(ids);
+        Map<Long, List<AssetMaintenanceNeed>> needs = needService.liveForAssets(ids);
+        Map<Long, AssetCondition> conditions = conditionService.conditionsFor(ids);
+        Map<Long, AssetStatusMarks> marks = new LinkedHashMap<>();
+        for (Long id : ids) {
+            List<Alarm> alarms = live.getOrDefault(id, List.of());
+            AssetCondition condition = conditions.get(id);
+            String state = conditionOf(condition);
+            marks.put(id, new AssetStatusMarks(
+                    levelOf(alarms),
+                    alarms.size(),
+                    needs.getOrDefault(id, List.of()).size(),
+                    state == null || AssetCardDto.NORMAL.equals(state) ? null : state,
+                    condition != null && condition.getReviewedState() != null));
+        }
+        return marks;
     }
 
     /**

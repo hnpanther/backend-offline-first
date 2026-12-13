@@ -550,4 +550,53 @@ class FormDataViewHelperTest {
         assertThat(helper.hasMeaningfulData(null)).isFalse();
         assertThat(helper.hasMeaningfulData(Map.of("temp", "", "note", "  "))).isFalse();
     }
+
+    // -- a rate-of-change breach (sheet 406, 2026-12-13) ----------------------------------------
+
+    @Test
+    @DisplayName("a reading stored with cause RATE is coloured as a danger and says it jumped")
+    void aRateJumpMarksItsParameterEvenInsideTheBand() {
+        List<FieldDefinition> defs = List.of(def("temp", "دما", "number", 1), def("bar", "فشار", "number", 2));
+
+        List<FormDataViewHelper.FormFieldRow> rows = helper.allRows(Map.of("temp", 80, "bar", 3), defs, Map.of(),
+                1L, null, Map.of("temp", "RATE"));
+
+        assertThat(rows.get(0).validationAlertClass()).isEqualTo("text-danger");
+        assertThat(rows.get(0).validationMessage()).isEqualTo(FormDataViewHelper.RATE_BREACH_MESSAGE);
+        assertThat(rows.get(1).validationAlertClass())
+                .as("only the parameter the stored verdict names")
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("a band breach and a jump together name both rules")
+    void aBandAndAJumpTogetherNameBoth() {
+        FieldDefinition temp = def("temp", "دما", "number", 1);
+        temp.setValidation(new LinkedHashMap<>(Map.of(FieldValidationSupport.KEY_WARNING, Map.of("min", 0, "max", 50))));
+
+        FormDataViewHelper.FormFieldRow row = helper.allRows(Map.of("temp", 80), List.of(temp), Map.of(),
+                1L, null, Map.of("temp", "BAND_WARNING_AND_RATE")).get(0);
+
+        assertThat(row.validationAlertClass()).isEqualTo("text-danger");
+        assertThat(row.validationMessage()).contains("هشدار").contains(FormDataViewHelper.RATE_BREACH_MESSAGE);
+    }
+
+    @Test
+    @DisplayName("a band-only cause, an unknown code and an unanswered key change nothing")
+    void onlyARateCauseChangesTheRow() {
+        List<FieldDefinition> defs = List.of(def("temp", "دما", "number", 1), def("bar", "فشار", "number", 2));
+
+        List<FormDataViewHelper.FormFieldRow> rows = helper.allRows(Map.of("temp", 80), defs, Map.of(),
+                1L, null, Map.of("temp", "BAND_DANGER", "bar", "RATE"));
+
+        assertThat(rows.get(0).validationAlertClass()).isNull();
+        assertThat(rows.get(1).isEmpty()).isTrue();
+        assertThat(rows.get(1).validationAlertClass())
+                .as("an unanswered parameter is never coloured, whatever a stale cause says")
+                .isNull();
+        assertThat(helper.allRows(Map.of("temp", 80), defs, Map.of(), 1L, null, Map.of("temp", "NONSENSE"))
+                .get(0).validationAlertClass()).isNull();
+        assertThat(helper.allRows(Map.of("temp", 80), defs, Map.of(), 1L, null, null)
+                .get(0).validationAlertClass()).isNull();
+    }
 }

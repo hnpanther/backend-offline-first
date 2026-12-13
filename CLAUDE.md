@@ -31,7 +31,7 @@ Read, in this order:
 | File | When you need it |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | **The map.** Four tiers, what each is for, how a round flows end to end, and the identifiers that cross the boundary. Start here if the system is new to you; every other file below zooms into one part of it. |
-| [docs/query.md](docs/query.md) | Tested administrator SQL for readings, attribution, CSV exports and bulk maintenance. |
+| [docs/query.md](docs/query.md) | Tested administrator SQL for readings, attribution, CSV exports and **bulk maintenance** (2026-12-13, run against V69): closing alarms by date range, unit or asset; closing maintenance needs; rejecting status requests; reviewing NFC faults; **§8, recomputing asset conditions** — which SQL must run after closing alarms or needs, because only the Java does it otherwise; §9, what is open per unit. **Kept in step with every schema or workflow change** (AGENTS.md §7b). |
 | [docs/schema.md](docs/schema.md) | Every table, column, index and constraint, with the reasoning. **The current shape of the schema, not a replay of migrations.** |
 | [docs/hierarchy.md](docs/hierarchy.md) | Location → Asset, and access scope. **Required reading before touching placement or scope.** |
 | [docs/security.md](docs/security.md) | Roles, permissions, the three enforcement layers, and how endpoint permissions, capabilities inherited by duplicated roles, and unit scope combine. §3c is **device enrolment** — which handheld may use the mobile app, off by default (`V13`) — and, since `V28`, **wipe on revoke** (the one place the system deletes field data on purpose, and the one read the challenge makes with enrolment off); §8 has **the offline-session ceiling** and, since `V55`, the optional end of a session at the token's expiry (issue R-13). §7b is the 2026-12-07 access model: what another unit's alarm or need shows on the asset card, what plant-wide asset search does and does not widen, and who sees and moves maintenance needs and asset conditions (derived from the alarm grants). §4 lists the five endpoints that reuse an existing authority. Read before adding an endpoint or a custom role. |
@@ -59,7 +59,8 @@ Concretely:
 
 | You change | Also update |
 |---|---|
-| A migration / a table / an index | [docs/schema.md](docs/schema.md) |
+| A migration / a table / an index | [docs/schema.md](docs/schema.md) **and** [docs/query.md](docs/query.md) — both, in the same change, every time (AGENTS.md §7b): a block of `query.md` that reads or writes what changed is updated and run again inside `BEGIN … ROLLBACK` |
+| A state, an event type or a workflow a `query.md` block touches (alarms, needs, conditions, status requests, NFC faults) | [docs/query.md](docs/query.md) — §8 must stay equal to `AssetConditionService.suggest` |
 | Placement, ancestry, or a scope CTE | [docs/hierarchy.md](docs/hierarchy.md) |
 | A permission, a role grant, or an access rule | [docs/security.md](docs/security.md) |
 | A log sheet state, action or endpoint | [docs/log-sheets.md](docs/log-sheets.md) |

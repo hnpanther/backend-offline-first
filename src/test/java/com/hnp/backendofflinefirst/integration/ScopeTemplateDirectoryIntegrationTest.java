@@ -120,6 +120,38 @@ class ScopeTemplateDirectoryIntegrationTest extends AbstractPostgresIntegrationT
         }
     }
 
+    /**
+     * 2026-12-13: a directory page may carry up to 500 assets, because a unit of 7,316 took 74
+     * sequential requests at 100 at every sign-in. A search stays capped at 100.
+     */
+    @Test
+    void aDirectoryPageCarriesMoreThanAHundredAssetsWhileASearchStaysAtAHundred() {
+        long now = System.currentTimeMillis();
+        OperationalUnit unit = unit("OU-PAGE", now);
+        AssetClass pump = assetClass("PagePump", now);
+        MainFunction main = main(location(unit, "LOC-PAGE", now), "MF-PAGE", now);
+        int count = 130;
+        for (int i = 0; i < count; i++) {
+            asset("PG-" + i, pump.getId(), sub(main, "SF-PG-" + i, now), now);
+        }
+        Set<Long> unitIds = Set.of(unit.getId());
+        Map<String, Object> coverage = Map.of("capture", "OFFLINE", "assetCoverage", "HIERARCHY");
+
+        var page = assets.directory("asset", coverage, unitIds, 0, AssetFieldQueryService.DIRECTORY_MAX);
+        assertThat(page.assets()).hasSize(count);
+        assertThat(page.hasMore()).isFalse();
+
+        var oldClient = assets.directory("asset", coverage, unitIds, 0, 100);
+        assertThat(oldClient.assets()).hasSize(100);
+        assertThat(oldClient.hasMore()).isTrue();
+
+        var tooMany = assets.directory("asset", coverage, unitIds, 0, 100_000);
+        assertThat(tooMany.assets()).hasSize(count);
+
+        assertThat(assets.search("asset", coverage, unitIds, "PG-", 500))
+                .hasSize(AssetFieldQueryService.DIRECTORY_LIMIT);
+    }
+
     private OperationalUnit unit(String code, long now) {
         OperationalUnit unit = new OperationalUnit();
         unit.setCode(code);

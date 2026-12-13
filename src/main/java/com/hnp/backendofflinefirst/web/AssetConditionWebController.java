@@ -60,6 +60,7 @@ public class AssetConditionWebController {
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/asset-conditions')")
     public String dashboard(@RequestParam(required = false) String state,
+                            @RequestParam(required = false) String q,
                             @RequestParam(defaultValue = "0") int page,
                             @RequestParam(required = false) Integer size,
                             Model model) {
@@ -68,7 +69,8 @@ public class AssetConditionWebController {
             filter = null; // NORMAL is the remainder; listing 200,000 healthy pumps helps nobody
         }
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
-        AssetConditionService.Dashboard dashboard = conditionService.dashboard(filter, page, pageSize);
+        String term = WebListSupport.searchTerm(q);
+        AssetConditionService.Dashboard dashboard = conditionService.dashboard(filter, term, page, pageSize);
         var pageable = PageRequest.of(Math.max(page, 0), Math.clamp(pageSize, 1, 100));
         var result = new PageImpl<>(dashboard.rows(), pageable, dashboard.rowCount());
         model.addAttribute("activePage", "asset-conditions");
@@ -78,7 +80,10 @@ public class AssetConditionWebController {
         model.addAttribute("stateFilter", filter == null ? "" : filter.name());
         model.addAttribute("states", AssetConditionState.values());
         model.addAttribute("assetById", assets(dashboard.rows().stream().map(AssetCondition::getAssetId).toList()));
-        WebListSupport.addPagination(model, result, null, page, pageSize);
+        model.addAttribute("listedStates", java.util.Arrays.stream(AssetConditionState.values())
+                .filter(s -> s != AssetConditionState.NORMAL).toList());
+        model.addAttribute("activeFilterCount", filter == null ? 0 : 1);
+        WebListSupport.addPagination(model, result, term, page, pageSize);
         return "asset-conditions";
     }
 
@@ -88,9 +93,12 @@ public class AssetConditionWebController {
      */
     @GetMapping("/export")
     @PreAuthorize("hasAuthority('GET:/asset-conditions')")
-    public void export(@RequestParam(required = false) String state, HttpServletResponse response) throws IOException {
+    public void export(@RequestParam(required = false) String state,
+                       @RequestParam(required = false) String q,
+                       HttpServletResponse response) throws IOException {
         AssetConditionState filter = AssetConditionState.parse(state);
-        exportService.exportConditions(filter == AssetConditionState.NORMAL ? null : filter, response);
+        exportService.exportConditions(filter == AssetConditionState.NORMAL ? null : filter,
+                WebListSupport.searchTerm(q), response);
     }
 
     @GetMapping("/{assetId}")

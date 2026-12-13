@@ -19,7 +19,7 @@
 <div th:fragment="summary(entry, fieldDefs, attachmentsById, logSheetId, previousByKey)"
      class="fill-entry-summary"
      th:attr="data-entry-summary=${entry.id}">
-    <div th:replace="~{fragments/form-data-display :: tableAll(${entry.formData}, ${fieldDefs}, ${attachmentsById}, ${logSheetId}, ${previousByKey})}"></div>
+    <div th:replace="~{fragments/form-data-display :: tableEntry(${entry.formData}, ${fieldDefs}, ${attachmentsById}, ${logSheetId}, ${previousByKey}, ${entry.breachCauses})}"></div>
 </div>
 
 <!--

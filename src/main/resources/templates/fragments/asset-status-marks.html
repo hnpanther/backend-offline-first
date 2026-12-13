@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+<!--/*
+  What is live on an asset, at a glance (2026-12-13) — the panel's answer to the tablet's asset
+  chips, for a COLUMN of a list (the sheet page's assets, the asset register), so the column picker
+  can hide it like any other.
+
+  `m` is an AssetStatusMarks: the worst open alarm and how many, how many maintenance needs are
+  live, and the condition when it is not NORMAL. A quiet asset shows one muted dash, never three
+  «عادی» badges: a list where every row says "fine" hides the rows that do not.
+
+  Each mark opens what it counts — the asset's alarms, its needs, its condition page — for whoever
+  holds that page's authority, and is a plain badge for anyone else. Counts and a level only, never
+  an id or a value, so it says nothing a viewer outside the owning unit may not already see on the
+  asset card (security.md §7b). No script: it stays inside the panel CSP.
+*/-->
+<span th:fragment="marks(m, assetId)" class="asset-status-marks"
+      th:with="mk=${m != null ? m : T(com.hnp.backendofflinefirst.dto.AssetStatusMarks).QUIET}"
+      th:attr="data-asset-marks=${mk.quiet()} ? 'quiet' : 'live'">
+    <span th:if="${mk.quiet()}" class="asset-status-quiet text-muted"
+          title="آلارم باز، نیاز نگهداری یا وضعیت سلامت غیرعادی ندارد">
+        <i class="bi bi-check2" aria-hidden="true"></i><span class="visually-hidden">بدون مورد باز</span>
+    </span>
+
+    <th:block th:if="${mk.hasAlarm()}"
+              th:with="alarmClass=${mk.alarmLevel() == 'DANGER'} ? 'text-bg-danger' : 'text-bg-warning',
+                       alarmTitle=${mk.alarmCount() + ' آلارم باز — بدترین: ' + @assetCardView.alarmLevelLabel(mk.alarmLevel())}">
+        <a sec:authorize="hasAuthority('GET:/alarms')" class="badge asset-status-mark text-decoration-none"
+           th:classappend="${alarmClass}" th:href="@{/alarms(assetId=${assetId})}"
+           th:title="${alarmTitle}" th:attr="data-mark=alarm,data-alarm-level=${mk.alarmLevel()}">
+            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+            <span th:text="${@assetCardView.alarmLevelLabel(mk.alarmLevel())}">خطر</span>
+            <span th:if="${mk.alarmCount() > 1}" class="asset-status-count" th:text="${mk.alarmCount()}">2</span>
+        </a>
+        <span sec:authorize="!hasAuthority('GET:/alarms')" class="badge asset-status-mark"
+              th:classappend="${alarmClass}" th:title="${alarmTitle}"
+              th:attr="data-mark=alarm,data-alarm-level=${mk.alarmLevel()}">
+            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+            <span th:text="${@assetCardView.alarmLevelLabel(mk.alarmLevel())}">خطر</span>
+            <span th:if="${mk.alarmCount() > 1}" class="asset-status-count" th:text="${mk.alarmCount()}">2</span>
+        </span>
+    </th:block>
+
+    <th:block th:if="${mk.hasNeed()}" th:with="needTitle=${mk.needCount() + ' نیاز نگهداری باز'}">
+        <a sec:authorize="hasAuthority('GET:/maintenance-needs')"
+           class="badge asset-status-mark bg-primary-subtle text-primary-emphasis text-decoration-none"
+           th:href="@{/maintenance-needs(assetId=${assetId})}" th:title="${needTitle}" data-mark="need">
+            <i class="bi bi-tools" aria-hidden="true"></i>
+            <span>نیاز</span>
+            <span th:if="${mk.needCount() > 1}" class="asset-status-count" th:text="${mk.needCount()}">2</span>
+        </a>
+        <span sec:authorize="!hasAuthority('GET:/maintenance-needs')"
+              class="badge asset-status-mark bg-primary-subtle text-primary-emphasis"
+              th:title="${needTitle}" data-mark="need">
+            <i class="bi bi-tools" aria-hidden="true"></i>
+            <span>نیاز</span>
+            <span th:if="${mk.needCount() > 1}" class="asset-status-count" th:text="${mk.needCount()}">2</span>
+        </span>
+    </th:block>
+
+    <th:block th:if="${mk.condition() != null}"
+              th:with="state=${T(com.hnp.backendofflinefirst.domain.AssetConditionState).parse(mk.condition())},
+                       conditionTitle=${mk.conditionReviewed()} ? 'وضعیت سلامت — بازبینی مهندسی' : 'وضعیت سلامت — پیشنهاد سامانه'">
+        <a sec:authorize="hasAuthority('GET:/asset-conditions')" class="asset-status-mark-link text-decoration-none"
+           th:href="@{/asset-conditions/{id}(id=${assetId})}" th:title="${conditionTitle}" data-mark="condition">
+            <span th:replace="~{fragments/asset-condition :: badge(${state})}"></span>
+        </a>
+        <span sec:authorize="!hasAuthority('GET:/asset-conditions')" class="asset-status-mark-link"
+              th:title="${conditionTitle}" data-mark="condition">
+            <span th:replace="~{fragments/asset-condition :: badge(${state})}"></span>
+        </span>
+    </th:block>
+</span>
+</body>
+</html>

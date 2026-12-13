@@ -2025,6 +2025,14 @@ holds the round. Two parts of it belong to a unit, and are reduced for a viewer 
 The condition and the recent rounds are not reduced: the condition is one value per asset, and the
 history is the readings of the asset being filled. The panel's card applies the same rule.
 
+**The «وضعیت جاری» column** (2026-12-13; the asset register and a log sheet's asset table) is a level
+and two counts — the worst open alarm, how many alarms and how many needs are live, and the condition
+— with **no id, value, note or unit**. It counts another unit's alarm or need as well, which is the
+reduced row above in fewer words. Each pill is a link only for a holder of the page it opens
+(`GET:/alarms`, `GET:/maintenance-needs`, `GET:/asset-conditions`) and plain text otherwise; the
+page it opens applies its own scope. A search on `/asset-conditions` reaches only the assets in the
+viewer's scope (`AssetUnitScopeSql`), healthy ones included.
+
 ## Plant-wide search on an asset field (V56)
 
 `validation.onlineAssetSearchScope = ALL_ACTIVE` is an authoring decision, written only by whoever

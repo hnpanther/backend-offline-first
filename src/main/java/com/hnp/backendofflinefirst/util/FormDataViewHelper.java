@@ -6,6 +6,7 @@ import com.hnp.backendofflinefirst.domain.AssetValues;
 import com.hnp.backendofflinefirst.domain.BandSummary;
 import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
+import com.hnp.backendofflinefirst.domain.ReadingBreachCause;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.domain.FormDataValidationSupport;
 import com.hnp.backendofflinefirst.domain.DateTimeValues;
@@ -276,13 +277,37 @@ public class FormDataViewHelper {
     public List<FormFieldRow> allRows(Object formData, List<FieldDefinition> fieldDefs,
                                       Map<String, Attachment> attachmentsById, Long logSheetId,
                                       Map<String, String> previousByKey) {
-        return allRows(formData, fieldDefs, attachmentsById, Set.of(), logSheetId, previousByKey);
+        return allRows(formData, fieldDefs, attachmentsById, Set.of(), logSheetId, previousByKey, null);
+    }
+
+    /**
+     * As above, for one round entry, also marking a parameter whose <b>stored</b> cause includes a
+     * rate-of-change jump (V41 {@code breach_causes}).
+     *
+     * <p>Found on sheet 406 (2026-12-13): the asset's row said خطر, and no parameter under it was
+     * coloured, because a cell is judged from its band alone and a jump from the previous accepted
+     * reading is not a band. {@code RateOfChangeApplier} stored the jump as {@code DANGER} with cause
+     * {@code RATE}; this reads that verdict rather than re-judging it — the previous sample that
+     * existed when the reading was accepted is not today's.
+     */
+    public List<FormFieldRow> allRows(Object formData, List<FieldDefinition> fieldDefs,
+                                      Map<String, Attachment> attachmentsById, Long logSheetId,
+                                      Map<String, String> previousByKey, Map<String, String> breachCauses) {
+        return allRows(formData, fieldDefs, attachmentsById, Set.of(), logSheetId, previousByKey, breachCauses);
     }
 
     private List<FormFieldRow> allRows(Object formData, List<FieldDefinition> fieldDefs,
                                        Map<String, Attachment> attachmentsById,
                                        Set<String> removedIds, Long logSheetId,
                                        Map<String, String> previousByKey) {
+        return allRows(formData, fieldDefs, attachmentsById, removedIds, logSheetId, previousByKey, null);
+    }
+
+    private List<FormFieldRow> allRows(Object formData, List<FieldDefinition> fieldDefs,
+                                       Map<String, Attachment> attachmentsById,
+                                       Set<String> removedIds, Long logSheetId,
+                                       Map<String, String> previousByKey,
+                                       Map<String, String> breachCauses) {
         if (fieldDefs == null || fieldDefs.isEmpty()) {
             return rows(formData, fieldDefs, attachmentsById, logSheetId, previousByKey);
         }
@@ -293,13 +318,35 @@ public class FormDataViewHelper {
         for (FieldDefinition fd : fieldDefs) {
             String key = fd.getKey();
             if (key == null || !rendered.add(key)) continue;
-            rows.add(row(key, data.get(key), fd, attachmentsById, removedIds, data, fieldDefs, logSheetId, previousByKey));
+            rows.add(withRateBreach(row(key, data.get(key), fd, attachmentsById, removedIds, data, fieldDefs,
+                    logSheetId, previousByKey), previousFor(breachCauses, key)));
         }
         for (Map.Entry<String, Object> e : data.entrySet()) {
             if (rendered.contains(e.getKey())) continue;
-            rows.add(row(e.getKey(), e.getValue(), null, attachmentsById, removedIds, data, fieldDefs, logSheetId, previousByKey));
+            rows.add(withRateBreach(row(e.getKey(), e.getValue(), null, attachmentsById, removedIds, data,
+                    fieldDefs, logSheetId, previousByKey), previousFor(breachCauses, e.getKey())));
         }
         return rows;
+    }
+
+    /** What the cell says when the reading jumped further than its rate limit allows. */
+    static final String RATE_BREACH_MESSAGE = "تغییر نسبت به قرائت قبلی بیش از حد مجاز است.";
+
+    /**
+     * The row, coloured as the stored verdict judged it when its cause includes a rate jump: a jump
+     * is {@code DANGER} ({@code RateOfChangeApplier}), alone or on top of a band, and the message
+     * says which rule fired. An empty row, or a cause without a jump, is returned as it is.
+     */
+    static FormFieldRow withRateBreach(FormFieldRow row, String cause) {
+        if (row == null || row.isEmpty() || !ReadingBreachCause.includesRate(cause)) {
+            return row;
+        }
+        String band = row.validationMessage();
+        String message = band == null || band.isBlank()
+                ? RATE_BREACH_MESSAGE
+                : band.replaceAll("[.\\s]+$", "") + " و " + RATE_BREACH_MESSAGE;
+        return new FormFieldRow(row.label(), row.value(), row.unit(), "text-danger", message,
+                row.attachments(), row.bandSummary(), row.lines(), row.helpText());
     }
 
     private Map<String, FieldDefinition> defsByKey(List<FieldDefinition> fieldDefs) {

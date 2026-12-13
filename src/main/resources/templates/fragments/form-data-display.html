@@ -34,6 +34,13 @@
     <div th:replace="~{:: rowsTable(${formData}, ${fieldDefs}, ${attachmentsById}, ${logSheetId}, false, null)}"></div>
 </div>
 
+<!--/* A round entry's table, also marking a parameter whose stored cause is a rate-of-change jump
+     (V41 breach_causes, FormDataViewHelper.withRateBreach). Same markup and depth as tableAll. */-->
+<div th:fragment="tableEntry(formData, fieldDefs, attachmentsById, logSheetId, previousByKey, breachCauses)" class="form-data-table">
+    <div th:with="rows=${@formDataView.allRows(formData, fieldDefs, attachmentsById != null ? attachmentsById : {}, logSheetId, previousByKey, breachCauses)}">
+        <div th:replace="~{:: rowsBody(${rows}, ${logSheetId})}"></div>
+    </div>
+</div>
 <div th:fragment="tableAll(formData, fieldDefs, attachmentsById, logSheetId, previousByKey)" class="form-data-table">
     <div th:replace="~{:: rowsTable(${formData}, ${fieldDefs}, ${attachmentsById}, ${logSheetId}, true, ${previousByKey})}"></div>
 </div>

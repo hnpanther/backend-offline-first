@@ -420,6 +420,17 @@ form, `GET:/form-submissions` with one ([security.md](security.md) §4).
   (`AnswerText`, shared with the asset parameter report): an asset as its label and code, a
   reference-list answer as its label and code, a multi-choice joined with «، », a line group as
   «N ردیف», attachments as «N پیوست» and a signature as «امضا» — never a raw map.
+- **Each line group is a sheet of its own** (2026-12-13), named after the group (made safe for
+  Excel: `: \ / ? * [ ]` replaced, 28 characters, a number added when two names meet). One Excel row
+  per line, in the filings' order: «شناسه ارسال», the filing's status, final time and unit, the
+  row's number; for an `ASSET_PARAMETERS` group the header asset, the parameter (its label stamped
+  on the row), **the reading — a number cell when it is one, so it sums and charts** — its unit, the
+  verdict stamped when the line was saved (عادی / هشدار / خطر) and why it breached
+  (`ReadingBreachCause`, including a rate jump); then the group's own columns. Before this, the
+  values an asset-parameter form exists to collect were in the file only as «N ردیف». Only the
+  form's **active** groups get a sheet: a retired group's answers stay the «N ردیف» cell of the first
+  sheet. Each sheet stops at the export ceiling with the same note, and line rows are collected only
+  up to one past it. The whole-plant file has no line sheets.
 - **Every form at once has the list's columns only** (id, form, status, reporter, both units,
   final submission, last change): different forms share no questions.
 - **The answers are read apart from the list.** The list query never reads `form_data` (issue

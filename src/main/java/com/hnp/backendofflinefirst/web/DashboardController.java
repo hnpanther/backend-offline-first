@@ -36,6 +36,8 @@ public class DashboardController {
     private final DashboardService dashboardService;
     private final DateUtils dateUtils;
     private final com.hnp.backendofflinefirst.service.alarm.AlarmService alarmService;
+    private final com.hnp.backendofflinefirst.service.MaintenanceNeedService needService;
+    private final com.hnp.backendofflinefirst.service.LogSheetAccessService logSheetAccessService;
 
     /**
      * @param period {@code DAY} / {@code WEEK} / {@code MONTH}; absent means the default.
@@ -88,6 +90,20 @@ public class DashboardController {
         // at is exactly the one this exists for.
         if (SecurityUtils.hasPermission("GET:/alarms")) {
             model.addAttribute("alarmPanel", alarmService.dashboardPanel());
+        }
+        // What is waiting on this viewer, whatever the period (2026-12-13): needs nobody has
+        // decided on, needs in progress, rounds not yet approved. Each only for whoever may open
+        // the list it links to; absent when none applies.
+        boolean seesNeeds = SecurityUtils.hasPermission("GET:/maintenance-needs");
+        boolean seesSheets = SecurityUtils.hasPermission("GET:/log-sheets");
+        com.hnp.backendofflinefirst.dto.DashboardWorkPanel work = new com.hnp.backendofflinefirst.dto.DashboardWorkPanel(
+                seesNeeds ? needService.countVisible(com.hnp.backendofflinefirst.domain.MaintenanceNeedState.OPEN) : null,
+                seesNeeds ? needService.countVisible(com.hnp.backendofflinefirst.domain.MaintenanceNeedState.IN_PROGRESS) : null,
+                seesSheets ? logSheetAccessService.countVisible(
+                        com.hnp.backendofflinefirst.domain.LogSheetListFilter.ofStatus(
+                                com.hnp.backendofflinefirst.util.LogSheetViewHelper.AWAITING_APPROVAL_STATUS)) : null);
+        if (!work.isEmpty()) {
+            model.addAttribute("workPanel", work);
         }
         // The plant at a glance, in the header card — for a plant-wide viewer only; absent (and
         // the header shows its two plain badges instead) for a unit-scoped one.
