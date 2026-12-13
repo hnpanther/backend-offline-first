@@ -2023,7 +2023,7 @@ request leaves its rounds queued and is shown on the tablet after three passes i
 
 ---
 
-## Third-party integration API — `/integration/v1/log-sheets`
+## Third-party integration API — `/integration/v1/log-sheets` (and, since V68, `/integration/v1/form-submissions`)
 
 A **read-only** surface for external systems, authenticated by an `X-API-Key` header on its own
 filter chain. No user, no session, no JWT, no role — see
@@ -2195,6 +2195,40 @@ questions with empty answers, which is the truthful account of it. An unanswered
 
 Timestamps are ISO-8601 UTC on this surface only; everywhere else in this system they are epoch
 millis, and the conversion happens at the boundary so an integrator never has to know that.
+
+### Form filings on the same surface (V68, roadmap §52 / §68)
+
+| Method | Path | Returns |
+|---|---|---|
+| `GET` | `/integration/v1/form-submissions?from=&to=&window=&statuses=&formId=&formCode=&unitId=&assetId=&page=&size=` | one page of finished filings |
+| `GET` | `/integration/v1/form-submissions/{id}` | one finished filing in full |
+
+`IntegrationFormSubmissionController` → `IntegrationFormSubmissionService`, the same chain, key,
+error advice, zone and page limits as the log-sheet half. What is different, from the inside:
+
+- **The grant is its own dimension.** `ApiKeyScopeService.formScopeOf` reads `api_keys.form_scope`
+  (`NONE` / `ALL` / `SELECTED`) and `api_key_forms` per request into an `IntegrationFormScope`. `NONE`
+  is answered **403** before anything is read (`requireFormAccess`); a form outside a `SELECTED` list
+  matches nothing and is 404 by id. The log-sheet categories and statuses do not apply.
+- **Only `SUBMITTED`, `APPROVED`, `VOIDED`.** The status condition is in every query the service
+  writes and in the detail's filter, so a draft — a reopened filing included — cannot leave.
+  `statuses=DRAFT` is a 400 (`IntegrationFormQuery`).
+- **The window is on a named column**, `submitted_at` (default) or `updated_at` (`window=UPDATED`),
+  taken from a closed enum — the only non-parameter in the SQL. A void, an (un)approval and a
+  resubmission all move `updated_at`, so `window=UPDATED` is the incremental pull; a draft save moves
+  it too, but a draft is excluded by the status condition. No `published_at` column was needed.
+- **The list is two statements on an index** (the ids in order, the count), then one statement per
+  kind for the page (filings, forms, units, people, attachment counts). `assetId` is a
+  `jsonb_path_exists(form_data, 'lax $.** ? (@.assetId == $ids[*])')` over the filings already in
+  the window — not indexed; [performance.md](performance.md) has its cost.
+- **The detail** publishes the frozen `field_definitions_snapshot` (with a `lines` field's
+  columns), one value per field in that order through the log-sheet `Value` record, a `lines` value
+  as its stored rows with every attachment its cells name, a signature judged by
+  `SignatureVerificationService` (a form has no round, so a round-scoped one is `UNVERIFIED`), the
+  action log oldest first, and the revision count.
+
+The consumer's guide is [integration-api.md](integration-api.md) §17, including the trap that a
+reopened filing answers 404 until it is submitted again.
 
 # 8. Access control
 

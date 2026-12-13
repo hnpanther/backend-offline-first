@@ -23,11 +23,16 @@
 
     <div class="d-flex justify-content-between align-items-center mb-4 page-header enterprise-page-header">
         <h4 class="page-title mb-0"><i class="bi bi-plug me-2"></i>کلیدهای یکپارچه‌سازی</h4>
+        <div class="d-flex align-items-center gap-2">
+        <th:block sec:authorize="hasAuthority('GET:/integration-keys')">
+            <a th:replace="~{fragments/list-toolbar :: exportLink('/integration-keys/export')}"></a>
+        </th:block>
         <button class="btn btn-primary btn-sm" type="button" data-bs-toggle="collapse"
                 data-bs-target="#createKeyForm"
                 sec:authorize="hasAuthority('POST:/integration-keys')">
             <i class="bi bi-plus-lg me-1"></i>کلید تازه
         </button>
+        </div>
     </div>
 
     <!--
@@ -65,6 +70,8 @@
         دسترسی فقط خواندنی است و تنها لاگ‌شیت‌های <strong>پایان‌یافته</strong> را برمی‌گرداند؛
         لاگ‌شیت در حال انجام هرگز از این مسیر خارج نمی‌شود. فایل پیوست (عکس/صدا) ارسال نمی‌شود و
         تنها مشخصات آن اعلام می‌گردد.
+        ثبت‌های فرم فقط برای کلیدی خوانده می‌شود که در «محدوده دسترسی» به فرم‌ها مجاز شده باشد، و
+        پیش‌نویس هرگز از این مسیر خارج نمی‌شود.
     </div>
 
     <div class="collapse mb-4" id="createKeyForm" sec:authorize="hasAuthority('POST:/integration-keys')">
@@ -112,8 +119,9 @@
             <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="0">
                 <thead class="table-light">
                     <tr>
+                        <th>شناسه</th>
                         <th class="enterprise-primary-column">سیستم مقصد</th>
-                        <th>شناسه کلید</th>
+                        <th>پیشوند کلید</th>
                         <th>توضیح</th>
                         <th>ساخت</th>
                         <th>انقضا</th>
@@ -125,6 +133,7 @@
                 </thead>
                 <tbody>
                     <tr th:each="k : ${keys}">
+                        <td class="text-nowrap" th:text="${k.id}"></td>
                         <td class="enterprise-primary-cell">
                             <span th:text="${k.clientName}"></span>
                         </td>
@@ -157,6 +166,15 @@
                                     <span th:each="label : ${scope.statusLabels}" class="badge bg-secondary-subtle text-dark border me-1" th:text="${label}"></span>
                                 </div>
                             </th:block>
+                            <div th:with="formScope=${keyFormScopes[k.id]}">
+                                <span class="text-muted">فرم:</span>
+                                <span th:if="${formScope == null or formScope.mode == 'NONE'}" class="text-muted">بدون دسترسی</span>
+                                <span th:if="${formScope != null and formScope.mode == 'ALL'}" class="badge bg-light text-dark border">همه فرم‌ها</span>
+                                <th:block th:if="${formScope != null and formScope.mode == 'SELECTED'}">
+                                    <span th:if="${#lists.isEmpty(formScope.formNames)}" class="text-danger">هیچ فرمی</span>
+                                    <span th:each="name : ${formScope.formNames}" class="badge bg-primary-subtle text-dark border me-1" th:text="${name}"></span>
+                                </th:block>
+                            </div>
                         </td>
                         <td class="text-center text-nowrap enterprise-operation-column">
                             <a class="btn btn-sm btn-outline-secondary"
@@ -170,7 +188,9 @@
                                     th:data-action="@{/integration-keys/{id}/scope(id=${k.id})}"
                                     th:data-client="${k.clientName}"
                                     th:data-categories="${scope != null} ? ${scope.categoryIds} : ''"
-                                    th:data-statuses="${scope != null} ? ${scope.statuses} : ''">
+                                    th:data-statuses="${scope != null} ? ${scope.statuses} : ''"
+                                    th:data-form-scope="${keyFormScopes[k.id] != null} ? ${keyFormScopes[k.id].mode} : 'NONE'"
+                                    th:data-forms="${keyFormScopes[k.id] != null} ? ${keyFormScopes[k.id].formIds} : ''">
                                 <i class="bi bi-funnel"></i>
                             </button>
                             <form th:if="${!k.revoked and k.active}"
@@ -203,7 +223,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(keys)}" class="enterprise-empty-row">
-                        <td colspan="9" class="text-center text-muted py-5 enterprise-empty-cell">هنوز کلیدی ساخته نشده است</td>
+                        <td colspan="10" class="text-center text-muted py-5 enterprise-empty-cell">هنوز کلیدی ساخته نشده است</td>
                     </tr>
                 </tbody>
             </table>
@@ -229,6 +249,7 @@
             <table class="table table-sm table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="1">
                 <thead class="table-light">
                     <tr>
+                        <th>شناسه</th>
                         <th>زمان</th>
                         <th class="enterprise-primary-column">سیستم</th>
                         <th>درخواست</th>
@@ -241,6 +262,7 @@
                 </thead>
                 <tbody>
                     <tr th:each="u : ${usage}">
+                        <td class="text-nowrap" th:text="${u.id}"></td>
                         <td class="text-nowrap" th:text="${@dateUtils.format(u.requestedAt)}"></td>
                         <td th:text="${u.clientName} ?: 'ناشناس'" class="enterprise-primary-cell"></td>
                         <td><bdi><code th:text="${u.method + ' ' + u.path}"></code></bdi></td>
@@ -260,6 +282,7 @@
                                 <span th:case="'REVOKED_KEY'" class="badge bg-danger status-badge">کلید ابطال‌شده</span>
                                 <span th:case="'EXPIRED_KEY'" class="badge bg-secondary status-badge">کلید منقضی</span>
                                 <span th:case="'BAD_REQUEST'" class="badge bg-warning text-dark status-badge">درخواست نادرست</span>
+                                <span th:case="'FORBIDDEN'" class="badge bg-warning text-dark status-badge">خارج از محدوده کلید</span>
                                 <span th:case="'NOT_FOUND'" class="badge bg-secondary status-badge">یافت نشد</span>
                                 <span th:case="*" class="badge bg-danger status-badge">خطا</span>
                             </span>
@@ -270,7 +293,7 @@
                         <td><bdi><code th:text="${u.ipAddress} ?: '—'"></code></bdi></td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(usage)}" class="enterprise-empty-row">
-                        <td colspan="8" class="text-center text-muted py-4 enterprise-empty-cell">هنوز درخواستی ثبت نشده است</td>
+                        <td colspan="9" class="text-center text-muted py-4 enterprise-empty-cell">هنوز درخواستی ثبت نشده است</td>
                     </tr>
                 </tbody>
             </table>

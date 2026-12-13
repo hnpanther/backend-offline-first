@@ -91,6 +91,7 @@ each index exists.
 | V64 | `V64__reference_document_images.sql` | A reference document may be a **JPG or PNG picture** as well as a PDF. Replaces `ck_reference_documents_pdf` with `ck_reference_documents_type` (`application/pdf`, `image/jpeg`, `image/png`). The type is the one the file's signature proved at upload. Every existing row is a PDF and stays valid. See [§ Reference documents](#reference_documents-and-reference_document_links). |
 | V66 | `V66__asset_history_ceiling_and_form_alarm_links.sql` | Two changes of the 2026-12-12 request in one version. (1) One `app_settings` row, `asset_card.history_max_rounds` (`10`, bounds 0–100, never below `asset_card.recent_rounds`): how far back the asset card's «سوابق بیشتر» may reach, counted from the asset's newest accepted round ([log-sheets.md](log-sheets.md) §3). (2) `alarm_events.form_submission_id` (FK SET NULL): the form filing whose reading an event is about, as `log_sheet_id` names the round — events written before V66 keep it null, because which filing each came from was never recorded. Partial indexes `idx_alarms_form_submission` and `idx_alarm_events_form_submission` for a filing's page, the form twin of V61. |
 | V67 | `V67__form_readings_in_history_and_alarm_needs.sql` | Two changes of the 2026-12-13 request in one version. (1) **Form readings in an asset's history**: one partial index, `idx_form_parameter_readings_asset_history` (`asset_id`, `read_at DESC`, `form_submission_id DESC`) WHERE `active`, so the asset card, «سوابق بیشتر», the asset-parameter report and the asset history read an asset's accepted filings newest first by a bounded index scan — the form twin of V47's `idx_entries_accepted_history`. No column: a filing's samples already are `form_parameter_readings` (V40). (2) **A maintenance need raised from an alarm** ([roadmap §66](roadmap.md) phase 1): `asset_maintenance_needs.form_submission_id` and `form_definition_id` become nullable, `alarm_id` (FK RESTRICT) is added, `ck_maintenance_needs_one_source` keeps exactly one of filing and alarm, `ck_maintenance_needs_filing_has_form` keeps the filing and its form together, and `ux_maintenance_needs_alarm_type` allows one need per (alarm, type). One `app_settings` row, `maintenance.need_type_list` (blank = free text), and the permission `POST:/alarms/{id}/maintenance-need`, granted *derived from* `POST:/alarms/{id}/close`. See [Maintenance needs and asset condition (V58)](#maintenance-needs-and-asset-condition-v58). |
+| V68 | `V68__integration_form_scope.sql` | **Form filings on the integration API** (roadmap §52 / §68). `api_keys.form_scope` `NONE` (default — every existing key) / `ALL` / `SELECTED` with `ck_api_keys_form_scope`; `api_key_forms (api_key_id, form_definition_id)`, both FKs `ON DELETE CASCADE`, with `idx_api_key_forms_form`; and `idx_form_submissions_submitted (submitted_at, id)` and `idx_form_submissions_form_submitted (form_definition_id, submitted_at, id)`, both partial `WHERE submitted_at IS NOT NULL`, for the list windowed on `submitted_at`. No permission: the scope is set through the existing `POST:/integration-keys/{id}/scope` ([security.md](security.md) §7). |
 | V65 | `V65__alarm_rules_for_one_asset.sql` | **An alarm rule for one asset, and whether an asset still follows the general rules** ([alarms.md](alarms.md) §2). `alarm_rules` gains the scope `ASSET_FIELDS` and a nullable `asset_id` (CASCADE), set exactly for that scope (`ck_alarm_rules_asset_scope`), with `uq_alarm_rules_id_asset` as the target of a composite key. `alarm_rule_asset_fields` lists an asset rule's parameters, one asset rule per pair (`uq_alarm_rule_asset_fields_asset_field`). `alarm_asset_settings.own_rules_only` says whether the asset's other parameters raise nothing. No row anywhere is exactly the V18 behaviour, so nothing existing changes meaning. |
 
 **The next new change is `V55__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
@@ -2712,6 +2713,28 @@ written by difference, row by row, so `audit_log` records each change (AGENTS.md
 A key is never hard-deleted (revocation keeps the row), so the cascade from `api_keys` is
 theoretical.
 
+### Form scope — which form filings one key may read (V68)
+
+```sql
+ALTER TABLE api_keys ADD COLUMN form_scope VARCHAR(10) NOT NULL DEFAULT 'NONE';
+ALTER TABLE api_keys ADD CONSTRAINT ck_api_keys_form_scope CHECK (form_scope IN ('NONE', 'ALL', 'SELECTED'));
+
+CREATE TABLE api_key_forms (
+    api_key_id         BIGINT NOT NULL REFERENCES api_keys (id) ON DELETE CASCADE,
+    form_definition_id BIGINT NOT NULL REFERENCES form_definitions (id) ON DELETE CASCADE,
+    PRIMARY KEY (api_key_id, form_definition_id)
+);
+CREATE INDEX idx_api_key_forms_form ON api_key_forms (form_definition_id);
+```
+
+A third dimension, independent of the two above and **closed by default**: `NONE` reads no
+filing, and is what the column gave every key that existed when V68 ran. `api_key_forms` is read
+only under `SELECTED`, and there «no rows» means **nothing**, never everything — the opposite of
+`api_key_categories`, which is why this list may cascade when a form is deleted (a form can only be
+deleted while nothing was filed on it) while a category must be refused. Leaving `SELECTED` deletes
+the list, so switching back starts from what is ticked then. `ApiKeyScopeService.formScopeOf` is the
+only reader; rows are written by difference, row by row, so each grant is one `audit_log` row.
+
 ## `api_key_usage`
 
 ```sql
@@ -2747,7 +2770,9 @@ denormalised so a row still reads correctly on its own and listing a day of traf
 **`outcome` is finer-grained than `status_code`**, because every rejection answers 401 and the
 code alone cannot tell "never sent a key" from "revoked last Tuesday and still polling":
 `OK`, `MISSING_KEY`, `INVALID_KEY`, `DISABLED_KEY`, `REVOKED_KEY`, `EXPIRED_KEY`, `BAD_REQUEST`,
-`NOT_FOUND`, `ERROR`. The **caller** is told only `unauthorized` for all five key failures — the
+`FORBIDDEN` (since 2026-12-13: a 403 from the key's scope — a status outside it, or a form filing
+for a key with no form grant; it used to be recorded as `BAD_REQUEST`, and older rows keep that),
+`NOT_FOUND`, `ERROR`. The column has no CHECK, so the new value needed no migration. The **caller** is told only `unauthorized` for all five key failures — the
 real reason lives here, where an administrator can read it and the caller cannot.
 
 **Not `audit_log`, and not negotiable.** That table records *changes*; an integration only reads,
@@ -3244,6 +3269,16 @@ filters given. Plant-wide it reads `idx_form_submissions_updated`, for one form
 `idx_form_submissions_subject_unit`. It selects only the list's columns, never `form_data` or
 `field_definitions_snapshot`. `FormSubmissionIntegrationTest` asserts with `EXPLAIN` that both
 new indexes deliver the order without a sort.
+
+### The integration window (V68)
+
+`GET /integration/v1/form-submissions` windows on `submitted_at` (default) or `updated_at`
+(`window=UPDATED`), oldest first with `id` as the tie-break, always with `status IN (SUBMITTED,
+APPROVED, VOIDED)`. On `submitted_at` it reads `idx_form_submissions_submitted`, or
+`idx_form_submissions_form_submitted` when the key or the request names forms; both are partial on
+`submitted_at IS NOT NULL`, which leaves out every draft. On `updated_at` it reads V51's two
+indexes. The `assetId` filter is a `jsonb_path_exists` over `form_data` of the rows already inside
+the window and is not indexed ([performance.md](performance.md)).
 
 ### Reported app build (V52)
 

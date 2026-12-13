@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.hnp.backendofflinefirst.entity.LogSheetCategory;
 import com.hnp.backendofflinefirst.service.LogSheetCategoryService;
 import com.hnp.backendofflinefirst.ui.WebListSupport;
@@ -26,6 +29,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class LogSheetCategoryWebController {
 
     private final LogSheetCategoryService categoryService;
+    private final ListExportSupport exportSupport;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/log-sheet-categories')")
@@ -44,6 +48,17 @@ public class LogSheetCategoryWebController {
             model.addAttribute("editEntity", edit);
         }
         return "log-sheet-categories";
+    }
+
+    /** «خروجی اکسل» (roadmap §67): the page's search and order, reusing {@code GET:/log-sheet-categories}. */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/log-sheet-categories')")
+    public void export(@RequestParam(required = false) String q, HttpServletResponse response) throws IOException {
+        exportSupport.write(response, "log-sheet-categories-export.xlsx", "categories", new String[]{
+                "شناسه", "کد", "نام", "وضعیت"
+        }, ListExportSupport.rows(categoryService.page(q, exportSupport.newestFirst()), c -> new Object[]{
+                c.getId(), c.getCode(), c.getName(), c.isActive() ? "فعال" : "غیرفعال"
+        }));
     }
 
     /** A new category is always active — retiring one is an edit, never a way to create it. */

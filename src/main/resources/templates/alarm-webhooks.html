@@ -19,10 +19,15 @@
 
     <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
         <h4 class="page-title mb-0"><i class="bi bi-send me-2" aria-hidden="true"></i>وب‌هوک‌های آلارم</h4>
+        <div class="d-flex align-items-center gap-2">
+        <th:block sec:authorize="hasAuthority('GET:/alarm-webhooks')">
+            <a th:replace="~{fragments/list-toolbar :: exportLink('/alarm-webhooks/export')}"></a>
+        </th:block>
         <button class="btn btn-primary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#createWebhookForm"
                 sec:authorize="hasAuthority('POST:/alarm-webhooks')" th:if="${editing == null}">
             <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>گیرنده تازه
         </button>
+        </div>
     </div>
 
     <!--/* The one-time reveal of a signing secret: a flash attribute, gone after this response. */-->
@@ -182,6 +187,7 @@
             <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="0">
                 <thead class="table-light">
                     <tr>
+                        <th>شناسه</th>
                         <th class="enterprise-primary-column">نام</th>
                         <th>مقصد</th>
                         <th>رویدادها</th>
@@ -194,6 +200,7 @@
                 </thead>
                 <tbody>
                     <tr th:each="e : ${endpoints}">
+                        <td class="text-nowrap" th:text="${e.id}"></td>
                         <td class="enterprise-primary-cell" th:text="${e.name}"></td>
                         <td>
                             <bdi><code th:text="${e.target}"></code></bdi>
@@ -239,7 +246,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(endpoints)}" class="enterprise-empty-row">
-                        <td colspan="8" class="text-center text-muted py-4 enterprise-empty-cell">
+                        <td colspan="9" class="text-center text-muted py-4 enterprise-empty-cell">
                             هنوز گیرنده‌ای ثبت نشده است؛ آلارم‌ها ایجاد و در پنل نمایش داده می‌شوند و چیزی ارسال نمی‌شود.
                         </td>
                     </tr>
@@ -260,6 +267,7 @@
             <table class="table table-sm mb-0 align-middle enterprise-data-table" data-enterprise-table-key="1">
                 <thead class="table-light">
                     <tr>
+                        <th>شناسه</th>
                         <th>زمان ایجاد</th>
                         <th>گیرنده</th>
                         <th>رویداد</th>
@@ -272,6 +280,7 @@
                 </thead>
                 <tbody>
                     <tr th:each="d : ${deliveries}">
+                        <td class="text-nowrap" th:text="${d.id}"></td>
                         <td class="text-nowrap" th:text="${@dateUtils.format(d.createdAt)}"></td>
                         <td th:text="${d.endpointName} ?: '—'"></td>
                         <td><span th:text="${eventLabels.containsKey(d.eventType)} ? ${eventLabels.get(d.eventType)} : ${d.eventType}"></span></td>
@@ -296,7 +305,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(deliveries)}" class="enterprise-empty-row">
-                        <td colspan="8" class="text-center text-muted py-3 enterprise-empty-cell">هنوز ارسالی نبوده است</td>
+                        <td colspan="9" class="text-center text-muted py-3 enterprise-empty-cell">هنوز ارسالی نبوده است</td>
                     </tr>
                 </tbody>
             </table>

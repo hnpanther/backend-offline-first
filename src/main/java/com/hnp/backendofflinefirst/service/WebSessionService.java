@@ -36,7 +36,16 @@ public class WebSessionService {
     /** One row on the admin page. {@code key} is a digest — raw session ids never leave the server. */
     public record WebSessionView(String key, String username, String fullName, String ipAddress,
                                  String userAgent, Long loginAt, Long lastRequestAt,
-                                 boolean currentSession) {}
+                                 boolean currentSession) {
+
+        /**
+         * The first twelve characters of the digest: enough to tell two rows apart. The page's
+         * «شناسه» column and the Excel file's both read this, so the two cannot drift.
+         */
+        public String shortKey() {
+            return key == null ? "" : key.substring(0, Math.min(12, key.length()));
+        }
+    }
 
     public List<WebSessionView> listActiveSessions(String currentSessionId) {
         List<WebSessionView> rows = new ArrayList<>();

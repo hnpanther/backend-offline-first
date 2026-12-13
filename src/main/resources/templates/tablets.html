@@ -15,6 +15,9 @@
     <div class="page-header d-flex justify-content-between align-items-center enterprise-page-header">
         <h4 class="page-title mb-0"><i class="bi bi-tablet me-2"></i>تبلت‌ها</h4>
         <div class="d-flex gap-2 flex-wrap enterprise-page-actions">
+            <th:block sec:authorize="hasAuthority('GET:/tablets')">
+                <a th:replace="~{fragments/list-toolbar :: exportLink('/tablets/export')}"></a>
+            </th:block>
             <button sec:authorize="hasAuthority('POST:/tablets')" class="btn btn-primary btn-sm"
                     data-bs-toggle="modal" data-bs-target="#addTabletModal">
                 <i class="bi bi-plus-lg me-1"></i>ثبت تبلت
@@ -46,6 +49,7 @@
             <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="0">
                 <thead>
                     <tr>
+                        <th>شناسه</th>
                         <th>کد اموال</th>
                         <th>نوع</th>
                         <th>سازنده و مدل</th>
@@ -61,6 +65,7 @@
                 </thead>
                 <tbody>
                     <tr th:each="t : ${tablets}">
+                        <td class="text-nowrap" th:text="${t.id}"></td>
                         <td>
                             <a th:href="@{/tablets/{id}(id=${t.id})}" class="fw-medium" th:text="${t.tag}"></a>
                             <div class="text-muted small" th:if="${t.displayName != null}" th:text="${t.displayName}"></div>
@@ -113,7 +118,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(tablets)}" class="enterprise-empty-row">
-                        <td colspan="11" class="text-center text-muted py-5 enterprise-empty-cell">تبلتی ثبت نشده است</td>
+                        <td colspan="12" class="text-center text-muted py-5 enterprise-empty-cell">تبلتی ثبت نشده است</td>
                     </tr>
                 </tbody>
             </table>

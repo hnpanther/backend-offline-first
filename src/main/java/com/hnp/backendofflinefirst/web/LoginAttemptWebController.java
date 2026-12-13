@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.hnp.backendofflinefirst.security.LoginAttemptService;
 import com.hnp.backendofflinefirst.ui.FaMessages;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +25,7 @@ import java.util.List;
 public class LoginAttemptWebController {
 
     private final LoginAttemptService loginAttemptService;
+    private final ListExportSupport exportSupport;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/login-attempts')")
@@ -40,6 +44,35 @@ public class LoginAttemptWebController {
         model.addAttribute("nearLockoutUsers", nearLockout);
         model.addAttribute("lockedCount", locked.size());
         return "login-attempts";
+    }
+
+    /**
+     * «خروجی اکسل» (roadmap §67): the two tables of the page — locked, then close to the limit —
+     * from the same in-memory snapshot. A row has no stored id: the counter is keyed by the user
+     * name and the address, and that pair is the row's identity. Reuses {@code GET:/login-attempts}.
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/login-attempts')")
+    public void export(HttpServletResponse response) throws IOException {
+        List<LoginAttemptService.Status> all = loginAttemptService.snapshot();
+        List<Object[]> rows = new java.util.ArrayList<>();
+        all.stream().filter(LoginAttemptService.Status::locked)
+                .sorted(Comparator.comparingLong(LoginAttemptService.Status::remainingLockSeconds).reversed())
+                .forEach(s -> rows.add(row(s)));
+        all.stream().filter(s -> !s.locked())
+                .sorted(Comparator.comparingLong(LoginAttemptService.Status::lastFailureAt).reversed())
+                .forEach(s -> rows.add(row(s)));
+        exportSupport.write(response, "login-attempts-export.xlsx", "login-attempts", new String[]{
+                "نام کاربری", "نشانی", "وضعیت", "تلاش‌های ناموفق", "سقف", "آخرین تلاش", "زمان باقی‌مانده"
+        }, exportSupport.capped(rows));
+    }
+
+    private Object[] row(LoginAttemptService.Status s) {
+        return new Object[]{
+                s.username(), s.clientAddress() == null || s.clientAddress().isEmpty() ? "همهٔ نشانی‌ها" : s.clientAddress(),
+                s.locked() ? "قفل" : "نزدیک به قفل", s.failureCount(), s.maxAttempts(),
+                exportSupport.date(s.lastFailureAt()), s.locked() ? s.remainingLockMinutesDisplay() : ""
+        };
     }
 
     @PostMapping("/{username}/unlock")

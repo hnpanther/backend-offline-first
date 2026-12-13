@@ -1,5 +1,9 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import com.hnp.backendofflinefirst.util.ExcelUtils;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.hnp.backendofflinefirst.domain.AlarmWebhookState;
 import com.hnp.backendofflinefirst.dto.SelectOptionDto;
 import com.hnp.backendofflinefirst.entity.AlarmRule;
@@ -58,6 +62,7 @@ public class AlarmRuleWebController {
     static final String CONCURRENT_EDIT = "هم‌زمان قاعده دیگری همین پارامتر (یا قاعده عمومی) را ثبت کرد؛ "
             + "صفحه را دوباره باز کنید و دوباره ذخیره کنید. چیزی ذخیره نشد.";
 
+    private final ListExportSupport exportSupport;
     private final AlarmRuleService ruleService;
     private final FieldDefinitionRepository fieldDefinitionRepository;
     private final AssetEntryRepository assetEntryRepository;
@@ -86,26 +91,7 @@ public class AlarmRuleWebController {
     @PreAuthorize("hasAuthority('GET:/alarm-rules')")
     public String page(@RequestParam(required = false) Long edit, Model model) {
         List<AlarmRule> rules = ruleService.all();
-        Map<Long, AlarmRule> owners = ruleService.ruleByField();
-        Map<Long, AssetClass> classes = assetClassRepository.findAll().stream()
-                .collect(Collectors.toMap(AssetClass::getId, Function.identity(), (a, b) -> a, LinkedHashMap::new));
-
-        Map<Long, FieldOption> optionById = new LinkedHashMap<>();
-        fieldDefinitionRepository.findAll().stream()
-                .filter(f -> !f.isDeleted() && AlarmRuleService.ALARMABLE_TYPES.contains(f.getDataType()))
-                .map(f -> option(f, classes, owners))
-                .sorted(Comparator.comparing(FieldOption::classLabel)
-                        .thenComparing(FieldOption::label, Comparator.nullsLast(Comparator.naturalOrder())))
-                .forEach(o -> optionById.put(o.id(), o));
-        // A rule may list a parameter switched off since; it still needs a name on this page.
-        for (AlarmRule rule : rules) {
-            for (Long fieldId : rule.getFieldDefinitionIds()) {
-                if (!optionById.containsKey(fieldId)) {
-                    fieldDefinitionRepository.findById(fieldId)
-                            .ifPresent(f -> optionById.put(fieldId, option(f, classes, owners)));
-                }
-            }
-        }
+        Map<Long, FieldOption> optionById = fieldOptions(rules);
 
         AlarmRule defaultRule = rules.stream().filter(AlarmRule::isDefaultRule).findFirst().orElse(null);
         List<AlarmRule> specificRules = rules.stream()
@@ -137,6 +123,119 @@ public class AlarmRuleWebController {
         model.addAttribute("pendingDeliveries", deliveryRepository.countByState(AlarmWebhookState.PENDING));
         model.addAttribute("failedDeliveries", deliveryRepository.countByState(AlarmWebhookState.FAILED));
         return "alarm-rules";
+    }
+
+    /** Every alarmable parameter as the picker names it, plus any switched-off one a rule still lists. */
+    private Map<Long, FieldOption> fieldOptions(List<AlarmRule> rules) {
+        Map<Long, AlarmRule> owners = ruleService.ruleByField();
+        Map<Long, AssetClass> classes = assetClassRepository.findAll().stream()
+                .collect(Collectors.toMap(AssetClass::getId, Function.identity(), (a, b) -> a, LinkedHashMap::new));
+        Map<Long, FieldOption> optionById = new LinkedHashMap<>();
+        fieldDefinitionRepository.findAll().stream()
+                .filter(f -> !f.isDeleted() && AlarmRuleService.ALARMABLE_TYPES.contains(f.getDataType()))
+                .map(f -> option(f, classes, owners))
+                .sorted(Comparator.comparing(FieldOption::classLabel)
+                        .thenComparing(FieldOption::label, Comparator.nullsLast(Comparator.naturalOrder())))
+                .forEach(o -> optionById.put(o.id(), o));
+        // A rule may list a parameter switched off since; it still needs a name on this page.
+        for (AlarmRule rule : rules) {
+            for (Long fieldId : rule.getFieldDefinitionIds()) {
+                if (!optionById.containsKey(fieldId)) {
+                    fieldDefinitionRepository.findById(fieldId)
+                            .ifPresent(f -> optionById.put(fieldId, option(f, classes, owners)));
+                }
+            }
+        }
+        return optionById;
+    }
+
+    /**
+     * «خروجی اکسل» of the rules page (roadmap §67): the default rule, the class rules and the
+     * asset rules the page lists — an asset rule outside a unit-scoped reader's units is left out,
+     * as on the page — plus a second sheet of the per-asset exceptions. Reuses {@code GET:/alarm-rules}.
+     */
+    @GetMapping("/alarm-rules/export")
+    @PreAuthorize("hasAuthority('GET:/alarm-rules')")
+    public void export(HttpServletResponse response) throws IOException {
+        List<AlarmRule> rules = ruleService.all();
+        Map<Long, FieldOption> optionById = fieldOptions(rules);
+        Map<Long, AssetRuleView> assetViews = new LinkedHashMap<>();
+        assetRuleViews(rules.stream().filter(AlarmRule::isAssetRule).toList())
+                .forEach(v -> assetViews.put(v.rule().getId(), v));
+        List<Object[]> ruleRows = new ArrayList<>();
+        for (AlarmRule rule : rules) {
+            String asset = "";
+            List<String> parameters;
+            if (rule.isAssetRule()) {
+                AssetRuleView view = assetViews.get(rule.getId());
+                if (view == null) {
+                    continue; // outside the reader's units, as on the page
+                }
+                asset = view.assetLabel();
+                parameters = view.parameterLabels();
+            } else if (rule.isDefaultRule()) {
+                parameters = List.of("همهٔ پارامترهای بدون قاعدهٔ اختصاصی");
+            } else {
+                parameters = rule.getFieldDefinitionIds().stream()
+                        .map(id -> {
+                            FieldOption o = optionById.get(id);
+                            return o == null ? "#" + id : o.classLabel() + " — " + o.label();
+                        }).toList();
+            }
+            ruleRows.add(new Object[]{
+                    rule.getId(), rule.getName(), scopeLabel(rule), asset, String.join("، ", parameters),
+                    conditionText(rule), rule.getPriority() == null ? "" : rule.getPriority().labelFa(),
+                    rule.isActive() ? "فعال" : "غیرفعال (ساکت)", rule.getExpectedAction()
+            });
+        }
+        List<Object[]> exceptionRows = new ArrayList<>();
+        Map<Long, String> ruleNames = new LinkedHashMap<>();
+        rules.forEach(r -> ruleNames.put(r.getId(), r.getName()));
+        exceptionsByRule(rules, optionById).forEach((ruleId, views) -> views.forEach(ex -> exceptionRows.add(new Object[]{
+                ex.id(), ruleId, ruleNames.get(ruleId), ex.assetLabel(), ex.parameterLabel(), ex.consecutive(),
+                ex.clearAfter() == null ? "مثل قاعده" : ex.clearAfter()
+        })));
+        exportSupport.writeSheets(response, "alarm-rules-export.xlsx", List.of(
+                new ExcelUtils.ReportSheet("قواعد", new String[]{
+                        "شناسه", "قاعده", "نوع", "تجهیز", "پارامترها", "شرط", "اولویت", "وضعیت", "اقدام مورد انتظار"
+                }, exportSupport.capped(ruleRows)),
+                new ExcelUtils.ReportSheet("استثناها", new String[]{
+                        "شناسه", "شناسهٔ قاعده", "قاعده", "دارایی", "پارامتر", "قرائت پیاپی", "رفع پس از"
+                }, exportSupport.capped(exceptionRows))));
+    }
+
+    /** As the pages describe a rule's condition. */
+    static String conditionText(AlarmRule rule) {
+        String severity = rule.getTriggerSeverity() != null && "DANGER".equals(rule.getTriggerSeverity().name())
+                ? "خطر" : "هشدار یا بدتر";
+        return rule.getConsecutiveReadings() + " × " + severity
+                + (rule.getWindowDays() != null ? " در " + rule.getWindowDays() + " روز" : "")
+                + "؛ رفع پس از " + rule.getClearAfterReadings();
+    }
+
+    static String scopeLabel(AlarmRule rule) {
+        if (rule.getScope() == null) {
+            return "";
+        }
+        return switch (rule.getScope()) {
+            case ALL_FIELDS -> "قاعده عمومی";
+            case FIELDS -> "قاعده اختصاصی کلاس";
+            case ASSET_FIELDS -> "قاعده تجهیز";
+        };
+    }
+
+    /** As the asset page's «قاعده حاکم» badge reads. */
+    static String governingLabel(String source) {
+        if (source == null) {
+            return "بدون قاعده";
+        }
+        return switch (source) {
+            case "ASSET" -> "قاعده تجهیز";
+            case "CLASS" -> "قاعده اختصاصی کلاس";
+            case "DEFAULT" -> "قاعده عمومی";
+            case "OWN_ONLY_NONE" -> "فقط قواعد تجهیز";
+            default -> "بدون قاعده";
+        };
     }
 
     // ── One asset's rules (V65) ─────────────────────────────────────────────────────────────
@@ -200,6 +299,48 @@ public class AlarmRuleWebController {
                 .filter(p -> !"ASSET".equals(p.source()) || (editing != null && editing.getId().equals(p.ruleId())))
                 .toList());
         return "alarm-rules-asset";
+    }
+
+    /**
+     * «خروجی اکسل» of one asset's page: which rule governs each parameter, and the asset's own
+     * rules. The same scope check as the page — an asset outside a unit-scoped reader's units is a
+     * 404, never a file.
+     */
+    @GetMapping("/alarm-rules/assets/{assetId}/export")
+    @PreAuthorize("hasAuthority('GET:/alarm-rules')")
+    public void exportAsset(@PathVariable Long assetId, HttpServletResponse response) throws IOException {
+        AssetEntry asset = assetEntryRepository.findById(assetId).orElse(null);
+        if (asset == null || (SecurityUtils.isUnitScopedOnly() && assetAccessService.findReportable(assetId).isEmpty())) {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+        List<AlarmRuleService.ParameterRule> parameters = ruleService.parameterRules(asset);
+        Map<Long, String> labelById = new LinkedHashMap<>();
+        parameters.forEach(p -> labelById.put(p.fieldDefinitionId(), p.label()));
+        List<Object[]> parameterRows = new ArrayList<>();
+        for (AlarmRuleService.ParameterRule p : parameters) {
+            parameterRows.add(new Object[]{
+                    p.fieldDefinitionId(), p.label(), p.key(), governingLabel(p.source()), p.ruleId(), p.ruleName(),
+                    p.silenced() ? "غیرفعال، ساکت" : "", ListExportSupport.yesNo(p.raises())
+            });
+        }
+        List<Object[]> ruleRows = new ArrayList<>();
+        for (AlarmRule rule : ruleService.assetRules(assetId)) {
+            ruleRows.add(new Object[]{
+                    rule.getId(), rule.getName(),
+                    String.join("، ", rule.getFieldDefinitionIds().stream()
+                            .map(id -> labelById.getOrDefault(id, "#" + id)).toList()),
+                    conditionText(rule), rule.getPriority() == null ? "" : rule.getPriority().labelFa(),
+                    rule.isActive() ? "فعال" : "غیرفعال (ساکت)", rule.getExpectedAction()
+            });
+        }
+        exportSupport.writeSheets(response, "alarm-rules-asset-" + assetId + ".xlsx", List.of(
+                new ExcelUtils.ReportSheet("پارامترها", new String[]{
+                        "شناسهٔ پارامتر", "پارامتر", "کلید", "قاعده حاکم", "شناسهٔ قاعده", "نام قاعده", "یادداشت", "آلارم می‌دهد"
+                }, exportSupport.capped(parameterRows)),
+                new ExcelUtils.ReportSheet("قواعد تجهیز", new String[]{
+                        "شناسه", "قاعده", "پارامترها", "شرط", "اولویت", "وضعیت", "اقدام مورد انتظار"
+                }, exportSupport.capped(ruleRows))));
     }
 
     @PostMapping("/alarm-rules/assets/{assetId}")

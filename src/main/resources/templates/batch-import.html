@@ -93,13 +93,19 @@
                         <span class="batch-import-header-icon"><i class="bi bi-clock-history" aria-hidden="true"></i></span>
                         <div><strong>عملیات‌های اخیر</strong><small>وضعیت پردازش‌ها به‌روزرسانی می‌شود</small></div>
                     </div>
-                    <span class="badge bg-secondary batch-import-poll-indicator" id="pollIndicator">—</span>
+                    <div class="d-flex align-items-center gap-2">
+                        <th:block sec:authorize="hasAuthority('GET:/batch-import')">
+                            <a th:replace="~{fragments/list-toolbar :: exportLink('/batch-import/export')}"></a>
+                        </th:block>
+                        <span class="badge bg-secondary batch-import-poll-indicator" id="pollIndicator">—</span>
+                    </div>
                 </div>
                 <div class="card-body p-0">
                     <div class="table-responsive">
                         <table class="table table-hover mb-0" id="jobsTable" data-enterprise-live="true">
                             <thead class="table-light">
                                 <tr>
+                                    <th>شناسه</th>
                                     <th>نوع</th>
                                     <th>فایل</th>
                                     <th>وضعیت</th>
@@ -110,6 +116,7 @@
                             </thead>
                             <tbody id="jobsBody">
                                 <tr th:each="j : ${jobSummaries}" th:attr="data-job-uuid=${j.jobUuid()}">
+                                    <td class="text-nowrap" th:text="${j.id()}"></td>
                                     <td th:text="${j.entityLabel()}"></td>
                                     <td class="small text-truncate" style="max-width: 120px" th:text="${j.fileName()}" th:title="${j.fileName()}"></td>
                                     <td>
@@ -156,7 +163,7 @@
                                     </td>
                                 </tr>
                                 <tr th:if="${#lists.isEmpty(jobSummaries)}" id="emptyJobsRow">
-                                    <td colspan="6" class="text-center text-muted py-4">هنوز عملیاتی ثبت نشده است.</td>
+                                    <td colspan="7" class="text-center text-muted py-4">هنوز عملیاتی ثبت نشده است.</td>
                                 </tr>
                             </tbody>
                         </table>

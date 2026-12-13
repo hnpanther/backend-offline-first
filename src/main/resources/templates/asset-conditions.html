@@ -62,6 +62,7 @@
             <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="asset-conditions">
                 <thead class="table-light">
                     <tr>
+                        <th>شناسهٔ تجهیز</th>
                         <th class="enterprise-primary-column">تجهیز</th>
                         <th>وضعیت</th>
                         <th>پیشنهاد سامانه</th>
@@ -72,6 +73,7 @@
                 </thead>
                 <tbody>
                     <tr th:each="c : ${rows}" th:attr="data-condition-asset=${c.assetId},data-condition-state=${c.effectiveState.name()}">
+                        <td class="text-nowrap" th:text="${c.assetId}"></td>
                         <td class="enterprise-primary-cell">
                             <th:block th:with="asset=${assetById.get(c.assetId)}">
                                 <code th:if="${asset != null}" th:text="${asset.assetCode}"></code>
@@ -98,7 +100,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(rows)}" class="enterprise-empty-row">
-                        <td colspan="6" class="text-center text-muted py-4 enterprise-empty-cell">
+                        <td colspan="7" class="text-center text-muted py-4 enterprise-empty-cell">
                             تجهیز غیرنرمالی در محدوده شما نیست
                         </td>
                     </tr>

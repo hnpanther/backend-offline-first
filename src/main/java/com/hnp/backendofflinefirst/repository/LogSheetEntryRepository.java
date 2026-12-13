@@ -413,7 +413,8 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
     List<Object[]> findReadingRowsByEntryIds(@Param("entryIds") java.util.Collection<Long> entryIds);
 
     @Query("""
-            SELECT e.id, s.id, COALESCE(s.completedAt, s.submittedAt), s.templateName, s.operatorName, e.formData, e.classId
+            SELECT e.id, s.id, COALESCE(s.completedAt, s.submittedAt), s.templateName, s.operatorName, e.formData, e.classId,
+                   e.breachCauses
             FROM LogSheetEntry e, LogSheet s
             WHERE e.logSheetId = s.id
               AND e.assetId = :assetId

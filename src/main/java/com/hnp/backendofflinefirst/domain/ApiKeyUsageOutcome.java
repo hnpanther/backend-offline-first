@@ -31,6 +31,14 @@ public enum ApiKeyUsageOutcome {
     /** Authenticated, but the request itself was rejected — a bad date range, a bad status. */
     BAD_REQUEST,
 
+    /**
+     * Authenticated and well formed, but outside what the key may read (403): a status its V20
+     * scope excludes, or a form filing for a key with no form grant (V68). Kept apart from
+     * {@link #BAD_REQUEST} because the fix is the administrator's — widen the key — not the
+     * integrator's.
+     */
+    FORBIDDEN,
+
     /** Authenticated, but the requested log sheet does not exist or is not exposable. */
     NOT_FOUND,
 

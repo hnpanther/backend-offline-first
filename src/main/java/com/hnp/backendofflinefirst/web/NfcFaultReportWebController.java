@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.NfcFaultReport;
@@ -50,6 +53,7 @@ public class NfcFaultReportWebController {
     private final LogSheetRepository logSheetRepository;
     private final AssetEntryRepository assetEntryRepository;
     private final UserRepository userRepository;
+    private final ListExportSupport exportSupport;
 
     /**
      * The review queue: one page of it, narrowed by status and free text.
@@ -133,6 +137,53 @@ public class NfcFaultReportWebController {
         nfcFaultReportService.delete(id);
         ra.addFlashAttribute("successMessage", FaMessages.nfcFaultReportDeleted());
         return WebRedirectSupport.redirectTo(returnTo, LIST_PATH);
+    }
+
+    /**
+     * «خروجی اکسل» (roadmap §67): the queue exactly as the page reads it — the reader's scope,
+     * status, search and the one-report link — through {@code NfcFaultReportService.findVisible},
+     * reusing {@code GET:/nfc-fault-reports}.
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/nfc-fault-reports')")
+    public void export(@RequestParam(required = false) String status,
+                       @RequestParam(required = false) String q,
+                       @RequestParam(required = false) Long id,
+                       HttpServletResponse response) throws IOException {
+        List<NfcFaultReport> reports = nfcFaultReportService.findVisible(
+                parseStatus(status), WebListSupport.searchTerm(q), id, exportSupport.unsorted()).getContent();
+        Map<Long, LogSheet> sheets = ListExportSupport.byId(
+                reports.stream().map(NfcFaultReport::getLogSheetId).toList(),
+                logSheetRepository::findAllById, LogSheet::getId);
+        Map<Long, AssetEntry> assets = ListExportSupport.byId(
+                reports.stream().map(NfcFaultReport::getAssetId).toList(),
+                assetEntryRepository::findAllById, AssetEntry::getId);
+        Map<Long, User> reviewers = ListExportSupport.byId(
+                reports.stream().map(NfcFaultReport::getReviewedByUserId).toList(),
+                userRepository::findAllById, User::getId);
+        exportSupport.write(response, "nfc-fault-reports-export.xlsx", "nfc-faults", new String[]{
+                "شناسه", "شمارهٔ لاگ‌شیت", "لاگ‌شیت", "کد دارایی", "نام دارایی", "منبع", "گزارش‌دهنده",
+                "توضیحات", "زمان ثبت", "وضعیت", "بررسی‌کننده", "زمان بررسی"
+        }, ListExportSupport.rows(reports, r -> {
+            LogSheet sheet = r.getLogSheetId() == null ? null : sheets.get(r.getLogSheetId());
+            AssetEntry asset = r.getAssetId() == null ? null : assets.get(r.getAssetId());
+            User reviewer = r.getReviewedByUserId() == null ? null : reviewers.get(r.getReviewedByUserId());
+            boolean reviewed = r.getStatus() != null && "REVIEWED".equals(r.getStatus().name());
+            return new Object[]{
+                    r.getId(),
+                    r.getLogSheetId(),
+                    sheet == null ? "" : sheet.getTemplateName(),
+                    asset == null ? "" : asset.getAssetCode(),
+                    asset == null ? (r.getAssetId() == null ? "" : "#" + r.getAssetId()) : asset.getAssetName(),
+                    r.getSource() != null && "WEB".equals(r.getSource().name()) ? "وب" : "موبایل",
+                    r.getReportedByName(),
+                    r.getReason(),
+                    exportSupport.date(r.getCreatedAt()),
+                    reviewed ? "بررسی شده" : "باز",
+                    reviewer == null ? "" : (reviewer.getFullName() != null ? reviewer.getFullName() : reviewer.getUsername()),
+                    exportSupport.date(r.getReviewedAt())
+            };
+        }));
     }
 
     private void addLookups(Model model, List<NfcFaultReport> reports) {

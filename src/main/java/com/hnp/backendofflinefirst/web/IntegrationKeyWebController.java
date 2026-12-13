@@ -1,6 +1,13 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import com.hnp.backendofflinefirst.util.ExcelUtils;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import com.hnp.backendofflinefirst.domain.IntegrationFormScope;
 import com.hnp.backendofflinefirst.domain.IntegrationKeyScope;
+import com.hnp.backendofflinefirst.entity.FormDefinition;
+import com.hnp.backendofflinefirst.service.FormDefinitionService;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.entity.ApiKey;
 import com.hnp.backendofflinefirst.entity.LogSheetCategory;
@@ -53,6 +60,8 @@ public class IntegrationKeyWebController {
     private final LogSheetCategoryService categoryService;
     private final ApiKeyUsageRepository apiKeyUsageRepository;
     private final DateUtils dateUtils;
+    private final ListExportSupport exportSupport;
+    private final FormDefinitionService formDefinitionService;
 
     /** A status a key's scope can name, in the order a round reaches it. */
     public record StatusOption(String name, String label) {}
@@ -93,6 +102,38 @@ public class IntegrationKeyWebController {
         }
     }
 
+    /**
+     * How one key's form scope (V68) reads on the page.
+     *
+     * @param mode      NONE, ALL or SELECTED — what the dialog's radio starts on
+     * @param summary   the one line the list shows
+     * @param formNames the titles of a SELECTED key's forms
+     * @param formIds   space-separated, for the edit dialog to tick
+     */
+    public record FormScopeView(String mode, String summary, List<String> formNames, String formIds) {
+
+        static FormScopeView of(IntegrationFormScope scope, Map<Long, FormDefinition> forms) {
+            List<String> names = scope.formIds().stream().sorted()
+                    .map(id -> forms.containsKey(id) ? forms.get(id).getTitle() : "#" + id)
+                    .toList();
+            String summary = switch (scope.mode()) {
+                case NONE -> "بدون دسترسی به فرم‌ها";
+                case ALL -> "همه فرم‌ها";
+                case SELECTED -> names.isEmpty() ? "هیچ فرمی" : String.join("، ", names);
+            };
+            return new FormScopeView(scope.mode().name(), summary, names,
+                    scope.formIds().stream().sorted().map(String::valueOf).collect(Collectors.joining(" ")));
+        }
+    }
+
+    private Map<Long, FormScopeView> formScopeViews(List<ApiKey> keys, List<FormDefinition> forms) {
+        Map<Long, FormDefinition> formById = forms.stream()
+                .collect(Collectors.toMap(FormDefinition::getId, Function.identity()));
+        Map<Long, FormScopeView> out = new HashMap<>();
+        apiKeyScopeService.formScopesOf(keys).forEach((id, scope) -> out.put(id, FormScopeView.of(scope, formById)));
+        return out;
+    }
+
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/integration-keys')")
     public String list(@RequestParam(required = false) String q,
@@ -124,6 +165,9 @@ public class IntegrationKeyWebController {
         model.addAttribute("keyScopes", scopes);
         model.addAttribute("scopeCategories", categories);
         model.addAttribute("scopeStatuses", SCOPE_STATUSES);
+        List<FormDefinition> forms = formDefinitionService.findAllForPicker();
+        model.addAttribute("scopeForms", forms);
+        model.addAttribute("keyFormScopes", formScopeViews(keys.getContent(), forms));
         model.addAttribute("usage", usage.getContent());
         model.addAttribute("usagePage", usage.getNumber());
         model.addAttribute("usageTotalPages", usage.getTotalPages());
@@ -133,6 +177,92 @@ public class IntegrationKeyWebController {
         return "integration-keys";
     }
 
+    /**
+     * «خروجی اکسل» (roadmap §67): the keys as the page lists them (its search, newest first) and
+     * the request log — one key's when {@code usageKeyId} is set, as on the page — newest first,
+     * each up to the export ceiling. <b>Never</b> the key, its hash or its key id: the prefix is the
+     * only part of a key ever written, as on the page. Reuses {@code GET:/integration-keys}.
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/integration-keys')")
+    public void export(@RequestParam(required = false) String q,
+                       @RequestParam(required = false) Long usageKeyId,
+                       HttpServletResponse response) throws IOException {
+        long now = System.currentTimeMillis();
+        var keys = apiKeyService.list(q, exportSupport.newestFirst());
+        Map<Long, LogSheetCategory> categoryById = categoryService.findAllForPicker().stream()
+                .collect(Collectors.toMap(LogSheetCategory::getId, Function.identity()));
+        Map<Long, ScopeView> scopes = new HashMap<>();
+        apiKeyScopeService.scopesOf(keys.getContent())
+                .forEach((id, scope) -> scopes.put(id, ScopeView.of(scope, categoryById)));
+        Map<Long, FormScopeView> formScopes = formScopeViews(keys.getContent(), formDefinitionService.findAllForPicker());
+        List<Object[]> keyRows = ListExportSupport.rows(keys, k -> {
+            ScopeView scope = scopes.get(k.getId());
+            FormScopeView formScope = formScopes.get(k.getId());
+            boolean unrestricted = scope == null || scope.unrestricted();
+            return new Object[]{
+                    k.getId(), k.getClientName(), k.getPrefix(), k.getDescription(),
+                    exportSupport.date(k.getCreatedAt()),
+                    k.getExpiresAt() == null ? "بدون انقضا" : exportSupport.date(k.getExpiresAt()),
+                    k.getLastUsedAt() == null ? "استفاده نشده" : exportSupport.date(k.getLastUsedAt()),
+                    keyStatus(k, now), k.getRevokeReason(),
+                    unrestricted ? "همه لاگ‌شیت‌ها"
+                            : (scope.categoryNames().isEmpty() ? "همه" : String.join("، ", scope.categoryNames())),
+                    unrestricted ? ""
+                            : (scope.statusLabels().isEmpty() ? "همه وضعیت‌های پایانی" : String.join("، ", scope.statusLabels())),
+                    formScope == null ? "بدون دسترسی به فرم‌ها" : formScope.summary()
+            };
+        });
+        Pageable usagePage = exportSupport.unsorted();
+        var usage = usageKeyId == null
+                ? apiKeyUsageRepository.findAllByOrderByRequestedAtDesc(usagePage)
+                : apiKeyUsageRepository.findByApiKeyIdOrderByRequestedAtDesc(usageKeyId, usagePage);
+        List<Object[]> usageRows = ListExportSupport.rows(usage, u -> new Object[]{
+                u.getId(), exportSupport.date(u.getRequestedAt()), u.getClientName() == null ? "ناشناس" : u.getClientName(),
+                u.getMethod() + " " + u.getPath(), u.getQueryString(),
+                outcomeLabel(u.getOutcome() == null ? null : u.getOutcome().name()), u.getStatusCode(),
+                u.getResultCount(), u.getDurationMs(), u.getIpAddress()
+        });
+        exportSupport.writeSheets(response, "integration-keys-export.xlsx", List.of(
+                new ExcelUtils.ReportSheet("کلیدها", new String[]{
+                        "شناسه", "سیستم مقصد", "پیشوند کلید", "توضیح", "ساخت", "انقضا", "آخرین استفاده", "وضعیت",
+                        "دلیل ابطال", "دستهٔ مجاز", "وضعیت مجاز", "فرم‌های مجاز"
+                }, keyRows),
+                new ExcelUtils.ReportSheet("درخواست‌ها", new String[]{
+                        "شناسه", "زمان", "سیستم", "درخواست", "فیلترها", "نتیجه", "کد پاسخ", "تعداد رکورد",
+                        "مدت (ms)", "IP"
+                }, usageRows)));
+    }
+
+    /** As the page's badges read. */
+    static String keyStatus(com.hnp.backendofflinefirst.entity.ApiKey k, long now) {
+        if (k.isRevoked()) {
+            return "ابطال شده";
+        }
+        if (k.isExpiredAt(now)) {
+            return "منقضی";
+        }
+        return k.isActive() ? "فعال" : "غیرفعال";
+    }
+
+    static String outcomeLabel(String outcome) {
+        if (outcome == null) {
+            return "خطا";
+        }
+        return switch (outcome) {
+            case "OK" -> "موفق";
+            case "MISSING_KEY" -> "بدون کلید";
+            case "INVALID_KEY" -> "کلید نامعتبر";
+            case "DISABLED_KEY" -> "کلید غیرفعال";
+            case "REVOKED_KEY" -> "کلید ابطال‌شده";
+            case "EXPIRED_KEY" -> "کلید منقضی";
+            case "BAD_REQUEST" -> "درخواست نادرست";
+            case "FORBIDDEN" -> "خارج از محدوده کلید";
+            case "NOT_FOUND" -> "یافت نشد";
+            default -> "خطا";
+        };
+    }
+
     @PostMapping
     @PreAuthorize("hasAuthority('POST:/integration-keys')")
     public String create(@RequestParam String clientName,
@@ -140,13 +270,17 @@ public class IntegrationKeyWebController {
                          @RequestParam(required = false) String expiresAt,
                          @RequestParam(required = false) List<Long> categoryIds,
                          @RequestParam(required = false) List<String> statuses,
+                         @RequestParam(required = false) String formScope,
+                         @RequestParam(required = false) List<Long> formIds,
                          RedirectAttributes ra) {
         try {
             // The panel is Persian throughout, so the expiry field is the shared Jalali
             // datetime picker and its value arrives in the same shape every other form uses.
             Long expiry = dateUtils.parseInput(expiresAt);
             IntegrationKeyScope scope = apiKeyScopeService.parse(categoryIds, statuses);
-            var issued = apiKeyService.create(clientName, description, expiry, scope, SecurityUtils.currentUserId());
+            IntegrationFormScope forms = apiKeyScopeService.parseFormScope(formScope, formIds);
+            var issued = apiKeyService.create(clientName, description, expiry, scope, forms,
+                    SecurityUtils.currentUserId());
             // Flash, so it survives exactly one redirect and then no longer exists anywhere.
             ra.addFlashAttribute("createdApiKey", issued.apiKey());
             ra.addFlashAttribute("createdApiKeyClient", issued.key().getClientName());
@@ -182,9 +316,13 @@ public class IntegrationKeyWebController {
     public String setScope(@PathVariable Long id,
                            @RequestParam(required = false) List<Long> categoryIds,
                            @RequestParam(required = false) List<String> statuses,
+                           @RequestParam(required = false) String formScope,
+                           @RequestParam(required = false) List<Long> formIds,
                            RedirectAttributes ra) {
         try {
+            // Both scopes in one transaction: the dialog edits them together (V68).
             apiKeyService.updateScope(id, apiKeyScopeService.parse(categoryIds, statuses),
+                    apiKeyScopeService.parseFormScope(formScope, formIds),
                     SecurityUtils.currentUserId());
             ra.addFlashAttribute("successMessage", FaMessages.integrationKeyScopeUpdated());
         } catch (IllegalArgumentException | IllegalStateException e) {

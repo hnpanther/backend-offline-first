@@ -6,9 +6,9 @@
 > finished log sheets correctly is in this one file, including the parts that are easy to get
 > wrong.
 >
-> **What it is.** One read-only HTTP surface: **finished log sheets**, by date range or by id.
-> `GET` only, JSON only, authenticated by an API key on its own filter chain — no user account,
-> no session, no OAuth.
+> **What it is.** One read-only HTTP surface: **finished log sheets** and — for a key the plant
+> allows — **finished form filings** (§17), by date range or by id. `GET` only, JSON only,
+> authenticated by an API key on its own filter chain — no user account, no session, no OAuth.
 >
 > For the reasoning behind the design (why a separate filter chain, why only finished sheets, why
 > the window is half-open) see [security.md §7](security.md), [log-sheets.md §7](log-sheets.md)
@@ -35,6 +35,7 @@
 14. [What this API will not do](#14-what-this-api-will-not-do)
 15. [Compatibility promise](#15-compatibility-promise)
 16. [Go-live checklist](#16-go-live-checklist)
+17. [Form filings — `GET /form-submissions`](#17-form-filings--get-form-submissions)
 
 ---
 
@@ -57,12 +58,14 @@ curl -s -H "X-API-Key: lsk_a1b2c3_d4e5f6" \
   "https://plant.example/integration/v1/log-sheets?from=2026-08-01&to=2026-09-01"
 ```
 
-Two endpoints, and that is the whole API:
+Four endpoints, and that is the whole API:
 
 | Method | Path | Returns |
 |---|---|---|
 | `GET` | `/integration/v1/log-sheets` | one page of finished log sheets |
 | `GET` | `/integration/v1/log-sheets/{id}` | one finished log sheet, in full |
+| `GET` | `/integration/v1/form-submissions` | one page of finished form filings — only for a key allowed forms ([§17](#17-form-filings--get-form-submissions)) |
+| `GET` | `/integration/v1/form-submissions/{id}` | one finished form filing, in full |
 
 ---
 
@@ -140,6 +143,9 @@ into one of those categories; a round with no category is then outside it) and/o
   — everything it may read.
 
 Ask the plant what your key's scope is; nothing in a response states it.
+
+**Form filings are a separate grant** ([§17.2](#172-your-keys-access-to-forms)): a key reads none
+until the plant allows all forms or a list of them, whatever its log-sheet scope.
 
 **Every rejection is the same `401`.** Missing, malformed, unknown, wrong secret, disabled,
 revoked, expired — one answer:
@@ -646,8 +652,8 @@ whoever reads your logs and may be reworded.
 |---|---|---|
 | 400 | `invalid_request` | A parameter is missing, unparseable, out of range, unknown, or in an impossible combination. The message names the parameter |
 | 401 | `unauthorized` | Anything wrong with the key. One answer for every reason ([§3](#3-your-key)) |
-| 403 | `forbidden` | The key is valid but limited, and the request names a **status** outside its scope. The message lists what it may read ([§3](#3-your-key)) |
-| 404 | `not_found` | No finished round with that id — including an id whose round is still in flight |
+| 403 | `forbidden` | The key is valid but limited, and the request names a **status** outside its scope. The message lists what it may read ([§3](#3-your-key)). Also: the key may read no form filing at all and called `/form-submissions` ([§17.2](#172-your-keys-access-to-forms)) |
+| 404 | `not_found` | No finished round (or filing) with that id — including an id whose round is still in flight or whose filing is a draft |
 | 500 | `internal_error` | Something broke. Never carries exception text, a table name or SQL. Retry with backoff; if it persists, the plant's logs have the detail |
 
 Worth knowing: a 400 is a **client bug you can fix from the message**, and this API prefers one
@@ -826,8 +832,8 @@ Stated plainly, so nobody designs around a feature that is not coming without as
 * **No push, no webhooks, no streaming.** You poll.
 * **No user authentication.** An API key cannot reach the mobile API or the admin panel, and no
   user account of any role can reach this API. The separation is the design, not a URL convention.
-* **No access to anything but finished log sheets.** No asset catalogue endpoint, no user
-  directory, no template listing. If you need the plant's asset list, that is an export, not this
+* **No access to anything but finished log sheets and finished form filings.** No asset catalogue
+  endpoint, no user directory, no template or form-definition listing. If you need the plant's asset list, that is an export, not this
   API.
 * **No cross-origin access.** It sends no CORS headers; call it from a server.
 
@@ -873,6 +879,168 @@ server's configured page sizes and plant zone.
 - [ ] 400 and 401 do not retry in a loop; 5xx backs off.
 - [ ] Filters chosen deliberately — `assets`, and `severity` if you only act on exceptions.
 - [ ] Poll interval agreed with the plant, and a `User-Agent` that identifies your system.
+
+## 17. Form filings — `GET /form-submissions`
+
+> Added in V68 (2026-12-13). Everything in §3, §4, §10, §13 and §15 applies here unchanged: the same
+> key, the same header, the same dates, the same half-open window, the same paging envelope, the
+> same error object. Only what differs is written below.
+
+### 17.1 What a form filing is
+
+Besides scheduled rounds, the plant files **ad-hoc forms**: a safety observation, a defect report, a
+handover, a permit checklist. Each form is defined in the plant's panel (a `code`, a Persian
+`title`, its fields). One **filing** is one person's answers to one form, for one **unit**.
+
+| Status | Means | Published |
+|---|---|---|
+| `DRAFT` | being written, on a tablet or in the panel — **including a filing reopened for correction** | **never** |
+| `SUBMITTED` | finally submitted | yes |
+| `APPROVED` | submitted, then approved by a reviewer | yes |
+| `VOIDED` | submitted, then voided by a reviewer | only when asked for |
+
+A filing can move back: a reviewer may **reopen** a submitted one for correction (it is a `DRAFT`
+again, invisible here) and it is then submitted again, with new answers and a new `submittedAt`.
+
+### 17.2 Your key's access to forms
+
+Form access is **separate** from the log-sheet scope of §3 and is chosen by the plant on the key's
+page:
+
+| Access | What the key reads |
+|---|---|
+| None (**the default**, and every key issued before V68) | no filing. Both endpoints answer **`403 forbidden`** |
+| All forms | every form, including one defined after the key was issued |
+| Selected forms | only those forms. A form outside the list matches nothing and its filings answer **404** by id |
+
+A key's log-sheet categories and statuses do not apply to forms, and its forms do not apply to log
+sheets. A change takes effect on your next request.
+
+### 17.3 `GET /integration/v1/form-submissions`
+
+| Parameter | Required | Meaning |
+|---|---|---|
+| `from`, `to` | yes | the half-open window `[from, to)`, as in §4 |
+| `window` | no | which timestamp the window is on: `SUBMITTED` (default) — when the filing was last finally submitted; `UPDATED` — its last change of any kind (a resubmission, an approval, an unapproval, a void, a restore) |
+| `statuses` | no | comma-separated `SUBMITTED`, `APPROVED`, `VOIDED`. Default `SUBMITTED,APPROVED`. `DRAFT` is a **400** |
+| `formId` | no | form id(s), comma-separated |
+| `formCode` | no | form code(s), comma-separated, case-insensitive. A code that names no form matches nothing |
+| `unitId` | no | the filing unit(s) |
+| `assetId` | no | filings whose answers name one of these assets in an equipment field — a top-level one, or one inside a line |
+| `page`, `size` | no | as in §5 |
+
+All filters combine with AND; `formId` and `formCode` together mean forms that are in both lists.
+Filters only ever narrow your key's access: `formId` of a form outside it is an empty page, never
+an error.
+
+**Order:** the window's timestamp ascending, then `id` — stable across pages of a fixed window.
+
+```bash
+curl -s -H "X-API-Key: lsk_a1b2c3_d4e5f6" \
+  "https://plant.example/integration/v1/form-submissions?from=2026-12-01&to=2026-12-08&formCode=HSE_OBS"
+```
+
+Each item:
+
+```json
+{
+  "id": 8812,
+  "status": "APPROVED",
+  "form": { "id": 14, "code": "HSE_OBS", "title": "مشاهده ایمنی" },
+  "unit": { "id": 3, "code": "PROD1", "name": "تولید ۱" },
+  "reportedBy":  { "username": "op.ahmadi", "fullName": "…", "personnelCode": "10552" },
+  "lastSavedBy": { "username": "sup.karimi", "fullName": "…", "personnelCode": "10234" },
+  "approvedBy":  { "username": "sup.karimi", "fullName": "…", "personnelCode": "10234" },
+  "source": "MOBILE",
+  "submittedAt": "2026-12-03T06:41:09Z",
+  "approvedAt":  "2026-12-03T09:02:51Z",
+  "updatedAt":   "2026-12-03T09:02:51Z",
+  "observedAt":  "2026-12-03T06:35:00Z",
+  "attachmentCount": 2
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `submittedAt`, `approvedAt`, `updatedAt` | server time. `approvedAt` and `approvedBy` are null unless `APPROVED` |
+| `observedAt` | the time the device recorded for the observation — replaced by the server's time when the device sent none or one in the server's future. Readings taken on the form are dated by it |
+| `lastSavedBy` | who last changed the answers; differs from `reportedBy` when a supervisor corrected a reopened filing |
+| `source` | `WEB` or `MOBILE` |
+
+### 17.4 `GET /integration/v1/form-submissions/{id}`
+
+```json
+{
+  "summary": { …the list item… },
+  "fields": [
+    { "key": "location", "label": "محل", "dataType": "text", "unit": null, "required": true, "order": 10, "columns": [] },
+    { "key": "pump", "label": "تجهیز", "dataType": "asset", "unit": null, "required": false, "order": 20, "columns": [] },
+    { "key": "items", "label": "اقلام", "dataType": "lines", "unit": null, "required": false, "order": 30,
+      "columns": [ { "key": "qty", "label": "تعداد", "dataType": "number", "required": true } ] }
+  ],
+  "values": [
+    { "key": "location", "label": "محل", "unit": null, "dataType": "text", "value": "سالن پمپ", "attachments": [] },
+    { "key": "pump", "label": "تجهیز", "unit": null, "dataType": "asset",
+      "value": { "assetId": 12011, "code": "P-101", "label": "پمپ تغذیه ۱", "resolution": "RESOLVED" }, "attachments": [] },
+    { "key": "items", "label": "اقلام", "unit": null, "dataType": "lines",
+      "value": [ { "rowId": "r1", "qty": 2 } ], "attachments": [] }
+  ],
+  "actions": [
+    { "action": "SUBMIT",  "at": "2026-12-03T06:41:09Z", "by": { … }, "source": "MOBILE", "comment": null },
+    { "action": "APPROVE", "at": "2026-12-03T09:02:51Z", "by": { … }, "source": "WEB",    "comment": "تأیید شد" }
+  ],
+  "revisionCount": 0
+}
+```
+
+* **`fields` are the form as it stood when this filing was frozen**, never today's definition — a
+  field renamed or removed later still labels this filing's answer.
+* **`values` has one entry per field, in field order**, the same record as a log sheet's value
+  (§7, §8): branch on `dataType`; `value: null` is an unanswered field; a photo, voice note or
+  video field has `value: null` and its metadata in `attachments` (§9).
+* **An `asset` value** is `{assetId, code, label, resolution, …}`; `resolution` is `RESOLVED` once the
+  server identified the equipment.
+* **A `lines` value** is the list of row objects as stored, each keyed by the field's `columns`
+  plus a `rowId`. A line group of an equipment's parameters (`columns` empty) carries
+  `parameterKey`, `parameterLabel`, `parameterUnit`, `parameterValue` and `parameterSeverity` per
+  row. The metadata of every photo named inside any row is in that value's `attachments`.
+* **`actions`** is the review history, oldest first: `SUBMIT`, `APPROVE`, `UNAPPROVE`, `VOID`,
+  `UNVOID`, `REOPEN`. `comment` is the reviewer's own text, if any — typically the reason for a void.
+* **`revisionCount`** is how many earlier versions of the answers exist; each reopening that was
+  submitted again adds one. The earlier answers themselves are not published.
+
+`404` for an unknown id, for a draft (a reopened filing included), and for a filing of a form outside
+your key's access — deliberately indistinguishable.
+
+### 17.5 Pulling incrementally — and the trap
+
+**Use `window=UPDATED`.** A filing's answers and status can change after you first read it:
+
+* it may be **approved**, **unapproved**, **voided** or **restored** — `updatedAt` moves, the
+  `submittedAt` window does not;
+* it may be **reopened** for correction — while reopened it is a draft and disappears from the list,
+  and its detail answers **404**, exactly like an id that never existed; when it is submitted again it
+  comes back with new answers, a new `submittedAt` and a new `updatedAt`.
+
+The loop that handles all of it:
+
+1. `GET /form-submissions?window=UPDATED&statuses=SUBMITTED,APPROVED,VOIDED&from=<cursor>&to=<now − 1 min>`,
+   every page.
+2. Upsert each item by `id`; on `VOIDED`, withdraw whatever you built on it.
+3. Move the cursor to the `to` you used — only after every page imported.
+4. A filing you hold whose detail answers 404 is being corrected (or has left your key's access):
+   mark it «under correction», do not delete it; the next pull brings its new version.
+
+Leave the same small lag on `to` as on log sheets ([§11](#11-recipes)): a filing is stamped with
+the server's time when the request that wrote it began, and is visible only once that request
+commits, so one finishing at the moment you read can carry a timestamp just behind your `to`.
+
+### 17.6 What it costs the plant
+
+The `SUBMITTED` window, with or without a form, reads a dedicated index; so does `UPDATED`. The
+`assetId` filter is not indexed: it is checked on each filing already inside your window and
+filters, so keep a window narrow (a day to a week) when you use it, and combine it with `formId`
+where you can.
 
 ---
 

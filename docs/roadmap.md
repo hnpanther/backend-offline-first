@@ -7165,13 +7165,26 @@ photo.
 
 ---
 
-# 52. The integration API also publishes finished form filings — **not built; planned 2026-11-23**
+# 52. The integration API also publishes finished form filings — **built (V68, 2026-12-13), with five decisions amended**
 
 *Asked on 2026-11-23: the third-party pull covers finished log sheets. Finished form filings
 should leave by the same door.*
 
-Nothing here is running. [integration-api.md](integration-api.md) stays the contract of what
-ships today, which is log sheets only.
+**Built on 2026-12-13 as §68.** What runs is in [integration-api.md](integration-api.md) §17,
+[security.md](security.md) §7 and [schema.md](schema.md) (V68). Decisions 1–4 and 8–10 below were
+built as written. Five were changed while building, and the reasons are kept here so they are not
+re-argued:
+
+| Planned here | Built | Why |
+|---|---|---|
+| (5) a key reads a form only when a row names it; no «all forms» | `api_keys.form_scope` `NONE` (default, every existing key) / `ALL` / `SELECTED` + `api_key_forms` | §68's later decision. `ALL` is a deliberate choice an administrator ticks, never a default, so the fail-closed point of (5) holds: a key issued for rounds still reads no form |
+| (5) no grant → an empty list and 404 | `NONE` → **403** on both endpoints; `SELECTED` with nothing listed → empty list and 404 | whether a key may read forms at all is a fact about the key, not about the plant; an empty page would look like a quiet plant |
+| (6) deleting a form a key names is `RESTRICT` | `ON DELETE CASCADE` | here the list can never widen: the mode is its own column and `SELECTED` with no row reads nothing. A form can only be deleted while nothing was filed on it, so the cascade removes a grant that read nothing |
+| (7) a new `published_at` column, set on six transitions | **no column**: `window=SUBMITTED` (default, `submitted_at`) or `window=UPDATED` (`updated_at`), both with the finished-status condition | `updated_at` moves on a draft save — but a draft is excluded by the status condition, so the objection does not hold once the condition is in the query; a void, an approval and a resubmission all move `updated_at`. No backfill, and no helper six transitions could forget |
+| (9) filters `formCode`, `unitId`, `statuses` | also `formId`, `assetId` (an equipment named in any answer, lines included) and `window` | the same filters as the log-sheet list where they mean the same thing |
+
+The «What happens today» table below is the state before V68 and is kept as the record of what the
+design rested on.
 
 ## What happens today
 
@@ -8899,6 +8912,104 @@ As §61 «What would make each urgent» says:
 - operators adding the same two numbers by hand on every round, where a mistake becomes a plant
   decision.
 
+## Calculated fields — the build plan, step by step (written 2026-12-13)
+
+*Asked on 2026-12-13: "a precise plan for the calculated field".* D2–D8 above stay the decisions;
+this section turns phases 3–5 into the exact work, with one scenario walked through first so that
+every screen and every stored byte is settled before any code. Nothing here is built.
+
+### The scenario
+
+1. **Defining it (administrator).** On the class «پمپ گریز از مرکز» the parameters `p_in`
+   «فشار ورودی» and `p_out` «فشار خروجی» are numbers in bar. The administrator adds a parameter
+   `dp` «اختلاف فشار», type «محاسباتی» ("calculated"): operation «تفریق», first operand `p_out`,
+   second `p_in`, two decimals, unit «bar». The editor offers only this class's `number` parameters
+   as operands, does not offer «اجباری» ("required"), and shows the formula as a sentence:
+   «اختلاف فشار = فشار خروجی − فشار ورودی». On a form the same editor exists on header fields
+   (`sum` of `h_run_1`, `h_run_2`, `h_run_3` → «جمع ساعات کار») and on line columns (`multiply`
+   of `qty` and `unit_price` → «مبلغ ردیف», each row on its own).
+2. **The round is raised.** The formula is frozen with the class parameters into
+   `field_definitions_snapshot`, so editing it tomorrow changes the next round, never this one.
+3. **Filling it, offline.** The operator types `p_in = ۲٫۵` and `p_out = 3.35` with the site server
+   unreachable. Under «اختلاف فشار» the tablet shows `0.85 bar` as a read-only value with the hint
+   «محاسبه‌شده — قابل ویرایش نیست». Clearing `p_in` shows «—» with «ورودی ناقص». A `divide` whose
+   divisor is `0` shows «—» with «تقسیم بر صفر». Nothing the operator does writes the box.
+4. **Delivery.** On reconnection the round is sent. Whatever the tablet put under `dp` — an older
+   build may send a typed string — is **discarded**, and the server writes
+   `{"type":"calculated","value":"0.85","state":"OK","formulaHash":"sha256:…"}` into the entry's
+   `form_data` in the same transaction as the readings, before severity and before any signature.
+5. **Correction.** A supervisor changes `p_in` to `2.4` on the panel: the stamp becomes `"0.95"`,
+   one revision is written (the operand changed). Re-saving with nothing changed writes the same
+   bytes and no revision.
+6. **Reading it.** The sheet, the print, the Excel file of answers (a numeric cell `0.95`, «—» when
+   unavailable), the asset card and the integration API (`dataType: "calculated"`, `value` the
+   stamped object) all show the stamped value — never a value computed again from today's formula.
+7. **Phase 5 only.** The class gives `dp` a danger band `max: 1.2`. A stamped `1.35` is `DANGER`,
+   enters the alarm queue like any reading, and draws in the asset parameter chart.
+
+### Rules the code must hold
+
+| Rule | Where it is enforced |
+|---|---|
+| An operand is a `number` field of the same owner: the same class (or asset in `FULL` mode), the same round's questions, the same form header, or the same line group's columns for a line column. Never `calculated`, never another row or owner | `CalculationSpec.validate(owner fields)` on every save of a definition; refused with one English message per problem, translated in `ErrorTranslator` |
+| `subtract` and `divide` take exactly two operands; `sum`, `multiply`, `min`, `max` two to eight; `scale` 0–6 | the same |
+| A calculated field is never `required`, has no option list, no entry range, no gate | `FieldValidationSupport.build` drops those keys for the type |
+| Removing, disabling, retyping or renaming an operand of a live calculated field is refused, naming the field | the class, question, form and line editors, and `AssetFieldOverrideService` for a per-asset removal (D7) |
+| The value is the server's: a client value under a calculated key is removed before validation | `CalculatedValues.stripClientValues` at the four write entries named below |
+| Missing is not zero: a blank or non-numeric operand gives `UNAVAILABLE` / `MISSING_OPERAND`, never `0` | `CalculationArithmetic` |
+| One arithmetic: up to 15 significant digits, scale ≤ 6, Persian and Arabic digits normalised, division at scale 12, one `HALF_UP` rounding to `scale`, more than 15 integer digits is `OVERFLOW`, `-0` is `"0"` | `CalculationArithmetic` (Java, `BigDecimal`) and `calculation.ts` (PWA, scaled `BigInt`), both run against one fixture |
+| The stamp is a function of the operands and the frozen formula only, so it is byte-identical on an unchanged re-save | `CalculatedValues.stamp` — `formulaHash` is SHA-256 of the canonical formula JSON |
+| Excluded from the signature hash (D6) | `SignatureValues` canonicalisation skips `calculated` |
+
+### Phase 3 — the type and the preview (no migration, 5–7 days)
+
+| Step | Work | Files |
+|---|---|---|
+| 3.1 | Add `calculated` to the whitelist and to the PWA's union | `domain/FieldDataTypes`, PWA `src/types/index.ts`, `FieldDataTypesTest` |
+| 3.2 | The formula as a value: `CalculationSpec(v, op, operands, scale, unit)`, `parse(Map)`, `toStored()`, `validate(List<FieldDefinition> owner)` | new `domain/CalculationSpec` |
+| 3.3 | The arithmetic, and the shared fixture of vectors (negatives, ties at `.5`, 15-digit operands, divide by zero, `۲٫۵`, `٣,٥`, blank, text) | new `domain/CalculationArithmetic`, `src/test/resources/calculation-vectors.json`, `CalculationArithmeticTest` |
+| 3.4 | The editor block: operation, operands (multi-select of the owner's numbers), scale, unit — posted as `calcOp`, `calcOperand`, `calcScale`, `calcUnit`, rebuilt by `FieldValidationSupport.build` from all six editors (AGENTS.md #210–#212 is the trap) | `FieldValidationSupport`, the class, asset `FULL`, round-question, form-field and line-column editor templates, `field-editor.js` + `field-editor.test.cjs` (the block hidden with its values cleared when the type changes away) |
+| 3.5 | Refusals on save (the first two rows of the table above, and D7) | `AssetClassWebController` (class parameters, through one new service method rather than more controller code), `LogSheetFieldService`, `FormFieldService`, `LineGroups` column validation, `AssetFieldOverrideService` |
+| 3.6 | Client values discarded on the four write entries — `LogSheetService.mergeMobileEntryUpdates` (tablet sync), `applyWebEntryValues` (panel entry save), `applySheetFormValues` (round questions) and `FormSubmissionService.applyAnswers` (form draft, final and line rows) — the same four places `SignatureValues.stamp` is already called, which is how we know the list is complete | `CalculatedValues.stripClientValues`, a test per entry |
+| 3.7 | The preview: a read-only control recomputed on every operand change and on reopen, with the reason in Persian when unavailable; on the panel's fill pages too | PWA `src/utils/calculation.ts` + its test on the copied fixture, `DynamicFormField` `case 'calculated'`, the panel's `log-sheet-fill.js` / form fill script |
+| 3.8 | D8's gate: the PWA sends `calculated-v1`; a form or round frozen with a calculated field is refused new work (`409 CLIENT_UPGRADE_REQUIRED`) for a tablet that does not; work already on a device stays deliverable | `ClientFeatures`, the form catalogue and the round bundle — beside the existing `layout-v1` check |
+| 3.9 | Phase 0's reader inventory for this type: each reader in the list above gets a test proving a calculated field leaves it unchanged (not counted as unanswered, not required, not in alarm parameter lists, not in a CSV as a raw object) | one test class per reader family |
+
+### Phase 4 — the server stamp (no migration, 4–6 days)
+
+| Step | Work |
+|---|---|
+| 4.1 | `CalculatedValues.stamp(definitions, formData)` → a new map with every calculated key written; per row for a line column. Called at the four entries of 3.6, **after** the strip and **before** `EntrySeverityEvaluator` and `SignatureValues.stamp` |
+| 4.2 | Display: `FormDataViewHelper` renders the stamped object as «0.95 bar», and an unavailable one as «—» with its reason; the print views and the revision and void-submission views through the same helper |
+| 4.3 | Excel: a numeric cell from `value`, «—» when unavailable — in every answers export (log-sheet list, form filings, asset history) |
+| 4.4 | Integration API: the stamped object as `value` under `dataType: "calculated"`, documented in [integration-api.md](integration-api.md) with the four reasons; never recomputed on read |
+| 4.5 | Lifecycle tests: an unchanged re-save writes no revision; reopen, void and restore keep the stamp; a correction of an operand writes one revision and a new stamp; a filing frozen before the formula was edited still shows its own value |
+
+### Phase 5 — bands and alarms (no migration, 5–8 days)
+
+| Step | Work |
+|---|---|
+| 5.1 | One helper, `NumericReadings.numberOf(dataType, value)`, returning the number of a `number` answer or of an `OK` calculated stamp and `null` otherwise — replacing the `"number".equals(dataType)` checks in `EntrySeverityEvaluator`, `ParameterSampleHistory`, `RateOfChangeApplier`, `AssetParameterReportService`, `FormParameterReadingService` and the accepted-history projection (V47) |
+| 5.2 | Bands on a calculated class parameter (warning/danger only — no entry range, no gate), judged on the stamped number; an `UNAVAILABLE` stamp is unread, not `OK` |
+| 5.3 | `AlarmRuleService.ALARMABLE_TYPES` gains `calculated`; the alarm sampler reads through 5.1 |
+| 5.4 | On a form, a calculated header field reaches alarms only through §58 D step 5's reviewed binding to a parameter key — never by its own key |
+
+### Docs that change with each phase
+
+[forms.md](forms.md) and [log-sheets.md](log-sheets.md) (the type, the preview, the stamp),
+[schema.md](schema.md) (the `validation.calculation` shape and the stamped value — no table changes),
+[integration-api.md](integration-api.md) + log-sheets §7 + README (the published shape),
+[alarms.md](alarms.md) and [reports.md](reports.md) (phase 5), AGENTS.md (the four write entries and
+the shared fixture as a trap), and the PWA's `docs/` for the preview, the feature header and the
+fixture copy.
+
+### Acceptance, in addition to the list above
+
+The scenario above run live: offline fill with the site server disconnected, reopen, reconnect,
+delivered stamp equals the preview; an older APK refused a new round of the class and still
+delivering one it holds; a reprint after the formula changed showing the old value; the fixture
+passing in both suites and identical in both repositories.
+
 ---
 
 <a id="external-asset-history"></a>
@@ -9247,7 +9358,271 @@ reported twice written once; a key without the scope refused.
 A maintenance team asking for a work order from a need, or planners copying need details by hand
 into the CMMS.
 
-# 67. «خروجی اکسل» on the lists that still have none — **not built; recorded 2026-12-13**
+### 9. The scenario, end to end (written 2026-12-13)
+
+*Asked on 2026-12-13: "a precise plan for the work-order-style buttons, with the whole scenario".*
+Everything below is phase 2 and phase 3 as designed above, walked through once with real values,
+so that each screen, row, header and failure is decided before any code. Nothing here is built.
+
+**The people.** An administrator (configures once). An operator (walks the round). The supervisor
+of unit «تولید ۱» (sees the alarm, raises the need, presses the button). An adapter written by the
+organisation's IT, in front of its CMMS. A maintenance planner working only in the CMMS.
+
+#### Step 0 — set up once (administrator, panel)
+
+1. **The receiver.** «گیرنده‌های رویداد» (`/alarm-webhooks`) → new receiver «آداپتور CMMS»,
+   address `https://cmms-adapter.plant.local/needs`. The address must pass the SSRF guard
+   (`AlarmWebhookTargetPolicy`: the host is in `app.alarm.webhook.allowed-hosts`, no private or
+   loopback address unless that list names it). The page shows the `X-API-Key` and the signing
+   secret **once**; IT puts both into the adapter's configuration. A receiver gains one switch in
+   phase 2, «برای اقدامات خروجی» ("for outbound actions"), so a receiver of alarm events does not
+   start receiving work requests by accident.
+2. **The action.** «اقدامات خروجی» (`/outbound-actions`) → new action:
+
+   | Field | Value |
+   |---|---|
+   | برچسب دکمه | «صدور درخواست کار» |
+   | گیرنده | «آداپتور CMMS» (only receivers switched on for actions are offered) |
+   | نمایش برای نوع نیاز | `MECH`, `ELEC` (codes of `maintenance.need_type_list`) — empty would mean every type |
+   | نمایش برای واحد | empty — every unit |
+   | نمایش در وضعیت | `OPEN`, `IN_PROGRESS` (a closed need never offers an action, whatever is ticked) |
+   | پرسش‌ها | `description` «شرح کار» long text, required, prefilled from the need's description · `neededBy` «تاریخ مورد نیاز» date, optional · `urgency` «فوریت» choice: «فوری» / «عادی», required |
+   | یک درخواست باز | on |
+   | فعال | on |
+
+   Saved with one `audit_log` row for the action and one per question.
+
+#### Step 1 — the reading, the alarm, the need (already built)
+
+3. 08:10, the operator reads vibration `9.2 mm/s` on pump `P-101`. Its danger band is `7.1`. The
+   round is delivered at 08:14 and the alarm queue raises `DANGER` on (P-101, `vib_de`).
+4. 08:25, the supervisor opens the alarm and presses «ثبت نیاز نگهداری» (V67): type `MECH`
+   «تعمیرات مکانیکی», priority `HIGH`, description «لرزش بالا در یاتاقان سمت کوپلینگ». Need `#412`
+   is created with `alarm_id` set, and the alarm's timeline gets `NEED_RAISED`.
+
+#### Step 2 — the press (supervisor, need page)
+
+5. 08:27, `/maintenance-needs/412` shows a card «درخواست‌های خارجی» with one button, «صدور درخواست
+   کار». It is shown because all four are true: the action is active; the need's type, unit and
+   state match its filters; the person holds `POST:/maintenance-needs/{id}/actions/{actionId}`;
+   the need is visible to them (`MaintenanceNeedService.requireVisible`). The button carries no
+   data of its own; the dialog is rendered by the server from the action's questions (panel CSP: no
+   inline script, one bundled `outbound-action.js` for the dialog).
+6. The dialog asks the three questions. «شرح کار» arrives prefilled with the need's description;
+   the supervisor adds «تعویض بلبرینگ سمت کوپلینگ، نیاز به توقف پمپ» and picks «فوری».
+7. `POST /maintenance-needs/412/actions/3` with the answers and a CSRF token. In **one
+   transaction** the server:
+   - checks again everything step 5 checked (the button may be stale — another tab may have
+     closed the need);
+   - validates the answers against the action's questions (required, length ≤ 2,000, a choice from
+     its list, a date as a Jalali picker value turned into epoch milliseconds);
+   - refuses a second open request: a unique partial index on `(action_id, need_id)` where the state
+     is `QUEUED`, `SENT` or `ACCEPTED`, so two supervisors pressing at the same second get one
+     request and one message «درخواست باز دیگری با شمارهٔ … وجود دارد»;
+   - writes `need_action_requests`: id `5c0e…` (a UUID, also the `X-Event-Id`), state `QUEUED`,
+     the answers, and the **payload built now and stored verbatim** — the alarm webhook's rule: a
+     retry an hour later sends what was true at the press;
+   - writes the timeline line «درخواست کار ثبت شد و در صف ارسال است» and an `audit_log` row.
+
+   The page reloads with «درخواست در صف ارسال قرار گرفت». Nothing has left the server yet: a press
+   that rolls back sends nothing.
+
+#### Step 3 — delivery (server, after commit)
+
+8. Within seconds the delivery executor — the existing one, never the request thread and never the
+   shared scheduler thread ([jobs.md](jobs.md)) — sends:
+
+   ```http
+   POST /needs HTTP/1.1
+   Host: cmms-adapter.plant.local
+   Content-Type: application/json
+   X-API-Key: <the receiver's key>
+   X-Event-Id: 5c0e9a1e-…
+   X-Webhook-Signature: t=1765608462,v1=<HMAC-SHA256 of "t.body">
+   ```
+
+   ```json
+   {
+     "specversion": "1.0",
+     "id": "5c0e9a1e-…",
+     "type": "need.action.requested.v1",
+     "source": "logsheet/<installation id>",
+     "time": "2026-12-13T04:57:42Z",
+     "subject": "need/412",
+     "data": {
+       "action": {"id": 3, "label": "صدور درخواست کار"},
+       "requestedBy": {"username": "sup.tolid1", "personnelCode": "10234"},
+       "need": {"id": 412, "type": {"code": "MECH", "label": "تعمیرات مکانیکی"},
+                "priority": "HIGH", "state": "OPEN", "description": "لرزش بالا در یاتاقان سمت کوپلینگ",
+                "unit": {"code": "PROD1", "name": "تولید ۱"}, "raisedAt": "2026-12-13T04:55:10Z"},
+       "asset": {"code": "P-101", "name": "پمپ تغذیه ۱", "criticality": "A",
+                 "location": ["سایت", "تولید ۱", "ایستگاه پمپ"]},
+       "source": {"kind": "ALARM", "parameter": {"key": "vib_de", "label": "لرزش سمت کوپلینگ"},
+                  "value": "9.2", "unit": "mm/s", "severity": "DANGER",
+                  "expectedAction": "بررسی یاتاقان و هم‌محوری"},
+       "answers": {"description": "تعویض بلبرینگ سمت کوپلینگ، نیاز به توقف پمپ",
+                   "neededBy": null, "urgency": "فوری"}
+     }
+   }
+   ```
+
+   `source.kind` is `FORM` for a need raised from a filing, with the form's code and the filing id
+   instead of the parameter. The person's full name is not in v1 (§8, open).
+
+9. The adapter checks the signature (and a timestamp under five minutes old), looks `X-Event-Id` up
+   in its own table so a retry never creates a second work order, maps `MECH` / `P-101` / «فوری» to
+   the CMMS's own work type, equipment and priority, creates the work order, and answers:
+
+   ```http
+   HTTP/1.1 201 Created
+   Content-Type: application/json
+
+   {"externalId": "WO-24-01873", "url": "https://cmms.plant.local/wo/24-01873", "message": "ثبت شد"}
+   ```
+
+10. The server reads at most 4 KB, those three fields only: state `ACCEPTED`, `external_id`
+    `WO-24-01873`; the `url` is a link only because `cmms.plant.local` is an allowed host (text
+    otherwise); the message is kept to 500 characters. Timeline: «پذیرفته شد — WO-24-01873». The
+    need list's column «درخواست خارجی» now reads `WO-24-01873` for need `#412`, and so do its Excel
+    file (a last column) and the asset card's need line for a viewer of the need's unit.
+
+#### Step 4 — later news from the CMMS (phase 3)
+
+11. Some systems answer only «received» (`202`, no number). The request is then `SENT`, and the
+    number arrives later: the adapter calls
+
+    ```http
+    POST /integration/v1/need-requests/5c0e9a1e-…/status
+    X-API-Key: <an integration key with the scope needs:write-status>
+
+    {"state": "ACCEPTED", "externalId": "WO-24-01873", "url": "…", "message": "…"}
+    ```
+
+    Idempotent by (request, state): the same report twice writes one line. An unknown request id is
+    `404` and says nothing about whether it exists for another key.
+12. Two days later the planner closes the work order in the CMMS; the adapter reports
+    `{"state": "COMPLETED"}`. The need's page shows the badge «انجام شد در سامانهٔ مقصد» and a
+    timeline line. **The need stays `IN_PROGRESS`.** The supervisor checks the pump and presses
+    «انجام شد» with «بلبرینگ تعویض و هم‌محوری کنترل شد»: finishing a need remains a person's call,
+    because the CMMS's «closed» may mean planned, deferred or cancelled.
+
+#### What goes wrong, and what each person sees
+
+| Case | What the server does | What the supervisor sees |
+|---|---|---|
+| The adapter is down | `QUEUED` with the next attempt after 30 s, 1 min, 2 min … capped at an hour, up to `app.alarm.webhook.max-attempts` (10); then `FAILED` | «در صف — تلاش ۳» while retrying; «ناموفق» with the last error and «ارسال دوباره» after |
+| «ارسال دوباره» | the **same** request id and the **same** stored payload, attempts reset; audited | the request returns to «در صف» |
+| The CMMS refuses (`422` «کد تجهیز P-101 در CMMS تعریف نشده است») | `REJECTED`, the message kept (≤ 500 chars), no retry | «رد شد» with the message; after IT fixes the mapping, «ارسال دوباره» |
+| A `2xx` with a body over 4 KB, HTML, or unknown fields | the unknown is ignored, the state is `SENT` | «ارسال شد» without a number |
+| `externalId` over 100 characters, or a `url` on a host not allowed | cut to 100 / shown as text, never as a link | the number, and the address as plain text |
+| Two presses at once | the unique partial index lets one in | the second gets «درخواست باز دیگری با شمارهٔ … وجود دارد» |
+| The need is cancelled while its request is queued | sent as pressed — the payload says the need was `OPEN` when pressed; the cancellation is a later fact the adapter may learn from phase 4's API | «لغو شد» on the need, the request continues and its outcome is still shown |
+| The action is edited or switched off after the press | the queued request keeps its frozen payload and receiver | nothing changes for the request; the button disappears for new presses |
+| The receiver is deleted or its address now fails the guard | the attempt fails with «گیرنده در دسترس نیست / نشانی مجاز نیست», then `FAILED` | «ناموفق»; an administrator fixes the receiver, then «ارسال دوباره» |
+| The server has been cut off from the CMMS for days | attempts exhausted → `FAILED` | «ناموفق»; one «ارسال دوباره» per request when the line is back — the work order is created once, thanks to `X-Event-Id` |
+| The person lost the permission or the unit after the press | the queued request is delivered (the press was legitimate when made) | they no longer see the need |
+
+#### The build, file by file (phase 2)
+
+**Migration** (`V69` or whatever is next at the time):
+
+```sql
+ALTER TABLE alarm_webhook_endpoints ADD COLUMN serves_actions BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE outbound_actions (
+    id            BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    label         VARCHAR(100) NOT NULL,
+    subject       VARCHAR(30)  NOT NULL DEFAULT 'MAINTENANCE_NEED'
+                  CHECK (subject IN ('MAINTENANCE_NEED')),
+    endpoint_id   BIGINT NOT NULL REFERENCES alarm_webhook_endpoints (id),   -- RESTRICT
+    filters       JSONB  NOT NULL DEFAULT '{}'::jsonb,   -- {types:[], unitIds:[], priorities:[], states:[]}
+    one_open      BOOLEAN NOT NULL DEFAULT TRUE,
+    active        BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at    BIGINT NOT NULL, updated_at BIGINT NOT NULL, created_by_user_id BIGINT
+);
+
+CREATE TABLE outbound_action_questions (
+    id         BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    action_id  BIGINT NOT NULL REFERENCES outbound_actions (id) ON DELETE CASCADE,
+    position   INT NOT NULL,
+    key        VARCHAR(40)  NOT NULL,
+    label      VARCHAR(100) NOT NULL,
+    kind       VARCHAR(20)  NOT NULL CHECK (kind IN ('SHORT_TEXT','LONG_TEXT','CHOICE','DATE')),
+    required   BOOLEAN NOT NULL DEFAULT FALSE,
+    options    JSONB,                       -- CHOICE only: ["فوری","عادی"]
+    prefill    VARCHAR(30),                 -- NEED_DESCRIPTION or null
+    UNIQUE (action_id, key)
+);
+
+CREATE TABLE need_action_requests (
+    id                 UUID PRIMARY KEY,               -- also X-Event-Id
+    action_id          BIGINT NOT NULL REFERENCES outbound_actions (id),
+    action_label       VARCHAR(100) NOT NULL,          -- frozen, like endpoint_name in V21
+    endpoint_id        BIGINT REFERENCES alarm_webhook_endpoints (id) ON DELETE SET NULL,
+    need_id            BIGINT NOT NULL REFERENCES asset_maintenance_needs (id),
+    state              VARCHAR(20) NOT NULL
+                       CHECK (state IN ('QUEUED','SENT','ACCEPTED','REJECTED','FAILED','COMPLETED')),
+    answers            JSONB NOT NULL,
+    payload            JSONB NOT NULL,                 -- stored verbatim at the press
+    requested_by_user_id BIGINT NOT NULL,
+    requested_at       BIGINT NOT NULL,
+    attempts           INT NOT NULL DEFAULT 0,
+    next_attempt_at    BIGINT,
+    last_status_code   INT,
+    last_error         VARCHAR(500),
+    external_id        VARCHAR(100),
+    external_url       VARCHAR(500),
+    external_message   VARCHAR(500),
+    updated_at         BIGINT NOT NULL
+);
+CREATE UNIQUE INDEX ux_need_action_requests_open ON need_action_requests (action_id, need_id)
+    WHERE state IN ('QUEUED','SENT','ACCEPTED');
+CREATE INDEX idx_need_action_requests_due  ON need_action_requests (next_attempt_at) WHERE state = 'QUEUED';
+CREATE INDEX idx_need_action_requests_need ON need_action_requests (need_id, requested_at);
+```
+
+Plus the two permissions (`GET:/outbound-actions` derived from `GET:/alarm-webhooks`; the writes
+and `POST:/maintenance-needs/{id}/actions/{actionId}` derived as §5 says) and, for the need
+timeline, the new event kinds `ACTION_REQUESTED`, `ACTION_SENT`, `ACTION_ACCEPTED`,
+`ACTION_REJECTED`, `ACTION_FAILED`, `ACTION_COMPLETED`.
+
+**Backend**
+
+| New | Job |
+|---|---|
+| `domain/OutboundActionFilters`, `domain/OutboundActionQuestionKind` | the closed lists, parsed and validated once (`build` refuses an unknown type code, unit or state, like `FieldValidationSupport.build`) |
+| `service/OutboundActionService` | CRUD of actions and questions, row by row (audited, AGENTS.md #193); refuses an endpoint not switched on for actions |
+| `service/NeedActionRequestService.press(needId, actionId, answers, actor)` | step 7, one transaction; builds the payload with `NeedActionPayloadBuilder` |
+| `service/NeedActionPayloadBuilder` | the v1 contract — the one class that knows its shape, pinned by a JSON snapshot test |
+| `service/NeedActionDelivery` | step 8–10 on the existing delivery executor: the guard, the signature, the bounded read (`BoundedJsonBody`: 4 KB, three fields), the state machine; shares `service/alarm/AlarmWebhookDispatcher`'s HTTP client, target policy and signing rather than copying them |
+| `web/OutboundActionWebController`, `templates/outbound-actions.html`, `static/js/outbound-action.js` | the configuration page and the press dialog; Excel export from day one (§67's rule) |
+| `MaintenanceNeedWebController` | the card, the press endpoint, «ارسال دوباره» |
+| `OperationalListExportService.exportNeeds` | the last column «درخواست خارجی» |
+
+Phase 3 adds `controller/integration/IntegrationNeedRequestController` on the existing `/integration`
+chain and a write scope on `api_keys` — the first write an integration key can make, so it gets its
+own column (`needs_write_status`) and its own box on the key page, off by default, never implied by
+a read scope.
+
+**Docs in the same change:** a new section in [alarms.md](alarms.md) (§5 continues into the need),
+[forms.md](forms.md) «Maintenance needs», [schema.md](schema.md), [security.md](security.md) (the
+permission, the receiver switch, the write scope), [jobs.md](jobs.md) (the delivery), the README
+feature list, and a new receiver guide beside [integration-api.md](integration-api.md) — the file
+handed to whoever writes the adapter, with the payload, the headers, the signature check and the
+three answer fields.
+
+**Acceptance on a live installation:** with the adapter replaced by a small local echo service
+(none is fetched from the internet), press, see `QUEUED` → `ACCEPTED`; stop the echo service, press
+on another need, see the retries and `FAILED`, start it, «ارسال دوباره», see one work order; return a
+`422`, see `REJECTED`; send a 1 MB body, see `SENT` without a number.
+
+# 67. «خروجی اکسل» on the lists that still have none — **built 2026-12-13**
+
+**Built**, every row of the table below, together with a «شناسه» (id) column on every list that
+lacked one ([reports.md](reports.md) §10). The shared helper the estimate asked for is
+`ui/ListExportSupport`. What each file holds, and what it never holds, is in §10 of reports.md;
+the tests are `ListExportIntegrationTest`. The text below is the plan as recorded.
+
 
 *Asked on 2026-12-13 ("wherever there is a report or a list, an Excel file should be possible"), then
 deferred the same day: "not now — keep it in the roadmap only".*
@@ -9286,7 +9661,15 @@ test that reads every cell and finds no secret.
 **Estimate:** about half a day each for 1–4, less for the rest; one shared helper for "a list page's
 query → rows" would make 5–10 an hour each.
 
-# 68. The integration API for form filings — the same key, a form scope — **not built; recorded 2026-12-13**
+# 68. The integration API for form filings — the same key, a form scope — **built (V68, 2026-12-13)**
+
+**Built** as below, with one change: the list pages **oldest first** (the window's timestamp, then
+the id), like the log-sheet list, rather than newest first — an incremental pull walks forward, and
+the two halves of one API should not page in opposite directions. The behaviour is in
+[integration-api.md](integration-api.md) §17; the table of what §52 planned and what was built is
+in §52. Not built: a status dimension on the form scope (a key that reads a form reads its three
+finished statuses), the needs a filing raised (§66 phase 4), and file bytes.
+
 
 *Asked on 2026-12-13: "the API we give for log sheets (the integration key) should include forms too —
 grant a key access to some forms, as for log sheets, and with the same filters and the key it can

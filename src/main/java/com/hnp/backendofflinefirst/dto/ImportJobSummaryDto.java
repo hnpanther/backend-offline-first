@@ -21,7 +21,10 @@ public record ImportJobSummaryDto(
         long createdAt,
         Long completedAt,
         boolean active,
-        boolean stalled
+        boolean stalled,
+        // The job's row id (2026-12-13), last so every earlier position still reads: the page
+        // and its Excel file show it as «شناسه».
+        Long id
 ) {
     /**
      * How long a RUNNING job may go without a progress tick before the UI offers to abandon it.
@@ -55,7 +58,8 @@ public record ImportJobSummaryDto(
                 job.getCreatedAt(),
                 job.getCompletedAt(),
                 job.getStatus().isActive(),
-                isStalled(job)
+                isStalled(job),
+                job.getId()
         );
     }
 

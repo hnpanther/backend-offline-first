@@ -49,6 +49,51 @@
             </div>
         </div>
     </div>
+    <!--/*
+        Form filings (V68) — a dimension of its own. «بدون دسترسی» is pre-selected so a dialog whose
+        script did not run cannot widen anything; the script ticks the key's own choice on open.
+        The checkboxes only mean something under «فرم‌های انتخاب‌شده», and the script disables them
+        otherwise so the page cannot suggest a list that is not in force.
+    */-->
+    <div class="col-12 js-form-scope">
+        <label class="form-label mb-1">
+            <i class="bi bi-ui-checks me-1" aria-hidden="true"></i>فرم‌ها
+        </label>
+        <div class="form-text mt-0 mb-2">
+            فرم‌ها جدا از لاگ‌شیت‌ها تعیین می‌شوند. کلید بدون دسترسی به فرم‌ها هیچ ثبت فرمی را نمی‌خواند.
+        </div>
+        <div class="d-flex flex-wrap gap-3 mb-2">
+            <div class="form-check">
+                <input class="form-check-input scope-form-mode" type="radio" name="formScope" value="NONE"
+                       th:id="${prefix + '-fs-none'}" checked>
+                <label class="form-check-label" th:for="${prefix + '-fs-none'}">بدون دسترسی به فرم‌ها</label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input scope-form-mode" type="radio" name="formScope" value="ALL"
+                       th:id="${prefix + '-fs-all'}">
+                <label class="form-check-label" th:for="${prefix + '-fs-all'}">همه فرم‌ها</label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input scope-form-mode" type="radio" name="formScope" value="SELECTED"
+                       th:id="${prefix + '-fs-selected'}">
+                <label class="form-check-label" th:for="${prefix + '-fs-selected'}">فرم‌های انتخاب‌شده</label>
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-3" th:if="${!#lists.isEmpty(scopeForms)}">
+            <div class="form-check" th:each="f : ${scopeForms}">
+                <input class="form-check-input scope-form" type="checkbox" name="formIds"
+                       th:id="${prefix + '-form-' + f.id}" th:value="${f.id}">
+                <label class="form-check-label" th:for="${prefix + '-form-' + f.id}">
+                    <span th:text="${f.title}"></span>
+                    <bdi class="text-muted small"><code th:text="${f.code}"></code></bdi>
+                    <span th:if="${!f.active}" class="text-muted small">(غیرفعال)</span>
+                </label>
+            </div>
+        </div>
+        <div th:if="${#lists.isEmpty(scopeForms)}" class="text-muted small">
+            هنوز فرمی تعریف نشده است.
+        </div>
+    </div>
 </div>
 </body>
 </html>

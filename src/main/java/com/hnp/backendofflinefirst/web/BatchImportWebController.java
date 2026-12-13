@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.hnp.backendofflinefirst.domain.ImportEntityType;
 import com.hnp.backendofflinefirst.dto.ImportJobSummaryDto;
 import com.hnp.backendofflinefirst.entity.ImportJob;
@@ -24,6 +27,7 @@ import java.util.List;
 public class BatchImportWebController {
 
     private final ImportJobService importJobService;
+    private final ListExportSupport exportSupport;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/batch-import')")
@@ -37,6 +41,26 @@ public class BatchImportWebController {
                 .map(ImportJobSummaryDto::from)
                 .toList());
         return "batch-import";
+    }
+
+    /**
+     * «خروجی اکسل» (roadmap §67): the jobs the page lists — the caller's own recent ones — not the
+     * row errors, which download per job. Reuses {@code GET:/batch-import}.
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/batch-import')")
+    public void export(HttpServletResponse response) throws IOException {
+        List<ImportJobSummaryDto> jobs = importJobService.listRecentJobs(SecurityUtils.currentUserId()).stream()
+                .map(ImportJobSummaryDto::from)
+                .toList();
+        exportSupport.write(response, "batch-import-jobs-export.xlsx", "jobs", new String[]{
+                "شناسه", "نوع", "فایل", "وضعیت", "ردیف‌های پردازش‌شده", "کل ردیف‌ها", "موفق", "خطا", "پیام خطا",
+                "ایجاد", "پایان"
+        }, ListExportSupport.rows(jobs, j -> new Object[]{
+                j.id(), j.entityLabel(), j.fileName(), j.statusLabel(), j.processedRows(),
+                j.totalRows() > 0 ? j.totalRows() : null, j.successCount(), j.errorCount(), j.errorMessage(),
+                exportSupport.date(j.createdAt()), exportSupport.date(j.completedAt())
+        }));
     }
 
     @PostMapping

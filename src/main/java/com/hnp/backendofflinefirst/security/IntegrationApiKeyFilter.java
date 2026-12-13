@@ -148,6 +148,9 @@ public class IntegrationApiKeyFilter extends OncePerRequestFilter {
         if (status == HttpStatus.NOT_FOUND.value()) {
             return ApiKeyUsageOutcome.NOT_FOUND;
         }
+        if (status == HttpStatus.FORBIDDEN.value()) {
+            return ApiKeyUsageOutcome.FORBIDDEN;
+        }
         if (status >= 500) {
             return ApiKeyUsageOutcome.ERROR;
         }

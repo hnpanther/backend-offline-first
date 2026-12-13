@@ -374,7 +374,9 @@ This project implements a periodic industrial inspection ("round") system where:
   from the alarm), once per type; the need is followed on its own page, and closing either never
   closes the other. The parameter info mark on a filled sheet and on the tablet also shows the
   rate-of-change limit («حداکثر تغییر مجاز نسبت به قرائت قبلی»), and an asset's own limit now
-  reaches the tablet.
+  reaches the tablet. In the «پارامترهای دارایی» chart a form reading is a purple diamond beside the
+  rounds' blue circles, and the segment into a reading judged a rate-of-change breach is yellow, with
+  a key under the chart — from the verdict already stored on the row, at no extra query.
 - ✅ **A deadline change says what it changed.** Extending or reopening a round writes «مهلت تکمیل از X به Y تغییر کرد.» as the first line of the action's comment, with the supervisor's own explanation from the next line — so a later reader does not have to reconstruct the previous deadline from surrounding rows.
 - ✅ **Fine-grained RBAC** with authorities `METHOD:path` (one DB row per authority; some URLs reuse a parent authority — export, options, draft, bulk delete) and 5 default system roles: `ADMIN`, `HIGH_USER`, `SUPERVISOR`, `SENIOR_OPERATOR`, `OPERATOR`.
 - ✅ **Full audit trail** (field-level entity change history) with async writes and configurable retention/cleanup (manual or background).
@@ -385,13 +387,20 @@ This project implements a periodic industrial inspection ("round") system where:
   form-filing lists (one form's file carries its answers, a column per question) and the six
   management reports (one sheet per table, numbers as numeric cells). Each file is exactly what its
   page shows — the same filters, scope and order, every page of it, up to the export ceiling.
+  Since 2026-12-13 **every administration list has one too** — audit log, NFC fault reports, status
+  requests, alarm rules (and one asset's), webhook receivers and deliveries, devices, tablets, web
+  and API sessions, login attempts, integration keys, reference lists and documents, categories,
+  forms and import jobs — and **every list shows a «شناسه» column**. A secret (a webhook key or
+  signing secret, a device key, an API key or its hash) is never a cell.
 - ✅ **Async batch Excel import** — central UI (`/batch-import`) for large files: background processing, live progress, per-row error reporting, cancel/delete jobs.
 - ✅ **Integration API for third-party systems** — a read-only, API-key-authenticated surface
   (`/integration/v1/**`) that returns **finished** log sheets by date range and one sheet in full
   by id. Its own filter chain: no user, no session, no JWT, no role. Keys are issued, paused and
   revoked from the admin panel, and every request — including every refusal — is recorded. A key
   can be limited (`V20`) to some log-sheet categories and/or some finished statuses; the feed
-  filters by category code too.
+  filters by category code too. Since `V68` it also publishes **finished form filings**
+  (`/integration/v1/form-submissions`) to a key the administrator allows — none by default, all
+  forms, or a ticked list.
 - ✅ **Asset and record reporting**.
 - ✅ **Localized (Farsi) error messages** for API responses.
 
@@ -2349,8 +2358,8 @@ Both require an authenticated **web panel** session (log in at `/login`) with th
 ## Integration API for third-party systems
 
 A read-only surface for external software — an ERP, a CMMS, a historian — to pull **completed**
-log sheets. It is deliberately **not** part of the mobile API and **not** reachable with a user
-account.
+log sheets and, for a key allowed them, **finished form filings**. It is deliberately **not** part
+of the mobile API and **not** reachable with a user account.
 
 > **Hand [docs/integration-api.md](docs/integration-api.md) to whoever writes the client.** It is
 > the complete, self-contained consumer guide: every parameter and field, the enumerations, the
@@ -2569,7 +2578,7 @@ for which ids are live work.
 | `unauthorized` | 401 | Any problem with the key — no more detail, by design |
 | `invalid_request` | 400 | A bad date, an unsupported status, a missing parameter |
 | `not_found` | 404 | No **finished** log sheet with that id — or one outside the key's scope |
-| `forbidden` | 403 | The key is limited to some statuses and the request names another (V20) |
+| `forbidden` | 403 | The key is limited to some statuses and the request names another (V20); or the key may read no form filing and called `/form-submissions` (V68) |
 | `internal_error` | 500 | Anything unhandled. Never carries the exception text |
 
 English rather than Persian on this surface only: the consumer is software whose code has to
@@ -2614,6 +2623,25 @@ one), `storage_key`, and every personal field on a user beyond username, full na
 code. People are identified by **personnel code**, which is what an HR or ERP system already
 holds; publishing our internal `users.id` would turn a private key into a shared one that can
 never be changed.
+
+### Form filings — `GET /integration/v1/form-submissions` (V68)
+
+The key's page has a third box in «محدوده دسترسی»: **فرم‌ها** — «بدون دسترسی به فرم‌ها» (the
+default, and what every key issued before V68 has), «همه فرم‌ها», or «فرم‌های انتخاب‌شده» with the
+forms ticked. Each form granted or withdrawn is its own `audit_log` row; the list shows the choice
+in the «محدوده دسترسی» column and in the Excel file's last column.
+
+| Parameter | Meaning |
+|---|---|
+| `from`, `to` | the half-open window, as above |
+| `window` | `SUBMITTED` (default, `submitted_at`) or `UPDATED` (`updated_at` — the incremental pull) |
+| `statuses` | `SUBMITTED`, `APPROVED`, `VOIDED`; default the first two. `DRAFT` is a 400 |
+| `formId`, `formCode`, `unitId`, `assetId` | narrowing filters, comma-separated |
+
+`GET /integration/v1/form-submissions/{id}` returns the filing with its frozen fields, every
+answer (lines as their rows, attachments as metadata), its review history and its revision count.
+A draft — including a filing reopened for correction — is never published, and its id answers 404.
+The full contract is [docs/integration-api.md §17](docs/integration-api.md#17-form-filings--get-form-submissions).
 
 ### Limits and what is not built
 

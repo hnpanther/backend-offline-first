@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.hnp.backendofflinefirst.dto.SelectOptionDto;
 import com.hnp.backendofflinefirst.dto.TabletInventoryForm;
 import com.hnp.backendofflinefirst.entity.Device;
@@ -45,6 +48,7 @@ public class TabletWebController {
     private final OperationalUnitRepository units;
     private final UserRepository users;
     private final DeviceRepository devices;
+    private final ListExportSupport exportSupport;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/tablets')")
@@ -66,6 +70,58 @@ public class TabletWebController {
         model.addAttribute("enrollmentEnabled", appSettings.isDeviceEnrollmentEnabled());
         WebListSupport.addPagination(model, result, q, page, pageSize);
         return "tablets";
+    }
+
+    /**
+     * «خروجی اکسل» (roadmap §67): the register as the page reads it — the reader's units and the
+     * search, newest first — up to the export ceiling. Reuses {@code GET:/tablets}.
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/tablets')")
+    public void export(@RequestParam(required = false) String q, HttpServletResponse response) throws IOException {
+        List<MobileInventoryItem> rows = tablets.page(q, exportSupport.newestFirst()).getContent();
+        Map<Long, MobileInventoryEnrolment> links = new HashMap<>();
+        List<Long> ids = rows.stream().map(MobileInventoryItem::getId).toList();
+        for (int from = 0; from < ids.size(); from += 1_000) {
+            links.putAll(tablets.activeLinks(ids.subList(from, Math.min(ids.size(), from + 1_000))));
+        }
+        Map<Long, String> unitNames = unitNames(rows);
+        Map<Long, String> personNames = personNames(rows, List.of());
+        Map<Long, String> deviceNames = deviceNames(links.values().stream().map(MobileInventoryEnrolment::getDeviceId).toList());
+        exportSupport.write(response, "tablets-export.xlsx", "tablets", new String[]{
+                "شناسه", "کد اموال", "نام نمایشی", "نوع", "سازنده", "مدل", "سریال", "سیم‌کارت", "IMEI 1", "IMEI 2",
+                "نصب", "نسخه", "واحد", "تحویل‌گیرنده", "شمارهٔ دستگاه ثبت‌شده", "دستگاه ثبت‌شده", "وضعیت", "یادداشت"
+        }, ListExportSupport.rows(rows, t -> {
+            MobileInventoryEnrolment link = links.get(t.getId());
+            return new Object[]{
+                    t.getId(), t.getTag(), t.getDisplayName(),
+                    t.getDeviceClass() == null ? "" : ("PHONE".equals(t.getDeviceClass().name()) ? "گوشی" : "تبلت"),
+                    t.getManufacturer(), t.getModel(), t.getSerialNumber(), t.isHasSim() ? t.getSimSerial() : "",
+                    t.getImei1(), t.getImei2(),
+                    t.getInstallationChannel() == null ? "نامشخص" : t.getInstallationChannel().name(),
+                    t.getInstalledVersion(),
+                    t.getOperationalUnitId() == null ? "" : unitNames.get(t.getOperationalUnitId()),
+                    t.getCustodianUserId() == null ? "" : personNames.get(t.getCustodianUserId()),
+                    link == null ? null : link.getDeviceId(),
+                    link == null ? "" : deviceNames.get(link.getDeviceId()),
+                    lifecycleLabel(t.getLifecycle() == null ? null : t.getLifecycle().name()),
+                    t.getNotes()
+            };
+        }));
+    }
+
+    /** As the page's badge reads. */
+    static String lifecycleLabel(String lifecycle) {
+        if (lifecycle == null) {
+            return "";
+        }
+        return switch (lifecycle) {
+            case "SPARE" -> "یدکی";
+            case "IN_SERVICE" -> "در خدمت";
+            case "REPAIR" -> "تعمیر";
+            case "RETIRED" -> "بازنشسته";
+            default -> lifecycle;
+        };
     }
 
     @GetMapping("/{id}")

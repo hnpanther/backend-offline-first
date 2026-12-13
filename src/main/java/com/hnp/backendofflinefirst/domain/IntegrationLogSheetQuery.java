@@ -386,7 +386,7 @@ public record IntegrationLogSheetQuery(
         }
     }
 
-    private static long parseInstant(String raw, String parameter, ZoneId zone) {
+    static long parseInstant(String raw, String parameter, ZoneId zone) {
         if (raw == null || raw.isBlank()) {
             throw new IllegalArgumentException("'" + parameter + "' is required. Use an ISO-8601 "
                     + "date-time such as 2026-08-01T00:00:00Z, or a date such as 2026-08-01.");
@@ -460,7 +460,7 @@ public record IntegrationLogSheetQuery(
      * client bug (an unset variable, an off-by-one), and the empty page they would otherwise
      * produce looks exactly like a quiet plant.
      */
-    private static Set<Long> parseIds(String raw, String parameter) {
+    static Set<Long> parseIds(String raw, String parameter) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
@@ -565,7 +565,7 @@ public record IntegrationLogSheetQuery(
      * <p>Empty tokens are dropped rather than refused because {@code unitId=3,} is a trailing
      * comma from a client's own join, not an attempt to filter by nothing.
      */
-    private static List<String> tokens(String raw, String parameter) {
+    static List<String> tokens(String raw, String parameter) {
         List<String> out = new ArrayList<>();
         for (String token : raw.split(",")) {
             String candidate = token.trim();

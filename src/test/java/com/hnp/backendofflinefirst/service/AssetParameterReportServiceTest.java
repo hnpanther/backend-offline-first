@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.service;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
+import com.hnp.backendofflinefirst.domain.ReadingBreachCause;
 import com.hnp.backendofflinefirst.domain.ReadingSource;
 import com.hnp.backendofflinefirst.dto.AssetParameterChartPoint;
 import com.hnp.backendofflinefirst.entity.FormDefinition;
@@ -403,6 +404,51 @@ class AssetParameterReportServiceTest {
         assertThat(merged.get(0).formSubmissionId()).isEqualTo(8L);
         assertThat(merged.get(2).dangerMax()).isEqualTo(40.0);
         assertThat(merged.get(2).logSheetId()).isNull();
+    }
+
+    /**
+     * A rate jump is read from the cause stored when the reading was accepted — the round's
+     * {@code breach_causes} and the sample's {@code breach_cause} — never recomputed from the
+     * points the chart shows. A band-only breach is not a jump.
+     */
+    @Test
+    void aPointCarriesTheStoredRateJudgement() {
+        AssetEntry asset = new AssetEntry();
+        asset.setId(5L);
+        asset.setClassId(2L);
+        when(assetAccessService.findReportable(5L)).thenReturn(Optional.of(asset));
+        FieldDefinition temp = new FieldDefinition();
+        temp.setKey("temp");
+        temp.setDataType("number");
+        when(fieldDefinitionsService.resolveForReporting(asset)).thenReturn(List.of(temp));
+        Object[] calm = {1L, 10L, 100L, "R", "A", Map.of("temp", 40.0), null, Map.of("temp", "BAND_DANGER")};
+        Object[] jump = {2L, 11L, 300L, "R", "A", Map.of("temp", 90.0), null, Map.of("TEMP", "BAND_DANGER_AND_RATE")};
+        when(logSheetEntryRepository.findSubmittedReadingRowsByAssetIdAsc(
+                eq(5L), eq(LogSheetStatus.COMPLETED_STATUSES), isNull(), isNull()))
+                .thenReturn(List.<Object[]>of(calm, jump));
+        FormParameterReading formJump = new FormParameterReading();
+        formJump.setReadAt(200L);
+        formJump.setNumericValue(10.0);
+        formJump.setFormSubmissionId(7L);
+        formJump.setBreachCause("RATE");
+        when(formReadingRepository.existsByAssetIdAndActiveTrue(5L)).thenReturn(true);
+        when(formReadingRepository.findNumericSeries(eq(5L), eq("temp"), isNull(), isNull()))
+                .thenReturn(List.of(formJump));
+
+        var points = service.buildChartSeries(5L, "temp", null, null, ReadingSource.ALL).orElseThrow().points();
+
+        assertThat(points).extracting(AssetParameterChartPoint::timestamp).containsExactly(100L, 200L, 300L);
+        assertThat(points).extracting(AssetParameterChartPoint::rateBreach).containsExactly(false, true, true);
+    }
+
+    @Test
+    void onlyARateCauseIsAJump() {
+        assertThat(ReadingBreachCause.includesRate("RATE")).isTrue();
+        assertThat(ReadingBreachCause.includesRate("BAND_WARNING_AND_RATE")).isTrue();
+        assertThat(ReadingBreachCause.includesRate("BAND_DANGER_AND_RATE")).isTrue();
+        assertThat(ReadingBreachCause.includesRate("BAND_DANGER")).isFalse();
+        assertThat(ReadingBreachCause.includesRate("nonsense")).isFalse();
+        assertThat(ReadingBreachCause.includesRate(null)).isFalse();
     }
 
     private static LogSheet sheet(long id) {

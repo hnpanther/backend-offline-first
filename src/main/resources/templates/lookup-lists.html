@@ -15,6 +15,9 @@
     <div class="page-header d-flex justify-content-between align-items-center enterprise-page-header">
         <h4 class="page-title mb-0"><i class="bi bi-card-list me-2"></i>اطلاعات مرجع</h4>
         <div class="d-flex gap-2 flex-wrap enterprise-page-actions">
+            <th:block sec:authorize="hasAuthority('GET:/lookup-lists')">
+                <a th:replace="~{fragments/list-toolbar :: exportLink('/lookup-lists/export')}"></a>
+            </th:block>
             <button sec:authorize="hasAuthority('POST:/lookup-lists')" class="btn btn-primary btn-sm"
                     data-bs-toggle="modal" data-bs-target="#addListModal">
                 <i class="bi bi-plus-lg me-1"></i>افزودن فهرست
@@ -37,6 +40,7 @@
             <table class="table table-hover mb-0 enterprise-data-table" data-enterprise-table-key="0">
                 <thead>
                     <tr>
+                        <th>شناسه</th>
                         <th>کد</th>
                         <th class="enterprise-primary-column">نام</th>
                         <th>فهرست والد</th>
@@ -49,6 +53,7 @@
                 <tbody>
                     <tr th:each="l : ${lists}" th:with="counts=${itemCounts.get(l.id)},
                                                          parent=${l.parentListId != null ? parentLists.get(l.parentListId) : null}">
+                        <td class="text-nowrap" th:text="${l.id}"></td>
                         <td class="enterprise-technical-cell" dir="auto"><code th:text="${l.code}"></code></td>
                         <td class="enterprise-primary-cell fw-medium">
                             <a th:href="@{/lookup-lists/{id}(id=${l.id})}" th:text="${l.name}"></a>
@@ -74,7 +79,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(lists)}" class="enterprise-empty-row">
-                        <td colspan="7" class="text-center text-muted py-5 enterprise-empty-cell">هیچ فهرست مرجعی ثبت نشده است</td>
+                        <td colspan="8" class="text-center text-muted py-5 enterprise-empty-cell">هیچ فهرست مرجعی ثبت نشده است</td>
                     </tr>
                 </tbody>
             </table>

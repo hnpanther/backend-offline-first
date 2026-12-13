@@ -63,3 +63,31 @@ test('a point names the round or the form filing it came from, and the continuat
     const model = modelOf({ points: [{ timestamp: 1, value: 4, logSheetId: 12 }] });
     assert.equal(sourceOf(model.plotted[model.plotted.length - 1]), '');
 });
+
+test('a form reading is purple and a round blue', () => {
+    assert.equal(context.assetParameterPointColor({ formSubmissionId: 9, value: 1 }), '#7c3aed');
+    assert.equal(context.assetParameterPointColor({ logSheetId: 4, value: 1 }), '#2563eb');
+});
+
+test('the segment into a reading recorded as a rate jump is yellow, and only that one', () => {
+    const model = modelOf({
+        points: [
+            { timestamp: 1, value: 10, logSheetId: 1, rateBreach: false },
+            { timestamp: 2, value: 60, formSubmissionId: 7, rateBreach: true },
+            { timestamp: 3, value: 61, logSheetId: 2, rateBreach: false }
+        ]
+    });
+    const colour = i => context.assetParameterSegmentColor(model.plotted, i);
+    assert.equal(colour(1), '#eab308');
+    assert.equal(colour(2), undefined);
+    // The continuation category after the last reading is never a jump.
+    assert.equal(colour(3), undefined);
+    assert.equal(colour(99), undefined);
+});
+
+test('the tooltip names the source and says when the reading was a jump', () => {
+    assert.equal(context.assetParameterPointFooter({ formSubmissionId: 7, value: 60, rateBreach: true }),
+        'منبع: فرم #7\nتغییر بیش از حد مجاز نسبت به قرائت قبلی');
+    assert.equal(context.assetParameterPointFooter({ logSheetId: 2, value: 61, rateBreach: false }),
+        'منبع: لاگ‌شیت #2');
+});

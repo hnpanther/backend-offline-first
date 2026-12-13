@@ -55,6 +55,12 @@ public class FormDefinitionService {
         return formRepository.search(q == null ? "" : q.trim(), pageable);
     }
 
+    /** Every form, by title — the integration key's form picker (V68), which lists inactive forms too. */
+    @Transactional(readOnly = true)
+    public List<FormDefinition> findAllForPicker() {
+        return formRepository.findAll(org.springframework.data.domain.Sort.by("title", "id"));
+    }
+
     @Transactional(readOnly = true)
     public Set<Long> unitIds(Long formId) {
         return unitLinkRepository.findUnitIdsByFormDefinitionId(formId);

@@ -13,7 +13,12 @@
     </nav>
     <div class="page-header enterprise-page-header">
         <h4 class="page-title"><i class="bi bi-journal-check me-2"></i>تاریخچه تغییرات</h4>
-        <span class="text-muted small" th:if="${listPage != null}" th:text="${listPage.totalElements} + ' ردیف'"></span>
+        <div class="d-flex align-items-center gap-2">
+            <span class="text-muted small" th:if="${listPage != null}" th:text="${listPage.totalElements} + ' ردیف'"></span>
+            <th:block sec:authorize="hasAuthority('GET:/audit-logs')">
+                <a th:replace="~{fragments/list-toolbar :: exportLink('/audit-logs/export')}"></a>
+            </th:block>
+        </div>
     </div>
 
     <div th:replace="~{fragments/list-toolbar :: search(basePath='/audit-logs')}"></div>
@@ -24,16 +29,18 @@
             <table class="table table-hover table-sm mb-0 enterprise-data-table" data-enterprise-table-key="0">
                 <thead class="table-light">
                     <tr>
+                        <th>شناسه</th>
                         <th>زمان</th>
                         <th>کاربر</th>
                         <th class="enterprise-operation-column">عملیات</th>
                         <th>موجودیت</th>
-                        <th>شناسه</th>
+                        <th>شناسهٔ موجودیت</th>
                         <th>تغییرات</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr th:each="row : ${logs}">
+                        <td class="text-nowrap" th:text="${row.id}"></td>
                         <td class="text-nowrap" th:text="${@dateUtils.format(row.recordedAt)}"></td>
                         <td th:text="${row.actorUsername} ?: '—'"></td>
                         <td class="enterprise-operation-column"><span class="badge bg-secondary" th:text="${row.action}"></span></td>
@@ -53,7 +60,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(logs)}" class="enterprise-empty-row">
-                        <td colspan="6" class="text-center text-muted py-5 enterprise-empty-cell">هنوز تغییری ثبت نشده است</td>
+                        <td colspan="7" class="text-center text-muted py-5 enterprise-empty-cell">هنوز تغییری ثبت نشده است</td>
                     </tr>
                 </tbody>
             </table>

@@ -13,14 +13,19 @@
         </ol>
     </nav>
 
-    <div class="page-header enterprise-page-header">
-        <h1 class="h4 page-title mb-0">
-            <i class="bi bi-arrow-left-right text-primary"></i>
-            درخواست‌های تغییر وضعیت دارایی
-        </h1>
-        <p class="text-muted small mb-0 mt-1">
-            درخواست‌ها را بررسی کنید؛ وضعیت دارایی تنها پس از تأیید تغییر می‌کند.
-        </p>
+    <div class="d-flex justify-content-between align-items-start page-header enterprise-page-header">
+        <div>
+            <h1 class="h4 page-title mb-0">
+                <i class="bi bi-arrow-left-right text-primary"></i>
+                درخواست‌های تغییر وضعیت دارایی
+            </h1>
+            <p class="text-muted small mb-0 mt-1">
+                درخواست‌ها را بررسی کنید؛ وضعیت دارایی تنها پس از تأیید تغییر می‌کند.
+            </p>
+        </div>
+        <th:block sec:authorize="hasAuthority('GET:/asset-status-requests')">
+            <a th:replace="~{fragments/list-toolbar :: exportLink('/asset-status-requests/export')}"></a>
+        </th:block>
     </div>
 
     <div class="card shadow-sm border-0 mb-4 operations-filter-card">
@@ -95,6 +100,7 @@
                 <table class="table table-hover align-middle mb-0 enterprise-data-table" data-enterprise-table-key="0">
                     <thead class="table-light">
                         <tr>
+                            <th>شناسه</th>
                             <th class="enterprise-primary-column">دارایی</th>
                             <th>تغییر درخواستی</th>
                             <th>منبع</th>
@@ -108,6 +114,7 @@
                     <tr th:each="r : ${requests}"
                         th:data-request-asset="${assetById[r.assetId] != null ? assetById[r.assetId].assetCode : '#' + r.assetId}"
                         th:data-request-status="${#strings.isEmpty(r.requestedStatus) ? 'ثبت نشده' : r.requestedStatus}">
+                        <td class="text-nowrap"><bdi th:text="'#' + ${r.id}">#1</bdi></td>
                         <td class="enterprise-primary-cell">
                             <div th:with="a=${assetById[r.assetId]}">
                                 <code th:if="${a != null}" th:text="${a.assetCode}"></code>
@@ -271,7 +278,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(requests)}" class="enterprise-empty-row">
-                        <td colspan="7" class="text-center text-muted py-4 enterprise-empty-cell"
+                        <td colspan="8" class="text-center text-muted py-4 enterprise-empty-cell"
                             th:text="${totalElements == 0 and #strings.isEmpty(q) and #strings.isEmpty(statusFilter) and selectedAssetId == null}
                                      ? 'درخواستی ثبت نشده است'
                                      : 'درخواستی با این فیلترها یافت نشد'"></td>

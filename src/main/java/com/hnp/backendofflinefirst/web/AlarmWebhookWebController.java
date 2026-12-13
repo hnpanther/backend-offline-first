@@ -1,5 +1,9 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import com.hnp.backendofflinefirst.util.ExcelUtils;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.hnp.backendofflinefirst.domain.AlarmWebhookEvents;
 import com.hnp.backendofflinefirst.domain.AlarmWebhookRuleScope;
 import com.hnp.backendofflinefirst.domain.AlarmWebhookState;
@@ -53,6 +57,7 @@ public class AlarmWebhookWebController {
     private final AlarmWebhookDispatcher dispatcher;
     private final AlarmWebhookTargetPolicy targetPolicy;
     private final AlarmRuleService ruleService;
+    private final ListExportSupport exportSupport;
 
     /** Persian names of the events, for the checkboxes and the list. */
     static final Map<String, String> EVENT_LABELS = Map.of(
@@ -128,6 +133,58 @@ public class AlarmWebhookWebController {
         model.addAttribute("pendingDeliveries", deliveryRepository.countByState(AlarmWebhookState.PENDING));
         model.addAttribute("failedDeliveries", deliveryRepository.countByState(AlarmWebhookState.FAILED));
         return "alarm-webhooks";
+    }
+
+    /**
+     * «خروجی اکسل» (roadmap §67): the receivers as the page lists them and the delivery log,
+     * newest first, up to the export ceiling (the page shows only the latest
+     * {@value #DELIVERY_PAGE}). <b>Never</b> the API key, the signing secret or a payload —
+     * the payload carries supervisors' phone numbers — not even masked: «کلید API» says only
+     * whether one is set, as on the page. Reuses {@code GET:/alarm-webhooks}.
+     */
+    @GetMapping("/alarm-webhooks/export")
+    @PreAuthorize("hasAuthority('GET:/alarm-webhooks')")
+    public void export(HttpServletResponse response) throws IOException {
+        List<AlarmWebhookEndpoint> endpoints = endpointService.all();
+        Map<Long, Set<Long>> rulesByEndpoint = endpointService.rulesByEndpoint(endpoints);
+        Map<Long, RuleOption> ruleOptions = new LinkedHashMap<>();
+        ruleService.all().forEach(rule -> ruleOptions.put(rule.getId(), RuleOption.of(rule)));
+        List<Object[]> receivers = new java.util.ArrayList<>();
+        for (AlarmWebhookEndpoint endpoint : endpoints) {
+            EndpointView e = EndpointView.of(endpoint, rulesByEndpoint.get(endpoint.getId()), ruleOptions);
+            receivers.add(new Object[]{
+                    e.id(), e.name(), e.target(), String.join("، ", e.eventLabels()),
+                    e.allRules() ? "همه آلارم‌ها" : String.join("، ", e.ruleLabels()),
+                    e.hasApiKey() ? "تنظیم شده" : "—", ListExportSupport.yesNo(e.includeContactDetails()),
+                    e.active() ? "فعال" : "غیرفعال"
+            });
+        }
+        List<Object[]> deliveries = ListExportSupport.rows(
+                deliveryRepository.findAllByOrderByIdDesc(exportSupport.unsorted()), d -> new Object[]{
+                        d.getId(), exportSupport.date(d.getCreatedAt()), d.getEndpointName(),
+                        EVENT_LABELS.getOrDefault(d.getEventType(), d.getEventType()), d.getAlarmId(),
+                        deliveryStateLabel(d.getState()), d.getAttempts(), d.getLastStatusCode(), d.getLastError(),
+                        exportSupport.date(d.getDeliveredAt())
+                });
+        exportSupport.writeSheets(response, "alarm-webhooks-export.xlsx", List.of(
+                new ExcelUtils.ReportSheet("گیرنده‌ها", new String[]{
+                        "شناسه", "نام", "مقصد", "رویدادها", "آلارم‌ها", "کلید API", "تلفن سرپرستان", "وضعیت"
+                }, exportSupport.capped(receivers)),
+                new ExcelUtils.ReportSheet("ارسال‌ها", new String[]{
+                        "شناسه", "زمان ایجاد", "گیرنده", "رویداد", "شمارهٔ آلارم", "وضعیت", "تلاش",
+                        "آخرین کد پاسخ", "آخرین خطا", "زمان تحویل"
+                }, deliveries)));
+    }
+
+    static String deliveryStateLabel(AlarmWebhookState state) {
+        if (state == null) {
+            return "";
+        }
+        return switch (state.name()) {
+            case "DELIVERED" -> "ارسال شد";
+            case "FAILED" -> "ناموفق";
+            default -> "در صف";
+        };
     }
 
     @PostMapping("/alarm-webhooks")

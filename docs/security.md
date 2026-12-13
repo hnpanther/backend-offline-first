@@ -1203,6 +1203,11 @@ hold a row the page would not show:
 | `GET:/form-submissions/export` (no `formId`) | `GET:/form-submissions/all` | `FormSubmissionService.pageVisible`, as «همهٔ ارسال‌های فرم» |
 | `GET:/form-submissions/export?formId=…` | `GET:/form-submissions` | the same, for one form — the file adds that form's answers, which the reader can already open one filing at a time |
 | `GET:/reports/asset-history/export` (V67) | `GET:/reports` | `AssetAccessService.reportableAssetId` before anything is read, then `AssetHistoryViewService.timeline` — the page's own call, `statusLimit` clamped 1–1000 |
+| `GET:/nfc-fault-reports/export`, `GET:/asset-status-requests/export` (2026-12-13) | the list's `GET` | the page's own unit-scoped query; a scoped reader's file holds only their units |
+| `GET:/alarm-rules/export`, `GET:/alarm-rules/assets/{assetId}/export` | `GET:/alarm-rules` | an asset rule outside a scoped reader's units is left out; the one-asset file is a 404 for an asset outside them |
+| `GET:/alarm-webhooks/export`, `/devices/export`, `/tablets/export`, `/integration-keys/export` | the list's `GET` | **no secret is ever a column** — no webhook key or signing secret, no device public key, fingerprint or code hash, no API key, hash or key id (`ListExportIntegrationTest.noSecretIsEverACell` scans every cell) |
+| `GET:/audit-logs/export`, `/web-sessions/export`, `/api-sessions/export`, `/login-attempts/export` | the list's `GET` | the page's filters; a web session is named by 12 characters of its digest, never its id |
+| `GET:/lookup-lists/export`, `/log-sheet-categories/export`, `/forms/export`, `/batch-import/export`, `/reference-documents/export` | the list's `GET` (`/reference-documents` under its any-owner read) | the page's own query; the batch-import file is the reader's own jobs, as the page |
 
 **Form readings in an asset's history (V67)** widen nothing. The asset-parameter report, the asset
 history and the asset card read a filing's frozen samples only for an asset the reader may already
@@ -1817,6 +1822,23 @@ A category a key is limited to cannot be deleted (RESTRICT), because a key whose
 vanished would silently widen to every category. A status column whose names all stopped being
 exposable fails closed (500) rather than widening. **Still no unit scope:** a key sees every unit
 its category/status scope allows; a `scope_unit_ids` dimension would follow the same pattern.
+
+**Form filings are a separate grant (V68).** `api_keys.form_scope` is `NONE` — the default, and the
+value every key issued before V68 received, so the upgrade widened nothing — `ALL`, or `SELECTED`
+with the forms in `api_key_forms`. It is set in the same dialog and by the same authority as the
+log-sheet scope (`POST:/integration-keys/{id}/scope`; no new permission), and read per request by
+`ApiKeyScopeService.formScopeOf` into an `IntegrationFormScope`. A key with `NONE` is answered
+`403 forbidden` on both form endpoints before anything is read — whether a key may read forms is a
+fact about the key, not about the plant. The usage log records every 403 as `FORBIDDEN` («خارج از
+محدوده کلید»), apart from `BAD_REQUEST`, because the remedy is the administrator's. `SELECTED` with no form listed reads nothing (the panel
+refuses to save it, and a list emptied by deleting its forms still reads nothing); a form outside the
+list matches nothing and is a 404 by id, as a category is. The log-sheet categories and statuses do
+not apply to forms, nor the reverse. The list's rows cascade with the form: unlike a category, an
+emptied list can never widen, because the mode is a column of its own. **Only `SUBMITTED`,
+`APPROVED` and `VOIDED` filings leave**; a draft — including a filing reopened for correction — is
+excluded by a condition in every query the service writes, not only by the parameter check. Each
+form granted or withdrawn is one audited row (written row by row, AGENTS.md #193). A form can hold
+personal data and photographs; `ALL` is therefore a choice an administrator makes, never a default.
 
 **Deliberately not exposed**, whatever else is added to the underlying rows later:
 `sync_status`, `synced_at`, `draft_saved_at`, `field_definitions_snapshot` on the summary,

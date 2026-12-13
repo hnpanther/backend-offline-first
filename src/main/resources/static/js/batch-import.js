@@ -43,7 +43,7 @@
         function renderJobs(jobs) {
             const body = document.getElementById('jobsBody');
             if (!jobs.length) {
-                body.innerHTML = '<tr id="emptyJobsRow"><td colspan="6" class="text-center text-muted py-4">هنوز عملیاتی ثبت نشده است.</td></tr>';
+                body.innerHTML = '<tr id="emptyJobsRow"><td colspan="7" class="text-center text-muted py-4">هنوز عملیاتی ثبت نشده است.</td></tr>';
                 return;
             }
             body.innerHTML = jobs.map(j => {
@@ -52,6 +52,7 @@
                     ? `موفق: ${j.successCount} — خطا: ${j.errorCount}`
                     : ((j.status === 'FAILED' || j.status === 'CANCELLED') ? (j.errorMessage || '') : '');
                 return `<tr data-job-uuid="${escapeHtml(j.jobUuid)}">
+                    <td class="text-nowrap">${j.id == null ? '' : escapeHtml(String(j.id))}</td>
                     <td>${escapeHtml(j.entityLabel)}</td>
                     <td class="small text-truncate" style="max-width:120px" title="${escapeHtml(j.fileName)}">${escapeHtml(j.fileName)}</td>
                     <td><span class="badge job-status status-badge ${statusClass[j.status] || 'bg-secondary'}">${escapeHtml(j.statusLabel)}</span></td>

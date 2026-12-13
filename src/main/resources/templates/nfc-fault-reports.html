@@ -24,6 +24,9 @@
             <span class="badge bg-secondary-subtle text-secondary-emphasis">
                 <span th:text="${totalElements}">0</span> گزارش
             </span>
+            <th:block sec:authorize="hasAuthority('GET:/nfc-fault-reports')">
+                <a th:replace="~{fragments/list-toolbar :: exportLink('/nfc-fault-reports/export')}"></a>
+            </th:block>
         </div>
     </div>
 

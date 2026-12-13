@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
 import com.hnp.backendofflinefirst.domain.LookupColumn;
 import com.hnp.backendofflinefirst.domain.LookupImportMode;
 import com.hnp.backendofflinefirst.entity.LookupItem;
@@ -54,6 +55,7 @@ public class LookupListWebController {
     private final LookupListService listService;
     private final LookupImportService importService;
     private final UserRepository userRepository;
+    private final ListExportSupport exportSupport;
 
     // ---------------------------------------------------------------------------------------
     // Lists
@@ -75,6 +77,39 @@ public class LookupListWebController {
         model.addAttribute("pickerLists", listService.findAllForPicker());
         WebListSupport.addPagination(model, result, q, page, pageSize);
         return "lookup-lists";
+    }
+
+    /**
+     * «خروجی اکسل» of the list of lists (roadmap §67) — not a list's items, which already export
+     * as its import template at {@code /{id}/export}. The page's search and order, reusing
+     * {@code GET:/lookup-lists}.
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/lookup-lists')")
+    public void exportLists(@RequestParam(required = false) String q, HttpServletResponse response) throws IOException {
+        List<LookupList> lists = listService.page(q, exportSupport.newestFirst()).getContent();
+        Map<Long, long[]> counts = new java.util.HashMap<>();
+        Map<Long, LookupList> parents = new java.util.HashMap<>();
+        List<Long> ids = lists.stream().map(LookupList::getId).toList();
+        for (int from = 0; from < ids.size(); from += 1_000) {
+            List<Long> chunk = ids.subList(from, Math.min(ids.size(), from + 1_000));
+            counts.putAll(listService.itemCounts(chunk));
+        }
+        List<Long> parentIds = lists.stream().map(LookupList::getParentListId).filter(Objects::nonNull).distinct().toList();
+        for (int from = 0; from < parentIds.size(); from += 1_000) {
+            parents.putAll(listService.listsByIds(parentIds.subList(from, Math.min(parentIds.size(), from + 1_000))));
+        }
+        exportSupport.write(response, "lookup-lists-export.xlsx", "lookup-lists", new String[]{
+                "شناسه", "کد", "نام", "فهرست والد", "ستون‌ها", "موردهای فعال", "همهٔ موردها", "وضعیت"
+        }, ListExportSupport.rows(lists, l -> {
+            long[] c = counts.get(l.getId());
+            LookupList parent = l.getParentListId() == null ? null : parents.get(l.getParentListId());
+            return new Object[]{
+                    l.getId(), l.getCode(), l.getName(), parent == null ? "" : parent.getName(),
+                    l.getColumns() == null ? 0 : l.getColumns().size(),
+                    c == null ? 0 : c[1], c == null ? 0 : c[0], l.isActive() ? "فعال" : "غیرفعال"
+            };
+        }));
     }
 
     @PostMapping

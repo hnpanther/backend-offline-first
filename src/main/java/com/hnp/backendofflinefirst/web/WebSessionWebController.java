@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.service.WebSessionService;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
@@ -23,6 +26,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class WebSessionWebController {
 
     private final WebSessionService webSessionService;
+    private final ListExportSupport exportSupport;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/web-sessions')")
@@ -34,6 +38,25 @@ public class WebSessionWebController {
         model.addAttribute("sessions", sessions);
         model.addAttribute("activeCount", sessions.size());
         return "web-sessions";
+    }
+
+    /**
+     * «خروجی اکسل» (roadmap §67): the live sessions the page lists. {@code شناسه} is the page's
+     * digest of the session id — the raw id never leaves the server. An IP address is personal
+     * data: the file needs exactly the page's authority, {@code GET:/web-sessions}, nothing more.
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/web-sessions')")
+    public void export(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        HttpSession session = request.getSession(false);
+        var sessions = webSessionService.listActiveSessions(session != null ? session.getId() : null);
+        exportSupport.write(response, "web-sessions-export.xlsx", "web-sessions", new String[]{
+                "شناسه", "کاربر", "نام کامل", "مرورگر / دستگاه", "IP", "ورود", "آخرین فعالیت", "نشست جاری"
+        }, ListExportSupport.rows(exportSupport.capped(sessions), s -> new Object[]{
+                s.shortKey(), s.username(), s.fullName(), s.userAgent(), s.ipAddress(),
+                exportSupport.date(s.loginAt()), exportSupport.date(s.lastRequestAt()),
+                ListExportSupport.yesNo(s.currentSession())
+        }));
     }
 
     @PostMapping("/{key}/expire")

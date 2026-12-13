@@ -1,5 +1,7 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import jakarta.servlet.http.HttpServletResponse;
 import com.hnp.backendofflinefirst.domain.ReferenceDocumentOwnerType;
 import com.hnp.backendofflinefirst.service.ReferenceDocumentService;
 import com.hnp.backendofflinefirst.storage.ReferenceDocumentStorage;
@@ -38,6 +40,7 @@ public class ReferenceDocumentWebController {
             + "'GET:/asset-entries','GET:/asset-classes')";
 
     private final ReferenceDocumentService documents;
+    private final ListExportSupport exportSupport;
 
     @GetMapping("/reference-documents")
     @PreAuthorize(ANY_OWNER_READ)
@@ -50,6 +53,24 @@ public class ReferenceDocumentWebController {
         model.addAttribute("backUrl", backUrl(owner));
         model.addAttribute("maxFileSizeMb", Math.max(1, documents.maxFileSizeBytes() / (1024 * 1024)));
         return "reference-documents";
+    }
+
+    /**
+     * «خروجی اکسل» of one owner's documents (roadmap §67): the rows of the page — never the files —
+     * under the owner's own read rule, exactly as the page.
+     */
+    @GetMapping("/reference-documents/export")
+    @PreAuthorize(ANY_OWNER_READ)
+    public void export(@RequestParam String ownerType, @RequestParam Long ownerId,
+                       HttpServletResponse response) throws IOException {
+        ReferenceDocumentService.Owner owner = owner(ownerType, ownerId);
+        ReferenceDocumentService.OwnerPage page = documents.ownerPage(owner);
+        exportSupport.write(response, "reference-documents-export.xlsx", "documents", new String[]{
+                "شناسه", "مالک", "عنوان", "توضیح", "فایل", "حجم (بایت)", "نسخه", "انتشار"
+        }, ListExportSupport.rows(exportSupport.capped(page.documents()), d -> new Object[]{
+                d.id(), owner.type().labelFa() + ": " + page.ownerName(), d.title(), d.description(), d.fileName(),
+                d.sizeBytes(), d.revision(), exportSupport.date(d.uploadedAt())
+        }));
     }
 
     /** The bytes, for the management page's viewer. */

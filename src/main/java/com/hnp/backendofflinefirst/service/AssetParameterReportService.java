@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.service;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
+import com.hnp.backendofflinefirst.domain.ReadingBreachCause;
 import com.hnp.backendofflinefirst.domain.ReadingSource;
 import com.hnp.backendofflinefirst.dto.AssetParameterChartPoint;
 import com.hnp.backendofflinefirst.dto.AssetParameterChartSeries;
@@ -349,7 +350,8 @@ public class AssetParameterReportService {
             Band band = bandFor(sheets.get(row.logSheetId()), assetId, row, fieldKey);
             roundPoints.add(new AssetParameterChartPoint(
                     row.recordedAt(), numeric, row.logSheetId(),
-                    band.warningMin, band.warningMax, band.dangerMin, band.dangerMax));
+                    band.warningMin, band.warningMax, band.dangerMin, band.dangerMax,
+                    null, rateBreachOf(row.breachCauses(), fieldKey)));
         }
         List<AssetParameterChartPoint> points = mergeFormPoints(roundPoints, samples);
         return Optional.of(new AssetParameterChartSeries(
@@ -413,6 +415,26 @@ public class AssetParameterReportService {
      * instant the round comes first. A form point takes the bounds of the last round point
      * before it, so a threshold line does not break at a filing.
      */
+    /**
+     * Whether the round's stored cause for this parameter includes a rate jump. The key is
+     * matched case-insensitively, as every reader of {@code form_data} does.
+     */
+    static boolean rateBreachOf(Map<String, String> causes, String fieldKey) {
+        if (causes == null || fieldKey == null) {
+            return false;
+        }
+        String cause = causes.get(fieldKey);
+        if (cause == null) {
+            for (Map.Entry<String, String> e : causes.entrySet()) {
+                if (fieldKey.equalsIgnoreCase(e.getKey())) {
+                    cause = e.getValue();
+                    break;
+                }
+            }
+        }
+        return ReadingBreachCause.includesRate(cause);
+    }
+
     static List<AssetParameterChartPoint> mergeFormPoints(List<AssetParameterChartPoint> roundPoints,
                                                          List<FormParameterReading> samples) {
         if (samples.isEmpty()) {
@@ -436,7 +458,8 @@ public class AssetParameterReportService {
                     lastRound == null ? null : lastRound.warningMax(),
                     lastRound == null ? null : lastRound.dangerMin(),
                     lastRound == null ? null : lastRound.dangerMax(),
-                    sample.getFormSubmissionId()));
+                    sample.getFormSubmissionId(),
+                    ReadingBreachCause.includesRate(sample.getBreachCause())));
         }
         while (r < roundPoints.size()) {
             merged.add(roundPoints.get(r++));
@@ -479,8 +502,22 @@ public class AssetParameterReportService {
                 (String) row[3],
                 (String) row[4],
                 formData,
-                row.length > 6 ? (Long) row[6] : null
+                row.length > 6 ? (Long) row[6] : null,
+                row.length > 7 ? breachCausesOf(row[7]) : null
         );
+    }
+
+    private static Map<String, String> breachCausesOf(Object raw) {
+        if (!(raw instanceof Map<?, ?> map) || map.isEmpty()) {
+            return null;
+        }
+        Map<String, String> causes = new LinkedHashMap<>();
+        map.forEach((k, v) -> {
+            if (k != null && v != null) {
+                causes.put(k.toString(), v.toString());
+            }
+        });
+        return causes;
     }
 
     private Map<String, FieldDefinition> definitionsByKey(Long assetId) {

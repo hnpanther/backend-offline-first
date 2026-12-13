@@ -14,9 +14,14 @@
 
     <div class="d-flex justify-content-between align-items-center mb-4 page-header enterprise-page-header">
         <h4 class="page-title mb-0"><i class="bi bi-phone me-2"></i>نشست‌های اپ موبایل</h4>
-        <span class="badge bg-success-subtle text-success-emphasis">
-            <i class="bi bi-broadcast me-1"></i><span th:text="${activeCount}">0</span> نشست فعال
-        </span>
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-success-subtle text-success-emphasis">
+                <i class="bi bi-broadcast me-1"></i><span th:text="${activeCount}">0</span> نشست فعال
+            </span>
+            <th:block sec:authorize="hasAuthority('GET:/api-sessions')">
+                <a th:replace="~{fragments/list-toolbar :: exportLink('/api-sessions/export')}"></a>
+            </th:block>
+        </div>
     </div>
 
     <div class="alert alert-light border small">

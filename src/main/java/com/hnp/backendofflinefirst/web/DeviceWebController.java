@@ -1,5 +1,9 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import com.hnp.backendofflinefirst.util.ExcelUtils;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.hnp.backendofflinefirst.domain.DeviceRevokeReason;
 import com.hnp.backendofflinefirst.domain.DeviceStatus;
 import com.hnp.backendofflinefirst.dto.device.DeviceDtos;
@@ -60,6 +64,7 @@ public class DeviceWebController {
     private final AppSettingsService appSettingsService;
     private final UserRepository userRepository;
     private final ApiSessionRepository apiSessionRepository;
+    private final ListExportSupport exportSupport;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/devices')")
@@ -68,15 +73,8 @@ public class DeviceWebController {
                        @RequestParam(required = false) Integer size,
                        Model model) {
         long now = System.currentTimeMillis();
-        String activeFilter = switch (filter) {
-            case FILTER_REVOKED, FILTER_ALL -> filter;
-            default -> FILTER_APPROVED;
-        };
-        Collection<DeviceStatus> statuses = switch (activeFilter) {
-            case FILTER_REVOKED -> List.of(DeviceStatus.REVOKED);
-            case FILTER_ALL -> List.of(DeviceStatus.values());
-            default -> List.of(DeviceStatus.APPROVED);
-        };
+        String activeFilter = activeFilter(filter);
+        Collection<DeviceStatus> statuses = statusesOf(activeFilter);
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
         Page<Device> devices = deviceEnrollmentService.list(statuses, WebListSupport.pageable(page, pageSize));
         List<Device> pending = deviceEnrollmentService.livePending(now);
@@ -95,6 +93,93 @@ public class DeviceWebController {
         model.addAttribute("now", now);
         WebListSupport.addPagination(model, devices, null, page, pageSize);
         return "devices";
+    }
+
+    private static String activeFilter(String filter) {
+        return switch (filter == null ? "" : filter) {
+            case FILTER_REVOKED, FILTER_ALL -> filter;
+            default -> FILTER_APPROVED;
+        };
+    }
+
+    private static Collection<DeviceStatus> statusesOf(String activeFilter) {
+        return switch (activeFilter) {
+            case FILTER_REVOKED -> List.of(DeviceStatus.REVOKED);
+            case FILTER_ALL -> List.of(DeviceStatus.values());
+            default -> List.of(DeviceStatus.APPROVED);
+        };
+    }
+
+    /**
+     * «خروجی اکسل» (roadmap §67): the live requests and the devices under the page's filter, in the
+     * page's order. <b>Never</b> a public key, a key fingerprint or an enrolment code hash.
+     * Reuses {@code GET:/devices}.
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/devices')")
+    public void export(@RequestParam(defaultValue = FILTER_APPROVED) String filter,
+                       HttpServletResponse response) throws IOException {
+        long now = System.currentTimeMillis();
+        List<Device> pending = deviceEnrollmentService.livePending(now);
+        List<Device> devices = deviceEnrollmentService.list(statusesOf(activeFilter(filter)),
+                exportSupport.newestFirst()).getContent();
+        Map<Long, String> names = userNames(Stream.concat(pending.stream(), devices.stream()));
+        Map<Long, ApiSessionRepository.DeviceBacklogRow> backlog = new HashMap<>();
+        Map<Long, TabletInventoryService.DeviceInventoryLink> inventory = new HashMap<>();
+        List<Long> ids = devices.stream().map(Device::getId).toList();
+        for (int from = 0; from < ids.size(); from += 1_000) {
+            List<Device> chunk = devices.subList(from, Math.min(ids.size(), from + 1_000));
+            backlog.putAll(backlogs(chunk));
+            inventory.putAll(tabletInventoryService.linksForDevices(ids.subList(from, Math.min(ids.size(), from + 1_000))));
+        }
+        List<Object[]> pendingRows = ListExportSupport.rows(pending, d -> new Object[]{
+                d.getId(), d.getLabel(), d.getUserAgent(), d.getRequestIp(), exportSupport.date(d.getRequestedAt()),
+                exportSupport.date(d.getRequestExpiresAt()),
+                d.getCodeIssuedAt() == null ? "صادر نشده" : "صادر شده",
+                d.getCodeIssuedBy() == null ? "" : names.getOrDefault(d.getCodeIssuedBy(), ""),
+                exportSupport.date(d.getCodeExpiresAt()), d.getCodeFailedAttempts()
+        });
+        List<Object[]> deviceRows = ListExportSupport.rows(devices, d -> {
+            ApiSessionRepository.DeviceBacklogRow b = backlog.get(d.getId());
+            TabletInventoryService.DeviceInventoryLink tablet = inventory.get(d.getId());
+            return new Object[]{
+                    d.getId(), d.getLabel(), d.getUserAgent(), tablet == null ? "" : tablet.tag(),
+                    exportSupport.date(d.getApprovedAt()),
+                    d.getApprovedBy() == null ? "" : names.getOrDefault(d.getApprovedBy(), ""),
+                    exportSupport.date(d.getLastSeenAt()),
+                    b == null ? null : b.getUndeliveredCount(),
+                    b == null ? "" : exportSupport.date(b.getBacklogReportedAt()),
+                    statusLabel(d),
+                    exportSupport.date(d.getRevokedAt()),
+                    d.getRevokedBy() == null ? "" : names.getOrDefault(d.getRevokedBy(), ""),
+                    exportSupport.date(d.getWipeRequestedAt()),
+                    exportSupport.date(d.getWipeConfirmedAt())
+            };
+        });
+        exportSupport.writeSheets(response, "devices-export.xlsx", List.of(
+                new ExcelUtils.ReportSheet("درخواست‌ها", new String[]{
+                        "شمارهٔ درخواست", "نام دستگاه", "مرورگر", "IP", "زمان درخواست", "مهلت درخواست",
+                        "کد", "صادرکنندهٔ کد", "مهلت کد", "تلاش اشتباه"
+                }, exportSupport.capped(pendingRows)),
+                new ExcelUtils.ReportSheet("دستگاه‌ها", new String[]{
+                        "شماره", "نام دستگاه", "مرورگر", "کد اموال تبلت", "تأیید", "تأییدکننده", "آخرین ورود",
+                        "ارسال‌نشده", "زمان گزارش ارسال‌نشده", "وضعیت", "زمان لغو", "لغوکننده",
+                        "دستور پاک‌سازی", "تأیید پاک‌سازی"
+                }, deviceRows)));
+    }
+
+    /** As the page's status column reads. */
+    static String statusLabel(Device d) {
+        if (d.getStatus() == DeviceStatus.REVOKED) {
+            return d.getRevokeReason() != null && "REJECTED".equals(d.getRevokeReason().name())
+                    ? "درخواست ردشده" : "لغوشده";
+        }
+        if (d.getStatus() == DeviceStatus.APPROVED) {
+            return "ثبت‌شده";
+        }
+        return d.getStatus() == DeviceStatus.PENDING
+                ? (d.isPendingAt(System.currentTimeMillis()) ? "در انتظار" : "درخواست منقضی")
+                : "";
     }
 
     /**

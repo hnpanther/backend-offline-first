@@ -187,12 +187,15 @@ public class OperationalListExportService {
                     condition.getReviewNote(),
                     name(users, condition.getReviewedByUserId()),
                     condition.getReviewedAt() == null ? "" : dateUtils.format(condition.getReviewedAt()),
-                    dateUtils.format(condition.getUpdatedAt())
+                    dateUtils.format(condition.getUpdatedAt()),
+                    String.valueOf(condition.getAssetId())
             });
         }
         write(response, "asset-conditions-export.xlsx", "conditions", new String[]{
                 "کد تجهیز", "نام تجهیز", "اهمیت تجهیز", "وضعیت", "پیشنهاد سامانه", "دلیل پیشنهاد",
-                "بازبینی مهندسی", "یادداشت بازبینی", "بازبین", "زمان بازبینی", "آخرین تغییر"
+                "بازبینی مهندسی", "یادداشت بازبینی", "بازبین", "زمان بازبینی", "آخرین تغییر",
+                // Appended (2026-12-13), so a sheet built on the earlier positions still reads.
+                "شناسهٔ تجهیز"
         }, rows);
     }
 

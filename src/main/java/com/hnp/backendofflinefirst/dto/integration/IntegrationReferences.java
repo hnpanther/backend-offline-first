@@ -58,4 +58,7 @@ public final class IntegrationReferences {
      * is no filter on this API that would take one back.
      */
     public record Category(String code, String name) {}
+
+    /** A form definition (V68): its id, the code an integrator filters by, and its Persian title. */
+    public record Form(Long id, String code, String title) {}
 }

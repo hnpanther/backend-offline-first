@@ -1,12 +1,17 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.IntegrationFormScope;
 import com.hnp.backendofflinefirst.domain.IntegrationKeyScope;
 import com.hnp.backendofflinefirst.domain.IntegrationLogSheetQuery;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.entity.ApiKey;
 import com.hnp.backendofflinefirst.entity.ApiKeyCategory;
+import com.hnp.backendofflinefirst.entity.ApiKeyForm;
+import com.hnp.backendofflinefirst.entity.FormDefinition;
 import com.hnp.backendofflinefirst.entity.LogSheetCategory;
 import com.hnp.backendofflinefirst.repository.ApiKeyCategoryRepository;
+import com.hnp.backendofflinefirst.repository.ApiKeyFormRepository;
+import com.hnp.backendofflinefirst.repository.FormDefinitionRepository;
 import com.hnp.backendofflinefirst.repository.ApiKeyRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetCategoryRepository;
 import com.hnp.backendofflinefirst.security.IntegrationClient;
@@ -36,6 +41,8 @@ public class ApiKeyScopeService {
     private final ApiKeyRepository apiKeyRepository;
     private final ApiKeyCategoryRepository apiKeyCategoryRepository;
     private final LogSheetCategoryRepository categoryRepository;
+    private final ApiKeyFormRepository apiKeyFormRepository;
+    private final FormDefinitionRepository formDefinitionRepository;
 
     /**
      * The scope of the key making the current integration request.
@@ -134,6 +141,113 @@ public class ApiKeyScopeService {
                 apiKeyCategoryRepository.save(new ApiKeyCategory(key.getId(), categoryId));
             }
         }
+    }
+
+    // ── Form filings (V68) ───────────────────────────────────────────────────
+
+    /**
+     * Which form filings the key making the current request may read. Read per request, like
+     * {@link #scopeOf(IntegrationClient)}, so a form withdrawn from a key stops on its next call.
+     *
+     * @throws IllegalStateException without a client — fail closed rather than read everything
+     */
+    @Transactional(readOnly = true)
+    public IntegrationFormScope formScopeOf(IntegrationClient client) {
+        if (client == null || client.apiKeyId() == null) {
+            throw new IllegalStateException("No integration client on this request.");
+        }
+        ApiKey key = apiKeyRepository.findById(client.apiKeyId())
+                .orElseThrow(() -> new IllegalStateException("The authenticated API key no longer exists."));
+        return formScopeOf(key, formIdsOf(apiKeyFormRepository.findByApiKeyId(key.getId())));
+    }
+
+    /** Every listed key's form scope, in one statement however many keys — for the admin page. */
+    @Transactional(readOnly = true)
+    public Map<Long, IntegrationFormScope> formScopesOf(Collection<ApiKey> keys) {
+        if (keys.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Set<Long>> formsByKey = new HashMap<>();
+        for (ApiKeyForm row : apiKeyFormRepository.findByApiKeyIdIn(
+                keys.stream().map(ApiKey::getId).toList())) {
+            formsByKey.computeIfAbsent(row.getApiKeyId(), k -> new HashSet<>()).add(row.getFormDefinitionId());
+        }
+        Map<Long, IntegrationFormScope> out = new HashMap<>();
+        for (ApiKey key : keys) {
+            out.put(key.getId(), formScopeOf(key, formsByKey.getOrDefault(key.getId(), Set.of())));
+        }
+        return out;
+    }
+
+    /**
+     * Turns what an administrator chose into a form scope. A missing mode is {@code NONE}, the
+     * narrowest; an unknown mode, an unknown form, and {@code SELECTED} with no form are refused —
+     * the last because a key saved that way would read nothing while the page suggested it reads
+     * the forms somebody meant to tick.
+     */
+    @Transactional(readOnly = true)
+    public IntegrationFormScope parseFormScope(String modeName, Collection<Long> formIds) {
+        if (modeName == null || modeName.isBlank()) {
+            return IntegrationFormScope.NONE;
+        }
+        IntegrationFormScope.Mode mode;
+        try {
+            mode = IntegrationFormScope.Mode.valueOf(modeName.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid API key form scope.");
+        }
+        if (mode != IntegrationFormScope.Mode.SELECTED) {
+            return mode == IntegrationFormScope.Mode.ALL ? IntegrationFormScope.ALL : IntegrationFormScope.NONE;
+        }
+        Set<Long> forms = formIds == null ? Set.of()
+                : formIds.stream().filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+        if (forms.isEmpty()) {
+            throw new IllegalArgumentException("Choose at least one form for this API key.");
+        }
+        Set<Long> known = formDefinitionRepository.findAllById(forms).stream()
+                .map(FormDefinition::getId).collect(Collectors.toSet());
+        if (!known.containsAll(forms)) {
+            throw new IllegalArgumentException("Form definition not found.");
+        }
+        return IntegrationFormScope.selected(forms);
+    }
+
+    /**
+     * Makes {@code scope} the key's form scope: the mode on the key's own (audited) save, the list
+     * by difference, row by row — the same reasons as {@link #write}. Leaving {@code SELECTED}
+     * removes the list, so a key switched back to it later starts from what is ticked then.
+     */
+    void writeFormScope(ApiKey key, IntegrationFormScope scope) {
+        key.setFormScope(scope.mode().name());
+        apiKeyRepository.save(key);
+
+        Set<Long> wanted = scope.formIds();
+        Set<Long> kept = new HashSet<>();
+        for (ApiKeyForm row : apiKeyFormRepository.findByApiKeyId(key.getId())) {
+            if (wanted.contains(row.getFormDefinitionId())) {
+                kept.add(row.getFormDefinitionId());
+            } else {
+                apiKeyFormRepository.delete(row);
+            }
+        }
+        for (Long formId : wanted) {
+            if (!kept.contains(formId)) {
+                apiKeyFormRepository.save(new ApiKeyForm(key.getId(), formId));
+            }
+        }
+    }
+
+    private static IntegrationFormScope formScopeOf(ApiKey key, Set<Long> formIds) {
+        IntegrationFormScope.Mode mode = IntegrationFormScope.Mode.fromColumn(key.getFormScope());
+        return switch (mode) {
+            case NONE -> IntegrationFormScope.NONE;
+            case ALL -> IntegrationFormScope.ALL;
+            case SELECTED -> IntegrationFormScope.selected(formIds);
+        };
+    }
+
+    private static Set<Long> formIdsOf(List<ApiKeyForm> rows) {
+        return rows.stream().map(ApiKeyForm::getFormDefinitionId).collect(Collectors.toSet());
     }
 
     private static IntegrationKeyScope scopeOf(ApiKey key, Set<Long> categoryIds) {

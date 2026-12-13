@@ -960,6 +960,11 @@ public final class ErrorTranslator {
             case "This API key is already revoked." -> "این کلید قبلاً ابطال شده است.";
             case "Invalid API key status scope." ->
                     "وضعیت انتخاب‌شده برای محدوده کلید معتبر نیست؛ فقط وضعیت‌های پایانی (ارسال‌شده، تأییدشده، باطل، منقضی، لغوشده) قابل انتخاب‌اند.";
+            case "Invalid API key form scope." -> "دسترسی انتخاب‌شده به فرم‌ها معتبر نیست.";
+            case "Choose at least one form for this API key." ->
+                    "برای «فرم‌های انتخاب‌شده» دست‌کم یک فرم را علامت بزنید؛ "
+                            + "اگر کلید نباید هیچ فرمی را بخواند «بدون دسترسی به فرم‌ها» را برگزینید.";
+            case "Form definition not found." -> "فرم پیدا نشد.";
             case "This API key is already active." -> "این کلید هم‌اکنون فعال است.";
             case "This API key is already disabled." -> "این کلید هم‌اکنون غیرفعال است.";
             case "Web session not found." -> "نشست وب موردنظر یافت نشد؛ احتمالاً همین حالا بسته شده است.";

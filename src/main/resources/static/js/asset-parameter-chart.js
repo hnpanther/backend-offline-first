@@ -57,7 +57,41 @@ function assetParameterPointSource(point) {
     return '';
 }
 
+// The two sources and the jump marker, named once so the legend swatches and the series agree.
+const ROUND_COLOR = '#2563eb';
+const FORM_COLOR = '#7c3aed';
+const RATE_JUMP_COLOR = '#eab308';
+
+/**
+ * The colour of the line between two plotted points (2026-12-13): yellow when the later
+ * reading was recorded as a rate jump. The flag is the server's judgement at acceptance,
+ * against the previous accepted sample of either source — so in a one-source view the
+ * neighbour drawn here need not be the sample it was compared with. Undefined keeps the
+ * dataset's own colour; the continuation category after the last reading is never a jump.
+ */
+function assetParameterSegmentColor(plotted, toIndex) {
+    const to = plotted && plotted[toIndex];
+    return to && to.rateBreach === true && to.value != null ? RATE_JUMP_COLOR : undefined;
+}
+
+/** The fill colour of one point: purple for a form filing, blue for a round. */
+function assetParameterPointColor(point) {
+    return point && point.formSubmissionId != null ? FORM_COLOR : ROUND_COLOR;
+}
+
+/** The tooltip footer: the source, and a jump when the reading was recorded as one. */
+function assetParameterPointFooter(point) {
+    const source = assetParameterPointSource(point);
+    if (point && point.rateBreach === true && point.value != null) {
+        return (source ? source + '\n' : '') + 'تغییر بیش از حد مجاز نسبت به قرائت قبلی';
+    }
+    return source;
+}
+
 globalThis.assetParameterChartModel = assetParameterChartModel;
+globalThis.assetParameterSegmentColor = assetParameterSegmentColor;
+globalThis.assetParameterPointColor = assetParameterPointColor;
+globalThis.assetParameterPointFooter = assetParameterPointFooter;
 globalThis.assetParameterBandDataset = assetParameterBandDataset;
 globalThis.assetParameterPointSource = assetParameterPointSource;
 
@@ -78,15 +112,22 @@ globalThis.assetParameterPointSource = assetParameterPointSource;
         // paired glyphs mirror.
         label: series.fieldLabel + (series.unit ? ' · ' + series.unit : ''),
         data: model.plotted.map(p => p.value),
-        borderColor: '#2563eb',
+        borderColor: ROUND_COLOR,
         backgroundColor: 'rgba(37, 99, 235, 0.08)',
         borderWidth: 2.5,
         pointRadius: model.plotted.map(p => p.value == null ? 0 : (p.formSubmissionId != null ? 6 : 4)),
         pointHoverRadius: 7,
-        // A filing's reading is a diamond in another colour, so the two sources are told apart
-        // without a tooltip; the tooltip names the round or filing.
+        // A filing's reading is a purple diamond, so the two sources are told apart by shape
+        // and by colour without a tooltip; the tooltip names the round or filing.
         pointStyle: model.plotted.map(p => p.formSubmissionId != null ? 'rectRot' : 'circle'),
-        pointBackgroundColor: model.plotted.map(p => p.formSubmissionId != null ? '#0891b2' : '#2563eb'),
+        pointBackgroundColor: model.plotted.map(assetParameterPointColor),
+        pointBorderColor: model.plotted.map(assetParameterPointColor),
+        // A segment into a reading recorded as a rate jump is yellow and thicker. Chart.js
+        // calls this per segment while drawing; it reads one array slot, nothing else.
+        segment: {
+            borderColor: ctx => assetParameterSegmentColor(model.plotted, ctx.p1DataIndex),
+            borderWidth: ctx => assetParameterSegmentColor(model.plotted, ctx.p1DataIndex) ? 4 : undefined
+        },
         tension: 0.25,
         spanGaps: false,
         fill: true
@@ -117,7 +158,7 @@ globalThis.assetParameterPointSource = assetParameterPointSource;
                     filter: item => item.raw != null,
                     callbacks: {
                         footer: items => items.length
-                            ? assetParameterPointSource(model.plotted[items[0].dataIndex])
+                            ? assetParameterPointFooter(model.plotted[items[0].dataIndex])
                             : ''
                     }
                 }

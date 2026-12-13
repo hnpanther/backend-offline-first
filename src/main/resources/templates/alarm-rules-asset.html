@@ -24,9 +24,17 @@
             <i class="bi bi-cpu me-2" aria-hidden="true"></i>قواعد آلارم تجهیز
             <span class="text-muted fs-6" th:text="${assetLabel}">P-101</span>
         </h1>
-        <a th:href="@{/alarm-rules}" class="btn btn-sm btn-outline-secondary">
-            <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>همه قواعد
-        </a>
+        <div class="d-flex align-items-center gap-2">
+            <th:block sec:authorize="hasAuthority('GET:/alarm-rules')">
+                <a data-export-link class="btn btn-outline-secondary btn-sm"
+                   th:href="@{/alarm-rules/assets/{id}/export(id=${asset.id})}">
+                    <i class="bi bi-download me-1" aria-hidden="true"></i>خروجی اکسل
+                </a>
+            </th:block>
+            <a th:href="@{/alarm-rules}" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>همه قواعد
+            </a>
+        </div>
     </div>
 
     <div class="operations-note">
@@ -79,10 +87,11 @@
             <div class="enterprise-table-viewport">
             <table class="table table-sm mb-0 align-middle enterprise-data-table" data-enterprise-table-key="alarm-asset-parameters">
                 <thead class="table-light">
-                    <tr><th>پارامتر</th><th>کلید</th><th>قاعده حاکم</th><th>آلارم می‌دهد</th></tr>
+                    <tr><th>شناسه</th><th>پارامتر</th><th>کلید</th><th>قاعده حاکم</th><th>آلارم می‌دهد</th></tr>
                 </thead>
                 <tbody>
                     <tr th:each="p : ${parameters}" th:attr="data-parameter-source=${p.source()}">
+                        <td class="text-nowrap" th:text="${p.fieldDefinitionId()}"></td>
                         <td th:text="${p.label()}">دمای یاتاقان</td>
                         <td><code th:text="${p.key()}">temp</code></td>
                         <td>
@@ -102,7 +111,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(parameters)}" class="enterprise-empty-row">
-                        <td colspan="4" class="text-center text-muted py-4 enterprise-empty-cell">این تجهیز پارامتر عددی یا انتخابی ندارد</td>
+                        <td colspan="5" class="text-center text-muted py-4 enterprise-empty-cell">این تجهیز پارامتر عددی یا انتخابی ندارد</td>
                     </tr>
                 </tbody>
             </table>
@@ -193,10 +202,11 @@
             <div class="enterprise-table-viewport">
             <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="alarm-asset-own-rules">
                 <thead class="table-light">
-                    <tr><th>قاعده</th><th>پارامترها</th><th>شرط</th><th>اولویت</th><th>وضعیت</th><th class="text-center enterprise-operation-column">عملیات</th></tr>
+                    <tr><th>شناسه</th><th>قاعده</th><th>پارامترها</th><th>شرط</th><th>اولویت</th><th>وضعیت</th><th class="text-center enterprise-operation-column">عملیات</th></tr>
                 </thead>
                 <tbody>
                     <tr th:each="r : ${assetRules}">
+                        <td class="text-nowrap" th:text="${r.id}"></td>
                         <td class="fw-semibold" th:text="${r.name}">P-101 — دما</td>
                         <td>
                             <div class="alarm-rule-chips">
@@ -220,7 +230,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(assetRules)}" class="enterprise-empty-row">
-                        <td colspan="6" class="text-center text-muted py-4 enterprise-empty-cell">این تجهیز هنوز قاعده‌ای از خودش ندارد</td>
+                        <td colspan="7" class="text-center text-muted py-4 enterprise-empty-cell">این تجهیز هنوز قاعده‌ای از خودش ندارد</td>
                     </tr>
                 </tbody>
             </table>

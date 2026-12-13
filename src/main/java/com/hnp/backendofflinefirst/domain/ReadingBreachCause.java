@@ -64,6 +64,18 @@ public enum ReadingBreachCause {
         }
     }
 
+    /**
+     * True when a stored cause says the reading jumped further than its rate limit from the
+     * previous accepted sample — alone or together with a band. The trend chart colours the
+     * segment that leads into such a reading.
+     */
+    public static boolean includesRate(String raw) {
+        String code = stored(raw);
+        return code != null && (code.equals(RATE.name())
+                || code.equals(BAND_WARNING_AND_RATE.name())
+                || code.equals(BAND_DANGER_AND_RATE.name()));
+    }
+
     /** The Persian label, or null when {@code raw} is not a known cause. */
     public static String labelOf(String raw) {
         String code = stored(raw);

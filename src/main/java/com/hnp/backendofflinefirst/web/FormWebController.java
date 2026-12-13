@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.hnp.backendofflinefirst.domain.FieldCaptureSupport;
 import com.hnp.backendofflinefirst.domain.FieldDataTypes;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
@@ -57,6 +60,7 @@ public class FormWebController {
     private final AssetFieldQueryService assetFieldQueryService;
     private final AssetAccessService assetAccessService;
     private final InstructionBlockService instructionBlockService;
+    private final ListExportSupport exportSupport;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/forms')")
@@ -78,6 +82,21 @@ public class FormWebController {
                     optionsService.operationalUnitOptionsByIds(formDefinitionService.unitIds(editId)));
         }
         return "forms";
+    }
+
+    /**
+     * «خروجی اکسل» of the form definitions (roadmap §67) — not their filings, which export from
+     * «ارسال‌های فرم». The page's search and order, reusing {@code GET:/forms}.
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/forms')")
+    public void export(@RequestParam(required = false) String q, HttpServletResponse response) throws IOException {
+        exportSupport.write(response, "forms-export.xlsx", "forms", new String[]{
+                "شناسه", "کد", "عنوان", "توضیح", "وضعیت", "ایجاد", "به‌روزرسانی"
+        }, ListExportSupport.rows(formDefinitionService.page(q, exportSupport.newestFirst()), f -> new Object[]{
+                f.getId(), f.getCode(), f.getTitle(), f.getDescription(), f.isActive() ? "فعال" : "غیرفعال",
+                exportSupport.date(f.getCreatedAt()), exportSupport.date(f.getUpdatedAt())
+        }));
     }
 
     /**

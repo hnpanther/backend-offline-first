@@ -1163,7 +1163,11 @@ there is nothing new to read, and is bounded by construction when there is:
   (`findReadingRowsByEntryIds`), samples, filings and form titles — five statements a page, never
   one per row. The `COUNT` runs only when the first page is full.
 - **The chart.** One ascending range read of numeric samples (`findNumericSeries`) beside the round
-  series it already read; merged in Java in one pass.
+  series it already read; merged in Java in one pass. Since 2026-12-13 each point also says whether
+  it was a rate-of-change breach: the round query selects `breach_causes` on the row it already
+  reads and a form sample carries `breach_cause`, so the colour costs **no statement**; the browser
+  colours each segment from that boolean in one pass (`assetParameterSegmentColor`), with no
+  recomputation of the rate.
 - **The asset card in a bundle.** One `LATERAL … LIMIT perAsset` statement for every asset of the
   round, then — only when some asset has a filing — samples and titles in one batch each. A round of
   47 assets with no filing pays one statement more than before V67.
@@ -1176,6 +1180,28 @@ there is nothing new to read, and is bounded by construction when there is:
 with sequential scans disabled it asserts that `EXPLAIN` of the card's statement and of the
 occasions statement names `idx_form_parameter_readings_asset_history`. Not timed on the operational
 database, which has few form lines yet; re-measure when an asset carries thousands of filings.
+
+### The integration API's form filings (V68)
+
+Measured live on `logsheet_perf` (1,101 finished filings), 2026-12-13, with `curl` from the same
+machine:
+
+| Request | Time | Plan |
+|---|---|---|
+| list, every form, one page of 3 / of 200 | 54 ms / 158 ms | `Index Scan using idx_form_submissions_submitted`, no sort (0.2 ms in SQL) |
+| list, `window=UPDATED&formCode=…` | 50 ms | V51's `idx_form_submissions_form_updated` |
+| list, `assetId=470` over the whole window | 53–62 ms | **sequential scan**, `jsonb_path_exists` on each filing in the window: 4.9 ms for 1,101 filings |
+| detail of one filing | 286 ms on the first call (cold), then tens of ms | primary key, then one statement per kind |
+
+A page costs two statements on an index (the ids, the count) plus one each for filings, forms,
+units, people and attachment counts — never one per row. The one cost that grows with the data is
+the **`assetId` filter**: about 4.5 µs per filing inside the window, so at §54's planning rate of
+400 filings a day a one-year window is about 146,000 filings and 0.65 s, and a week is under 15 ms.
+The guide asks integrators to keep a narrow window with it and to add `formId`
+([integration-api.md](integration-api.md) §17.6). **What would justify an index:** a consumer that
+polls by asset over months. The fix then is a projection (`form_submission_assets (filing, asset)`
+written on submit), not a GIN index on `form_data`, which would index every answer of every filing
+to serve one key.
 
 ### Excel exports (R-21)
 

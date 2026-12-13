@@ -15,6 +15,9 @@
     <div class="page-header d-flex justify-content-between align-items-center enterprise-page-header">
         <h4 class="page-title mb-0"><i class="bi bi-bookmarks me-2"></i>دسته‌های لاگ‌شیت</h4>
         <div class="d-flex gap-2 flex-wrap enterprise-page-actions">
+            <th:block sec:authorize="hasAuthority('GET:/log-sheet-categories')">
+                <a th:replace="~{fragments/list-toolbar :: exportLink('/log-sheet-categories/export')}"></a>
+            </th:block>
             <button sec:authorize="hasAuthority('POST:/log-sheet-categories')" class="btn btn-primary btn-sm"
                     data-bs-toggle="modal" data-bs-target="#addModal">
                 <i class="bi bi-plus-lg me-1"></i>افزودن دسته

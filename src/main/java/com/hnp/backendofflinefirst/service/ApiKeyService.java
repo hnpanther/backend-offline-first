@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.IntegrationFormScope;
 import com.hnp.backendofflinefirst.domain.IntegrationKeyScope;
 import com.hnp.backendofflinefirst.entity.ApiKey;
 import com.hnp.backendofflinefirst.repository.ApiKeyRepository;
@@ -62,7 +63,19 @@ public class ApiKeyService {
     @Transactional
     public IssuedApiKey create(String clientName, String description, Long expiresAt,
                                IntegrationKeyScope scope, Long actorUserId) {
+        return create(clientName, description, expiresAt, scope, IntegrationFormScope.NONE, actorUserId);
+    }
+
+    /**
+     * Issues a key with both scopes (V68): what it may read of the log sheets, and of the form
+     * filings. Both written in the issuing transaction, so no instant exists at which the key reads
+     * more than it was meant to.
+     */
+    @Transactional
+    public IssuedApiKey create(String clientName, String description, Long expiresAt,
+                               IntegrationKeyScope scope, IntegrationFormScope formScope, Long actorUserId) {
         Objects.requireNonNull(scope, "scope");
+        Objects.requireNonNull(formScope, "formScope");
         String name = require(clientName, "Client name is required.");
         if (name.length() > MAX_CLIENT_NAME_LENGTH) {
             throw new IllegalArgumentException("Client name is too long.");
@@ -100,11 +113,12 @@ public class ApiKeyService {
         key.setExpiresAt(expiresAt);
         apiKeyRepository.save(key);
         scopeService.write(key, scope);
+        scopeService.writeFormScope(key, formScope);
 
         // The key id, never the key. Whoever can read this log line can already read the
         // admin page; what they must not be able to do is replay the credential.
-        log.info("Issued integration API key {} (keyId={}) for client '{}' by user {}, scope {}",
-                key.getId(), key.getKeyId(), key.getClientName(), actorUserId, describe(scope));
+        log.info("Issued integration API key {} (keyId={}) for client '{}' by user {}, scope {}, forms {}",
+                key.getId(), key.getKeyId(), key.getClientName(), actorUserId, describe(scope), describe(formScope));
         return new IssuedApiKey(key, credentials.presentedKey());
     }
 
@@ -145,6 +159,26 @@ public class ApiKeyService {
         log.info("User {} set the scope of integration API key {} (client='{}') to {}",
                 actorUserId, id, key.getClientName(), describe(scope));
         return key;
+    }
+
+    /**
+     * Changes both scopes of an issued key in one transaction — the panel's dialog edits them
+     * together, and saving half of it would leave the key reading what nobody chose.
+     */
+    @Transactional
+    public ApiKey updateScope(Long id, IntegrationKeyScope scope, IntegrationFormScope formScope, Long actorUserId) {
+        Objects.requireNonNull(formScope, "formScope");
+        ApiKey key = updateScope(id, scope, actorUserId);
+        scopeService.writeFormScope(key, formScope);
+        log.info("User {} set the form scope of integration API key {} (client='{}') to {}",
+                actorUserId, id, key.getClientName(), describe(formScope));
+        return key;
+    }
+
+    private static String describe(IntegrationFormScope scope) {
+        return scope.mode() == IntegrationFormScope.Mode.SELECTED
+                ? "SELECTED" + scope.formIds().stream().sorted().toList()
+                : scope.mode().name();
     }
 
     /** For the log: ids and status names only — nothing a reader of the log could not already see. */

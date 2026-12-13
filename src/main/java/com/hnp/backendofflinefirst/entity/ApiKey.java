@@ -89,6 +89,15 @@ public class ApiKey {
     private String scopeStatuses;
 
     /**
+     * Which form filings this key may read (V68): {@code NONE}, {@code ALL} or {@code SELECTED}
+     * (the forms in {@code api_key_forms}). {@code NONE} for every key issued before V68, so the
+     * upgrade widened nothing. Read through {@code ApiKeyScopeService.formScopeOf}; never parse
+     * it anywhere else.
+     */
+    @Column(name = "form_scope", nullable = false, length = 10)
+    private String formScope = "NONE";
+
+    /**
      * Throttled — see {@code ApiKeyService.LAST_USED_THROTTLE_MS}. Written by a
      * {@code @Modifying} query rather than {@code save()}, which keeps a polling integration
      * from producing an {@code audit_log} row per request.

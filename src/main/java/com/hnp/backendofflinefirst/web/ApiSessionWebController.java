@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.service.ApiSessionService;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
@@ -24,6 +27,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class ApiSessionWebController {
 
     private final ApiSessionService apiSessionService;
+    private final ListExportSupport exportSupport;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/api-sessions')")
@@ -44,6 +48,38 @@ public class ApiSessionWebController {
         model.addAttribute("now", now);
         WebListSupport.addPagination(model, result, q, page, pageSize);
         return "api-sessions";
+    }
+
+    /**
+     * «خروجی اکسل» (roadmap §67): the page's own query — search and «فقط فعال» — newest first,
+     * up to the export ceiling. Never a token or its hash. Reuses {@code GET:/api-sessions}.
+     */
+    @GetMapping("/export")
+    @PreAuthorize("hasAuthority('GET:/api-sessions')")
+    public void export(@RequestParam(required = false) String q,
+                       @RequestParam(defaultValue = "true") boolean activeOnly,
+                       HttpServletResponse response) throws IOException {
+        long now = System.currentTimeMillis();
+        var sessions = apiSessionService.list(q, activeOnly, now, exportSupport.newestFirst());
+        exportSupport.write(response, "api-sessions-export.xlsx", "api-sessions", new String[]{
+                "شناسه", "کاربر", "دستگاه", "شمارهٔ دستگاه", "مرورگر", "نسخهٔ برنامه", "IP", "ورود", "انقضا",
+                "آخرین فعالیت", "وضعیت", "ارسال‌نشده", "قدیمی‌ترین ارسال‌نشده", "زمان گزارش"
+        }, ListExportSupport.rows(sessions, s -> new Object[]{
+                s.getId(), s.getUsername(), s.getDeviceLabel(), s.getDeviceId(), s.getUserAgent(), s.getAppVersion(),
+                s.getIpAddress(), exportSupport.date(s.getIssuedAt()), exportSupport.date(s.getExpiresAt()),
+                exportSupport.date(s.getLastSeenAt()), statusLabel(s, now),
+                s.getUndeliveredCount(), exportSupport.date(s.getUndeliveredOldestAt()),
+                exportSupport.date(s.getBacklogReportedAt())
+        }));
+    }
+
+    /** As the page's badges read. */
+    static String statusLabel(com.hnp.backendofflinefirst.entity.ApiSession s, long now) {
+        if (s.isRevoked()) {
+            return s.getRevokeReason() != null && "SUPERSEDED".equals(s.getRevokeReason().name())
+                    ? "جایگزین شده" : "ابطال شده";
+        }
+        return s.isActiveAt(now) ? "فعال" : "منقضی";
     }
 
     @PostMapping("/{id}/revoke")

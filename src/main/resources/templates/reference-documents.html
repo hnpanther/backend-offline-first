@@ -26,9 +26,15 @@
             <span>مستندات مرجع — <span th:text="${ownerTypeLabel}">قالب لاگ‌شیت</span>:
                 <bdi th:text="${ownerPage.ownerName()}">بازدید پمپ‌ها</bdi></span>
         </h1>
-        <a th:href="@{${backUrl}}" class="btn btn-sm btn-outline-secondary">
-            <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>بازگشت
-        </a>
+        <div class="d-flex align-items-center gap-2">
+            <a data-export-link class="btn btn-outline-secondary btn-sm"
+               th:href="@{/reference-documents/export(ownerType=${ownerPage.owner().type().name()},ownerId=${ownerPage.owner().id()})}">
+                <i class="bi bi-download me-1" aria-hidden="true"></i>خروجی اکسل
+            </a>
+            <a th:href="@{${backUrl}}" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>بازگشت
+            </a>
+        </div>
     </div>
 
     <p class="small text-muted mb-3">
@@ -77,6 +83,7 @@
                 <table class="table table-sm align-middle mb-0 enterprise-data-table" data-enterprise-table-key="0" data-document-table>
                     <thead>
                     <tr>
+                        <th scope="col">شناسه</th>
                         <th scope="col">عنوان</th>
                         <th scope="col">فایل</th>
                         <th scope="col">حجم</th>
@@ -87,6 +94,7 @@
                     </thead>
                     <tbody>
                     <tr th:each="d : ${ownerPage.documents()}" th:attr="data-document-row=${d.id()}">
+                        <td class="text-nowrap small" th:text="${d.id()}"></td>
                         <td>
                             <div class="fw-semibold" th:text="${d.title()}">دستورالعمل</div>
                             <div class="small text-muted text-break" th:if="${d.description() != null}" th:text="${d.description()}"></div>

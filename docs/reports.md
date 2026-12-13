@@ -466,8 +466,18 @@ unit and severity, the value as the filing stored it, and the reporter's name as
 | `FORM` on an asset no form ever recorded | nothing — no round is read | one index probe |
 
 The count query runs only when the first page is full: a short first page is its own count. The
-chart follows the same choice; a form point is drawn as a teal diamond, says «فرم» in its tooltip,
-and carries the band of the round before it (a filing freezes no band of its own). The Excel file
+chart follows the same choice; a form point is drawn as a **purple** diamond (a round's point is a
+blue circle), says «فرم» in its tooltip, and carries the band of the round before it (a filing
+freezes no band of its own).
+
+**A jump beyond the rate-of-change limit is yellow.** When a reading was judged a rate breach at
+acceptance (`RATE`, `BAND_WARNING_AND_RATE` or `BAND_DANGER_AND_RATE` — a round entry's
+`breach_causes`, a filing's `form_parameter_readings.breach_cause`), the line segment **into** that
+point is drawn yellow and thicker, the point's tooltip adds «تغییر بیش از حد مجاز نسبت به قرائت
+قبلی», and a key under the chart names the three colours. The verdict is the stored one, judged
+against the previous accepted reading of either source; nothing is recomputed in the browser, and
+the cause rides on the row the chart already reads, so it costs no query
+(`ReadingBreachCause.includesRate`, `asset-parameter-chart.js`). The Excel file
 gains two **last** columns, «منبع» and «شناسه فرم», so a sheet built on the earlier positions still
 reads.
 
@@ -657,10 +667,30 @@ column, so a sheet built on the earlier column positions still reads. Since V67 
 with «شمارهٔ آلارم» (the alarm a need was raised from) and follows the list's «منبع» filter, and the
 asset-parameter and asset-history files follow the page's «منبع» (§7, §8).
 
-**Lists without a file yet.** Several administration lists still have no «خروجی اکسل» — the alarm
-rules and webhooks, the device and tablet registers, sessions and login attempts, the audit log,
-integration keys, reference lists and documents, categories, NFC fault reports and the batch
-import page. They are recorded with the order to build them in [roadmap.md §67](roadmap.md).
+**The administration lists (roadmap §67, built 2026-12-13).** Every list that had no file now has
+one, at `GET <list>/export`, under the list's own authority and with the page's own filters and
+order, through `ui/ListExportSupport` (the ceiling, the cut note, a cell over Excel's 32,767
+characters cut with «…[بریده شد]», dates in the panel's Jalali format, ids as numeric cells):
+
+| List | File | Sheets, and what is never in them |
+|---|---|---|
+| `/audit-logs` | `/audit-logs/export` | one; the page's search, entity and action filters; the change set as «field: old → new» lines |
+| `/nfc-fault-reports` | `/nfc-fault-reports/export` | one; status, search and asset as on the page, the reader's units only |
+| `/asset-status-requests` | `/asset-status-requests/export` | one; status, asset and search, the reader's units only |
+| `/alarm-rules` | `/alarm-rules/export` | «قواعد», «استثناها»; an asset rule outside a scoped reader's units is left out |
+| `/alarm-rules/assets/{id}` | `/alarm-rules/assets/{id}/export` | «پارامترها», «قواعد تجهیز»; 404 for an asset outside the reader's units |
+| `/alarm-webhooks` | `/alarm-webhooks/export` | «گیرنده‌ها», «ارسال‌ها»; **never** the key, the signing secret or a payload |
+| `/devices` | `/devices/export` | «درخواست‌ها», «دستگاه‌ها»; never a public key, fingerprint or code hash |
+| `/tablets` | `/tablets/export` | one |
+| `/web-sessions`, `/api-sessions`, `/login-attempts` | `…/export` | one each; a web session's «شناسه» is the first 12 characters of its digest, never the session id; a login attempt has no id of its own (its identity is user + address) |
+| `/integration-keys` | `/integration-keys/export` | «کلیدها» (with the log-sheet scope and, last, «فرم‌های مجاز»), «درخواست‌ها»; the prefix only, never the key, its hash or its key id |
+| `/lookup-lists`, `/log-sheet-categories`, `/forms`, `/reference-documents`, `/batch-import` | `…/export` | the list of lists; a list's items keep their own import-template export |
+
+**Every list shows «شناسه».** The lists that had no id column gained one, first — the column picker
+remembers hidden columns by position, so a user who had hidden a column sees the choice shift once
+(AGENTS.md #287). The condition list's file gained «شناسهٔ تجهیز» as its last column. The tests are
+`ListExportIntegrationTest`: the scoped and plant-wide readers, the ceiling note, the cut cell, the
+id first in every file, the page's authority, and a scan of every cell for a planted secret.
 
 ## Report performance at scale
 
