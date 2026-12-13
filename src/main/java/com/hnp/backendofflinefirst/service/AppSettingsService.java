@@ -329,6 +329,57 @@ public class AppSettingsService {
      */
     public static final String KEY_MAINTENANCE_NEED_TYPE_LIST = "maintenance.need_type_list";
 
+    /**
+     * V70 — how many times an outbound delivery is tried before it is left «ناموفق» for a person to
+     * resend from «ارسال‌های وب‌هوک». Empty (as V70 seeds it) means the installation's {@code app.alarm.webhook.max-attempts}
+     * (10), so an upgrade changes nothing until an administrator chooses a number.
+     */
+    public static final String KEY_ALARM_WEBHOOK_MAX_ATTEMPTS = "alarm.webhook.max_attempts";
+    public static final int MIN_ALARM_WEBHOOK_MAX_ATTEMPTS = 1;
+    public static final int MAX_ALARM_WEBHOOK_MAX_ATTEMPTS = 50;
+
+    /** The stored count, or null when the panel has not set one (the property then decides). */
+    public Integer getAlarmWebhookMaxAttemptsOrNull() {
+        return appSettingRepository.findById(KEY_ALARM_WEBHOOK_MAX_ATTEMPTS)
+                .map(AppSetting::getValue)
+                .map(String::trim)
+                .filter(value -> !value.isEmpty())
+                .map(value -> {
+                    try {
+                        return Integer.valueOf(value);
+                    } catch (NumberFormatException e) {
+                        return null;
+                    }
+                })
+                .map(value -> Math.max(MIN_ALARM_WEBHOOK_MAX_ATTEMPTS, Math.min(MAX_ALARM_WEBHOOK_MAX_ATTEMPTS, value)))
+                .orElse(null);
+    }
+
+    /** The count in force: the panel's, else {@code fallback} (the property), never below one. */
+    public int effectiveAlarmWebhookMaxAttempts(int fallback) {
+        Integer stored = getAlarmWebhookMaxAttemptsOrNull();
+        return Math.max(MIN_ALARM_WEBHOOK_MAX_ATTEMPTS, stored != null ? stored : fallback);
+    }
+
+    /** Refuses a count outside 1–50; {@code null} clears it back to the installation default. */
+    public void validateAlarmWebhookMaxAttempts(Integer attempts) {
+        if (attempts != null && (attempts < MIN_ALARM_WEBHOOK_MAX_ATTEMPTS || attempts > MAX_ALARM_WEBHOOK_MAX_ATTEMPTS)) {
+            throw new IllegalArgumentException("تعداد تلاش ارسال وب‌هوک باید بین "
+                    + MIN_ALARM_WEBHOOK_MAX_ATTEMPTS + " و " + MAX_ALARM_WEBHOOK_MAX_ATTEMPTS + " باشد.");
+        }
+    }
+
+    /**
+     * Stores the count; {@code null} (an emptied field) clears it. A delivery already FAILED stays
+     * failed — raising the count does not resend anything — while a PENDING one is judged by the
+     * new count at its next attempt.
+     */
+    @Transactional
+    public void saveAlarmWebhookMaxAttempts(Integer attempts) {
+        validateAlarmWebhookMaxAttempts(attempts);
+        saveSetting(KEY_ALARM_WEBHOOK_MAX_ATTEMPTS, attempts == null ? "" : String.valueOf(attempts));
+    }
+
     /** The configured need-type list's code, or null for free text. */
     public String getMaintenanceNeedTypeList() {
         return appSettingRepository.findById(KEY_MAINTENANCE_NEED_TYPE_LIST)

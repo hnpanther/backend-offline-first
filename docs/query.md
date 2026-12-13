@@ -1,6 +1,6 @@
 # PostgreSQL administrator queries
 
-These examples use PostgreSQL 16, `psql` and the schema through V69 (the bulk blocks in §4–§9 were run against a V69 database on 2026-12-13, each inside a transaction that was rolled back). See [schema.md](schema.md) for tables, timestamps and frozen form definitions and [reports.md](reports.md) for report clocks. Direct SQL bypasses application role and unit scoping. Use a read-only reporting account, restrict results to authorized units and protect CSVs containing personnel data.
+These examples use PostgreSQL 16, `psql` and the schema through V70 (the bulk blocks in §4–§9 were run against a V69 database on 2026-12-13 and §10–§11 against V70 the same day, each inside a transaction that was rolled back; V70 changes nothing §4–§9 read or write). See [schema.md](schema.md) for tables, timestamps and frozen form definitions and [reports.md](reports.md) for report clocks. Direct SQL bypasses application role and unit scoping. Use a read-only reporting account, restrict results to authorized units and protect CSVs containing personnel data.
 
 ## Set the inputs
 
@@ -398,5 +398,76 @@ SELECT 'pending status requests' AS what, count(*) FROM asset_status_change_requ
 Approving a backlog of submitted log sheets is deliberately not here: an approval writes the
 sheet's action log and may be withdrawn only by an administrator (V8), and the panel's approval is
 the record a supervisor is accountable for. Use the list filtered to «تکمیل‌شده».
+
+## 10. Rounds raised from alarms (read only)
+
+The custom rounds made with «صدور لاگ‌شیت برای این تجهیز» (V70), with the alarm they answer — what
+the alarm page's card shows, for every alarm at once and without its viewer's unit scope. A round
+made before V70, or made any other way, has no `source_alarm_id` and is not here.
+
+```sql
+\set from_date ''
+\set to_date ''
+SELECT ls.source_alarm_id AS alarm_id, a.state AS alarm_state, a.asset_name, a.field_label,
+       ls.id AS log_sheet_id, ls.template_name, ls.status, u.code AS unit,
+       to_timestamp(ls.created_at / 1000.0) AT TIME ZONE 'Asia/Tehran' AS raised_at
+FROM log_sheets ls
+JOIN alarms a ON a.id = ls.source_alarm_id
+LEFT JOIN operational_units u ON u.id = ls.operational_unit_id
+WHERE ls.source_alarm_id IS NOT NULL
+  AND (nullif(:'from_date','') IS NULL
+       OR ls.created_at >= (extract(epoch FROM (nullif(:'from_date','')::date)::timestamptz) * 1000)::bigint)
+  AND (nullif(:'to_date','') IS NULL
+       OR ls.created_at <  (extract(epoch FROM (nullif(:'to_date','')::date + 1)::timestamptz) * 1000)::bigint)
+ORDER BY ls.source_alarm_id DESC, ls.id DESC;
+```
+
+It reads `idx_log_sheets_source_alarm`. The range is on the round's `created_at`, inclusive of both
+plant dates like §5 (run with `SET timezone = 'Asia/Tehran'` so a date is a plant date).
+
+Tested 2026-12-13 against V70 with a round linked to alarm 26: listed with and without a range of
+that day.
+
+## 11. Webhook deliveries: what failed, and sending it again
+
+What «ارسال‌های وب‌هوک» shows, per receiver and state, and the same requeue as «ارسال دوبارهٔ همهٔ
+ناموفق‌ها» (V70) for when the panel cannot be used — after a receiver's outage longer than the
+attempts in force (`alarm.webhook.max_attempts`, empty = `app.alarm.webhook.max-attempts`). As in
+`AlarmWebhookDispatcher.retry`, only a `FAILED` row whose receiver still exists is requeued, with its
+attempts reset; the running application sends it within `app.alarm.webhook.poll-ms` (15 s), the
+same bytes and `X-Event-Id` as before, so a receiver that already took it deduplicates it. A
+`DELIVERED` row is never resent. The payload is not selected: it carries supervisors' phone numbers.
+
+```sql
+\set endpoint_id ''
+SELECT coalesce(e.name, d.endpoint_name, '—') AS receiver, d.state, count(*) AS deliveries,
+       max(d.attempts) AS max_attempts, to_timestamp(max(d.created_at) / 1000.0) AS newest
+FROM alarm_webhook_deliveries d
+LEFT JOIN alarm_webhook_endpoints e ON e.id = d.endpoint_id
+GROUP BY 1, 2 ORDER BY 1, 2;
+SELECT value AS attempts_setting FROM app_settings WHERE setting_key = 'alarm.webhook.max_attempts';
+
+BEGIN;
+SELECT d.id, d.endpoint_name, d.event_type, d.alarm_id, d.attempts, d.last_error
+  FROM alarm_webhook_deliveries d JOIN alarm_webhook_endpoints e ON e.id = d.endpoint_id
+ WHERE d.state = 'FAILED' AND (nullif(:'endpoint_id','') IS NULL OR d.endpoint_id = nullif(:'endpoint_id','')::bigint)
+ ORDER BY d.id;
+WITH requeued AS (
+  UPDATE alarm_webhook_deliveries d
+     SET state = 'PENDING', attempts = 0,
+         next_attempt_at = floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint
+    FROM alarm_webhook_endpoints e
+   WHERE e.id = d.endpoint_id AND d.state = 'FAILED'
+     AND (nullif(:'endpoint_id','') IS NULL OR d.endpoint_id = nullif(:'endpoint_id','')::bigint)
+  RETURNING d.id
+) SELECT count(*) AS requeued FROM requeued;
+ROLLBACK;
+```
+
+Tested 2026-12-13 against V70 with three rows: a failed one whose receiver exists (requeued, attempts
+0), a failed one whose receiver was deleted (left `FAILED`) and a delivered one (untouched).
+
+A paused receiver's requeued rows wait, unattempted, until it is switched back on (only active
+receivers are claimed). To give up on rows instead, leave them `FAILED`: nothing ever deletes them.
 
 For each new example document the time source, eligible states, access scope and effect of retries. After a schema or workflow change run the example against disposable PostgreSQL data.

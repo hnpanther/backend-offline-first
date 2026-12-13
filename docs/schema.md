@@ -94,8 +94,9 @@ each index exists.
 | V67 | `V67__form_readings_in_history_and_alarm_needs.sql` | Two changes of the 2026-12-13 request in one version. (1) **Form readings in an asset's history**: one partial index, `idx_form_parameter_readings_asset_history` (`asset_id`, `read_at DESC`, `form_submission_id DESC`) WHERE `active`, so the asset card, «سوابق بیشتر», the asset-parameter report and the asset history read an asset's accepted filings newest first by a bounded index scan — the form twin of V47's `idx_entries_accepted_history`. No column: a filing's samples already are `form_parameter_readings` (V40). (2) **A maintenance need raised from an alarm** ([roadmap §66](roadmap.md) phase 1): `asset_maintenance_needs.form_submission_id` and `form_definition_id` become nullable, `alarm_id` (FK RESTRICT) is added, `ck_maintenance_needs_one_source` keeps exactly one of filing and alarm, `ck_maintenance_needs_filing_has_form` keeps the filing and its form together, and `ux_maintenance_needs_alarm_type` allows one need per (alarm, type). One `app_settings` row, `maintenance.need_type_list` (blank = free text), and the permission `POST:/alarms/{id}/maintenance-need`, granted *derived from* `POST:/alarms/{id}/close`. See [Maintenance needs and asset condition (V58)](#maintenance-needs-and-asset-condition-v58). |
 | V68 | `V68__integration_form_scope.sql` | **Form filings on the integration API** (roadmap §52 / §68). `api_keys.form_scope` `NONE` (default — every existing key) / `ALL` / `SELECTED` with `ck_api_keys_form_scope`; `api_key_forms (api_key_id, form_definition_id)`, both FKs `ON DELETE CASCADE`, with `idx_api_key_forms_form`; and `idx_form_submissions_submitted (submitted_at, id)` and `idx_form_submissions_form_submitted (form_definition_id, submitted_at, id)`, both partial `WHERE submitted_at IS NOT NULL`, for the list windowed on `submitted_at`. No permission: the scope is set through the existing `POST:/integration-keys/{id}/scope` ([security.md](security.md) §7). |
 | V69 | `V69__integration_attachment_access.sql` | **Attachment files on the integration API.** `api_keys.attachment_access BOOLEAN NOT NULL DEFAULT FALSE` — whether the key may download files at the `contentPath` each attachment carries; false for every existing key. No index (read on the row authentication loads), no permission (set through `POST:/integration-keys/{id}/scope`). Also, without a migration, `api_key_usage.outcome` gains `THROTTLED` (429) ([security.md](security.md) §7, [integration-api.md](integration-api.md) §9). |
+| V70 | `V70__alarm_rounds_and_webhook_attempts.sql` | Two changes of the 2026-12-13 request in one version. (1) `log_sheets.source_alarm_id` (FK `alarms`, `ON DELETE SET NULL`, never updated): the alarm a custom round was raised from with «صدور لاگ‌شیت برای این تجهیز» ([log-sheets.md](log-sheets.md), [alarms.md](alarms.md) §5c); NULL for every other round and for every round that existed before. Partial `idx_log_sheets_source_alarm (source_alarm_id, id) WHERE source_alarm_id IS NOT NULL` for the alarm page's list. (2) One `app_settings` row, `alarm.webhook.max_attempts`, seeded **empty** — empty means `app.alarm.webhook.max-attempts` (10), so the upgrade changes nothing until an administrator types a number (bounds 1–50) — and `idx_alarm_webhook_deliveries_state_id (state, id)` for the new «ارسال‌های وب‌هوک» list ([alarms.md](alarms.md) §7). No permission: the list and its file reuse `GET:/alarm-webhooks`, «ارسال دوبارهٔ همهٔ ناموفق‌ها» reuses `POST:/alarm-deliveries/{id}/retry` ([security.md](security.md) §4). |
 
-**The next new change is `V55__*.sql`.** Which of V4–V32 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V71__*.sql`.** Which of V4–V70 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -1714,7 +1715,8 @@ CREATE TABLE log_sheets (
     created_at                 BIGINT,
     updated_at                 BIGINT,
     completed_at_reported      BIGINT,                -- V28: the tablet's completion claim, when refused as future
-    client_clock_offset_ms     BIGINT                 -- V28: server − device, as the app measured it
+    client_clock_offset_ms     BIGINT,                -- V28: server − device, as the app measured it
+    source_alarm_id            BIGINT REFERENCES alarms(id) ON DELETE SET NULL  -- V70: the alarm a custom round answers
 );
 CREATE INDEX idx_log_sheets_assignee_user_id    ON log_sheets (assignee_user_id);
 CREATE INDEX idx_log_sheets_due_at              ON log_sheets (due_at);
@@ -1727,7 +1729,20 @@ CREATE INDEX idx_log_sheets_unit_status         ON log_sheets (operational_unit_
 -- backlog rather than to the history.
 CREATE INDEX idx_log_sheets_awaiting_approval   ON log_sheets (operational_unit_id, completed_at)
     WHERE status = 'SUBMITTED';
+
+-- V70: the rounds raised from one alarm, for the alarm's page. Partial: almost every round has none.
+CREATE INDEX idx_log_sheets_source_alarm        ON log_sheets (source_alarm_id, id)
+    WHERE source_alarm_id IS NOT NULL;
 ```
+
+**`source_alarm_id` (V70)** is set once, when a supervisor saves the custom-sheet dialog opened
+from an alarm's «صدور لاگ‌شیت برای این تجهیز», and never changed (`updatable = false` on the
+entity). It is the alarm the round was raised **in answer to**, not a claim about its assets: the
+supervisor may add equipment or drop the alarm's own asset and the link stays. The save checks that
+the actor sees the alarm (`AlarmService.requireVisible`); the alarm page lists the linked rounds the
+viewer may open. Every other round — template-raised, an ordinary custom round, every round before
+V70 — holds NULL and its page says nothing about alarms. `ON DELETE SET NULL` because alarms are not
+deleted by the application; a hand repair that removes one leaves the round a round.
 
 `status` ∈ `PENDING`, `ASSIGNED`, `IN_PROGRESS`, `SUBMITTED`, `APPROVED`, `VOIDED`, `EXPIRED`,
 `CANCELLED`. `origin` ∈ `MANUAL`, `SCHEDULED`. `assignment_type` ∈ `SELF_CLAIMED`,
@@ -2839,6 +2854,7 @@ lives here; anything the *operator of the server* sets lives in `application.pro
 | `device.offline_session_token_grace_minutes` | `60` | **V55** — minutes past the token's expiry before that lock, so an operator finishing a round at the end of a shift is not stopped mid-entry. Bounds 0–720, refused outside them by the Settings page; read clamped. Measured on the server's clock as the tablet measured it, like the V28 hours. |
 | `asset_card.recent_rounds` | `3` | **V57** — how many accepted rounds the asset card carries per asset in a round's bundle (items 3 and 5 of the 2026-12-07 request). Bounds 0–10; 0 keeps the card without history. It is bounded because it multiplies: every round in an inbox, times every asset it names. |
 | `asset_card.history_max_rounds` | `10` | **V66** — how far back «سوابق بیشتر» («more history») may reach, online only, counted from the asset's newest accepted round with the card's own rounds included. Bounds 0–100; the Settings page refuses a value below `asset_card.recent_rounds`, and `getAssetCardHistoryMaxRounds` reads it as never below that count, whatever the two rows hold. Since V67, with filings in the history (`source` `ALL` or `FORM`), it counts rounds and filings together in their one order. |
+| `alarm.webhook.max_attempts` | *(empty)* | **V70** — how many times an alarm webhook delivery is tried before it is left `FAILED` for a person to resend from «ارسال‌های وب‌هوک». Empty (the seed) means `app.alarm.webhook.max-attempts` (10); otherwise 1–50, refused outside that range by the Settings page. Read once per dispatcher pass (`AlarmWebhookDispatcher.maxAttempts`). Raising it never resends a row already failed. |
 | `maintenance.need_type_list` | `''` | **V67** — the code of the reference list (`lookup_lists.code`) a need raised from an alarm takes its type from: its active items, at most 500, by sort order then label. Blank means the type is free text (≤ 255 characters; its first 120 are the code). The Settings page refuses a code no list has; a list deactivated or deleted later reads as free text rather than as an error. |
 
 **A missing row is not an error.** `AppSettingsService` falls back to the same default the seed
@@ -3067,6 +3083,14 @@ row with no endpoint cannot be resent. `last_error` holds the status code (`HTTP
 connection failure — **never the receiver's response body**, because the address is typed in a
 page that also shows this log. Only rows whose endpoint is active are claimed: a paused receiver's
 queue waits, unattempted.
+
+**Since V70: the attempts are a setting, and the log is a page.** A row goes `FAILED` once
+`attempts` reaches `alarm.webhook.max_attempts` (`app_settings`, 1–50), or
+`app.alarm.webhook.max-attempts` while that row is empty — read once per dispatcher pass, so a
+changed number applies to each pending row at its next attempt and never resends a row already
+failed. «ارسال‌های وب‌هوک» (`/alarm-deliveries`) reads the table newest first, filtered by state
+(`idx_alarm_webhook_deliveries_state_id (state, id)`), receiver
+(`idx_alarm_webhook_deliveries_endpoint`) and alarm.
 ## Changing the schema
 
 1. **Write a new `V{n}__short_description.sql`.** Never edit an applied file.
@@ -3195,7 +3219,7 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `log_sheet_template_assets` | `template_id`, `asset_id` |
 | `log_sheet_templates` | `id`, `name`, `description`, `scope_type`, `scope_id`, `class_id`, `asset_selection_mode`, `operational_unit_id`, `restrict_scope_to_unit`, `generation_mode`, `recurrence_unit`, `recurrence_every`, `schedule_start_at`, `schedule_active`, `next_run_at`, `last_run_at`, `completion_window_minutes`, `active`, `created_at`, `updated_at`, `scan_mode`, `category_id`, `parameter_rules`, `parameter_revision` |
 | `log_sheet_void_submissions` | `id`, `log_sheet_id`, `submitted_by_user_id`, `completed_at`, `synced_at`, `reason`, `payload`, `sheet_form_data`, `late_progress`, `payload_hash`, `completed_at_reported`, `client_clock_offset_ms` |
-| `log_sheets` | `id`, `template_id`, `template_name`, `scope_summary`, `operational_unit_id`, `status`, `origin`, `assignee_user_id`, `assignment_type`, `assigned_by_user_id`, `completed_by_user_id`, `operator_name`, `notes`, `due_at`, `assigned_at`, `claimed_at`, `started_at`, `completed_at`, `expired_at`, `cancelled_at`, `submitted_at`, `synced_at`, `draft_saved_at`, `sync_status`, `field_definitions_snapshot`, `created_at`, `updated_at`, `draft_saved_by_user_id`, `draft_source`, `approved_at`, `approved_by_user_id`, `field_overrides_snapshot`, `sheet_field_definitions_snapshot`, `layout_snapshot`, `sheet_form_data`, `sheet_form_filled_by_user_id`, `sheet_form_updated_at`, `sheet_form_source`, `scan_mode`, `category_id`, `category_name`, `completed_at_reported`, `client_clock_offset_ms`, `entry_schema` |
+| `log_sheets` | `id`, `template_id`, `template_name`, `scope_summary`, `operational_unit_id`, `status`, `origin`, `assignee_user_id`, `assignment_type`, `assigned_by_user_id`, `completed_by_user_id`, `operator_name`, `notes`, `due_at`, `assigned_at`, `claimed_at`, `started_at`, `completed_at`, `expired_at`, `cancelled_at`, `submitted_at`, `synced_at`, `draft_saved_at`, `sync_status`, `field_definitions_snapshot`, `created_at`, `updated_at`, `draft_saved_by_user_id`, `draft_source`, `approved_at`, `approved_by_user_id`, `field_overrides_snapshot`, `sheet_field_definitions_snapshot`, `layout_snapshot`, `sheet_form_data`, `sheet_form_filled_by_user_id`, `sheet_form_updated_at`, `sheet_form_source`, `scan_mode`, `category_id`, `category_name`, `completed_at_reported`, `client_clock_offset_ms`, `entry_schema`, `source_alarm_id` |
 | `lookup_downloads` | `id`, `list_id`, `user_id`, `session_jti`, `revision`, `item_count`, `since_updated_at`, `since_id`, `fetched_at` |
 | `lookup_items` | `id`, `list_id`, `code`, `label`, `attributes`, `parent_item_id`, `sort_order`, `active`, `deactivated_at`, `anonymised_at`, `search_text`, `created_at`, `updated_at` |
 | `lookup_list_imports` | `id`, `list_id`, `mode`, `file_name`, `file_sha256`, `rows_read`, `added`, `updated`, `unchanged`, `deactivated`, `reactivated`, `revision_after`, `actor_user_id`, `created_at` |
@@ -3227,6 +3251,7 @@ CREATE INDEX idx_alarm_events_form_submission ON public.alarm_events USING btree
 CREATE INDEX idx_alarms_log_sheet ON public.alarms USING btree (log_sheet_id) WHERE (log_sheet_id IS NOT NULL);
 CREATE INDEX idx_alarms_form_submission ON public.alarms USING btree (form_submission_id) WHERE (form_submission_id IS NOT NULL);
 CREATE INDEX idx_alarm_webhook_deliveries_endpoint ON public.alarm_webhook_deliveries USING btree (endpoint_id) WHERE (endpoint_id IS NOT NULL);
+CREATE INDEX idx_alarm_webhook_deliveries_state_id ON public.alarm_webhook_deliveries USING btree (state, id);
 CREATE INDEX idx_alarm_webhook_due ON public.alarm_webhook_deliveries USING btree (state, next_attempt_at, id);
 CREATE INDEX idx_alarm_webhook_endpoint_rules_rule ON public.alarm_webhook_endpoint_rules USING btree (alarm_rule_id);
 CREATE INDEX idx_device_auth_challenges_device ON public.device_auth_challenges USING btree (device_id, created_at DESC);
@@ -3242,6 +3267,7 @@ CREATE INDEX idx_form_submissions_subject_unit ON public.form_submissions USING 
 CREATE INDEX idx_fsr_submission ON public.form_submission_revisions USING btree (form_submission_id, id DESC);
 CREATE INDEX idx_log_sheet_templates_category_id ON public.log_sheet_templates USING btree (category_id) WHERE (category_id IS NOT NULL);
 CREATE INDEX idx_log_sheets_category_id ON public.log_sheets USING btree (category_id) WHERE (category_id IS NOT NULL);
+CREATE INDEX idx_log_sheets_source_alarm ON public.log_sheets USING btree (source_alarm_id, id) WHERE (source_alarm_id IS NOT NULL);
 CREATE UNIQUE INDEX ux_alarm_webhook_endpoints_name_lower ON public.alarm_webhook_endpoints USING btree (lower((name)::text));
 CREATE UNIQUE INDEX ux_form_definitions_code_lower ON public.form_definitions USING btree (lower((code)::text));
 CREATE UNIQUE INDEX ux_form_submissions_client_action_id ON public.form_submissions USING btree (client_action_id) WHERE (client_action_id IS NOT NULL);

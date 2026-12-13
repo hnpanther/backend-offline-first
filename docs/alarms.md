@@ -423,6 +423,36 @@ facts, each decided by a person. The system never closes a need raised from an a
 itself — a work order in a CMMS, a request to another system — starts **from the need's page** and is
 tracked there ([roadmap §66](roadmap.md)), never from the alarm.
 
+### From an alarm to a round — «صدور لاگ‌شیت برای این تجهیز» (V70)
+
+Sometimes the answer to an alarm is not a repair but another look: a supervisor wants someone to
+walk to the machine and read it again, perhaps with its neighbours. The alarm page has a card
+«لاگ‌شیت‌های این آلارم» and, for a holder of `POST:/log-sheets/custom`, the button
+«صدور لاگ‌شیت برای این تجهیز». It does not create anything by itself: it opens the log-sheet list
+(`/log-sheets?fromAlarm={id}`) with the ordinary «ساخت لاگ‌شیت سفارشی» dialog already open, so the
+round is made by the one path custom rounds always take, with every rule that path has.
+
+- **The alarm must be visible to the actor** (`AlarmService.requireVisible`), on the page and again
+  on the save. An alarm outside the actor's units opens no dialog — the list says «آلارم پیدا نشد یا
+  در محدوده واحدهای شما نیست.» — and a crafted save naming it is refused.
+- **The unit** is `CustomLogSheetService.suggestUnitForAsset`'s: the only unit the actor may raise
+  custom rounds for; otherwise the alarm's own unit when the actor may raise rounds there and its
+  scope holds the asset; otherwise the first such unit by name whose scope holds the asset (at most
+  50 probed, one indexed query each); otherwise the alarm's unit if the actor has it, else their
+  first unit. «Holds the asset» is the very check the save makes, so a suggestion never fails on the
+  asset.
+- **The asset** is preselected only when that unit's scope holds it. When no unit does, the dialog
+  says so and the supervisor chooses; nothing is preselected that the save would refuse.
+- **The name** starts as «بازدید پس از آلارم #id — asset» and may be edited. The supervisor may add
+  equipment, change the unit (which clears the selection, as it always has) and saves as usual.
+- **The link** is `log_sheets.source_alarm_id`, written once ([schema.md](schema.md)). It records
+  that the round was raised in answer to the alarm, whatever its final asset list. The alarm's card
+  lists those rounds, newest first, that the viewer may open (`AlarmRaisedRounds`, at most 50) — a
+  round of another unit stays that unit's. The round's page says «ساخته‌شده از آلارم #id», linked for
+  a holder of `GET:/alarms` who sees the alarm; **an ordinary round says nothing about alarms.**
+- The round does not touch the alarm: it does not acknowledge or close it, and its readings are
+  evaluated like any other round's (§3).
+
 ---
 
 ## 6. Who sees what
@@ -602,7 +632,7 @@ app.alarm.webhook.allowed-hosts=${APP_ALARM_WEBHOOK_ALLOWED_HOSTS:}   # producti
 app.alarm.webhook.require-allowed-hosts=${APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS:false}   # true: empty list sends nothing
 app.alarm.webhook.connect-timeout-ms=5000
 app.alarm.webhook.request-timeout-ms=10000
-app.alarm.webhook.max-attempts=10
+app.alarm.webhook.max-attempts=10   # the default; «تنظیمات» → «تعداد تلاش برای هر ارسال» overrides it (V70)
 app.alarm.webhook.poll-ms=15000
 app.alarm.webhook.immediate=true   # an evaluation that changed an alarm, or a receiver saved, wakes the sender at once; false only in tests
 # Deprecated — read once, by AlarmWebhookLegacyImportRunner (docs/jobs.md):
@@ -665,7 +695,9 @@ frameworks verify it in a few lines.
     "panelPath": "/alarms/41"
   },
   "field": { "definitionId": 7, "key": "temp", "label": "دما", "unit": "°C" },
-  "asset": { "id": 1042, "code": "P-101", "name": "پمپ تزریق", "className": "پمپ", "nfcTagId": "PK-0102-P2" },
+  "asset": { "id": 1042, "code": "P-101", "name": "پمپ تزریق", "className": "پمپ", "nfcTagId": "PK-0102-P2",
+             "subFunctionCode": "U1-P101", "subFunctionTag": "10-PA-101", "mainFunctionCode": "U1-FEED",
+             "systemCode": "U1-WATER", "locationCode": "U1" },
   "logSheet": {
     "id": 9001, "templateId": 3, "templateName": "راند پمپ‌های واحد ۱", "status": "SUBMITTED",
     "completedAt": "2026-11-10T07:58:40.000Z",
@@ -697,6 +729,7 @@ frameworks verify it in a few lines.
 | `formSubmission` | present only when the newest reading is a filing: `id` and `panelPath` (`/form-submissions/{id}`). A round-only payload omits the key, so an older receiver that ignores unknown keys is unchanged |
 | `readings[].formSubmissionId` | present only on a reading that came from a form line. `logSheetId` is null on that reading |
 | `asset.criticality` | present only when the asset has been classified: `CRITICAL`, `IMPORTANT` or `NORMAL`. It is a label, not a severity |
+| `asset.subFunctionCode`, `subFunctionTag`, `mainFunctionCode`, `systemCode`, `locationCode` | 2026-12-13 — where the asset sits, by the codes another system files it under: its sub-function's code and tag, and the main function, system and location above it ([hierarchy.md](hierarchy.md)). **Each only when the asset has that level** — an asset hanging from a location directly carries no `mainFunctionCode` and no `systemCode` key. A nested system or location is named by its own code, never its parents'. One join for the payload (`AssetHierarchyCodes`, from the sub-function's denormalised ancestors). Additive: a receiver that ignores unknown keys is unchanged |
 | internal user ids | never present; `personnelCode` is the join key |
 
 **The body is built when the event happens and stored verbatim.** A retry an hour later sends the
@@ -709,9 +742,18 @@ description.
   `eventId`; one receiver down never holds back another.
 - **2xx** is delivered. Anything else — another status, a refused connection, a timeout, an
   address the target policy refuses — is a failed attempt: retried after 30 s, 1 min, 2 min …
-  capped at an hour, until `max-attempts`; then `FAILED`, visible on `/alarm-webhooks` with its
-  last error (a status code, never the receiver's body), and resent only when an administrator
-  presses «ارسال دوباره».
+  capped at an hour, until the attempts in force; then `FAILED`, and resent only when an
+  administrator presses «ارسال دوباره». **The attempts** (V70) are «تعداد تلاش برای هر ارسال» in
+  «تنظیمات» (`alarm.webhook.max_attempts`, 1–50); left empty, `app.alarm.webhook.max-attempts`
+  (10). The dispatcher reads it once a pass, so a new number applies to each waiting delivery at its
+  next attempt; it never resends one already failed.
+- **«ارسال‌های وب‌هوک»** (`/alarm-deliveries`, V70) is the whole log: newest first, filtered by
+  state (ارسال شد / در صف / ناموفق), receiver and alarm number, with «شناسه», its last attempt, last
+  answer (a status code or our connection error, never the receiver's body) and delivery time;
+  «ارسال دوباره» on each failed row whose receiver still exists, and «ارسال دوبارهٔ همهٔ ناموفق‌ها» —
+  of the chosen receiver or of all, at most 500 a press, oldest first, each requeued in its own
+  transaction with its attempts reset. Its Excel file carries the page's filters. The receivers
+  page keeps its latest 50 and links here. Never a payload, a key or a secret.
 - **Deleting a receiver** fails what was still waiting for it («Endpoint deleted before
   delivery.») and keeps every row under the receiver's frozen name; such a row cannot be resent.
 - **At-least-once.** A process killed between the receiver's 2xx and the «delivered» write sends

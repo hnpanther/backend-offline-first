@@ -499,6 +499,34 @@
             </div>
         </div>
 
+        <!--/* V70 — how many times a webhook delivery is tried before it is left «ناموفق». Empty is the
+             installation's default (app.alarm.webhook.max-attempts). The hidden marker tells a
+             cleared field from a stale page that never had it. */-->
+        <div class="card mb-4" id="webhookAttemptsCard">
+            <div class="card-header fw-semibold">ارسال وب‌هوک آلارم</div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="alarmWebhookMaxAttempts">تعداد تلاش برای هر ارسال</label>
+                        <input type="hidden" name="_alarmWebhookMaxAttempts" value="on">
+                        <input type="number" id="alarmWebhookMaxAttempts" name="alarmWebhookMaxAttempts"
+                               class="form-control" step="1"
+                               th:value="${alarmWebhookMaxAttempts}"
+                               th:min="${minAlarmWebhookMaxAttempts}" th:max="${maxAlarmWebhookMaxAttempts}"
+                               th:placeholder="'پیش‌فرض نصب: ' + ${defaultAlarmWebhookMaxAttempts}">
+                        <div class="form-text">
+                            محدوده: <span th:text="${minAlarmWebhookMaxAttempts}"></span> تا
+                            <span th:text="${maxAlarmWebhookMaxAttempts}"></span>؛ خالی یعنی پیش‌فرض نصب
+                            (<span th:text="${defaultAlarmWebhookMaxAttempts}">10</span>). بین تلاش‌ها ۳۰ ثانیه، ۱ دقیقه،
+                            ۲ دقیقه… تا حداکثر یک ساعت فاصله است. پس از آخرین تلاش، ارسال «ناموفق» می‌ماند و در
+                            <a th:href="@{/alarm-deliveries(state='FAILED')}">ارسال‌های وب‌هوک</a> دوباره فرستاده می‌شود.
+                            تغییر این عدد ارسال ناموفق قبلی را دوباره نمی‌فرستد.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="mb-4 enterprise-form-actions">
             <button type="submit" class="btn btn-primary" sec:authorize="hasAuthority('POST:/settings')">
                 <i class="bi bi-save me-1"></i>ذخیره تنظیمات

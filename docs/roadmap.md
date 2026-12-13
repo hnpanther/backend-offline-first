@@ -9183,6 +9183,18 @@ created there — but we do not want to tie the application to one particular jo
 — «ثبت work order» and the like — it is pressed **only on the maintenance need's page**, and followed
 from there."*
 
+*Later the same day (V70), phase 2 was started and then **postponed by the owner** before anything of it
+landed: no table, entity, permission or need event of the outbound actions exists. Three pieces that
+were needed anyway did land, and phase 2 should build on them rather than beside them:
+`SignedWebhookPost` (the one signed POST — target policy, timeouts, no redirects, HMAC — with a
+bounded read of the answer, so a request can read `externalId` without trusting a long body);
+`AssetHierarchyCodes` (an asset's sub-function, main function, system and location codes in one
+join, already in the alarm webhook's `asset` part); and the attempts setting
+`alarm.webhook.max_attempts` with the «ارسال‌های وب‌هوک» page, whose shape — state filter, per-row
+and bulk resend, Excel — is what a need's request log needs too. Also from that day: a custom round
+can be raised from an alarm and names it (`log_sheets.source_alarm_id`, alarms.md §5), which is a
+round, not an outbound action.*
+
 ## The chain, decided
 
 ```

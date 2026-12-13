@@ -37,6 +37,7 @@ public class SettingsWebController {
     private final AttachmentSweepService attachmentSweepService;
     private final com.hnp.backendofflinefirst.service.MaintenanceNeedService needService;
     private final com.hnp.backendofflinefirst.service.LookupListService lookupListService;
+    private final com.hnp.backendofflinefirst.service.alarm.AlarmSettings alarmSettings;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/settings')")
@@ -83,6 +84,11 @@ public class SettingsWebController {
         // V67 — the reference list a need raised from an alarm takes its type from.
         model.addAttribute("maintenanceNeedTypeList", appSettingsService.getMaintenanceNeedTypeList());
         model.addAttribute("needTypeLists", lookupListService.findAllForPicker());
+        // V70 — webhook attempts; empty means the installation's property.
+        model.addAttribute("alarmWebhookMaxAttempts", appSettingsService.getAlarmWebhookMaxAttemptsOrNull());
+        model.addAttribute("defaultAlarmWebhookMaxAttempts", Math.max(1, alarmSettings.getMaxAttempts()));
+        model.addAttribute("minAlarmWebhookMaxAttempts", AppSettingsService.MIN_ALARM_WEBHOOK_MAX_ATTEMPTS);
+        model.addAttribute("maxAlarmWebhookMaxAttempts", AppSettingsService.MAX_ALARM_WEBHOOK_MAX_ATTEMPTS);
         model.addAttribute("auditEligibleCount", auditRetentionService.countRowsEligibleForPurge());
         AuditRetentionProgress auditProgress = auditRetentionService.getProgress();
         model.addAttribute("auditRetentionProgress", auditProgress);
@@ -167,6 +173,10 @@ public class SettingsWebController {
                        @RequestParam(required = false) Integer assetCardHistoryMaxRounds,
                        // V67 — need types from a reference list; blank is free text, absent keeps it.
                        @RequestParam(required = false) String maintenanceNeedTypeList,
+                       // V70 — webhook attempts. Empty clears it; absent (a stale page) keeps it.
+                       @RequestParam(required = false) Integer alarmWebhookMaxAttempts,
+                       @RequestParam(value = "_alarmWebhookMaxAttempts", required = false)
+                       String alarmWebhookMaxAttemptsSubmitted,
                        RedirectAttributes ra) {
         try {
             // Checked before anything is written, so an out-of-range retention value cannot leave
@@ -178,6 +188,7 @@ public class SettingsWebController {
             AppSettingsService.validateAssetCardRecentRounds(assetCardRecentRounds);
             appSettingsService.validateAssetCardHistoryMaxRounds(assetCardHistoryMaxRounds, assetCardRecentRounds);
             needService.validateNeedTypeList(maintenanceNeedTypeList);
+            appSettingsService.validateAlarmWebhookMaxAttempts(alarmWebhookMaxAttempts);
             appSettingsService.saveAll(excelExportMaxRows, auditRetentionDays, jwtExpiryMinutes);
             // Saved after the others so a rejected limit does not leave the page reporting
             // success for settings that did land. Both calls validate before writing.
@@ -219,6 +230,9 @@ public class SettingsWebController {
             appSettingsService.saveAssetCardHistoryMaxRounds(assetCardHistoryMaxRounds, assetCardRecentRounds);
             if (maintenanceNeedTypeList != null) {
                 appSettingsService.saveMaintenanceNeedTypeList(maintenanceNeedTypeList);
+            }
+            if (alarmWebhookMaxAttemptsSubmitted != null) {
+                appSettingsService.saveAlarmWebhookMaxAttempts(alarmWebhookMaxAttempts);
             }
             ra.addFlashAttribute("successMessage", FaMessages.settingsSaved());
         } catch (IllegalArgumentException e) {

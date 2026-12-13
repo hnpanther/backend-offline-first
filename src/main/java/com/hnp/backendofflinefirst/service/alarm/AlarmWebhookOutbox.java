@@ -109,6 +109,7 @@ public class AlarmWebhookOutbox {
     private final UnitSupervisorRepository unitSupervisorRepository;
     private final UserRepository userRepository;
     private final com.hnp.backendofflinefirst.repository.AlarmRuleRepository ruleRepository;
+    private final com.hnp.backendofflinefirst.service.AssetHierarchyCodes hierarchyCodes;
 
     /**
      * Queues one event for every active endpoint subscribed to it, or does nothing when there is
@@ -239,6 +240,12 @@ public class AlarmWebhookOutbox {
         part.put("nfcTagId", asset == null ? null : asset.getNfcTagId());
         if (asset != null && asset.getCriticality() != null) {
             part.put("criticality", asset.getCriticality());
+        }
+        // 2026-12-13: where the asset sits, by the codes another system files it under —
+        // subFunctionCode, subFunctionTag, mainFunctionCode, systemCode, locationCode — each only
+        // when the asset has that level. Additive: a receiver that ignores unknown keys is unaffected.
+        if (asset != null) {
+            part.putAll(hierarchyCodes.forAsset(asset.getId()).toPayload());
         }
         return part;
     }

@@ -138,7 +138,16 @@ This project implements a periodic industrial inspection ("round") system where:
   reading, the units involved and their supervisors. Where receivers may point is bounded by an
   SSRF guard and, in production, `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`; a receiver's response body is
   never kept. Webhooks are the only thing this server ever sends anywhere, and a round's delivery
-  never waits for them.
+  never waits for them. Since `V70` each asset in the body also carries the codes of its
+  sub-function (and tag), main function, system and location when it has them; how many times a
+  delivery is tried before it is left failed is a number in «تنظیمات» (empty = 10); and
+  «ارسال‌های وب‌هوک» lists every delivery — sent, waiting, failed — filtered by state, receiver and
+  alarm, with Excel, «ارسال دوباره» per row and «ارسال دوبارهٔ همهٔ ناموفق‌ها».
+  **From an alarm to a round** (`V70`): «صدور لاگ‌شیت برای این تجهیز» on an alarm opens the
+  custom-sheet dialog on the log-sheet list with the alarm's asset chosen and the right unit
+  selected; the supervisor may add equipment and saves it as usual. The alarm lists the rounds
+  raised from it, and such a round says «ساخته‌شده از آلارم #id» — an ordinary round says nothing
+  about alarms.
 - ✅ **Hierarchical master data management** with nested trees at every placement level: Operational Unit → Location (tree) → Plant System (tree) → Main Function (tree) → Sub Function (tree) → Asset. Each node has exactly one **direct** parent; full ancestry is **denormalized** onto downstream rows and **cascaded** on save (including `AssetEntry.updatedAt` for mobile sync).
 - ✅ **Dynamic asset classes** with configurable form fields (JSON-schema-like) — `AssetClass` + `FieldDefinition`.
 - ✅ **A threshold that applies only in one state of the equipment** (no migration;

@@ -803,4 +803,7 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
                                  @Param("actorUserId") Long actorUserId,
                                  @Param("now") long now,
                                  @Param("openStatuses") Collection<LogSheetStatus> openStatuses);
+
+    /** V70: the rounds raised from one alarm, newest first ({@code idx_log_sheets_source_alarm}). */
+    List<LogSheet> findBySourceAlarmIdOrderByIdDesc(Long sourceAlarmId, org.springframework.data.domain.Pageable pageable);
 }

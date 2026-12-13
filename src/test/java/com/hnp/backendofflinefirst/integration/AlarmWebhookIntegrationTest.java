@@ -182,6 +182,8 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired AlarmWebhookEndpointRepository endpointRepository;
     @Autowired AppSettingRepository appSettingRepository;
     @Autowired AlarmWebhookTargetPolicy targetPolicy;
+    @Autowired com.hnp.backendofflinefirst.service.AppSettingsService appSettingsService;
+    @Autowired org.springframework.web.context.WebApplicationContext context;
 
     private final List<Long> sheetIds = new ArrayList<>();
     private Long parentUnit;
@@ -282,6 +284,13 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(body.get("alarm").get("rule").get("scope").asText()).isEqualTo("FIELDS");
         assertThat(body.get("field").get("key").asText()).isEqualTo("temp");
         assertThat(body.get("asset").get("code").asText()).isEqualTo(assetCode);
+        // 2026-12-13: where the asset sits, by code. This one hangs from a location directly, so
+        // there is no main function and no system — and those keys are absent, not null.
+        assertThat(body.get("asset").get("subFunctionCode").asText()).isEqualTo("WHSF-" + suffix);
+        assertThat(body.get("asset").get("subFunctionTag").asText()).isEqualTo("NFC-WHSF-" + suffix);
+        assertThat(body.get("asset").get("locationCode").asText()).isEqualTo("WHLOC-" + suffix);
+        assertThat(body.get("asset").has("mainFunctionCode")).isFalse();
+        assertThat(body.get("asset").has("systemCode")).isFalse();
         assertThat(body.get("logSheet").get("id").asLong()).isEqualTo(sheet);
         assertThat(body.get("readings").get(0).get("value").asText()).isEqualTo("120");
 
@@ -921,5 +930,113 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
         user.setCreatedAt(now);
         user.setUpdatedAt(now);
         return userRepository.save(user);
+    }
+
+    // ------------------------------------------------------------------ V70: attempts and the list
+
+    @Test
+    void theAttemptsSetInThePanelOverrideTheInstallationDefault() {
+        rule("DANGER");
+        round(1, 120);
+        Long id = onlyDelivery(liveAlarm()).getId();
+        nextStatus = 500;
+        try {
+            appSettingsService.saveAlarmWebhookMaxAttempts(1);
+            assertThat(dispatcher.maxAttempts()).isEqualTo(1);
+            dispatcher.drain();
+            AlarmWebhookDelivery gaveUp = deliveryRepository.findById(id).orElseThrow();
+            assertThat(gaveUp.getState()).as("one attempt in the panel, two in the property").isEqualTo(AlarmWebhookState.FAILED);
+            assertThat(gaveUp.getAttempts()).isEqualTo(1);
+
+            // Cleared, the property (2 in this context) decides again.
+            appSettingsService.saveAlarmWebhookMaxAttempts(null);
+            assertThat(dispatcher.maxAttempts()).isEqualTo(2);
+            assertThat(appSettingsService.getAlarmWebhookMaxAttemptsOrNull()).isNull();
+        } finally {
+            appSettingsService.saveAlarmWebhookMaxAttempts(null);
+        }
+    }
+
+    @Test
+    void anAttemptCountOutsideOneToFiftyIsRefused() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> appSettingsService.saveAlarmWebhookMaxAttempts(0))
+                .isInstanceOf(IllegalArgumentException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> appSettingsService.saveAlarmWebhookMaxAttempts(51))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(appSettingsService.getAlarmWebhookMaxAttemptsOrNull()).isNull();
+    }
+
+    @Test
+    void retryingAllFailedResendsOnlyTheFailedOfThatReceiver() {
+        var other = endpoint("دیگر", "/other", null, null, false, true);
+        rule("DANGER");
+        round(1, 120);
+        Alarm alarm = liveAlarm();
+        List<AlarmWebhookDelivery> rows = deliveryRepository.findByAlarmIdOrderByIdAsc(alarm.getId());
+        assertThat(rows).hasSize(2);
+        Long mine = rows.stream().filter(r -> r.getEndpointId().equals(endpointId)).findFirst().orElseThrow().getId();
+        Long theirs = rows.stream().filter(r -> r.getEndpointId().equals(other.endpoint().getId())).findFirst().orElseThrow().getId();
+        jdbc.update("UPDATE alarm_webhook_deliveries SET state = 'FAILED', attempts = 2 WHERE id IN (?, ?)", mine, theirs);
+
+        assertThat(dispatcher.retryFailed(endpointId)).isEqualTo(1);
+        AlarmWebhookDelivery requeued = deliveryRepository.findById(mine).orElseThrow();
+        assertThat(requeued.getState()).isEqualTo(AlarmWebhookState.PENDING);
+        assertThat(requeued.getAttempts()).isZero();
+        assertThat(deliveryRepository.findById(theirs).orElseThrow().getState()).isEqualTo(AlarmWebhookState.FAILED);
+
+        // A second press finds nothing of that receiver; one without a receiver takes the rest.
+        assertThat(dispatcher.retryFailed(endpointId)).isZero();
+        assertThat(dispatcher.retryFailed(null)).isEqualTo(1);
+        dispatcher.drain();
+        assertThat(deliveryRepository.findById(mine).orElseThrow().getState()).isEqualTo(AlarmWebhookState.DELIVERED);
+        assertThat(deliveryRepository.findById(theirs).orElseThrow().getState()).isEqualTo(AlarmWebhookState.DELIVERED);
+    }
+
+    @Test
+    void theDeliveryListFiltersByStateAndReceiverAndResendsFromItself() throws Exception {
+        rule("DANGER");
+        round(1, 120);
+        Long id = onlyDelivery(liveAlarm()).getId();
+        jdbc.update("UPDATE alarm_webhook_deliveries SET state = 'FAILED', attempts = 2, last_error = 'HTTP 503' WHERE id = ?", id);
+
+        var principal = new com.hnp.backendofflinefirst.security.AppUserDetails(supervisor, java.util.Set.of("ADMIN"),
+                java.util.Set.of("GET:/alarm-webhooks", "POST:/alarm-deliveries/{id}/retry", "GET:/alarms",
+                        com.hnp.backendofflinefirst.security.Capabilities.SCOPE_PLANT_WIDE));
+        var auth = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(principal);
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+                .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()).build();
+        var get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/alarm-deliveries");
+        var ok = org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk();
+
+        String failed = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/alarm-deliveries")
+                        .param("state", "FAILED").param("endpointId", String.valueOf(endpointId)).with(auth))
+                .andExpect(ok).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(failed).contains("data-delivery-state=\"FAILED\"")
+                .contains("/alarm-deliveries/" + id + "/retry")
+                .contains("name=\"from\" value=\"deliveries\"")
+                .contains("data-retry-all-failed")
+                // The bulk resend asks first: asset-status-decision.js does nothing without the
+                // shared dialog on the page, and the form would submit with no question asked.
+                .contains("id=\"statusDecisionModal\"")
+                .contains("<dt>گیرنده</dt>")
+                .contains("data-request-status=\"1 ارسال\"")
+                .contains("HTTP 503")
+                .doesNotContain(KEY).doesNotContain(signingSecret);
+        String delivered = mvc.perform(get.param("state", "DELIVERED").param("endpointId", String.valueOf(endpointId)).with(auth))
+                .andExpect(ok).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(delivered).doesNotContain("data-delivery-state=\"FAILED\"");
+
+        // The file carries the same filters.
+        var file = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/alarm-deliveries/export")
+                        .param("state", "FAILED").param("endpointId", String.valueOf(endpointId)).with(auth))
+                .andExpect(ok).andReturn().getResponse();
+        assertThat(file.getContentType()).contains("spreadsheetml");
+
+        // The single resend returns to the list.
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/alarm-deliveries/" + id + "/retry")
+                        .param("from", "deliveries").with(auth)
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl("/alarm-deliveries"));
+        assertThat(deliveryRepository.findById(id).orElseThrow().getState()).isEqualTo(AlarmWebhookState.PENDING);
     }
 }

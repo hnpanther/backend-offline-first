@@ -120,6 +120,7 @@ public class LogSheetWebController {
     private final LogSheetVoidSubmissionViewService voidSubmissionViewService;
     private final NfcFaultReportService nfcFaultReportService;
     private final LogSheetRelatedAlarms logSheetRelatedAlarms;
+    private final com.hnp.backendofflinefirst.service.alarm.AlarmService alarmService;
     private final AttachmentService attachmentService;
     private final AppSettingsService appSettingsService;
     private final LogSheetEntryRevisionService revisionService;
@@ -197,7 +198,64 @@ public class LogSheetWebController {
         model.addAttribute("activeFilterCount", filter.activeFilterCount());
         model.addAttribute("templates", templateService.findVisibleAll());
         model.addAttribute("customUnits", customCreatableUnits());
+        if (params.get("fromAlarm") != null && SecurityUtils.hasPermission("POST:/log-sheets/custom")) {
+            model.addAttribute("customPrefill", alarmPrefill(params.get("fromAlarm"), model));
+        }
         return "log-sheets";
+    }
+
+    /**
+     * What the custom-sheet dialog opens with when «صدور لاگ‌شیت برای این تجهیز» is pressed on an
+     * alarm (V70). The alarm must be visible to the actor; the unit is
+     * {@link CustomLogSheetService#suggestUnitForAsset}'s, and the asset is preselected only when
+     * that unit may hold it, so the dialog never offers a save the server would refuse.
+     *
+     * @param alarmId     the alarm, the asset it is about, the round's suggested name
+     * @param assetLabel  the asset's chip label, as the picker writes it
+     * @param assetInScope false: the dialog says the asset is outside every unit the actor has
+     */
+    public record CustomPrefill(Long alarmId, String unitId, String unitLabel, String assetId,
+                                String assetLabel, boolean assetInScope, String name) {}
+
+    /** Longest default name; the column is 255 and the supervisor may still edit it. */
+    private static final int PREFILL_NAME_MAX = 200;
+
+    private CustomPrefill alarmPrefill(String rawAlarmId, Model model) {
+        Long alarmId;
+        try {
+            alarmId = Long.valueOf(rawAlarmId.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        com.hnp.backendofflinefirst.entity.Alarm alarm = visibleAlarmOrNull(alarmId);
+        if (alarm == null) {
+            model.addAttribute("errorMessage", "آلارم پیدا نشد یا در محدوده واحدهای شما نیست.");
+            return null;
+        }
+        var suggestion = customLogSheetService.suggestUnitForAsset(
+                alarm.getAssetId(), alarm.getOperationalUnitId(), SecurityUtils.currentUserId());
+        String unitId = suggestion.unitId() == null ? null : String.valueOf(suggestion.unitId());
+        String unitLabel = suggestion.unitId() == null ? null
+                : masterDataOptionsService.operationalUnitOptionsByIds(List.of(suggestion.unitId())).stream()
+                        .findFirst().map(SelectOptionDto::label).orElse(null);
+        String assetLabel = masterDataOptionsService.assetOptionsByIds(List.of(alarm.getAssetId())).stream()
+                .findFirst().map(SelectOptionDto::label)
+                .orElse(alarm.getAssetName() != null ? alarm.getAssetName() : "#" + alarm.getAssetId());
+        String name = "بازدید پس از آلارم #" + alarm.getId() + " — "
+                + (alarm.getAssetName() != null ? alarm.getAssetName() : assetLabel);
+        if (name.length() > PREFILL_NAME_MAX) {
+            name = name.substring(0, PREFILL_NAME_MAX - 1) + "…";
+        }
+        return new CustomPrefill(alarm.getId(), unitId, unitLabel, String.valueOf(alarm.getAssetId()),
+                assetLabel, suggestion.assetInScope(), name);
+    }
+
+    private com.hnp.backendofflinefirst.entity.Alarm visibleAlarmOrNull(Long alarmId) {
+        try {
+            return alarmService.requireVisible(alarmId);
+        } catch (IllegalArgumentException | org.springframework.security.access.AccessDeniedException e) {
+            return null;
+        }
     }
 
     /**
@@ -341,6 +399,12 @@ public class LogSheetWebController {
         model.addAttribute("voidSubmissions", voidSubmissions);
         model.addAttribute("nfcFaultReports", nfcFaultReportService.findByLogSheet(id));
         model.addAttribute("relatedAlarms", logSheetRelatedAlarms.forSheet(id));
+        // V70: only a round raised from an alarm names one. Its details only for a viewer who
+        // sees that alarm; anyone else reads the number alone.
+        if (sheet.getSourceAlarmId() != null) {
+            model.addAttribute("sourceAlarmId", sheet.getSourceAlarmId());
+            model.addAttribute("sourceAlarm", visibleAlarmOrNull(sheet.getSourceAlarmId()));
+        }
         model.addAttribute("attachmentsById", attachmentService.findForLogSheet(id).stream()
                 .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a, LinkedHashMap::new)));
         model.addAttribute("assetNameById", entries.stream()
@@ -572,10 +636,17 @@ public class LogSheetWebController {
                                @RequestParam(required = false) AssetScanMode scanMode,
                                // Optional (V19): absent from an older client means «none».
                                @RequestParam(required = false) Long categoryId,
+                               // V70: present only when the dialog was opened from an alarm.
+                               @RequestParam(required = false) Long sourceAlarmId,
                                RedirectAttributes ra) {
         Long parsedDueAt = dateUtils.parseInput(dueAt);
+        if (sourceAlarmId != null) {
+            // The alarm module's own rule: an actor may only link a round to an alarm they see.
+            alarmService.requireVisible(sourceAlarmId);
+        }
         LogSheet sheet = customLogSheetService.createCustom(unitId, name, parsedDueAt, assetIds,
-                withoutAssets, scanMode, categoryId, SecurityUtils.currentUserId(), System.currentTimeMillis());
+                withoutAssets, scanMode, categoryId, sourceAlarmId,
+                SecurityUtils.currentUserId(), System.currentTimeMillis());
         ra.addFlashAttribute("successMessage", FaMessages.customLogSheetCreated());
         return "redirect:/log-sheets/" + sheet.getId();
     }

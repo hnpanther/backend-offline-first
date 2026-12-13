@@ -97,6 +97,11 @@ here by orders of magnitude.
 **The cost:** the ancestry columns can go stale, and keeping them true is the job of exactly
 one class.
 
+**Another reader (2026-12-13):** `AssetHierarchyCodes` names an asset's place by code for the alarm
+webhook — the sub-function's code and tag, and the main function, system and location its
+`main_function_id`, `system_id` and `location_id` point to — in one join for any number of assets.
+A stale ancestor column would send a stale code; it relies on the same guarantee as the scope CTEs.
+
 ---
 
 # 3. `AssetHierarchyService` — the one place that writes placement

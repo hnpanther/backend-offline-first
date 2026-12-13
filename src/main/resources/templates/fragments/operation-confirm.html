@@ -10,7 +10,8 @@
                 </div>
                 <div class="modal-body">
                     <dl class="operations-decision-context">
-                        <div><dt>دارایی</dt><dd><bdi id="statusDecisionAsset"></bdi></dd></div>
+                        <!--/* `subjectLabel` (optional, set with th:with around the include): what the first line names. */-->
+                        <div><dt th:text="${subjectLabel != null} ? ${subjectLabel} : 'دارایی'">دارایی</dt><dd><bdi id="statusDecisionAsset"></bdi></dd></div>
                         <div><dt th:text="${contextLabel}">وضعیت درخواستی</dt><dd><bdi id="statusDecisionStatus"></bdi></dd></div>
                     </dl>
                     <p class="mb-0" id="statusDecisionMessage"></p>

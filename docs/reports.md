@@ -704,6 +704,7 @@ characters cut with «…[بریده شد]», dates in the panel's Jalali format
 | `/alarm-rules` | `/alarm-rules/export` | «قواعد», «استثناها»; an asset rule outside a scoped reader's units is left out |
 | `/alarm-rules/assets/{id}` | `/alarm-rules/assets/{id}/export` | «پارامترها», «قواعد تجهیز»; 404 for an asset outside the reader's units |
 | `/alarm-webhooks` | `/alarm-webhooks/export` | «گیرنده‌ها», «ارسال‌ها»; **never** the key, the signing secret or a payload |
+| `/alarm-deliveries` (V70) | `/alarm-deliveries/export` | «ارسال‌ها» with the page's state, receiver and alarm filters: id, created, receiver, event, alarm, state, attempts, last attempt, last status code, last error, delivered; **never** a payload, key or secret |
 | `/devices` | `/devices/export` | «درخواست‌ها», «دستگاه‌ها»; never a public key, fingerprint or code hash |
 | `/tablets` | `/tablets/export` | one |
 | `/web-sessions`, `/api-sessions`, `/login-attempts` | `…/export` | one each; a web session's «شناسه» is the first 12 characters of its digest, never the session id; a login attempt has no id of its own (its identity is user + address) |

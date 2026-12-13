@@ -1206,6 +1206,7 @@ hold a row the page would not show:
 | `GET:/reports/asset-history/export` (V67) | `GET:/reports` | `AssetAccessService.reportableAssetId` before anything is read, then `AssetHistoryViewService.timeline` — the page's own call, `statusLimit` clamped 1–1000 |
 | `GET:/nfc-fault-reports/export`, `GET:/asset-status-requests/export` (2026-12-13) | the list's `GET` | the page's own unit-scoped query; a scoped reader's file holds only their units |
 | `GET:/alarm-rules/export`, `GET:/alarm-rules/assets/{assetId}/export` | `GET:/alarm-rules` | an asset rule outside a scoped reader's units is left out; the one-asset file is a 404 for an asset outside them |
+| `GET:/alarm-deliveries/export` (V70) | `GET:/alarm-webhooks` | the page's filters (state, receiver, alarm); the same columns as the page — never a payload (it carries supervisors' phone numbers), a key or a secret |
 | `GET:/alarm-webhooks/export`, `/devices/export`, `/tablets/export`, `/integration-keys/export` | the list's `GET` | **no secret is ever a column** — no webhook key or signing secret, no device public key, fingerprint or code hash, no API key, hash or key id (`ListExportIntegrationTest.noSecretIsEverACell` scans every cell) |
 | `GET:/audit-logs/export`, `/web-sessions/export`, `/api-sessions/export`, `/login-attempts/export` | the list's `GET` | the page's filters; a web session is named by 12 characters of its digest, never its id |
 | `GET:/lookup-lists/export`, `/log-sheet-categories/export`, `/forms/export`, `/batch-import/export`, `/reference-documents/export` | the list's `GET` (`/reference-documents` under its any-owner read) | the page's own query; the batch-import file is the reader's own jobs, as the page |
@@ -1924,6 +1925,13 @@ See gotcha #77 in [AGENTS.md](../AGENTS.md).
 
 The behaviour is [alarms.md](alarms.md). This section is the access model.
 
+**A custom round raised from an alarm (V70)** needs no permission of its own: the button and the
+prefilled dialog are `POST:/log-sheets/custom`, and the alarm is checked by its own rule
+(`AlarmService.requireVisible`) on the list page and again on the save, so `sourceAlarmId` in a
+crafted request cannot attach a round to an alarm outside the actor's units. The alarm page lists
+only the linked rounds the viewer may open (`LogSheetAccessService.canView`); a round's page names
+its alarm with a link only for a holder of `GET:/alarms` who sees it, and by number otherwise.
+
 ## Permissions
 
 | Code | What | Granted (derived, like V16) to |
@@ -1933,8 +1941,8 @@ The behaviour is [alarms.md](alarms.md). This section is the access model.
 | `POST:/alarms/{id}/close` | close with a reason | same |
 | `GET:/alarm-rules` | rules, webhook status, delivery log | every role holding `GET:/integration-keys` |
 | `POST:/alarm-rules`, `POST:/alarm-rules/{id}`, `POST:/alarm-rules/{id}/delete` | write the rationalisation | same |
-| `POST:/alarm-deliveries/{id}/retry` | resend a `FAILED` delivery | same |
-| `GET:/alarm-webhooks` (V21) | the receivers page and the delivery log | every role holding `GET:/alarm-rules` |
+| `POST:/alarm-deliveries/{id}/retry` | resend a `FAILED` delivery; since V70 also «ارسال دوبارهٔ همهٔ ناموفق‌ها» (`POST /alarm-deliveries/retry-failed`, at most 500 a press) — the same decision for many rows | same |
+| `GET:/alarm-webhooks` (V21) | the receivers page and the delivery log; since V70 also «ارسال‌های وب‌هوک» (`GET /alarm-deliveries`) and its file — the same log, filtered, so no permission of its own | every role holding `GET:/alarm-rules` |
 | `POST:/alarm-webhooks`, `…/{id}`, `…/{id}/delete`, `…/{id}/secret`, `…/{id}/test` (V21) | register, edit, delete a receiver; regenerate its signing secret; send it a test request | every role holding `POST:/integration-keys` — pointing this server's outbound requests somewhere new is the same decision as issuing a credential to an outside system |
 
 The alarm queue sits beside the asset-status-request queue because it is the same kind of question

@@ -468,7 +468,13 @@ an evaluation pass that raised or escalated anything nudges it too. A pass claim
 `PENDING` rows twenty-five at a time (`SKIP LOCKED`), leases them for connect + request timeout +
 60 s **and counts the attempt before the POST**, then sends each **with no transaction open** and
 writes the outcome in a new one. 2xx → `DELIVERED`. Anything else → backoff (30 s … 1 h) until
-`max-attempts` (10), then `FAILED`, visible on `/alarm-webhooks`, resent only by an administrator.
+the attempts in force, then `FAILED`, visible on `/alarm-webhooks` and «ارسال‌های وب‌هوک»
+(`/alarm-deliveries`), resent only by an administrator (one row, or every failed one at most 500 a
+press). **The attempts (V70)** are `alarm.webhook.max_attempts` from «تنظیمات» (1–50), or
+`app.alarm.webhook.max-attempts` (10) while that setting is empty — read once at the start of each
+pass (one primary-key read), so a changed number applies to the next attempt of every pending row.
+The POST itself goes through `SignedWebhookPost`, the one place the target check, the signature,
+the timeouts and the bounded read of the answer are written.
 
 **One row per receiver (V21).** The claim joins the row's endpoint and takes only rows whose
 receiver is **active**: a paused receiver's queue waits unattempted, and a row claimed just before
@@ -1049,7 +1055,7 @@ synchronisation active) the refresh runs immediately.
 | `app.alarm.webhook.include-contact-details` | `true` | Supervisors' phone numbers in the payload |
 | `app.alarm.webhook.connect-timeout-ms` | `5000` | Per request |
 | `app.alarm.webhook.request-timeout-ms` | `10000` | Per request |
-| `app.alarm.webhook.max-attempts` | `10` | Then `FAILED` |
+| `app.alarm.webhook.max-attempts` | `10` | Then `FAILED`; the default only — «تنظیمات» → «تعداد تلاش برای هر ارسال» (`alarm.webhook.max_attempts`, V70) overrides it when set |
 | `app.alarm.webhook.poll-ms` | `15000` | The scheduled webhook nudge |
 | `app.alarm.webhook.initial-delay-ms` | `20000` | Its first run after startup |
 

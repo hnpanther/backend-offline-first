@@ -51,13 +51,14 @@ public class ListStateRedirectInterceptor implements HandlerInterceptor {
      * <p>{@code editId} is the one that matters: it is what opens the edit dialog, so carrying it
      * through would reopen the dialog on the row that was just saved — the page would look as if
      * the save had not happened. {@code editColumn} is the same thing for the column dialog of a
-     * reference-data list (V22), whose rows are addressed by key rather than by id.
+     * reference-data list (V22), whose rows are addressed by key rather than by id. {@code fromAlarm}
+     * opens the log-sheet list's custom-sheet dialog on an alarm's asset (V70).
      *
      * <p>Public because the list pages' edit links leave out the same parameters
      * ({@code ListFilterAdvice.listStateQuery}): one list, so the link and the return cannot
      * disagree about what a list's state is.
      */
-    public static final Set<String> TRANSIENT_PARAMS = Set.of("editId", "editColumn");
+    public static final Set<String> TRANSIENT_PARAMS = Set.of("editId", "editColumn", "fromAlarm");
 
     @Override
     public void postHandle(HttpServletRequest request, HttpServletResponse response,

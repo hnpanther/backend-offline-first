@@ -50,9 +50,44 @@ public interface AlarmWebhookDeliveryRepository extends JpaRepository<AlarmWebho
 
     Page<AlarmWebhookDelivery> findAllByOrderByIdDesc(Pageable pageable);
 
+    /**
+     * «ارسال‌های وب‌هوک» (V70): newest first, each filter optional. A state filter reads
+     * {@code idx_alarm_webhook_deliveries_state_id}; a receiver filter
+     * {@code idx_alarm_webhook_deliveries_endpoint}.
+     */
+    @Query(value = """
+            SELECT d FROM AlarmWebhookDelivery d
+            WHERE (:state IS NULL OR d.state = :state)
+              AND (:endpointId IS NULL OR d.endpointId = :endpointId)
+              AND (:alarmId IS NULL OR d.alarmId = :alarmId)
+            ORDER BY d.id DESC
+            """, countQuery = """
+            SELECT count(d) FROM AlarmWebhookDelivery d
+            WHERE (:state IS NULL OR d.state = :state)
+              AND (:endpointId IS NULL OR d.endpointId = :endpointId)
+              AND (:alarmId IS NULL OR d.alarmId = :alarmId)
+            """)
+    Page<AlarmWebhookDelivery> search(@Param("state") AlarmWebhookState state,
+                                      @Param("endpointId") Long endpointId,
+                                      @Param("alarmId") Long alarmId,
+                                      Pageable pageable);
+
+    /** The FAILED rows a «ارسال دوبارهٔ همه» may resend, oldest first, bounded by the page. */
+    @Query("""
+            SELECT d.id FROM AlarmWebhookDelivery d
+            WHERE d.state = com.hnp.backendofflinefirst.domain.AlarmWebhookState.FAILED
+              AND d.endpointId IS NOT NULL
+              AND (:endpointId IS NULL OR d.endpointId = :endpointId)
+            ORDER BY d.id
+            """)
+    List<Long> findFailedIds(@Param("endpointId") Long endpointId, Pageable pageable);
+
     List<AlarmWebhookDelivery> findByAlarmIdOrderByIdAsc(Long alarmId);
 
     long countByState(AlarmWebhookState state);
+
+    /** One receiver's rows in a state — the count «ارسال دوبارهٔ ناموفق‌های این گیرنده» confirms. */
+    long countByEndpointIdAndState(Long endpointId, AlarmWebhookState state);
 
     List<AlarmWebhookDelivery> findByEndpointIdAndState(Long endpointId, AlarmWebhookState state);
 

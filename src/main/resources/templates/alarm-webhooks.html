@@ -261,6 +261,13 @@
         <div class="card-header bg-transparent fw-semibold d-flex flex-wrap gap-2 align-items-center">
             <span><i class="bi bi-send me-1" aria-hidden="true"></i>آخرین ارسال‌ها</span>
             <span class="text-muted small ms-auto">در صف: <span th:text="${pendingDeliveries}">0</span> — ناموفق: <span th:text="${failedDeliveries}">0</span></span>
+            <!--/* V70: the whole log, with filters, Excel and «ارسال دوبارهٔ همهٔ ناموفق‌ها». */-->
+            <a class="btn btn-sm btn-outline-secondary" th:href="@{/alarm-deliveries}" data-all-deliveries>
+                <i class="bi bi-list-ul me-1" aria-hidden="true"></i>همهٔ ارسال‌ها
+            </a>
+            <a th:if="${failedDeliveries > 0}" class="btn btn-sm btn-outline-danger" th:href="@{/alarm-deliveries(state='FAILED')}">
+                <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>ناموفق‌ها
+            </a>
         </div>
         <div class="card-body p-0">
             <div class="enterprise-table-viewport">

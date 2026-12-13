@@ -283,14 +283,113 @@ public class AlarmWebhookWebController {
     /** Resends a FAILED delivery. Same authority as before V21; the page it returns to moved here. */
     @PostMapping("/alarm-deliveries/{id}/retry")
     @PreAuthorize("hasAuthority('POST:/alarm-deliveries/{id}/retry')")
-    public String retry(@PathVariable Long id, RedirectAttributes ra) {
+    public String retry(@PathVariable Long id,
+                        @RequestParam(required = false) String from,
+                        RedirectAttributes ra) {
         try {
             dispatcher.retry(id);
             ra.addFlashAttribute("successMessage", "ارسال دوباره در صف قرار گرفت.");
         } catch (IllegalArgumentException | IllegalStateException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
         }
-        return "redirect:/alarm-webhooks";
+        return backTo(from);
+    }
+
+    /**
+     * «ارسال دوبارهٔ همهٔ ناموفق‌ها» (V70) — of one receiver or of all, at most
+     * {@value AlarmWebhookDispatcher#MAX_BULK_RETRY} a press. Reuses the single resend's authority:
+     * it is the same decision taken for many rows (docs/security.md §4).
+     */
+    @PostMapping("/alarm-deliveries/retry-failed")
+    @PreAuthorize("hasAuthority('POST:/alarm-deliveries/{id}/retry')")
+    public String retryFailed(@RequestParam(required = false) Long endpointId, RedirectAttributes ra) {
+        int queued = dispatcher.retryFailed(endpointId);
+        if (queued == 0) {
+            ra.addFlashAttribute("warningMessage", "ارسال ناموفقی برای فرستادن دوباره نبود.");
+        } else {
+            ra.addFlashAttribute("successMessage", queued + " ارسال ناموفق دوباره در صف قرار گرفت.");
+        }
+        return "redirect:/alarm-deliveries";
+    }
+
+    /**
+     * Back to the page the button was on. A closed choice, never a URL from the request; the list
+     * filters come back through {@code ListStateRedirectInterceptor} (same path as the Referer).
+     */
+    private static String backTo(String from) {
+        return "deliveries".equals(from) ? "redirect:/alarm-deliveries" : "redirect:/alarm-webhooks";
+    }
+
+    /**
+     * «ارسال‌های وب‌هوک» (V70): every delivery, newest first, filtered by state, receiver and alarm
+     * — what was sent, what failed after the attempts in force and can be resent, and what is
+     * waiting. Read-only beside the receivers page, so it reuses {@code GET:/alarm-webhooks}
+     * (docs/security.md §4). Never a payload, a key or a secret.
+     */
+    @GetMapping("/alarm-deliveries")
+    @PreAuthorize("hasAuthority('GET:/alarm-webhooks')")
+    public String deliveries(@RequestParam(required = false) String state,
+                             @RequestParam(required = false) Long endpointId,
+                             @RequestParam(required = false) Long alarmId,
+                             @RequestParam(defaultValue = "0") int page,
+                             @RequestParam(required = false) Integer size,
+                             Model model) {
+        int pageSize = size != null ? size : com.hnp.backendofflinefirst.ui.WebListSupport.DEFAULT_SIZE;
+        AlarmWebhookState stateFilter = parseState(state);
+        var result = deliveryRepository.search(stateFilter, endpointId, alarmId,
+                com.hnp.backendofflinefirst.ui.WebListSupport.unsortedPageable(page, pageSize));
+        model.addAttribute("activePage", "alarm-webhooks");
+        model.addAttribute("deliveries", result.getContent());
+        model.addAttribute("stateFilter", stateFilter == null ? "" : stateFilter.name());
+        model.addAttribute("endpointFilter", endpointId);
+        model.addAttribute("alarmFilter", alarmId);
+        List<AlarmWebhookEndpoint> endpointOptions = endpointService.all();
+        model.addAttribute("endpointOptions", endpointOptions);
+        model.addAttribute("endpointFilterName", endpointId == null ? null : endpointOptions.stream()
+                .filter(e -> e.getId().equals(endpointId)).map(AlarmWebhookEndpoint::getName)
+                .findFirst().orElse("#" + endpointId));
+        model.addAttribute("eventLabels", EVENT_LABELS);
+        model.addAttribute("pendingDeliveries", deliveryRepository.countByState(AlarmWebhookState.PENDING));
+        model.addAttribute("failedDeliveries", deliveryRepository.countByState(AlarmWebhookState.FAILED));
+        model.addAttribute("deliveredDeliveries", deliveryRepository.countByState(AlarmWebhookState.DELIVERED));
+        // What the bulk resend would take: one receiver's failed rows when one is chosen.
+        model.addAttribute("retryableFailed", endpointId == null
+                ? deliveryRepository.countByState(AlarmWebhookState.FAILED)
+                : deliveryRepository.countByEndpointIdAndState(endpointId, AlarmWebhookState.FAILED));
+        model.addAttribute("maxAttempts", dispatcher.maxAttempts());
+        com.hnp.backendofflinefirst.ui.WebListSupport.addPagination(model, result, null, page, pageSize);
+        return "alarm-deliveries";
+    }
+
+    /** The same rows as the page, its filters through {@code filterQuery}, up to the export ceiling. */
+    @GetMapping("/alarm-deliveries/export")
+    @PreAuthorize("hasAuthority('GET:/alarm-webhooks')")
+    public void exportDeliveries(@RequestParam(required = false) String state,
+                                 @RequestParam(required = false) Long endpointId,
+                                 @RequestParam(required = false) Long alarmId,
+                                 HttpServletResponse response) throws IOException {
+        var rows = deliveryRepository.search(parseState(state), endpointId, alarmId, exportSupport.unsorted());
+        exportSupport.write(response, "alarm-deliveries-export.xlsx", "ارسال‌ها", new String[]{
+                "شناسه", "زمان ایجاد", "گیرنده", "رویداد", "شمارهٔ آلارم", "وضعیت", "تلاش",
+                "آخرین تلاش", "آخرین کد پاسخ", "آخرین خطا", "زمان تحویل"
+        }, ListExportSupport.rows(rows, d -> new Object[]{
+                d.getId(), exportSupport.date(d.getCreatedAt()), d.getEndpointName(),
+                EVENT_LABELS.getOrDefault(d.getEventType(), d.getEventType()), d.getAlarmId(),
+                deliveryStateLabel(d.getState()), d.getAttempts(), exportSupport.date(d.getLastAttemptAt()),
+                d.getLastStatusCode(), d.getLastError(), exportSupport.date(d.getDeliveredAt())
+        }));
+    }
+
+    /** A state name, or null for «همه». An unknown word is «همه», never an error page. */
+    static AlarmWebhookState parseState(String state) {
+        if (state == null || state.isBlank()) {
+            return null;
+        }
+        try {
+            return AlarmWebhookState.valueOf(state.trim());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /** Flash only: it survives one redirect and then exists nowhere, like a new integration key. */

@@ -64,6 +64,12 @@ public class LogSheet {
      */
     @Column(name = "category_id")
     private Long categoryId;
+    /**
+     * V70: the alarm this custom round was raised from («صدور لاگ‌شیت برای این تجهیز»), or null.
+     * Set once at creation by {@code CustomLogSheetService}; null for every other round.
+     */
+    @Column(name = "source_alarm_id", updatable = false)
+    private Long sourceAlarmId;
     @Column(name = "category_name")
     private String categoryName;
 

@@ -56,6 +56,7 @@ public class CustomLogSheetService {
     private final AssetEntryRepository assetEntryRepository;
     private final LogSheetSizeLimits sizeLimits;
     private final OperationalUnitScopeService scopeService;
+    private final com.hnp.backendofflinefirst.repository.OperationalUnitRepository operationalUnitRepository;
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
     private final LogSheetActionLogger actionLogger;
     private final BusinessEventLogger businessEventLogger;
@@ -130,6 +131,64 @@ public class CustomLogSheetService {
      * <b>whole branch</b>, which is what {@code getSupervisorScopeUnitIds} returns and what
      * {@link #createCustom} has always accepted.
      */
+    /** How many units are tried for the alarm's asset before the suggestion gives up looking. */
+    static final int MAX_UNITS_PROBED = 50;
+
+    /**
+     * The unit the custom-sheet dialog opens on when it is raised from an alarm (V70), or null when
+     * the actor may raise custom rounds for no unit at all.
+     *
+     * <p>In order: the only unit the actor has; else the alarm's own unit when the actor may raise
+     * rounds for it and the asset is in its scope; else the first creatable unit (by name) whose
+     * scope holds the asset; else the alarm's unit if creatable, else the first creatable unit —
+     * the dialog then says the asset is outside it and the supervisor picks. «In scope» is the
+     * same check the save makes ({@code findVisibleActiveByIdInAndUnitIds}), so a suggested unit
+     * never fails the save on the asset. At most {@value #MAX_UNITS_PROBED} units are probed, one
+     * indexed query each.
+     */
+    @Transactional(readOnly = true)
+    public UnitSuggestion suggestUnitForAsset(Long assetId, Long preferredUnitId, Long actorUserId) {
+        List<Long> creatable = creatableUnitIdsByName(actorUserId);
+        if (creatable.isEmpty()) {
+            return new UnitSuggestion(null, false);
+        }
+        if (creatable.size() == 1) {
+            Long only = creatable.get(0);
+            return new UnitSuggestion(only, assetId != null && inScope(only, assetId));
+        }
+        List<Long> order = new ArrayList<>(creatable);
+        if (preferredUnitId != null && order.remove(preferredUnitId)) {
+            order.add(0, preferredUnitId);
+        }
+        if (assetId != null) {
+            for (Long unitId : order.subList(0, Math.min(order.size(), MAX_UNITS_PROBED))) {
+                if (inScope(unitId, assetId)) {
+                    return new UnitSuggestion(unitId, true);
+                }
+            }
+        }
+        return new UnitSuggestion(order.get(0), false);
+    }
+
+    /** The suggested unit, and whether the alarm's asset may be picked in it. */
+    public record UnitSuggestion(Long unitId, boolean assetInScope) {}
+
+    private boolean inScope(Long unitId, Long assetId) {
+        return !assetEntryRepository.findVisibleActiveByIdInAndUnitIds(Set.of(unitId), Set.of(assetId)).isEmpty();
+    }
+
+    private List<Long> creatableUnitIdsByName(Long actorUserId) {
+        List<com.hnp.backendofflinefirst.entity.OperationalUnit> units = SecurityUtils.isUnitScopedOnly()
+                ? operationalUnitRepository.findAllById(scopeService.getSupervisorScopeUnitIds(actorUserId))
+                : operationalUnitRepository.findAll();
+        return units.stream()
+                .sorted(java.util.Comparator.comparing(com.hnp.backendofflinefirst.entity.OperationalUnit::getName,
+                                java.util.Comparator.nullsLast(String::compareTo))
+                        .thenComparing(com.hnp.backendofflinefirst.entity.OperationalUnit::getId))
+                .map(com.hnp.backendofflinefirst.entity.OperationalUnit::getId)
+                .toList();
+    }
+
     private boolean isWithinCustomScope(Long unitId, Long actorUserId) {
         if (!SecurityUtils.isUnitScopedOnly()) {
             return true;
@@ -192,6 +251,23 @@ public class CustomLogSheetService {
                                  List<Long> assetIds, boolean withoutAssets,
                                  AssetScanMode scanMode, Long categoryId,
                                  Long actorUserId, long now) {
+        return createCustom(unitId, name, dueAt, assetIds, withoutAssets, scanMode, categoryId,
+                null, actorUserId, now);
+    }
+
+    /**
+     * @param sourceAlarmId V70 — the alarm this round answers («صدور لاگ‌شیت برای این تجهیز»), or
+     *                      null. <b>The caller has already checked that the actor sees it</b>
+     *                      ({@code AlarmService.requireVisible}); the alarm module owns that rule
+     *                      and this service does not depend on it. The link stays whatever the
+     *                      final selection is: the supervisor may add equipment or drop the
+     *                      alarm's own asset, and the round was still raised in answer to it.
+     */
+    @Transactional
+    public LogSheet createCustom(Long unitId, String name, Long dueAt,
+                                 List<Long> assetIds, boolean withoutAssets,
+                                 AssetScanMode scanMode, Long categoryId, Long sourceAlarmId,
+                                 Long actorUserId, long now) {
         String trimmedName = name != null ? name.trim() : "";
         if (trimmedName.isEmpty()) {
             throw new IllegalArgumentException("Log sheet name is required.");
@@ -251,6 +327,7 @@ public class CustomLogSheetService {
         sheet.setCreatedAt(now);
         sheet.setUpdatedAt(now);
         sheet.setDueAt(dueAt);
+        sheet.setSourceAlarmId(sourceAlarmId);
         categoryService.freezeOnto(sheet, assignableCategoryId);
 
         Set<Long> classIds = assets.stream()

@@ -118,6 +118,34 @@
                 if (!none && selected.size === 0) { ev.preventDefault(); }
             });
 
+            // V70 — opened from an alarm («صدور لاگ‌شیت برای این تجهیز»): the server rendered the
+            // suggested unit as the select's chosen option and, when that unit may hold it, the
+            // alarm's asset on the form. Choose it, let the picker search that unit, and open the
+            // dialog. Changing the unit afterwards clears the choice, as it always has.
+            if (form.dataset.prefillAssetId && unitSelect.value) {
+                selected.set(form.dataset.prefillAssetId, form.dataset.prefillAssetLabel || ('#' + form.dataset.prefillAssetId));
+                renderSelected();
+            }
+            if (unitSelect.value) {
+                search.disabled = false;
+                search.placeholder = 'جستجوی دارایی…';
+            }
+            var modal = form.closest('.modal');
+            if (modal && modal.dataset.openOnLoad === 'true') {
+                // This script is part of the page body; the layout loads bootstrap.bundle after it,
+                // so the dialog can only be opened once the document has finished parsing.
+                var open = function () {
+                    if (window.bootstrap && window.bootstrap.Modal) {
+                        window.bootstrap.Modal.getOrCreateInstance(modal).show();
+                    }
+                };
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', open);
+                } else {
+                    open();
+                }
+            }
+
             // Once at load, so a checkbox the browser restored on a back-navigation decides the
             // button rather than leaving it disabled with the asset picker hidden.
             syncState();

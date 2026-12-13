@@ -140,10 +140,17 @@
     </div>
 
     <!-- Custom (template-less) log sheet creation -->
-    <div sec:authorize="hasAuthority('POST:/log-sheets/custom')" class="modal fade" id="customModal" tabindex="-1" data-bs-focus="false">
+    <!--/* V70: `customPrefill` is set when the page was opened from an alarm's «صدور لاگ‌شیت برای این
+         تجهیز» (?fromAlarm=). The dialog then opens by itself on the suggested unit with the
+         alarm's asset already chosen; the supervisor may add equipment and saves it as usual. */-->
+    <div sec:authorize="hasAuthority('POST:/log-sheets/custom')" class="modal fade" id="customModal" tabindex="-1" data-bs-focus="false"
+         th:attr="data-open-on-load=${customPrefill != null} ? 'true' : null">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
-                <form th:action="@{/log-sheets/custom}" method="post" id="customLogSheetForm">
+                <form th:action="@{/log-sheets/custom}" method="post" id="customLogSheetForm"
+                      th:attr="data-prefill-asset-id=${customPrefill != null and customPrefill.assetInScope()} ? ${customPrefill.assetId()} : null,
+                               data-prefill-asset-label=${customPrefill != null and customPrefill.assetInScope()} ? ${customPrefill.assetLabel()} : null">
+                    <input th:if="${customPrefill != null}" type="hidden" name="sourceAlarmId" th:value="${customPrefill.alarmId()}">
                     <div class="modal-header">
                         <h5 class="modal-title"><i class="bi bi-journal-plus me-1"></i>ساخت لاگ‌شیت سفارشی</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -155,9 +162,23 @@
                             حداقل یک واحد بسازید. اگر با نقش سرپرست وارد شده‌اید، باید به‌عنوان سرپرست همان واحد هم ثبت شده باشید.
                         </div>
                         <div th:unless="${#lists.isEmpty(customUnits)}" class="row g-3">
+                            <div th:if="${customPrefill != null}" class="col-12" data-custom-from-alarm>
+                                <div class="alert alert-info py-2 mb-0 small">
+                                    <i class="bi bi-bell me-1" aria-hidden="true"></i>
+                                    این لاگ‌شیت از <strong th:text="'آلارم #' + ${customPrefill.alarmId()}">آلارم #1</strong>
+                                    ساخته می‌شود و در صفحهٔ همان آلارم دیده خواهد شد.
+                                    می‌توانید تجهیزهای دیگری هم اضافه کنید.
+                                </div>
+                                <div th:unless="${customPrefill.assetInScope()}" class="alert alert-warning py-2 mt-2 mb-0 small">
+                                    تجهیز این آلارم (<span th:text="${customPrefill.assetLabel()}">P-1</span>) در محدودهٔ
+                                    هیچ‌یک از واحدهای عملیاتی‌ای که می‌توانید برایشان لاگ‌شیت سفارشی بسازید نیست؛
+                                    واحد و تجهیزها را خودتان انتخاب کنید.
+                                </div>
+                            </div>
                             <div class="col-12">
                                 <label class="form-label">نام لاگ‌شیت *</label>
                                 <input type="text" name="name" class="form-control" required maxlength="255"
+                                       th:value="${customPrefill != null} ? ${customPrefill.name()} : null"
                                        pattern=".*\S.*" title="نام لاگ‌شیت الزامی است.">
                             </div>
                             <div class="col-md-6">
@@ -167,6 +188,8 @@
                                         data-placeholder="جستجوی واحد عملیاتی (نام یا کد)…"
                                         data-empty-label="انتخاب واحد…">
                                     <option value="">انتخاب واحد…</option>
+                                    <option th:if="${customPrefill != null and customPrefill.unitId() != null}"
+                                            th:value="${customPrefill.unitId()}" th:text="${customPrefill.unitLabel()}" selected>واحد</option>
                                 </select>
                                 <div class="form-text">فقط دارایی‌های همین واحد قابل انتخاب هستند.</div>
                             </div>

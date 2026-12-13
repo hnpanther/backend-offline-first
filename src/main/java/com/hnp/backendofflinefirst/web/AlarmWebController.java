@@ -64,6 +64,7 @@ public class AlarmWebController {
     private final com.hnp.backendofflinefirst.ui.AssetFilterSupport assetFilterSupport;
     private final com.hnp.backendofflinefirst.ui.FormFilingLabels formFilingLabels;
     private final com.hnp.backendofflinefirst.service.MaintenanceNeedService needService;
+    private final com.hnp.backendofflinefirst.service.AlarmRaisedRounds alarmRaisedRounds;
 
     /**
      * Whether the queue offers «دیدم — در حال پیگیری» on each row. Off (2026-11-18): an alarm is
@@ -146,6 +147,10 @@ public class AlarmWebController {
         model.addAttribute("deliveries", deliveryRepository.findByAlarmIdOrderByIdAsc(id));
         // V67: the needs raised from this alarm, and what the «ثبت نیاز نگهداری» form offers.
         model.addAttribute("alarmNeeds", needService.forAlarm(id));
+        // V70: the custom rounds raised from this alarm that this viewer may open.
+        model.addAttribute("alarmRounds", alarmRaisedRounds.visibleFor(id));
+        model.addAttribute("canIssueAlarmRound",
+                com.hnp.backendofflinefirst.security.SecurityUtils.hasPermission("POST:/log-sheets/custom"));
         model.addAttribute("needTypesFromList", needService.typesFromList());
         model.addAttribute("needTypeOptions", needService.needTypeOptions());
         model.addAttribute("needPriorities", com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority.values());

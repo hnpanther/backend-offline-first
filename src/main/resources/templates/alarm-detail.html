@@ -225,6 +225,46 @@
         </div>
     </div>
 
+    <!--/* V70 — a custom round for this alarm's asset. The button opens the log-sheet list's own
+         «ساخت لاگ‌شیت سفارشی» dialog on the alarm's asset (?fromAlarm=), so the round is made by
+         the ordinary path with every rule it already has; the dialog only starts filled in. The
+         table lists the rounds raised that way that this viewer may open. */-->
+    <div class="card enterprise-data-card mb-3" id="alarmRounds"
+         th:if="${!#lists.isEmpty(alarmRounds) or canIssueAlarmRound}">
+        <div class="card-header bg-transparent fw-semibold d-flex justify-content-between align-items-center">
+            <span><i class="bi bi-journal-plus me-1" aria-hidden="true"></i>لاگ‌شیت‌های این آلارم</span>
+            <span class="badge bg-light text-dark border" th:text="${#lists.size(alarmRounds)}">0</span>
+        </div>
+        <div class="card-body">
+            <p th:if="${#lists.isEmpty(alarmRounds)}" class="small text-muted mb-3">از این آلارم هنوز لاگ‌شیتی ساخته نشده است.</p>
+            <div th:unless="${#lists.isEmpty(alarmRounds)}" class="enterprise-table-viewport mb-3">
+                <table class="table table-sm mb-0 align-middle enterprise-data-table" data-enterprise-table-key="alarm-rounds">
+                    <thead class="table-light">
+                    <tr><th>شناسه</th><th>نام</th><th>وضعیت</th><th>ساخت</th><th>مهلت</th></tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="ls : ${alarmRounds}" th:attr="data-alarm-round=${ls.id}">
+                        <td><a th:href="@{/log-sheets/{id}(id=${ls.id})}" th:text="'#' + ${ls.id}">#1</a></td>
+                        <td th:text="${ls.templateName}">نام</td>
+                        <td><span th:class="'badge status-badge ' + ${@logSheetView.statusBadge(ls.status)}"
+                                  th:text="${@logSheetView.statusLabel(ls.status)}"></span></td>
+                        <td class="text-nowrap" th:text="${@dateUtils.format(ls.createdAt)}"></td>
+                        <td class="text-nowrap" th:text="${ls.dueAt != null} ? ${@dateUtils.format(ls.dueAt)} : '—'"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <a sec:authorize="hasAuthority('POST:/log-sheets/custom')" class="btn btn-sm btn-outline-success"
+               data-issue-round-for-alarm
+               th:href="@{/log-sheets(fromAlarm=${alarm.id})}">
+                <i class="bi bi-journal-plus me-1" aria-hidden="true"></i>صدور لاگ‌شیت برای این تجهیز
+            </a>
+            <span sec:authorize="hasAuthority('POST:/log-sheets/custom')" class="small text-muted ms-2">
+                فرم ساخت لاگ‌شیت سفارشی با همین تجهیز باز می‌شود؛ می‌توانید تجهیزهای دیگری هم اضافه کنید.
+            </span>
+        </div>
+    </div>
+
     <div class="card enterprise-data-card mb-3">
         <div class="card-header bg-transparent fw-semibold"><i class="bi bi-clock-history me-1"></i>تاریخچه</div>
         <div class="card-body p-0">

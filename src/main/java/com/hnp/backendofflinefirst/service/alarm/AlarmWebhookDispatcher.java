@@ -13,19 +13,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.time.Duration;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -54,7 +43,8 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * <p>Any 2xx is delivered. Anything else — another status, a refused connection, a timeout, an
  * address the target policy refuses — is an attempt that failed: retried with backoff (30 s,
- * 1 min, 2 min … capped at an hour) until {@code app.alarm.webhook.max-attempts}, then left
+ * 1 min, 2 min … capped at an hour) until the attempts in force — «تعداد تلاش ارسال» in the
+ * panel's settings (V70), else {@code app.alarm.webhook.max-attempts} — then left
  * {@code FAILED}, visible on the webhooks page with its last error, and sent again only when an
  * administrator asks.
  *
@@ -83,27 +73,27 @@ public class AlarmWebhookDispatcher {
     static final int BATCH_SIZE = 25;
     static final int MAX_BATCHES_PER_PASS = 20;
     static final long MAX_BACKOFF_MS = 60 * 60_000L;
-    /** How much of a response is read (and discarded) so the connection can be reused. */
-    private static final int MAX_DRAINED_BODY = 8 * 1024;
 
     private final AlarmSettings settings;
     private final AlarmWebhookDeliveryRepository deliveryRepository;
     private final AlarmWebhookEndpointRepository endpointRepository;
-    private final AlarmWebhookTargetPolicy targetPolicy;
+    private final SignedWebhookPost sender;
+    private final com.hnp.backendofflinefirst.service.AppSettingsService appSettings;
     private final TransactionTemplate requiresNew;
     private final ReentrantLock lock = new ReentrantLock();
     private final ThreadPoolExecutor nudges;
-    private volatile HttpClient client;
 
     public AlarmWebhookDispatcher(AlarmSettings settings,
                                   AlarmWebhookDeliveryRepository deliveryRepository,
                                   AlarmWebhookEndpointRepository endpointRepository,
-                                  AlarmWebhookTargetPolicy targetPolicy,
+                                  SignedWebhookPost sender,
+                                  com.hnp.backendofflinefirst.service.AppSettingsService appSettings,
                                   PlatformTransactionManager transactionManager) {
         this.settings = settings;
+        this.appSettings = appSettings;
         this.deliveryRepository = deliveryRepository;
         this.endpointRepository = endpointRepository;
-        this.targetPolicy = targetPolicy;
+        this.sender = sender;
         this.requiresNew = new TransactionTemplate(transactionManager);
         this.requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.nudges = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
@@ -164,6 +154,8 @@ public class AlarmWebhookDispatcher {
         lock.lock();
         try {
             long leaseMs = (long) settings.getConnectTimeoutMs() + settings.getRequestTimeoutMs() + 60_000L;
+            // Read once a pass (V70): «تعداد تلاش» in the panel's settings, else the property.
+            int maxAttempts = maxAttempts();
             int attempted = 0;
             for (int batch = 0; batch < MAX_BATCHES_PER_PASS; batch++) {
                 long now = System.currentTimeMillis();
@@ -178,7 +170,7 @@ public class AlarmWebhookDispatcher {
                     break;
                 }
                 for (Long id : ids) {
-                    deliver(id);
+                    deliver(id, maxAttempts);
                     attempted++;
                 }
             }
@@ -188,7 +180,12 @@ public class AlarmWebhookDispatcher {
         }
     }
 
-    private void deliver(Long deliveryId) {
+    /** The attempts in force: the panel's «تعداد تلاش» (V70), else {@code app.alarm.webhook.max-attempts}. */
+    public int maxAttempts() {
+        return appSettings.effectiveAlarmWebhookMaxAttempts(settings.getMaxAttempts());
+    }
+
+    private void deliver(Long deliveryId, int maxAttempts) {
         AlarmWebhookDelivery delivery = requiresNew.execute(status ->
                 deliveryRepository.findById(deliveryId).orElse(null));
         if (delivery == null || delivery.getState() != AlarmWebhookState.PENDING
@@ -218,7 +215,7 @@ public class AlarmWebhookDispatcher {
                 row.setLastError(null);
             } else {
                 row.setLastError(outcome.error());
-                if (row.getAttempts() >= Math.max(1, settings.getMaxAttempts())) {
+                if (row.getAttempts() >= maxAttempts) {
                     row.setState(AlarmWebhookState.FAILED);
                     log.error("Alarm webhook event {} ({}) gave up after {} attempts: {}",
                             row.getEventId(), row.getEventType(), row.getAttempts(), outcome.error());
@@ -234,96 +231,22 @@ public class AlarmWebhookDispatcher {
 
     record Outcome(boolean delivered, Integer statusCode, String error) {}
 
+    /** One signed POST through {@link SignedWebhookPost}; nothing of the answer is kept. */
     Outcome post(AlarmWebhookDelivery delivery, AlarmWebhookEndpoint endpoint) {
-        try {
-            URI target = URI.create(endpoint.getUrl());
-            String refused = targetPolicy.problemWith(target);
-            if (refused != null) {
-                return new Outcome(false, null, refused);
-            }
-            byte[] body = delivery.getPayload().getBytes(StandardCharsets.UTF_8);
-            String timestamp = Long.toString(System.currentTimeMillis() / 1000L);
-            HttpRequest.Builder request = HttpRequest.newBuilder(target)
-                    .timeout(Duration.ofMillis(settings.getRequestTimeoutMs()))
-                    .header("Content-Type", "application/json; charset=utf-8")
-                    .header("X-Event-Id", delivery.getEventId())
-                    .header("X-Event-Type", delivery.getEventType())
-                    .header("X-Webhook-Timestamp", timestamp)
-                    .header("X-Webhook-Signature", "sha256=" + signature(endpoint.getSigningSecret(), timestamp, body))
-                    .header("User-Agent", "logsheet-alarm-webhook/2")
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-            if (endpoint.getApiKey() != null && !endpoint.getApiKey().isBlank()) {
-                request.header("X-API-Key", endpoint.getApiKey());
-            }
-            HttpResponse<InputStream> response = httpClient().send(
-                    request.build(), HttpResponse.BodyHandlers.ofInputStream());
-            int status = response.statusCode();
-            drain(response.body());
-            if (status >= 200 && status < 300) {
-                return new Outcome(true, status, null);
-            }
-            // The status code only. The body is somebody else's response to a request whose
-            // address was typed in a page, and the delivery log is readable in that page.
-            return new Outcome(false, status, "HTTP " + status);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new Outcome(false, null, "Interrupted");
-        } catch (IOException | RuntimeException e) {
-            return new Outcome(false, null, trim(e.getClass().getSimpleName()
-                    + (e.getMessage() == null ? "" : ": " + e.getMessage())));
-        }
-    }
-
-    private HttpClient httpClient() {
-        HttpClient current = client;
-        if (current == null) {
-            synchronized (this) {
-                current = client;
-                if (current == null) {
-                    current = HttpClient.newBuilder()
-                            .connectTimeout(Duration.ofMillis(settings.getConnectTimeoutMs()))
-                            .followRedirects(HttpClient.Redirect.NEVER)
-                            .version(HttpClient.Version.HTTP_1_1)
-                            .build();
-                    client = current;
-                }
-            }
-        }
-        return current;
-    }
-
-    /** Reads a bounded amount of the answer and throws it away, so the connection can be reused. */
-    private static void drain(InputStream body) throws IOException {
-        if (body == null) {
-            return;
-        }
-        try (InputStream in = body) {
-            in.readNBytes(MAX_DRAINED_BODY);
-        }
+        SignedWebhookPost.Response response = sender.send(new SignedWebhookPost.Request(
+                endpoint.getUrl(), delivery.getEventId(), delivery.getEventType(),
+                delivery.getPayload().getBytes(StandardCharsets.UTF_8),
+                endpoint.getSigningSecret(), endpoint.getApiKey(), "logsheet-alarm-webhook/2"), 0);
+        return new Outcome(response.delivered(), response.statusCode(), response.error());
     }
 
     /**
      * Hex HMAC-SHA256 of {@code timestamp + "." + body} under {@code secret} — what a receiver
-     * recomputes to check {@code X-Webhook-Signature}. Public so the docs' recipe has a reference.
+     * recomputes to check {@code X-Webhook-Signature}. Public so the docs' recipe has a reference;
+     * the one implementation is {@link SignedWebhookPost#signature}.
      */
     public static String signature(String secret, String timestamp, byte[] body) {
-        try {
-            Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            mac.update(timestamp.getBytes(StandardCharsets.UTF_8));
-            mac.update((byte) '.');
-            mac.update(body);
-            return HexFormat.of().formatHex(mac.doFinal());
-        } catch (GeneralSecurityException e) {
-            throw new IllegalStateException("HmacSHA256 is unavailable", e);
-        }
-    }
-
-    private static String trim(String text) {
-        if (text == null) {
-            return null;
-        }
-        return text.length() <= 1000 ? text : text.substring(0, 1000);
+        return SignedWebhookPost.signature(secret, timestamp, body);
     }
 
     /** 30 s, 1 min, 2 min, … capped at an hour. */
@@ -338,6 +261,40 @@ public class AlarmWebhookDispatcher {
      * receiver did not ask for.
      */
     public void retry(Long deliveryId) {
+        requeue(deliveryId);
+        nudge();
+    }
+
+    /** The most «ارسال دوبارهٔ همهٔ ناموفق‌ها» resends in one press; the rest wait for the next. */
+    public static final int MAX_BULK_RETRY = 500;
+
+    /**
+     * «ارسال دوبارهٔ همهٔ ناموفق‌ها» (V70): every FAILED delivery whose receiver still exists —
+     * of one receiver, or of all — oldest first, at most {@value #MAX_BULK_RETRY}. Each row is
+     * requeued in its own transaction under the same rule as {@link #retry}, so a row another
+     * press already resent is skipped, not resent twice.
+     *
+     * @return how many were queued again
+     */
+    public int retryFailed(Long endpointId) {
+        List<Long> ids = requiresNew.execute(status -> deliveryRepository.findFailedIds(endpointId,
+                org.springframework.data.domain.PageRequest.of(0, MAX_BULK_RETRY)));
+        int queued = 0;
+        for (Long id : ids == null ? List.<Long>of() : ids) {
+            try {
+                requeue(id);
+                queued++;
+            } catch (IllegalArgumentException | IllegalStateException skipped) {
+                // Resent meanwhile, or its receiver deleted since the list was read.
+            }
+        }
+        if (queued > 0) {
+            nudge();
+        }
+        return queued;
+    }
+
+    private void requeue(Long deliveryId) {
         requiresNew.executeWithoutResult(status -> {
             AlarmWebhookDelivery row = deliveryRepository.findById(deliveryId)
                     .orElseThrow(() -> new IllegalArgumentException("ارسال پیدا نشد."));
@@ -354,7 +311,6 @@ public class AlarmWebhookDispatcher {
             row.setNextAttemptAt(System.currentTimeMillis());
             deliveryRepository.save(row);
         });
-        nudge();
     }
 
     @PreDestroy

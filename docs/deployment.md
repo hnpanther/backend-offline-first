@@ -148,6 +148,12 @@ entry that silently matches nothing:
   in app.alarm.webhook.allowed-hosts.» in the webhooks page's «آخرین پاسخ», so look there after a
   change.
 
+**How many times a delivery is tried (V70)** is «تعداد تلاش برای هر ارسال» in «تنظیمات», 1–50. Left
+empty — as the upgrade leaves it — `APP_ALARM_WEBHOOK_MAX_ATTEMPTS` / `app.alarm.webhook.max-attempts`
+(10) decides, so a deployment that set the property keeps its number until an administrator types
+another. No restart: the sender reads it at every pass. Failed deliveries are listed and resent at
+«ارسال‌های وب‌هوک» (`/alarm-deliveries`).
+
 **Upgrading a deployment that set `APP_ALARM_WEBHOOK_URL`:** the first start after V21 imports it
 once as a receiver (with `APP_ALARM_WEBHOOK_API_KEY` and `APP_ALARM_WEBHOOK_INCLUDE_CONTACT_DETAILS`),
 attaching anything still queued; check «وب‌هوک‌های آلارم» afterwards, give the receiver the signing

@@ -1812,7 +1812,7 @@ it. Regression: `LateWorkKeptIntegrationTest` (§2–§3), `AttachmentApiIntegra
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/log-sheets` | List, with the filters below |
+| GET | `/log-sheets` | List, with the filters below. `?fromAlarm={id}` (V70) opens the custom-sheet dialog on that alarm's asset and unit — see «A custom round raised from an alarm» below |
 | GET | `/log-sheets/export` | Excel export of the filtered list — the same `LogSheetListFilter`, so the file cannot disagree with the screen |
 | GET | `/log-sheets/options/filter-units` · `filter-templates` · `filter-assignees` | The filter bar's searchable pickers, each limited to what the caller may see (`GET:/log-sheets`) |
 | GET | `/log-sheets/{id}` | Detail — entries, readings, media, action history |
@@ -1821,9 +1821,33 @@ it. Regression: `LateWorkKeptIntegrationTest` (§2–§3), `AttachmentApiIntegra
 | POST | `/log-sheets/{id}/entries/{entryId}/draft` | **One asset's readings**, from the fill page's dialog. Answers with that asset's read-only summary re-rendered. `entryId` is checked against the sheet — the path decides what is written, never the body. Carries `fd_present_<entryId>=1` so that "everything cleared" is not the same request as "not submitted" — see [§3](#every-dialog-says-which-asset-it-is-submitting) |
 | POST | `/log-sheets/{id}/complete` | Complete and submit |
 | POST | `/log-sheets/generate` | Generate one now from a template |
-| POST | `/log-sheets/custom` | Create an ad-hoc sheet with hand-picked assets, or none; optional `categoryId` (V19), frozen onto it |
+| POST | `/log-sheets/custom` | Create an ad-hoc sheet with hand-picked assets, or none; optional `categoryId` (V19), frozen onto it; optional `sourceAlarmId` (V70), refused unless the actor sees that alarm |
 | GET | `/log-sheets/options/units` | Searchable unit picker (scoped) |
 | GET | `/log-sheets/options/assets` | Searchable asset picker (scoped) |
+
+### A custom round raised from an alarm (V70)
+
+«صدور لاگ‌شیت برای این تجهیز» on an alarm's page links to `/log-sheets?fromAlarm={id}`. For a holder
+of `POST:/log-sheets/custom` who sees the alarm, the list page renders the «ساخت لاگ‌شیت سفارشی»
+dialog **open**, with:
+
+- the unit `CustomLogSheetService.suggestUnitForAsset` chooses — the actor's only unit; else the
+  alarm's unit if it is the actor's and holds the asset; else the first of the actor's units, by
+  name, that holds it; else the alarm's unit or the actor's first — rendered as the unit select's
+  chosen option, so `remote-select.js` keeps it;
+- the alarm's asset as a chip, **only when that unit holds it** (the save's own scope query); when
+  none does, a warning says so and nothing is preselected;
+- a name «بازدید پس از آلارم #id — asset», editable;
+- a hidden `sourceAlarmId`, and a note that the round will be listed on the alarm.
+
+The supervisor may add equipment, change anything and save; the save is the ordinary
+`createCustom`, plus `AlarmService.requireVisible(sourceAlarmId)` in the controller and
+`log_sheets.source_alarm_id` written once. `fromAlarm` is a visit, not list state: it is in
+`ListStateRedirectInterceptor.TRANSIENT_PARAMS`, so pager and filter links never carry it and the
+dialog does not reopen. The detail page of such a round shows «ساخته‌شده از آلارم #id» in its header and
+information grid (with the alarm's asset and parameter for a viewer who sees the alarm, the number
+alone otherwise); a round without `source_alarm_id` shows nothing about alarms. The alarm's side is
+[alarms.md](alarms.md) §5. Nothing reaches the tablet: the link is not part of the mobile bundle.
 
 ### Filtering the list (roadmap §26)
 

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>ارسال‌های وب‌هوک</title></head>
+<body>
+<!--/* V70 — every webhook delivery, newest first: what was sent, what is waiting, and what failed
+     after the attempts in force and can be sent again. Never a payload, a key or a secret. */-->
+<div id="pageContent" class="enterprise-list-page operations-page">
+    <link rel="stylesheet" th:href="@{/css/operations-pages.css}">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{/alarm-webhooks}">وب‌هوک آلارم</a></li>
+            <li class="active" aria-current="page">ارسال‌ها</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-4 page-header enterprise-page-header">
+        <h1 class="h4 page-title mb-0"><i class="bi bi-send me-2" aria-hidden="true"></i>ارسال‌های وب‌هوک</h1>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <a class="badge bg-success-subtle text-success-emphasis border border-success-subtle text-decoration-none"
+               th:href="@{/alarm-deliveries(state='DELIVERED')}">
+                <span th:text="${deliveredDeliveries}">0</span> ارسال شد
+            </a>
+            <a class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle text-decoration-none"
+               th:href="@{/alarm-deliveries(state='PENDING')}">
+                <span th:text="${pendingDeliveries}">0</span> در صف
+            </a>
+            <a class="badge bg-danger-subtle text-danger-emphasis border border-danger-subtle text-decoration-none"
+               th:href="@{/alarm-deliveries(state='FAILED')}" data-failed-count>
+                <span th:text="${failedDeliveries}">0</span> ناموفق
+            </a>
+            <a th:replace="~{fragments/list-toolbar :: exportLink('/alarm-deliveries/export')}"></a>
+        </div>
+    </div>
+
+    <div class="operations-note">
+        <i class="bi bi-info-circle me-1"></i>
+        هر ارسال تا <strong th:text="${maxAttempts}">10</strong> بار تلاش می‌شود (۳۰ ثانیه، ۱ دقیقه، ۲ دقیقه… تا حداکثر یک ساعت
+        فاصله) و بعد «ناموفق» می‌ماند تا کسی آن را دوباره بفرستد. تعداد تلاش در «تنظیمات» تعیین می‌شود. ارسالی که گیرنده‌اش
+        غیرفعال است در صف می‌ماند و تلاشی از آن کم نمی‌شود.
+    </div>
+
+    <div class="card shadow-sm border-0 mb-3 operations-filter-card">
+        <div class="card-body">
+            <div class="operations-filter-heading"><i class="bi bi-funnel" aria-hidden="true"></i>فیلتر ارسال‌ها<span>با انتخاب هر گزینه، فهرست به‌روز می‌شود.</span></div>
+            <form th:action="@{/alarm-deliveries}" method="get" class="row g-3 align-items-end enterprise-filter-bar">
+                <input type="hidden" name="page" value="0">
+                <div class="col-sm-6 col-lg-3">
+                    <label for="deliveryState" class="form-label small fw-semibold text-muted">وضعیت</label>
+                    <select id="deliveryState" name="state" class="form-select form-select-sm" data-auto-submit>
+                        <option value="" th:selected="${stateFilter == ''}">همه</option>
+                        <option value="FAILED" th:selected="${stateFilter == 'FAILED'}">ناموفق (قابل ارسال دوباره)</option>
+                        <option value="PENDING" th:selected="${stateFilter == 'PENDING'}">در صف</option>
+                        <option value="DELIVERED" th:selected="${stateFilter == 'DELIVERED'}">ارسال شد</option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <label for="deliveryEndpoint" class="form-label small fw-semibold text-muted">گیرنده</label>
+                    <select id="deliveryEndpoint" name="endpointId" class="form-select form-select-sm" data-auto-submit>
+                        <option value="">همه</option>
+                        <option th:each="e : ${endpointOptions}" th:value="${e.id}" th:text="${e.name}"
+                                th:selected="${endpointFilter != null and endpointFilter == e.id}"></option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-2">
+                    <label for="deliveryAlarm" class="form-label small fw-semibold text-muted">شمارهٔ آلارم</label>
+                    <input id="deliveryAlarm" name="alarmId" type="number" min="1" class="form-control form-control-sm"
+                           th:value="${alarmFilter}">
+                </div>
+                <div class="col-auto">
+                    <label for="deliveryPageSize" class="form-label small fw-semibold text-muted">
+                        <i class="bi bi-list-ol me-1"></i>تعداد در صفحه
+                    </label>
+                    <select id="deliveryPageSize" name="size" class="form-select form-select-sm" data-auto-submit>
+                        <option th:each="sz : ${T(com.hnp.backendofflinefirst.ui.WebListSupport).PAGE_SIZES}"
+                                th:value="${sz}" th:text="${sz}"
+                                th:selected="${pageSize != null and pageSize == sz}"></option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-search me-1" aria-hidden="true"></i>اعمال</button>
+                </div>
+                <div class="col-auto ms-auto">
+                    <a th:href="@{/alarm-deliveries}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>پیش‌فرض</a>
+                </div>
+            </form>
+            <!--/* Resends what failed — of the chosen receiver, or of all — at most 500 a press. */-->
+            <!--/* data-request-asset / -status: the two lines asset-status-decision.js puts in its dialog. */-->
+            <form th:if="${retryableFailed > 0}" sec:authorize="hasAuthority('POST:/alarm-deliveries/{id}/retry')"
+                  th:action="@{/alarm-deliveries/retry-failed}" method="post" class="mt-3"
+                  th:data-request-asset="${endpointFilter != null} ? ${endpointFilterName} : 'همهٔ گیرنده‌ها'"
+                  th:data-request-status="${retryableFailed} + ' ارسال'"
+                  data-status-decision data-confirm-title="ارسال دوبارهٔ ناموفق‌ها"
+                  data-confirm-label="بله، دوباره فرستاده شود" data-confirm-tone="primary"
+                  data-confirm-message="همهٔ ارسال‌های ناموفق (حداکثر ۵۰۰ مورد در هر بار) دوباره در صف قرار بگیرند؟ هر کدام از اول شمرده می‌شود.">
+                <input type="hidden" name="endpointId" th:value="${endpointFilter}">
+                <button type="submit" class="btn btn-sm btn-outline-primary" data-retry-all-failed>
+                    <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>
+                    <span th:text="${endpointFilter != null} ? 'ارسال دوبارهٔ ناموفق‌های این گیرنده' : 'ارسال دوبارهٔ همهٔ ناموفق‌ها'">ارسال دوبارهٔ همهٔ ناموفق‌ها</span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <div class="card enterprise-data-card">
+        <div class="card-body p-0">
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="enterprise-table-viewport">
+            <table class="table table-sm table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="alarm-deliveries">
+                <thead class="table-light">
+                    <tr>
+                        <th>شناسه</th>
+                        <th>زمان ایجاد</th>
+                        <th class="enterprise-primary-column">گیرنده</th>
+                        <th>رویداد</th>
+                        <th>آلارم</th>
+                        <th>وضعیت</th>
+                        <th>تلاش</th>
+                        <th>آخرین تلاش</th>
+                        <th>آخرین پاسخ</th>
+                        <th>زمان تحویل</th>
+                        <th class="text-center enterprise-operation-column">عملیات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="d : ${deliveries}" th:attr="data-delivery-state=${d.state.name()}">
+                        <td class="text-nowrap" th:text="${d.id}"></td>
+                        <td class="text-nowrap" th:text="${@dateUtils.format(d.createdAt)}"></td>
+                        <td class="enterprise-primary-cell" th:text="${d.endpointName} ?: '—'"></td>
+                        <td th:text="${eventLabels.containsKey(d.eventType)} ? ${eventLabels.get(d.eventType)} : ${d.eventType}"></td>
+                        <td><a th:if="${d.alarmId != null}" th:href="@{/alarms/{id}(id=${d.alarmId})}" th:text="'#' + ${d.alarmId}"></a></td>
+                        <td>
+                            <span class="badge status-badge"
+                                  th:classappend="${d.state.name() == 'DELIVERED'} ? 'bg-success-subtle text-success-emphasis'
+                                                  : (${d.state.name() == 'FAILED'} ? 'bg-danger-subtle text-danger-emphasis' : 'bg-warning-subtle text-warning-emphasis')"
+                                  th:text="${d.state.name() == 'DELIVERED'} ? 'ارسال شد' : (${d.state.name() == 'FAILED'} ? 'ناموفق' : 'در صف')"></span>
+                        </td>
+                        <td class="text-nowrap" th:text="${d.attempts}"></td>
+                        <td class="text-nowrap" th:text="${d.lastAttemptAt != null} ? ${@dateUtils.format(d.lastAttemptAt)} : '—'"></td>
+                        <td class="small" dir="auto" th:text="${d.lastError} ?: (${d.lastStatusCode} ?: '—')"></td>
+                        <td class="text-nowrap" th:text="${d.deliveredAt != null} ? ${@dateUtils.format(d.deliveredAt)} : '—'"></td>
+                        <td class="text-center enterprise-operation-column">
+                            <form th:if="${d.state.name() == 'FAILED' and d.endpointId != null}" sec:authorize="hasAuthority('POST:/alarm-deliveries/{id}/retry')"
+                                  th:action="@{/alarm-deliveries/{id}/retry(id=${d.id})}" method="post" class="d-inline">
+                                <input type="hidden" name="from" value="deliveries">
+                                <button type="submit" class="btn btn-sm btn-outline-primary" title="ارسال دوباره" aria-label="ارسال دوباره">
+                                    <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
+                                </button>
+                            </form>
+                            <span th:if="${d.state.name() == 'FAILED' and d.endpointId == null}" class="small text-muted"
+                                  title="گیرندهٔ این ارسال حذف شده است">گیرنده حذف شده</span>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(deliveries)}" class="enterprise-empty-row">
+                        <td colspan="11" class="text-center text-muted py-4 enterprise-empty-cell">ارسالی با این فیلترها یافت نشد</td>
+                    </tr>
+                </tbody>
+            </table>
+            </div>
+        </div>
+        <div th:replace="~{fragments/list-toolbar :: pagination(basePath='/alarm-deliveries')}"></div>
+    </div>
+    <!--/* The confirm dialog behind «ارسال دوبارهٔ همهٔ ناموفق‌ها» (data-status-decision): the script
+         needs the shared dialog on the page, or the form submits with no question asked. */-->
+    <th:block th:with="subjectLabel='گیرنده'">
+        <div th:replace="~{fragments/operation-confirm :: dialog('ناموفق')}"></div>
+    </th:block>
+    <script th:src="@{/js/asset-status-decision.js}"></script>
+</div>
+</body>
+</html>
