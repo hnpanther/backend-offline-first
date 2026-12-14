@@ -606,7 +606,9 @@ Two options, and the choice matters:
 - **`application-prod.properties`** next to the JAR, selected by `--spring.profiles.active=prod`.
   This is what the arguments above assume. Keep the file **out of Git**. (Its developer-machine
   twin, `application-local.properties` with the `local` profile, is described in the README
-  «Local settings»; it is never copied to a server.)
+  «Local settings»; it is never copied to a server. `local` is the **default** profile, used only
+  when none is active, so a service started with no profile logs `profile is active: "local"` and
+  finds nothing to load — the file is not in the JAR.)
 - **`<env name="..." value="..."/>` entries in the XML**, one per variable, using the names in the
   [README's configuration table](../README.md#configuration-applicationproperties).
 

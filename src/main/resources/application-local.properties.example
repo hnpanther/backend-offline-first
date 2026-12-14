@@ -5,7 +5,8 @@
 # committed. This .example file is committed and must never hold a real secret.
 #
 # Spring reads application-local.properties from the classpath only while the «local» profile is
-# active:
+# active. It is the default profile (spring.profiles.default in application.properties), so an IDE
+# run with no profile chosen reads it with no setting at all; it can also be named explicitly:
 #   IntelliJ  : Run configuration → Active profiles: local
 #   Maven     : mvn spring-boot:run -Dspring-boot.run.profiles=local
 #   java -jar : --spring.profiles.active=local

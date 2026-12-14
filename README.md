@@ -4242,7 +4242,10 @@ Production environment settings can be overridden via the environment variables 
 
 A developer machine keeps its own values (database, JWT secret, `APP_OUTBOUND_SECRETS_KEY`, the
 webhook allow-list, storage paths) in **`src/main/resources/application-local.properties`**, read
-from the classpath only while the `local` profile is active:
+from the classpath only while the `local` profile is active. **`local` is the default profile**
+(`spring.profiles.default` in `application.properties`), so an IntelliJ run with no profile chosen
+reads it with no setting; any active profile replaces the default — the tests run with `test`, a
+production service with `prod`. It can also be named explicitly:
 
 - IntelliJ: Run configuration → *Active profiles*: `local`;
 - Maven: `mvn spring-boot:run -Dspring-boot.run.profiles=local`;
