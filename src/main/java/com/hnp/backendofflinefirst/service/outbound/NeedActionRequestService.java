@@ -3,7 +3,6 @@ package com.hnp.backendofflinefirst.service.outbound;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedEventType;
 import com.hnp.backendofflinefirst.domain.NeedActionRequestState;
-import com.hnp.backendofflinefirst.domain.OutboundBodyShape;
 import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
 import com.hnp.backendofflinefirst.entity.NeedActionRequest;
 import com.hnp.backendofflinefirst.entity.OutboundAction;
@@ -14,7 +13,6 @@ import com.hnp.backendofflinefirst.repository.OutboundActionRepository;
 import com.hnp.backendofflinefirst.repository.OutboundTargetRepository;
 import com.hnp.backendofflinefirst.repository.UserRepository;
 import com.hnp.backendofflinefirst.service.MaintenanceNeedService;
-import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyMapping;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.Filters;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.Question;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.QuestionKind;
@@ -144,19 +142,13 @@ public class NeedActionRequestService {
         UUID requestId = UUID.randomUUID();
         long now = System.currentTimeMillis();
         NeedActionFacts.Facts f = facts.gather(need, action, requestId, now, requester, answers);
-        ObjectNode body;
-        String note = null;
-        if (action.getBodyShape() == OutboundBodyShape.MAPPED) {
-            NeedActionBodies.Built built = bodies.mapped(f, BodyMapping.parse(action.getBodyMapping()));
-            if (!built.missingRequired().isEmpty()) {
-                throw new IllegalStateException("این اطلاعات لازم سامانهٔ مقصد خالی است: "
-                        + String.join("، ", built.missingRequired()) + ". اول آن را کامل کنید.");
-            }
-            body = built.body();
-            note = built.note();
-        } else {
-            body = bodies.standard(f);
+        NeedActionBodies.Built built = bodies.build(f, action.getBodyShape(), action.getBodyMapping());
+        if (!built.missingRequired().isEmpty()) {
+            throw new IllegalStateException("این اطلاعات لازم سامانهٔ مقصد خالی است: "
+                    + String.join("، ", built.missingRequired()) + ". اول آن را کامل کنید.");
         }
+        ObjectNode body = built.body();
+        String note = built.note();
 
         NeedActionRequest request = new NeedActionRequest();
         request.setId(requestId);

@@ -21,7 +21,7 @@
 | Identity | `X-Event-Id` — a UUID, the request's id. The same on every attempt and every resend. **Deduplicate on it** |
 | Authenticity | `X-Webhook-Signature: sha256=<hex>` over `X-Webhook-Timestamp + "." + body`, keyed by the signing secret the plant gave you (§4) |
 | Your credential | Whatever the plant configured: none, an API-key header, `Authorization: Bearer …` or `Authorization: Basic …`, plus up to five fixed headers you asked for (§4) |
-| Body | Either **our standard envelope** (`need.action.requested.v1`, §2) or **your own keys** filled from a closed list of fields and constants (§3) — the plant chooses per button |
+| Body | **Our standard envelope** (`need.action.requested.v1`, §2), **your own keys** filled from a closed list of fields and constants (§3), or **both at the top level of one object** (§3.2, since V72) — the plant chooses per button |
 | Your answer | A 2xx, with your number in the body or in a header if you have one (§5) |
 | Later | `POST /integration/v1/need-requests/{id}/status` with an integration key (§6) |
 | Never | Your answer never closes, starts or changes the maintenance need. A person does that |
@@ -147,6 +147,36 @@ Per row the plant can also choose:
 | `answers.<key>` | The answer to one of the button's questions |
 
 Nothing outside this list can be sent: there is no template or expression language.
+
+### 3.2 Both — «استاندارد + نگاشت‌شده» (since V72, 2026-12-14)
+
+For a receiver that reads our envelope and also wants a few keys of its own at the top, the plant
+can choose both: the standard envelope **exactly as §2 describes it**, at the top level, with the
+mapped keys beside it.
+
+```json
+{
+  "specversion": "1.0",
+  "id": "5d0c…",
+  "type": "need.action.requested.v1",
+  "source": "logsheet",
+  "time": "2026-12-14T08:31:07Z",
+  "subject": "need/1302",
+  "data": { "…": "everything in §2" },
+  "WorkOrder": { "AssetCode": "P-101A", "Type": "CM" }
+}
+```
+
+- A mapped key **never starts with one of the envelope's own top-level keys** — `specversion`,
+  `id`, `type`, `source`, `time`, `subject`, `data`. The panel refuses such a row when the button
+  is saved, so `data` is always our `data` and a receiver that reads the envelope reads exactly
+  what a standard button would have sent. Ignore the keys you do not know (§2).
+- The rows behave exactly as in §3: «required» refuses the press, «when empty» omits or sends
+  `null` / `""`, the supervisors follow their row's rule.
+- This differs from §3's «the whole standard envelope under one key of yours»: there the envelope
+  is nested (`{"WorkOrder": …, "logsheetEvent": {…envelope…}}`); here it is the top level. That key
+  is not offered for this shape.
+- `X-Event-Type` is `need.action.requested.v1` here too, as for every body (§4).
 
 ## 4. Headers, credentials and the signature
 

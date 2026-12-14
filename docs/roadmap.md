@@ -9756,8 +9756,12 @@ Rules, each enforced on save by `OutboundCredentialPolicy`:
 
 #### 10.2 The body — «استاندارد» or «نگاشت‌شده»
 
-An action's body shape is `STANDARD` (§2's v1 envelope, the default) or `MAPPED`. A mapped body is
-a list of rows, each *a key path in the target's JSON ← one value*:
+An action's body shape is `STANDARD` (§2's v1 envelope, the default) or `MAPPED` — and, **built
+since V72 (2026-12-14), `BOTH`**: the envelope at the top level, unchanged, with the mapped keys
+beside it, a row never starting with one of the envelope's keys (asked for because a mapped button
+dropped everything the standard body carried; nesting the envelope under one key, `standardAt`,
+already existed but sends a different shape). A mapped body is a list of rows, each *a key path in
+the target's JSON ← one value*:
 
 | Target key path | Value | Format / option | Required |
 |---|---|---|---|

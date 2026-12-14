@@ -124,12 +124,20 @@ public class OutboundActionService {
         OutboundBodyShape shape = form.bodyShape() == null ? OutboundBodyShape.STANDARD : form.bodyShape();
         List<Question> questions = OutboundActionDefinition.validateQuestions(
                 form.questions() == null ? List.of() : form.questions());
-        if (shape == OutboundBodyShape.MAPPED) {
-            if (form.bodyMapping() == null) {
+        if (shape.hasMapping()) {
+            BodyMapping mapping = form.bodyMapping();
+            if (shape == OutboundBodyShape.BOTH && mapping != null) {
+                // The envelope is already at the top level; nesting it again under a key is not offered.
+                mapping = mapping.rows().isEmpty() ? null : new BodyMapping(mapping.rows(), null);
+            }
+            if (mapping == null) {
                 throw new IllegalArgumentException("بدنهٔ نگاشت‌شده دست‌کم یک ردیف لازم دارد.");
             }
-            requireAnswersExist(form.bodyMapping(), questions);
-            action.setBodyMapping(form.bodyMapping().toJson());
+            if (shape == OutboundBodyShape.BOTH) {
+                NeedActionBodies.requireOutsideEnvelope(mapping);
+            }
+            requireAnswersExist(mapping, questions);
+            action.setBodyMapping(mapping.toJson());
         } else {
             action.setBodyMapping(null);
         }
@@ -187,17 +195,10 @@ public class OutboundActionService {
             });
         }
         NeedActionFacts.Facts f = facts.gather(need, action, UUID.randomUUID(), System.currentTimeMillis(), viewer, answers);
-        ObjectNode body;
-        List<String> missing = List.of();
-        String note = null;
-        if (action.getBodyShape() == OutboundBodyShape.MAPPED) {
-            NeedActionBodies.Built built = bodies.mapped(f, BodyMapping.parse(action.getBodyMapping()));
-            body = built.body();
-            missing = built.missingRequired();
-            note = built.note();
-        } else {
-            body = bodies.standard(f);
-        }
+        NeedActionBodies.Built built = bodies.build(f, action.getBodyShape(), action.getBodyMapping());
+        ObjectNode body = built.body();
+        List<String> missing = built.missingRequired();
+        String note = built.note();
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("Content-Type", "application/json; charset=utf-8");
         headers.put("X-Event-Id", f.get("request.id").toString());

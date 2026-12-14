@@ -141,6 +141,17 @@
                            th:checked="${action != null and action.bodyShape.name() == 'MAPPED'}">
                     <label class="form-check-label" for="shapeMapped">نگاشت‌شده — با نام کلیدهای خود سامانهٔ مقصد</label>
                 </div>
+                <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="radio" name="bodyShape" value="BOTH" id="shapeBoth"
+                           th:checked="${action != null and action.bodyShape.name() == 'BOTH'}">
+                    <label class="form-check-label" for="shapeBoth">استاندارد + نگاشت‌شده — همهٔ کلیدهای استاندارد و کنار آن‌ها کلیدهای نگاشت‌شده</label>
+                </div>
+                <div class="form-text mb-2">
+                    در «استاندارد + نگاشت‌شده» بدنهٔ استاندارد همان‌طور که دکمهٔ «استاندارد» می‌فرستد در ریشه می‌ماند و ردیف‌های زیر کنار آن
+                    اضافه می‌شوند. مسیر ردیف نباید با کلیدهای خود بدنهٔ استاندارد شروع شود
+                    (<bdi><code>specversion</code>، <code>id</code>، <code>type</code>، <code>source</code>، <code>time</code>، <code>subject</code>، <code>data</code></bdi>)،
+                    و «پیوست بدنهٔ استاندارد زیر کلید» در این حالت به کار نمی‌آید.
+                </div>
                 <div class="form-text mb-3">
                     در بدنهٔ نگاشت‌شده هر ردیف یک کلید (مسیر با نقطه، مثل <bdi><code>WorkOrder.AssetCode</code></bdi>) و مقدار آن است:
                     یک فیلد از فهرست یا یک مقدار ثابت (مثلاً نوع یا کلاس ثابتی که سامانهٔ مقصد می‌خواهد). ردیف «الزامی» اگر خالی باشد،
@@ -213,7 +224,7 @@
                 </div>
                 <div class="row g-2">
                     <div class="col-md-4">
-                        <label class="form-label small" for="standardAt">پیوست بدنهٔ استاندارد زیر کلید (اختیاری)</label>
+                        <label class="form-label small" for="standardAt">پیوست بدنهٔ استاندارد زیر کلید (اختیاری، فقط «نگاشت‌شده»)</label>
                         <input id="standardAt" type="text" name="standardAt" class="form-control form-control-sm" maxlength="64" dir="ltr"
                                th:value="${standardAt}" placeholder="logsheetEvent">
                     </div>

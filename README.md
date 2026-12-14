@@ -20,7 +20,7 @@ the same commit.
 | [docs/roadmap.md](docs/roadmap.md) | Design proposals, implementation status and acceptance criteria. |
 | [docs/issue.md](docs/issue.md) | Investigation findings and remediation status. |
 | [docs/integration-api.md](docs/integration-api.md) | External read-only API contract, authentication and response examples — and its one write, a request's later status (§18). |
-| [docs/outbound-requests.md](docs/outbound-requests.md) | The guide for a system that **receives** a request from a maintenance need («ارتباط با سامانه‌های دیگر», V71): both bodies, the headers and signature, what an answer does, reporting a later status. |
+| [docs/outbound-requests.md](docs/outbound-requests.md) | The guide for a system that **receives** a request from a maintenance need («ارتباط با سامانه‌های دیگر», V71): the three bodies (standard, mapped, both — V72), the headers and signature, what an answer does, reporting a later status. |
 | [docs/alarms.md](docs/alarms.md) | Alarm evaluation, response lifecycle and webhook delivery. |
 | [src/test/resources/ldap-tls/README.md](src/test/resources/ldap-tls/README.md) | LDAP TLS test certificates and fixture maintenance. |
 | **[docs/architecture.md](docs/architecture.md)** | **The map, and the place to start.** The four tiers and what each is for, a diagram of the whole system, how a round flows from generation to submission, the four runtime principles, and the three identifiers that cross the tablet/server boundary. |
@@ -369,8 +369,9 @@ This project implements a periodic industrial inspection ("round") system where:
   with up to five questions for the person pressing. A button sends either our standard envelope or
   **exactly the keys the target asked for**, row by row from a closed list of fields (the asset's code
   and its hierarchy codes, the need, its alarm, the requester's personnel code, the unit's
-  supervisors — all, or the first, «سرپرست اصلی» chosen on the unit) and constants, with a preview
-  that sends nothing. The request is pressed on the **maintenance need's page**, delivered after
+  supervisors — all, or the first, «سرپرست اصلی» chosen on the unit) and constants — or, since `V72`,
+  **both** («استاندارد + نگاشت‌شده»: the standard envelope at the top level with the target's keys
+  beside it) — with a preview that sends nothing. The request is pressed on the **maintenance need's page**, delivered after
   commit by its own outbox with retries, and followed there: its state, the number the other system
   answered with (read from the answer's body or a header), and every step on the need's timeline.
   «درخواست‌های ارسالی» lists them all with filters, Excel and «ارسال دوباره». The other system may report

@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedEventType;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
@@ -33,6 +34,7 @@ import com.hnp.backendofflinefirst.service.ApiKeyService;
 import com.hnp.backendofflinefirst.service.AssetHierarchyService;
 import com.hnp.backendofflinefirst.service.OperationalUnitService;
 import com.hnp.backendofflinefirst.service.alarm.SignedWebhookPost;
+import com.hnp.backendofflinefirst.service.outbound.NeedActionBodies;
 import com.hnp.backendofflinefirst.service.outbound.NeedActionDelivery;
 import com.hnp.backendofflinefirst.service.outbound.NeedActionRequestService;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition;
@@ -347,6 +349,63 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                 .isEqualTo(NeedActionRequestState.SENT);
     }
 
+    @Test
+    @DisplayName("BOTH (V72): the standard envelope exactly as STANDARD sends it, with the mapped keys beside it at the top level")
+    void bothSendsTheEnvelopeAndTheMappedKeysTogether() throws Exception {
+        OutboundAction action = action("هر دو", OutboundBodyShape.BOTH, false, Filters.none(),
+                List.of(new Question("qty", "تعداد", QuestionKind.SHORT_TEXT, true, List.of(), null)),
+                new BodyMapping(List.of(
+                        field("WorkOrder.AssetCode", "asset.code", true),
+                        constant("WorkOrder.Type", ConstantType.TEXT, "CM"),
+                        field("WorkOrder.Qty", "answers.qty", true)), null),
+                AnswerMapping.defaults());
+        NeedActionRequest request = requestService.press(need.getId(), action.getId(), Map.of("qty", "4"), requester.getId());
+        assertThat(request.getBodyShape()).isEqualTo(OutboundBodyShape.BOTH);
+        delivery.drain();
+
+        JsonNode root = JSON.readTree(RECEIVED.getFirst().body());
+        // The envelope's keys first and unchanged, then the target's own key.
+        assertThat(root.fieldNames()).toIterable().containsExactly(
+                "specversion", "id", "type", "source", "time", "subject", "data", "WorkOrder");
+        assertThat(root.get("type").asText()).isEqualTo("need.action.requested.v1");
+        assertThat(root.get("id").asText()).isEqualTo(request.getId().toString());
+        assertThat(root.at("/data/asset/code").asText()).isEqualTo(asset.getAssetCode());
+        assertThat(root.at("/data/answers/qty").asText()).isEqualTo("4");
+        assertThat(root.at("/WorkOrder/AssetCode").asText()).isEqualTo(asset.getAssetCode());
+        assertThat(root.at("/WorkOrder/Type").asText()).isEqualTo("CM");
+        assertThat(root.at("/WorkOrder/Qty").asText()).isEqualTo("4");
+        // The envelope part is byte-for-byte what a STANDARD button builds from the same facts.
+        ObjectNode envelopeOnly = ((ObjectNode) root.deepCopy());
+        envelopeOnly.remove("WorkOrder");
+        assertThat(envelopeOnly.fieldNames()).toIterable().containsExactlyElementsOf(NeedActionBodies.STANDARD_TOP_KEYS);
+
+        // A mapped path that starts with an envelope key is refused at save — it would rewrite our contract.
+        assertThatThrownBy(() -> action("هر دو نادرست", OutboundBodyShape.BOTH, false, Filters.none(), List.of(),
+                new BodyMapping(List.of(constant("data.extra", ConstantType.TEXT, "x")), null), AnswerMapping.defaults()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("data.extra");
+        assertThatThrownBy(() -> action("هر دو نادرست", OutboundBodyShape.BOTH, false, Filters.none(), List.of(),
+                new BodyMapping(List.of(constant("id", ConstantType.TEXT, "x")), null), AnswerMapping.defaults()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("«id»");
+        // A key for nesting the envelope means nothing here — the envelope is already at the top — so it is dropped.
+        OutboundAction nested = action("هر دو با کلید", OutboundBodyShape.BOTH, false, Filters.none(), List.of(),
+                new BodyMapping(List.of(constant("X.Y", ConstantType.TEXT, "z")), "logsheetEvent"), AnswerMapping.defaults());
+        assertThat(BodyMapping.parse(nested.getBodyMapping()).standardAt()).isNull();
+        // Without a row BOTH is just STANDARD, and is refused as a mapping without rows.
+        assertThatThrownBy(() -> action("هر دو خالی", OutboundBodyShape.BOTH, false, Filters.none(), List.of(),
+                null, AnswerMapping.defaults())).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("the envelope's top-level keys are exactly the list a BOTH body protects")
+    void theProtectedKeysAreTheEnvelopesKeys() throws Exception {
+        OutboundAction action = action("کلیدها", OutboundBodyShape.STANDARD, false, Filters.none(), List.of(), null,
+                AnswerMapping.defaults());
+        requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        delivery.drain();
+        assertThat(JSON.readTree(RECEIVED.getFirst().body()).fieldNames()).toIterable()
+                .containsExactlyElementsOf(NeedActionBodies.STANDARD_TOP_KEYS);
+    }
+
     // ================================================================== refusals at the press
 
     @Test
@@ -643,6 +702,26 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         String needs = mvc.perform(get("/maintenance-needs").param("state", "ALL").with(user(admin)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(needs).contains("درخواست خارجی");
+
+        // «استاندارد + نگاشت‌شده» from the form: saved as BOTH, the typed nesting key dropped, checked on the edit page.
+        mvc.perform(post("/outbound-actions").with(user(admin)).with(csrf())
+                        .param("label", "هر دو " + suffix).param("targetId", String.valueOf(targetId))
+                        .param("active", "true").param("bodyShape", "BOTH").param("standardAt", "logsheetEvent")
+                        .param("rowPath", "Item.Asset").param("rowSource", "asset.code").param("rowConstant", "")
+                        .param("rowTimeFormat", "").param("rowNumberAsText", "false").param("rowWhenEmpty", "OMIT")
+                        .param("rowRequired", "false").param("rowSupUnits", "OWN").param("rowSupCount", "ALL")
+                        .param("rowSupAs", "CODES"))
+                .andExpect(status().is3xxRedirection());
+        Long bothId = jdbc.queryForObject("SELECT id FROM outbound_actions WHERE label = ?", Long.class, "هر دو " + suffix);
+        assertThat(jdbc.queryForObject("SELECT body_shape FROM outbound_actions WHERE id = ?", String.class, bothId))
+                .isEqualTo("BOTH");
+        assertThat(BodyMapping.parse(jdbc.queryForObject("SELECT body_mapping::text FROM outbound_actions WHERE id = ?",
+                String.class, bothId)).standardAt()).isNull();
+        String bothEdit = mvc.perform(get("/outbound-actions/" + bothId + "/edit").with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(bothEdit).containsPattern("value=\"BOTH\" id=\"shapeBoth\"\\s+checked");
+        assertThat(mvc.perform(get("/outbound-actions").with(user(admin))).andReturn().getResponse().getContentAsString())
+                .contains("استاندارد + نگاشت‌شده (1 ردیف)");
 
         // A refused save keeps what was typed: a row with a path and no value is refused, and the form
         // comes back with the label, every row, the questions and the answer pointers — not an empty

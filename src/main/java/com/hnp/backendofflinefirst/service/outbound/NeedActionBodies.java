@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.hnp.backendofflinefirst.domain.OutboundBodyShape;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyMapping;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyRow;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.SupervisorAs;
@@ -24,15 +25,24 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Builds the body a press sends (V71): the standard envelope {@code need.action.requested.v1}, or
- * a mapped body of the target's own key names. Both read only {@link NeedActionFacts.Facts}; both
- * are built once, at the press, and stored — a retry an hour later sends what was true then.
+ * Builds the body a press sends (V71): the standard envelope {@code need.action.requested.v1}, a
+ * mapped body of the target's own key names, or (V72) both at the top level of one object. All read
+ * only {@link NeedActionFacts.Facts}; all are built once, at the press, and stored — a retry an
+ * hour later sends what was true then.
  */
 @Component
 @RequiredArgsConstructor
 public class NeedActionBodies {
 
     public static final String EVENT_TYPE = "need.action.requested.v1";
+
+    /**
+     * The envelope's own top-level keys. In a BOTH body no mapped path may begin with one of them,
+     * or a mapped row would replace or reach into our contract ({@code data.extra} would land in
+     * the envelope's {@code data}). Asserted equal to {@link #standard}'s keys by a test.
+     */
+    public static final List<String> STANDARD_TOP_KEYS =
+            List.of("specversion", "id", "type", "source", "time", "subject", "data");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(DateUtils.TEHRAN);
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(DateUtils.TEHRAN);
 
@@ -40,6 +50,43 @@ public class NeedActionBodies {
 
     /** A body, and what the person must be told before it can leave. */
     public record Built(ObjectNode body, List<String> missingRequired, String note) {}
+
+    /**
+     * The body a button of this shape sends — the one entry point for a press and its preview, so
+     * the two cannot disagree. {@code mappingJson} is ignored for STANDARD.
+     */
+    public Built build(NeedActionFacts.Facts facts, OutboundBodyShape shape, String mappingJson) {
+        return switch (shape) {
+            case STANDARD -> new Built(standard(facts), List.of(), null);
+            case MAPPED -> mapped(facts, BodyMapping.parse(mappingJson));
+            case BOTH -> both(facts, BodyMapping.parse(mappingJson));
+        };
+    }
+
+    /**
+     * BOTH (V72): the standard envelope exactly as STANDARD sends it, with every mapped key beside
+     * it at the top level. The paths were checked against {@link #STANDARD_TOP_KEYS} when the button
+     * was saved; checked again here, so a definition written by hand cannot overwrite the contract.
+     */
+    public Built both(NeedActionFacts.Facts facts, BodyMapping mapping) {
+        requireOutsideEnvelope(mapping);
+        Built mapped = mapped(facts, new BodyMapping(mapping.rows(), null));
+        ObjectNode root = standard(facts);
+        mapped.body().properties().forEach(entry -> root.set(entry.getKey(), entry.getValue()));
+        return new Built(root, mapped.missingRequired(), mapped.note());
+    }
+
+    /** Refuses a row whose first key is one of the envelope's own; the message names the row. */
+    public static void requireOutsideEnvelope(BodyMapping mapping) {
+        for (BodyRow row : mapping.rows()) {
+            String first = row.segments().getFirst();
+            if (STANDARD_TOP_KEYS.contains(first)) {
+                throw new IllegalArgumentException("در بدنهٔ «استاندارد + نگاشت‌شده» مسیر «" + row.path()
+                        + "» با کلید «" + first + "» بدنهٔ استاندارد شروع می‌شود؛ کلید دیگری انتخاب کنید (کلیدهای "
+                        + "رزرو: " + String.join("، ", STANDARD_TOP_KEYS) + ").");
+            }
+        }
+    }
 
     // ------------------------------------------------------------------ the standard envelope
 

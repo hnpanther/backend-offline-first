@@ -130,7 +130,7 @@ public class OutboundWebController {
     }
 
     private static ActionView actionView(OutboundAction a, Map<Long, String> targetNames) {
-        int rows = a.getBodyShape() == OutboundBodyShape.MAPPED && a.getBodyMapping() != null
+        int rows = a.getBodyShape().hasMapping() && a.getBodyMapping() != null
                 ? BodyMapping.parse(a.getBodyMapping()).rows().size() : 0;
         return new ActionView(a.getId(), a.getLabel(), targetNames.getOrDefault(a.getTargetId(), "#" + a.getTargetId()),
                 a.isActive(), a.isOneOpen(), a.getBodyShape().labelFa(),
@@ -276,7 +276,7 @@ public class OutboundWebController {
         typed.setTargetId(targetId != null && targetId.matches("\\d{1,18}") ? Long.valueOf(targetId) : null);
         typed.setActive("true".equals(request.getParameter("active")));
         typed.setOneOpen("true".equals(request.getParameter("oneOpen")));
-        typed.setBodyShape("MAPPED".equals(request.getParameter("bodyShape")) ? OutboundBodyShape.MAPPED : OutboundBodyShape.STANDARD);
+        typed.setBodyShape(OutboundBodyShape.fromForm(request.getParameter("bodyShape")));
         String maxBytes = request.getParameter("answerMaxBytes");
         typed.setAnswerMaxBytes(maxBytes != null && maxBytes.trim().matches("\\d{1,6}") ? Integer.parseInt(maxBytes.trim())
                 : OutboundActionService.DEFAULT_ANSWER_BYTES);
@@ -402,10 +402,9 @@ public class OutboundWebController {
                             ? OutboundActionDefinition.Prefill.NEED_DESCRIPTION : OutboundActionDefinition.Prefill.NONE));
         }
 
-        OutboundBodyShape shape = "MAPPED".equals(request.getParameter("bodyShape"))
-                ? OutboundBodyShape.MAPPED : OutboundBodyShape.STANDARD;
+        OutboundBodyShape shape = OutboundBodyShape.fromForm(request.getParameter("bodyShape"));
         BodyMapping mapping = null;
-        if (shape == OutboundBodyShape.MAPPED) {
+        if (shape.hasMapping()) {
             List<BodyRow> rows = new ArrayList<>();
             String[] paths = values(request, "rowPath");
             for (int i = 0; i < paths.length; i++) {
@@ -430,7 +429,9 @@ public class OutboundWebController {
                                 OutboundActionDefinition.enumOf(SupervisorCount.class, at(values(request, "rowSupCount"), i)),
                                 OutboundActionDefinition.enumOf(SupervisorAs.class, at(values(request, "rowSupAs"), i)))));
             }
-            mapping = new BodyMapping(rows, request.getParameter("standardAt"));
+            // «پیوست بدنهٔ استاندارد زیر کلید» belongs to MAPPED only: in BOTH the envelope is already
+            // at the top level, so a key typed before switching to BOTH is dropped, not refused.
+            mapping = new BodyMapping(rows, shape == OutboundBodyShape.MAPPED ? request.getParameter("standardAt") : null);
         }
         AnswerMapping answer = new AnswerMapping(request.getParameter("ansExternalId"), request.getParameter("ansUrl"),
                 request.getParameter("ansMessage"), request.getParameter("ansSuccessPointer"),
