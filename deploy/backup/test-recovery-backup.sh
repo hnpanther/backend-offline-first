@@ -36,8 +36,15 @@ cat > "$fixture/bin/aws" <<'STUB'
 echo "$*" >> "$fixture/aws-calls"
 while [[ $1 == --* ]]; do shift 2; done
 case "$2" in
-  cp) [[ ! -f $fixture/fail-upload ]] || exit 1; cp "$3" "$fixture/remote.tar";;
-  list-objects-v2) printf '%s\t%s\t%s\n' 'plant%2Fsite%2F20000101T000000Z-abc123.tar' 'plant/site/keep.tar' 'plant/site/20990101T000000Z-abc123.tar';;
+  cp)
+    [[ ! -f $fixture/fail-upload ]] || exit 1
+    # The set and its checksum land beside each other, as the two objects of one key.
+    if [[ $4 == *.tar.sha256 ]]; then cp "$3" "$fixture/remote.tar.sha256"; echo "${4#s3://}" > "$fixture/sidecar-key"
+    else cp "$3" "$fixture/remote.tar"; echo "${4#s3://}" > "$fixture/set-key"; rm -f "$fixture/remote.tar.sha256"; fi;;
+  head-object)
+    # A store that kept fewer bytes than were sent.
+    if [[ -f $fixture/short-upload ]]; then echo 1; else stat -c %s "$fixture/remote.tar"; fi;;
+  list-objects-v2) printf '%s\t%s\t%s\t%s\n' 'plant%2Fsite%2F20000101T000000Z-abc123.tar' 'plant/site/20000101T000000Z-abc123.tar.sha256' 'plant/site/keep.tar' 'plant/site/20990101T000000Z-abc123.tar';;
   delete-object) echo "${!#}" >> "$fixture/deleted";;
   sync)
     # The application's bucket is a directory per bucket under $fixture/buckets.
@@ -61,7 +68,16 @@ touch "$DEST/$old/SHA256SUMS"
 printf "INCLUDE_ENV=1\nCOMPOSE_FILE='%s'\nS3_PREFIX=plant/site\n" "$COMPOSE_FILE" > "$fixture/recovery.env"
 COMPOSE_FILE="$fixture/missing" INCLUDE_ENV=0 S3_PREFIX=wrong bash "$job" --config "$fixture/recovery.env"
 [[ ! -d $DEST/$old && -d $DEST/$old.partial ]]
-[[ $(cat "$fixture/deleted") == "$S3_PREFIX/$old.tar" ]]
+# An expired set and its checksum go together; an unrelated key and a recent set stay.
+[[ $(cat "$fixture/deleted") == "$S3_PREFIX/$old.tar"$'\n'"$S3_PREFIX/$old.tar.sha256" ]]
+# One object holds the whole set, exactly its files, and the checksum object names and matches it.
+set_id=$(basename "$(cat "$fixture/set-key")" .tar)
+[[ $(cat "$fixture/set-key") == "test-bucket/plant/site/$set_id.tar" ]]
+[[ $(cat "$fixture/sidecar-key") == "test-bucket/plant/site/$set_id.tar.sha256" ]]
+[[ $(tar -tf "$fixture/remote.tar" | grep -vx './' | sort | tr '\n' ' ') == \
+   './SHA256SUMS ./application.env ./attachments.tar ./compose.yaml ./db.dump ./imports.tar ./logs.tar ./source.txt ./template-guides.tar ' ]]
+[[ $(cut -d' ' -f3 "$fixture/remote.tar.sha256") == "$set_id.tar" ]]
+(cd "$fixture" && printf '%s  remote.tar\n' "$(cut -d' ' -f1 remote.tar.sha256)" | sha256sum --check --status)
 grep -qx start "$fixture/service-calls"
 mkdir "$fixture/recovered"
 tar -xf "$fixture/remote.tar" -C "$fixture/recovered"
@@ -73,6 +89,15 @@ tar -xOf "$fixture/recovered/attachments.tar" ./photo | cmp - "$ATTACH_DIR/photo
 mkdir "$DEST/$old"; touch "$DEST/$old/SHA256SUMS" "$fixture/fail-upload"
 if bash "$job"; then exit 1; fi
 [[ -d $DEST/$old ]]
+rm "$fixture/fail-upload"
+# A store that keeps fewer bytes than were sent fails the job: no checksum object, no expiry,
+# and the local set stays complete for a retry.
+rm -f "$fixture/deleted" "$fixture/remote.tar.sha256"; touch "$fixture/short-upload"
+if bash "$job" 2> "$fixture/err"; then exit 1; fi
+grep -q 'Uploaded set is 1 bytes' "$fixture/err"
+[[ ! -e $fixture/remote.tar.sha256 && ! -e $fixture/deleted && -d $DEST/$old ]]
+[[ -z $(find "$DEST" -maxdepth 1 -name '.upload-*') ]]
+rm "$fixture/short-upload"
 unset APP_UNIT
 export APP_CONTAINER=fixture INCLUDE_COMPOSE=0 INCLUDE_ENV=0 S3_ENABLED=0 RETENTION_DAYS=0
 bash "$job"
@@ -107,7 +132,7 @@ mkdir "$fixture/s3-set"
 tar -xf "$fixture/remote.tar" -C "$fixture/s3-set"
 (cd "$fixture/s3-set" && sha256sum --check --status SHA256SUMS)
 cmp "$fixture/s3-set/attachments.tar" "$set_dir/attachments.tar"
-[[ $(cat "$fixture/deleted") == "$S3_PREFIX/$old.tar" && ! -d $DEST/$old ]]
+[[ $(head -1 "$fixture/deleted") == "$S3_PREFIX/$old.tar" && ! -d $DEST/$old ]]
 
 # S3_PRUNE=0 keeps every remote set.
 rm -f "$fixture/deleted"

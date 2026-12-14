@@ -2062,7 +2062,8 @@ request leaves its rounds queued and is shown on the tablet after three passes i
 
 ## Third-party integration API — `/integration/v1/log-sheets` (and, since V68, `/integration/v1/form-submissions`)
 
-A **read-only** surface for external systems, authenticated by an `X-API-Key` header on its own
+A **read-only** surface for external systems (with one write since V71, below, that touches no
+round), authenticated by an `X-API-Key` header on its own
 filter chain. No user, no session, no JWT, no role — see
 [security.md §7](security.md#7-the-fourth-authentication-surface--integration-api-keys) for the
 whole story.
@@ -2268,6 +2269,16 @@ error advice, zone and page limits as the log-sheet half. What is different, fro
 
 The consumer's guide is [integration-api.md](integration-api.md) §17, including the trap that a
 reopened filing answers 404 until it is submitted again.
+
+### The one write: a request's later status (V71)
+
+`POST /integration/v1/need-requests/{id}/status` is not about log sheets: it lets a system that
+received a request from a maintenance need («ارتباط با سامانه‌های دیگر», [outbound-requests.md](outbound-requests.md))
+report later that it accepted, refused or finished it. It shares this surface — the key, the
+filter chain, the usage log, the error shape — and needs its own switch on the key,
+`api_keys.need_status_write`, off by default and never implied by a read scope. It changes the
+request and writes a line on the need's timeline; it never changes the need, and nothing about a
+round. The contract is [integration-api.md](integration-api.md) §18.
 
 # 8. Access control
 

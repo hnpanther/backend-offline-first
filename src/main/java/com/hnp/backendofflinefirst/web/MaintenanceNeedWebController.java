@@ -56,6 +56,8 @@ public class MaintenanceNeedWebController {
     private final OperationalListExportService exportService;
     private final com.hnp.backendofflinefirst.ui.AssetFilterSupport assetFilterSupport;
     private final com.hnp.backendofflinefirst.ui.FormFilingLabels formFilingLabels;
+    private final com.hnp.backendofflinefirst.service.outbound.NeedActionRequestService requestService;
+    private final com.hnp.backendofflinefirst.service.alarm.AlarmWebhookTargetPolicy targetPolicy;
 
     /**
      * @param state {@code LIVE} (default: open and in progress), a single state, or {@code ALL};
@@ -89,6 +91,9 @@ public class MaintenanceNeedWebController {
         // The source form's title of each row (fragments/reading-source) — one lookup for the page.
         model.addAttribute("formTitleBySubmission", formFilingLabels.titlesBySubmission(
                 result.getContent().stream().map(AssetMaintenanceNeed::getFormSubmissionId).toList()));
+        // V71: the newest request each row sent to another system — one query for the page.
+        model.addAttribute("latestRequestByNeed", requestService.latestForNeeds(
+                result.getContent().stream().map(AssetMaintenanceNeed::getId).toList()));
         WebListSupport.addPagination(model, result, null, page, pageSize);
         return "maintenance-needs";
     }
@@ -144,6 +149,21 @@ public class MaintenanceNeedWebController {
             userNames.put(user.getId(), user.getFullName() != null && !user.getFullName().isBlank()
                     ? user.getFullName() : user.getUsername());
         }
+        // V71: the buttons this need offers (only to whoever may press them) and every request sent.
+        var requests = requestService.forNeed(id);
+        requests.forEach(request -> addIfPresent(userIds, request.getRequestedByUserId()));
+        if (!requests.isEmpty()) {
+            for (User user : userRepository.findAllById(userIds)) {
+                userNames.putIfAbsent(user.getId(), user.getFullName() != null && !user.getFullName().isBlank()
+                        ? user.getFullName() : user.getUsername());
+            }
+        }
+        model.addAttribute("outboundRequests", requests);
+        model.addAttribute("outboundActions", SecurityUtils.hasPermission("POST:/maintenance-needs/{id}/actions/{actionId}")
+                ? requestService.availableFor(need) : List.of());
+        model.addAttribute("outboundLinkable", requests.stream()
+                .filter(r -> targetPolicy.isListedLink(r.getExternalUrl()))
+                .map(com.hnp.backendofflinefirst.entity.NeedActionRequest::getId).collect(java.util.stream.Collectors.toSet()));
         model.addAttribute("userNames", userNames);
         return "maintenance-need-detail";
     }
@@ -160,6 +180,54 @@ public class MaintenanceNeedWebController {
             ra.addFlashAttribute("successMessage", "وضعیت نیاز نگهداری «" + saved.getState().labelFa() + "» شد.");
         } catch (PessimisticLockingFailureException e) {
             ra.addFlashAttribute("errorMessage", "این نیاز همین حالا در حال تغییر است؛ دوباره تلاش کنید.");
+        } catch (IllegalArgumentException | IllegalStateException | AccessDeniedException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        }
+        return "redirect:/maintenance-needs/" + id;
+    }
+
+    /**
+     * Presses a button: a request to another system (V71). The questions arrive as
+     * {@code answer_<key>}; everything is checked again by the service.
+     */
+    @PostMapping("/{id}/actions/{actionId}")
+    @PreAuthorize("hasAuthority('POST:/maintenance-needs/{id}/actions/{actionId}')")
+    public String pressAction(@PathVariable Long id, @PathVariable Long actionId,
+                              jakarta.servlet.http.HttpServletRequest request, RedirectAttributes ra) {
+        Map<String, String> answers = new HashMap<>();
+        request.getParameterMap().forEach((name, values) -> {
+            if (name.startsWith("answer_") && values.length > 0) {
+                answers.put(name.substring("answer_".length()), values[0]);
+            }
+        });
+        try {
+            var sent = requestService.press(id, actionId, answers, SecurityUtils.currentUserId());
+            ra.addFlashAttribute("successMessage", "«" + sent.getActionLabel() + "» ثبت شد و به «" + sent.getTargetName()
+                    + "» فرستاده می‌شود (درخواست " + com.hnp.backendofflinefirst.service.outbound.NeedActionRequestService
+                    .shortId(sent.getId()) + "). نتیجه چند ثانیه بعد همین‌جا دیده می‌شود.");
+        } catch (PessimisticLockingFailureException e) {
+            ra.addFlashAttribute("errorMessage", "این نیاز همین حالا در حال تغییر است؛ دوباره تلاش کنید.");
+        } catch (IllegalArgumentException | IllegalStateException | AccessDeniedException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        }
+        return "redirect:/maintenance-needs/" + id;
+    }
+
+    /**
+     * Sends a failed or rejected request again from the need's own page — the press authority:
+     * it is the same decision taken again (security.md §4). The same id and body go out.
+     */
+    @PostMapping("/{id}/requests/{requestId}/resend")
+    @PreAuthorize("hasAuthority('POST:/maintenance-needs/{id}/actions/{actionId}')")
+    public String resendRequest(@PathVariable Long id, @PathVariable String requestId, RedirectAttributes ra) {
+        try {
+            java.util.UUID uuid = java.util.UUID.fromString(requestId);
+            // Only a request of this need, checked before anything is queued.
+            if (requestService.forNeed(id).stream().noneMatch(r -> r.getId().equals(uuid))) {
+                throw new IllegalArgumentException("درخواست پیدا نشد.");
+            }
+            requestService.resend(uuid, SecurityUtils.currentUserId());
+            ra.addFlashAttribute("successMessage", "درخواست دوباره در صف قرار گرفت.");
         } catch (IllegalArgumentException | IllegalStateException | AccessDeniedException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
         }

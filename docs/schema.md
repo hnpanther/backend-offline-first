@@ -11,6 +11,10 @@ each index exists.
 
 **Migration files:** [`src/main/resources/db/migration/`](../src/main/resources/db/migration/)
 
+**The whole schema as DDL:** [Appendix — every table as `CREATE TABLE`](#appendix--every-table-as-create-table)
+at the end of this file — generated from a migrated database, never edited by hand, and kept
+equal to the migrations by `SchemaDdlDocumentationTest`.
+
 | Version | File | What it did |
 |---|---|---|
 | V1 | `V1__initial_schema.sql` | Everything below except where noted. **Closed — never edit it.** |
@@ -95,8 +99,9 @@ each index exists.
 | V68 | `V68__integration_form_scope.sql` | **Form filings on the integration API** (roadmap §52 / §68). `api_keys.form_scope` `NONE` (default — every existing key) / `ALL` / `SELECTED` with `ck_api_keys_form_scope`; `api_key_forms (api_key_id, form_definition_id)`, both FKs `ON DELETE CASCADE`, with `idx_api_key_forms_form`; and `idx_form_submissions_submitted (submitted_at, id)` and `idx_form_submissions_form_submitted (form_definition_id, submitted_at, id)`, both partial `WHERE submitted_at IS NOT NULL`, for the list windowed on `submitted_at`. No permission: the scope is set through the existing `POST:/integration-keys/{id}/scope` ([security.md](security.md) §7). |
 | V69 | `V69__integration_attachment_access.sql` | **Attachment files on the integration API.** `api_keys.attachment_access BOOLEAN NOT NULL DEFAULT FALSE` — whether the key may download files at the `contentPath` each attachment carries; false for every existing key. No index (read on the row authentication loads), no permission (set through `POST:/integration-keys/{id}/scope`). Also, without a migration, `api_key_usage.outcome` gains `THROTTLED` (429) ([security.md](security.md) §7, [integration-api.md](integration-api.md) §9). |
 | V70 | `V70__alarm_rounds_and_webhook_attempts.sql` | Two changes of the 2026-12-13 request in one version. (1) `log_sheets.source_alarm_id` (FK `alarms`, `ON DELETE SET NULL`, never updated): the alarm a custom round was raised from with «صدور لاگ‌شیت برای این تجهیز» ([log-sheets.md](log-sheets.md), [alarms.md](alarms.md) §5c); NULL for every other round and for every round that existed before. Partial `idx_log_sheets_source_alarm (source_alarm_id, id) WHERE source_alarm_id IS NOT NULL` for the alarm page's list. (2) One `app_settings` row, `alarm.webhook.max_attempts`, seeded **empty** — empty means `app.alarm.webhook.max-attempts` (10), so the upgrade changes nothing until an administrator types a number (bounds 1–50) — and `idx_alarm_webhook_deliveries_state_id (state, id)` for the new «ارسال‌های وب‌هوک» list ([alarms.md](alarms.md) §7). No permission: the list and its file reuse `GET:/alarm-webhooks`, «ارسال دوبارهٔ همهٔ ناموفق‌ها» reuses `POST:/alarm-deliveries/{id}/retry` ([security.md](security.md) §4). |
+| V71 | `V71__outbound_actions_to_other_systems.sql` | **«ارتباط با سامانه‌های دیگر» — a maintenance need's request to another system** (roadmap §66 phases 2, 2b and 3). `outbound_targets` (a registered system: URL behind the SSRF guard, a generated signing secret, a credential `NONE`/`API_KEY_HEADER`/`BEARER`/`BASIC` whose secret is AES-GCM under `APP_OUTBOUND_SECRETS_KEY`) with up to five `outbound_target_headers`; `outbound_actions` (the buttons an administrator names — «صدور درخواست کار», «درخواست کالا» — each with filters, up to five questions, a `STANDARD` or `MAPPED` body and how to read the answer, all JSON validated by one class; `subject` is `MAINTENANCE_NEED` only, a column so another subject can be added later); `need_action_requests` (one press: the body built at the press and sent verbatim on every attempt, its own outbox, `ux_need_action_requests_open` for one open request of an exclusive button per need). The need's event CHECK gains seven `ACTION_*` types; `unit_supervisors.is_primary` («سرپرست اصلی», at most one per unit); `api_keys.need_status_write`, the first thing an integration key may write. Four permissions, all derived ([security.md](security.md) §4). [§ Requests to other systems](#requests-to-other-systems-v71) below. |
 
-**The next new change is `V71__*.sql`.** Which of V4–V70 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V72__*.sql`.** Which of V4–V71 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -587,6 +592,14 @@ flat match for operators. See [hierarchy.md](hierarchy.md).
 
 `idx_*_user_id` serves the hot direction: "which units does the person making this request
 belong to?", resolved on nearly every scoped query.
+
+**`unit_supervisors.is_primary`** (V71) marks «سرپرست اصلی», the supervisor a request to another
+system sends when it sends only one (`UnitSupervisorResolver`, count «اولی»). At most one per unit
+(`ux_unit_supervisors_primary`, partial on `is_primary`); false for every link that existed before,
+in which case «the first» is the lowest personnel code. Chosen in the unit's edit dialog; an edit
+that does not post the field keeps the stored choice, and a primary removed from the supervisors
+stops being primary. It changes no access: a primary supervisor sees exactly what any supervisor
+of the unit sees.
 
 ---
 
@@ -3098,6 +3111,9 @@ failed. «ارسال‌های وب‌هوک» (`/alarm-deliveries`) reads the ta
 3. Update the entity, and add `@Column(name = "…")` explicitly — implicit naming has bitten
    this project before.
 4. Boot the app. `ddl-auto=validate` is your check that entity and schema agree.
+4b. **Regenerate the DDL appendix** at the end of this file:
+    `mvn -o test -Dtest=SchemaDdlDocumentationTest -Dschema.ddl.write=true`. Without it the full
+    suite fails, naming the first line that differs.
 5. If the change affects the mobile contract, update the PWA's Dexie schema and
    `docs/` on that side too.
 
@@ -3419,3 +3435,2130 @@ The suggestion is recomputed **when an alarm or a need of the asset changes**, n
 opens: `AlarmLifecycle.record` and `MaintenanceNeedService` call
 `AssetConditionService.requestRefresh`, which gathers the asset ids for the transaction and
 recomputes them once, just before commit. A refresh that changes nothing writes nothing.
+
+### Requests to other systems (V71)
+
+A button on a maintenance need's page sends one request to another system — a CMMS work order, a
+warehouse requisition, whatever an administrator defines. The design is roadmap §66; the receiver's
+contract is [outbound-requests.md](outbound-requests.md). Nothing a target answers ever changes the
+need: the request has its own states and they appear on the need's timeline.
+
+**`outbound_targets`** — one row per system. `url` passes `AlarmWebhookTargetPolicy` (the same SSRF
+guard and `app.alarm.webhook.allowed-hosts` as an alarm receiver) on every save and every attempt.
+`signing_secret` is generated and shown once, behind `X-Webhook-Signature`. `auth_kind` is `NONE`,
+`API_KEY_HEADER` (`auth_header_name`, default `X-API-Key`), `BEARER` or `BASIC` (`auth_username`);
+`auth_secret_enc` is the key, token or password sealed with AES-256-GCM under
+`APP_OUTBOUND_SECRETS_KEY` (`v1:` + Base64 of nonce ‖ ciphertext) and is never shown again — a blank
+field on an edit keeps it. Two CHECKs keep the credential complete for its kind. The application
+refuses to start while any sealed value exists and no key is configured
+(`OutboundSecretsStartupCheck`), rather than failing every send later.
+
+**`outbound_target_headers`** — up to five fixed headers (`position` 1–5, names unique per target
+case-insensitively). `value_stored` is the text, or its ciphertext when `secret`. A name the
+transport writes itself (`Authorization`, `Content-Type`, `Host`, `User-Agent`, `X-Event-Id`, `X-Event-Type`, `X-Webhook-Signature`, `X-Webhook-Timestamp` and the other hop headers) is
+refused, and so is a value with a control character, so a header cannot inject another.
+
+**`outbound_actions`** — the buttons. `label` is the administrator's own («صدور درخواست کار»,
+«درخواست کالا»); nothing in the code names the kind of work. `subject` is `MAINTENANCE_NEED` and its
+CHECK lists only that — a column rather than an assumption, so a button on an alarm or an asset can
+be added later by widening the CHECK. The four JSON columns are read and validated whole by
+`OutboundActionDefinition`:
+
+| Column | Shape |
+|---|---|
+| `filters` | `{needTypes, unitIds, priorities, states}` — empty lists mean any. Only a live need (`OPEN`, `IN_PROGRESS`) ever shows a button. |
+| `questions` | At most five `{key, label, kind, required, options, prefill}`; `kind` is `SHORT_TEXT` (200), `LONG_TEXT` (2,000), `CHOICE` (up to 20 options) or `DATE`; `prefill` `NEED_DESCRIPTION` fills a text question with the need's description. |
+| `body_mapping` | For `body_shape = MAPPED`: `{rows, standardAt}` — each row a dotted key path (up to four segments, each a letter or `_` then letters, digits, `_` or `-`, at most 64) taking a catalogue field (`OutboundCatalogue`) or a typed constant (`TEXT`, `NUMBER`, `BOOLEAN`, `NULL`), with a time format, «number as text», what to do when empty (`OMIT`, `NULL`, `EMPTY_STRING`), «required» (an empty value refuses the press), and for `unit.supervisors` which units, all or the first, and codes or objects. `standardAt` optionally carries the whole standard envelope under one key too. Two rows writing one key, or a key that is both a value and an object, are refused. |
+| `answer_mapping` | JSON Pointers for the external id, a link and a message (defaults `/externalId`, `/url`, `/message`), an optional success condition (`successPointer` equal to a JSON value), and `externalIdHeader` (e.g. `Location`, whose last path segment is the number). |
+
+`answer_max_bytes` (1–64 KiB) bounds what is read of an answer. `mapping_version` increases when the
+shape, the body or the questions change, and is copied onto each request, so a request always says
+which definition built it. A target with a button cannot be deleted (`ON DELETE RESTRICT`).
+
+**`need_action_requests`** — one press. `id` is a UUID and is also `X-Event-Id`, so a receiver can
+deduplicate a resend. `action_label` and `target_name` are frozen at the press; `action_id` and
+`target_id` become NULL if either is later deleted, and the request keeps its history. `body` is the
+exact bytes, built at the press from the need as it was then, and sent unchanged on every attempt —
+a later edit of the need, the unit's supervisors or the button never changes a request already made.
+`answers` are the person's answers to the questions. States:
+
+| State | Meaning |
+|---|---|
+| `QUEUED` | Waiting for its first or next attempt (`next_attempt_at`; 30 s doubling to 1 h). |
+| `SENT` | A 2xx without a number in it. |
+| `ACCEPTED` | A 2xx with a number (`external_id`), from the answer's body or a header. |
+| `REJECTED` | A 4xx other than 408/429, or a 2xx whose success condition did not hold. Not retried. |
+| `FAILED` | The attempts ran out (`alarm.webhook.max_attempts`, shared with alarm receivers). Resendable by hand. |
+| `COMPLETED` | Reported later by the target through `POST /integration/v1/need-requests/{id}/status`. |
+
+`exclusive` is the button's «one open request» at the press. `ux_need_action_requests_open` makes
+it a fact rather than a check: at most one `QUEUED`/`SENT`/`ACCEPTED` row per (action, need) when
+exclusive, so two people pressing at the same moment get one request and one clear message.
+`idx_need_action_requests_due` (partial on `QUEUED`) is the outbox's claim, `FOR UPDATE SKIP LOCKED`
+joined to active targets so a switched-off target's requests wait rather than fail;
+`idx_need_action_requests_need` serves the need's page and the list's «آخرین درخواست خارجی»;
+`idx_need_action_requests_state` serves «درخواست‌های ارسالی» filtered by state.
+`external_id` (100), `external_url` (500, shown as a link only when http(s) on an allow-listed
+host) and `external_message` (500) are cut and stripped of control characters before they are
+stored. The row is **not** in `audit_log`: its timeline events (`ACTION_REQUESTED`, `ACTION_RESENT`,
+`ACTION_SENT`, `ACTION_ACCEPTED`, `ACTION_REJECTED`, `ACTION_FAILED`, `ACTION_COMPLETED` on
+`asset_maintenance_need_events`) are its audit, and each attempt's bookkeeping would otherwise
+flood the log.
+
+**`api_keys.need_status_write`** — whether a key may report a request's later state. Off for every
+key, never implied by a read scope, set beside the key's other scope switches.
+
+---
+
+# Appendix — every table as `CREATE TABLE`
+
+The schema as it stands after the last migration, in one place: each table with its columns,
+defaults and constraints inline, followed by its indexes, triggers and comments; the functions
+the triggers call come first. It answers «what is the table now» without replaying migrations.
+The sections above explain *why*; this is only *what*.
+
+**Generated, never edited by hand.** `SchemaDdlDocumentationTest` renders it from the catalogue
+of a freshly migrated PostgreSQL 16 (`support/SchemaDdlRenderer`) and fails the build when this
+block differs. After a migration, regenerate it in the same change:
+
+```
+mvn -o test -Dtest=SchemaDdlDocumentationTest -Dschema.ddl.write=true
+```
+
+It is a description, not a script to run: an installation is built by Flyway, and running this
+text on an empty database would leave `flyway_schema_history` empty and the next boot would try
+to apply V1 on top of it.
+
+<!-- schema-ddl:begin (generated by SchemaDdlDocumentationTest; do not edit by hand) -->
+```sql
+-- Extensions. pg_trgm is optional: V56 creates it when it can, and the upgrade
+-- continues without it (only idx_asset_entries_active_search_trgm depends on it).
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+-- Functions (used by the triggers below and by asset search).
+CREATE OR REPLACE FUNCTION public.asset_classes_enforce_single_level()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF NEW.parent_id IS NOT NULL THEN
+        IF NEW.parent_id = NEW.id THEN
+            RAISE EXCEPTION 'A class cannot be its own parent (class_id=%)', NEW.id
+                USING ERRCODE = 'check_violation';
+        END IF;
+        -- The intended parent must itself be top-level.
+        IF EXISTS (SELECT 1 FROM asset_classes p
+                    WHERE p.id = NEW.parent_id AND p.parent_id IS NOT NULL) THEN
+            RAISE EXCEPTION 'Asset class nesting is limited to one level: class % cannot be a parent because it already has one',
+                NEW.parent_id USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+
+    -- ...and this row must not already be somebody's parent if it is being given a parent.
+    IF NEW.parent_id IS NOT NULL
+       AND EXISTS (SELECT 1 FROM asset_classes c WHERE c.parent_id = NEW.id) THEN
+        RAISE EXCEPTION 'Class % already has sub-classes and cannot itself become a sub-class', NEW.id
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.asset_search_norm(value text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE PARALLEL SAFE
+AS $function$
+SELECT btrim(regexp_replace(
+           lower(translate(coalesce(value, ''),
+               'يىك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩' || U&'\200C\200D\0640\064B\064C\064D\064E\064F\0650\0651\0652\0653\0654\0655\0656\0657\0658\0659\065A\065B\065C\065D\065E\065F\0670',
+               'ییک01234567890123456789')),
+           U&'[\0009\000A\000B\000C\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+', ' ', 'g'))
+$function$;
+
+CREATE OR REPLACE FUNCTION public.invalidate_asset_directory()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    UPDATE asset_directory_revision SET revision = gen_random_uuid() WHERE source_table = TG_TABLE_NAME;
+    RETURN NULL;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.invalidate_asset_directory_changed()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    -- Trigger arguments name columns whose changes the directory never serves.
+    ignored text[] := COALESCE(TG_ARGV, ARRAY[]::text[]);
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NOT EXISTS (SELECT 1 FROM new_rows) THEN
+            RETURN NULL;
+        END IF;
+    ELSIF TG_OP = 'DELETE' THEN
+        IF NOT EXISTS (SELECT 1 FROM old_rows) THEN
+            RETURN NULL;
+        END IF;
+    ELSIF TG_OP = 'UPDATE' THEN
+        -- A multiset comparison needs no primary key, which several link tables lack.
+        IF NOT EXISTS (
+            SELECT to_jsonb(n) - ignored FROM new_rows n
+            EXCEPT ALL
+            SELECT to_jsonb(o) - ignored FROM old_rows o
+        ) THEN
+            RETURN NULL;
+        END IF;
+    END IF;
+    UPDATE asset_directory_revision SET revision = gen_random_uuid() WHERE source_table = TG_TABLE_NAME;
+    RETURN NULL;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.maintain_asset_field_bindings()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    item record;
+    previous jsonb;
+    old_ids jsonb := '{}';
+    type_name text;
+    unit_name text;
+    binding text;
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        old_ids := OLD.field_bindings;
+    END IF;
+    NEW.field_bindings := '{}';
+    FOR item IN SELECT lower(trim(key)) AS key, value FROM jsonb_each(coalesce(NEW.field_overrides, '{}')) LOOP
+        previous := old_ids -> item.key;
+        binding := previous ->> 'id';
+        IF coalesce((item.value->>'removed')::boolean, false) THEN
+            -- A disabled override can contain just the removal marker.
+            type_name := previous ->> 'dataType';
+            unit_name := previous ->> 'unit';
+        ELSE
+            type_name := item.value ->> 'dataType';
+            unit_name := item.value ->> 'unit';
+        END IF;
+        IF binding IS NULL OR (previous->>'dataType', previous->>'unit')
+                IS DISTINCT FROM (type_name, unit_name) THEN
+            binding := gen_random_uuid()::text;
+        END IF;
+        NEW.field_bindings := NEW.field_bindings || jsonb_build_object(item.key,
+            jsonb_build_object('id', binding, 'dataType', type_name, 'unit', unit_name));
+    END LOOP;
+    RETURN NEW;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.rotate_field_binding()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF (OLD.class_id, lower(OLD.field_key), OLD.data_type, OLD.unit)
+        IS DISTINCT FROM (NEW.class_id, lower(NEW.field_key), NEW.data_type, NEW.unit) THEN
+        NEW.binding_id := gen_random_uuid();
+    END IF;
+    RETURN NEW;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.set_entry_accepted_at()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    SELECT CASE WHEN status IN ('SUBMITTED','APPROVED') THEN completed_at END
+      INTO NEW.accepted_at FROM log_sheets WHERE id = NEW.log_sheet_id FOR SHARE;
+    RETURN NEW;
+END $function$;
+
+CREATE OR REPLACE FUNCTION public.stamp_form_history_position()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF NEW.reported_by_user_id IS NOT NULL THEN
+        INSERT INTO form_history_counters (reporter_id, position) VALUES (NEW.reported_by_user_id, 1)
+        ON CONFLICT (reporter_id) DO UPDATE SET position = form_history_counters.position + 1
+        RETURNING position INTO NEW.history_position;
+    END IF;
+    RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.update_sheet_accepted_entries()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    accepted bigint := CASE WHEN NEW.status IN ('SUBMITTED','APPROVED') THEN NEW.completed_at END;
+BEGIN
+    UPDATE log_sheet_entries SET accepted_at = accepted
+     WHERE log_sheet_id = NEW.id AND accepted_at IS DISTINCT FROM accepted;
+    RETURN NEW;
+END $function$;
+
+CREATE TABLE alarm_asset_settings (
+    asset_id           bigint NOT NULL,
+    own_rules_only     boolean NOT NULL,
+    updated_by_user_id bigint,
+    updated_at         bigint NOT NULL,
+    CONSTRAINT alarm_asset_settings_pkey PRIMARY KEY (asset_id),
+    CONSTRAINT alarm_asset_settings_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE CASCADE
+);
+COMMENT ON TABLE alarm_asset_settings IS 'Per asset: own_rules_only = true means only the asset''s own alarm rules apply to it; its other parameters raise nothing. No row = the class and default rules apply as well.';
+
+CREATE TABLE alarm_evaluation_requests (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    log_sheet_id       bigint,
+    reason             character varying(30) NOT NULL,
+    attempts           integer DEFAULT 0 NOT NULL,
+    next_attempt_at    bigint NOT NULL,
+    last_error         character varying(1000),
+    created_at         bigint NOT NULL,
+    form_submission_id bigint,
+    CONSTRAINT alarm_evaluation_requests_pkey PRIMARY KEY (id),
+    CONSTRAINT alarm_evaluation_requests_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE CASCADE,
+    CONSTRAINT fk_alarm_eval_log_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT ck_alarm_eval_one_subject CHECK (((log_sheet_id IS NOT NULL) <> (form_submission_id IS NOT NULL)))
+);
+CREATE INDEX idx_alarm_eval_due ON alarm_evaluation_requests USING btree (next_attempt_at, id);
+
+CREATE TABLE alarm_events (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    alarm_id           bigint NOT NULL,
+    event_type         character varying(30) NOT NULL,
+    occurred_at        bigint NOT NULL,
+    actor_user_id      bigint,
+    log_sheet_id       bigint,
+    severity           character varying(10),
+    value_text         character varying(1000),
+    comment            character varying(1000),
+    breach_cause       character varying(40),
+    form_submission_id bigint,
+    CONSTRAINT alarm_events_pkey PRIMARY KEY (id),
+    CONSTRAINT alarm_events_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE SET NULL,
+    CONSTRAINT fk_alarm_events_alarm FOREIGN KEY (alarm_id) REFERENCES alarms(id) ON DELETE CASCADE,
+    CONSTRAINT fk_alarm_events_log_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE SET NULL,
+    CONSTRAINT ck_alarm_events_breach_cause CHECK (((breach_cause IS NULL) OR ((breach_cause)::text = ANY ((ARRAY['BAND_WARNING'::character varying, 'BAND_DANGER'::character varying, 'RATE'::character varying, 'BAND_WARNING_AND_RATE'::character varying, 'BAND_DANGER_AND_RATE'::character varying])::text[]))))
+);
+CREATE INDEX idx_alarm_events_alarm ON alarm_events USING btree (alarm_id, occurred_at);
+CREATE INDEX idx_alarm_events_form_submission ON alarm_events USING btree (form_submission_id) WHERE (form_submission_id IS NOT NULL);
+CREATE INDEX idx_alarm_events_log_sheet ON alarm_events USING btree (log_sheet_id) WHERE (log_sheet_id IS NOT NULL);
+COMMENT ON COLUMN alarm_events.form_submission_id IS 'The form filing whose reading this event is about (V66). At most one of log_sheet_id and form_submission_id is set; both are null for an event that is not about a reading.';
+
+CREATE TABLE alarm_rule_asset_exceptions (
+    id                   bigint DEFAULT nextval('alarm_rule_asset_exceptions_id_seq'::regclass) NOT NULL,
+    alarm_rule_id        bigint NOT NULL,
+    asset_id             bigint NOT NULL,
+    field_definition_id  bigint NOT NULL,
+    consecutive_readings integer NOT NULL,
+    clear_after_readings integer,
+    created_at           bigint NOT NULL,
+    updated_at           bigint NOT NULL,
+    CONSTRAINT alarm_rule_asset_exceptions_pkey PRIMARY KEY (id),
+    CONSTRAINT alarm_rule_asset_exceptions_alarm_rule_id_fkey FOREIGN KEY (alarm_rule_id) REFERENCES alarm_rules(id) ON DELETE CASCADE,
+    CONSTRAINT alarm_rule_asset_exceptions_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE CASCADE,
+    CONSTRAINT alarm_rule_asset_exceptions_field_definition_id_fkey FOREIGN KEY (field_definition_id) REFERENCES field_definitions(id) ON DELETE CASCADE,
+    CONSTRAINT ck_alarm_rule_asset_exceptions_clear_after CHECK (((clear_after_readings IS NULL) OR ((clear_after_readings >= 1) AND (clear_after_readings <= 20)))),
+    CONSTRAINT ck_alarm_rule_asset_exceptions_consecutive CHECK (((consecutive_readings >= 1) AND (consecutive_readings <= 20)))
+);
+CREATE INDEX idx_alarm_rule_asset_exceptions_rule ON alarm_rule_asset_exceptions USING btree (alarm_rule_id);
+CREATE UNIQUE INDEX uq_alarm_rule_asset_exceptions_asset_field ON alarm_rule_asset_exceptions USING btree (asset_id, field_definition_id);
+
+CREATE TABLE alarm_rule_asset_fields (
+    alarm_rule_id       bigint NOT NULL,
+    asset_id            bigint NOT NULL,
+    field_definition_id bigint NOT NULL,
+    CONSTRAINT pk_alarm_rule_asset_fields PRIMARY KEY (alarm_rule_id, field_definition_id),
+    CONSTRAINT uq_alarm_rule_asset_fields_asset_field UNIQUE (asset_id, field_definition_id),
+    CONSTRAINT fk_alarm_rule_asset_fields_field FOREIGN KEY (field_definition_id) REFERENCES field_definitions(id) ON DELETE CASCADE,
+    CONSTRAINT fk_alarm_rule_asset_fields_rule FOREIGN KEY (alarm_rule_id, asset_id) REFERENCES alarm_rules(id, asset_id) ON DELETE CASCADE
+);
+COMMENT ON TABLE alarm_rule_asset_fields IS 'The parameters an ASSET_FIELDS alarm rule governs on its one asset. A pair (asset, parameter) is listed by at most one asset rule; that rule then governs it ahead of any class or default rule.';
+
+CREATE TABLE alarm_rule_fields (
+    alarm_rule_id       bigint NOT NULL,
+    field_definition_id bigint NOT NULL,
+    CONSTRAINT alarm_rule_fields_pkey PRIMARY KEY (alarm_rule_id, field_definition_id),
+    CONSTRAINT uq_alarm_rule_fields_field UNIQUE (field_definition_id),
+    CONSTRAINT fk_alarm_rule_fields_field FOREIGN KEY (field_definition_id) REFERENCES field_definitions(id) ON DELETE CASCADE,
+    CONSTRAINT fk_alarm_rule_fields_rule FOREIGN KEY (alarm_rule_id) REFERENCES alarm_rules(id) ON DELETE CASCADE
+);
+COMMENT ON TABLE alarm_rule_fields IS 'The parameters a FIELDS-scoped alarm rule governs. A parameter is listed by at most one rule; one listed by none is governed by the single ALL_FIELDS (default) rule, if active (V18).';
+
+CREATE TABLE alarm_rules (
+    id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    trigger_severity     character varying(10) NOT NULL,
+    consecutive_readings integer DEFAULT 1 NOT NULL,
+    clear_after_readings integer DEFAULT 1 NOT NULL,
+    window_days          integer,
+    priority             character varying(10) DEFAULT 'MEDIUM'::character varying NOT NULL,
+    expected_action      character varying(1000) NOT NULL,
+    active               boolean DEFAULT true NOT NULL,
+    created_by_user_id   bigint,
+    updated_by_user_id   bigint,
+    created_at           bigint NOT NULL,
+    updated_at           bigint NOT NULL,
+    scope                character varying(20) NOT NULL,
+    name                 character varying(200) NOT NULL,
+    asset_id             bigint,
+    CONSTRAINT alarm_rules_pkey PRIMARY KEY (id),
+    CONSTRAINT uq_alarm_rules_id_asset UNIQUE (id, asset_id),
+    CONSTRAINT fk_alarm_rules_asset FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE CASCADE,
+    CONSTRAINT ck_alarm_rules_action CHECK ((length(btrim((expected_action)::text)) > 0)),
+    CONSTRAINT ck_alarm_rules_asset_scope CHECK ((((scope)::text = 'ASSET_FIELDS'::text) = (asset_id IS NOT NULL))),
+    CONSTRAINT ck_alarm_rules_clear_after CHECK (((clear_after_readings >= 1) AND (clear_after_readings <= 20))),
+    CONSTRAINT ck_alarm_rules_consecutive CHECK (((consecutive_readings >= 1) AND (consecutive_readings <= 20))),
+    CONSTRAINT ck_alarm_rules_name CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT ck_alarm_rules_priority CHECK (((priority)::text = ANY ((ARRAY['LOW'::character varying, 'MEDIUM'::character varying, 'HIGH'::character varying])::text[]))),
+    CONSTRAINT ck_alarm_rules_scope CHECK (((scope)::text = ANY ((ARRAY['ALL_FIELDS'::character varying, 'FIELDS'::character varying, 'ASSET_FIELDS'::character varying])::text[]))),
+    CONSTRAINT ck_alarm_rules_trigger CHECK (((trigger_severity)::text = ANY ((ARRAY['WARNING'::character varying, 'DANGER'::character varying])::text[]))),
+    CONSTRAINT ck_alarm_rules_window CHECK (((window_days IS NULL) OR ((window_days >= 1) AND (window_days <= 365))))
+);
+CREATE INDEX idx_alarm_rules_asset ON alarm_rules USING btree (asset_id) WHERE (asset_id IS NOT NULL);
+CREATE UNIQUE INDEX ux_alarm_rules_one_default ON alarm_rules USING btree (scope) WHERE ((scope)::text = 'ALL_FIELDS'::text);
+COMMENT ON TABLE alarm_rules IS 'Which field definition raises an alarm, at what severity, after how many consecutive readings, and what the supervisor is expected to do (V17).';
+
+CREATE TABLE alarm_webhook_deliveries (
+    id               bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    event_id         character varying(36) NOT NULL,
+    event_type       character varying(40) NOT NULL,
+    alarm_id         bigint,
+    payload          text NOT NULL,
+    state            character varying(20) NOT NULL,
+    attempts         integer DEFAULT 0 NOT NULL,
+    next_attempt_at  bigint NOT NULL,
+    last_attempt_at  bigint,
+    last_status_code integer,
+    last_error       character varying(1000),
+    delivered_at     bigint,
+    created_at       bigint NOT NULL,
+    endpoint_id      bigint,
+    endpoint_name    character varying(100),
+    CONSTRAINT alarm_webhook_deliveries_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_alarm_webhook_alarm FOREIGN KEY (alarm_id) REFERENCES alarms(id) ON DELETE CASCADE,
+    CONSTRAINT fk_alarm_webhook_deliveries_endpoint FOREIGN KEY (endpoint_id) REFERENCES alarm_webhook_endpoints(id) ON DELETE SET NULL,
+    CONSTRAINT ck_alarm_webhook_state CHECK (((state)::text = ANY ((ARRAY['PENDING'::character varying, 'DELIVERED'::character varying, 'FAILED'::character varying])::text[])))
+);
+CREATE INDEX idx_alarm_webhook_deliveries_endpoint ON alarm_webhook_deliveries USING btree (endpoint_id) WHERE (endpoint_id IS NOT NULL);
+CREATE INDEX idx_alarm_webhook_deliveries_state_id ON alarm_webhook_deliveries USING btree (state, id);
+CREATE INDEX idx_alarm_webhook_due ON alarm_webhook_deliveries USING btree (state, next_attempt_at, id);
+CREATE UNIQUE INDEX ux_alarm_webhook_deliveries_event_endpoint ON alarm_webhook_deliveries USING btree (event_id, endpoint_id);
+
+CREATE TABLE alarm_webhook_endpoint_rules (
+    endpoint_id   bigint NOT NULL,
+    alarm_rule_id bigint NOT NULL,
+    CONSTRAINT pk_alarm_webhook_endpoint_rules PRIMARY KEY (endpoint_id, alarm_rule_id),
+    CONSTRAINT fk_alarm_webhook_endpoint_rules_endpoint FOREIGN KEY (endpoint_id) REFERENCES alarm_webhook_endpoints(id) ON DELETE CASCADE,
+    CONSTRAINT fk_alarm_webhook_endpoint_rules_rule FOREIGN KEY (alarm_rule_id) REFERENCES alarm_rules(id)
+);
+CREATE INDEX idx_alarm_webhook_endpoint_rules_rule ON alarm_webhook_endpoint_rules USING btree (alarm_rule_id);
+
+CREATE TABLE alarm_webhook_endpoints (
+    id                      bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    name                    character varying(100) NOT NULL,
+    url                     character varying(2000) NOT NULL,
+    api_key                 character varying(500),
+    signing_secret          character varying(100) NOT NULL,
+    active                  boolean DEFAULT true NOT NULL,
+    include_contact_details boolean DEFAULT true NOT NULL,
+    event_types             character varying(100),
+    rule_scope              character varying(20) DEFAULT 'ALL'::character varying NOT NULL,
+    created_at              bigint NOT NULL,
+    created_by_user_id      bigint,
+    updated_at              bigint NOT NULL,
+    CONSTRAINT alarm_webhook_endpoints_pkey PRIMARY KEY (id),
+    CONSTRAINT ck_alarm_webhook_endpoints_events CHECK (((event_types IS NULL) OR ((event_types)::text ~ '^(ALARM_RAISED|ALARM_ESCALATED)(,(ALARM_RAISED|ALARM_ESCALATED))*$'::text))),
+    CONSTRAINT ck_alarm_webhook_endpoints_name CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT ck_alarm_webhook_endpoints_rule_scope CHECK (((rule_scope)::text = ANY ((ARRAY['ALL'::character varying, 'SELECTED'::character varying])::text[]))),
+    CONSTRAINT ck_alarm_webhook_endpoints_url CHECK (((url)::text ~* '^https?://'::text))
+);
+CREATE UNIQUE INDEX ux_alarm_webhook_endpoints_name_lower ON alarm_webhook_endpoints USING btree (lower((name)::text));
+
+CREATE TABLE alarms (
+    id                      bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    alarm_rule_id           bigint NOT NULL,
+    asset_id                bigint NOT NULL,
+    field_definition_id     bigint NOT NULL,
+    field_key               character varying(255) NOT NULL,
+    field_label             character varying(255),
+    field_unit              character varying(100),
+    asset_name              character varying(255),
+    operational_unit_id     bigint,
+    log_sheet_id            bigint,
+    state                   character varying(20) NOT NULL,
+    severity                character varying(10) NOT NULL,
+    priority                character varying(10) NOT NULL,
+    trigger_severity        character varying(10) NOT NULL,
+    consecutive_readings    integer NOT NULL,
+    clear_after_readings    integer NOT NULL,
+    expected_action         character varying(1000),
+    occurrence_count        integer NOT NULL,
+    condition_met_at        bigint NOT NULL,
+    first_reading_at        bigint NOT NULL,
+    last_reading_at         bigint NOT NULL,
+    last_value              character varying(1000),
+    returned_to_normal_at   bigint,
+    acknowledged_by_user_id bigint,
+    acknowledged_at         bigint,
+    ack_comment             character varying(1000),
+    closed_by_user_id       bigint,
+    closed_at               bigint,
+    close_reason            character varying(30),
+    close_comment           character varying(1000),
+    created_at              bigint NOT NULL,
+    updated_at              bigint NOT NULL,
+    version                 bigint DEFAULT 0 NOT NULL,
+    form_submission_id      bigint,
+    last_breach_cause       character varying(40),
+    CONSTRAINT alarms_pkey PRIMARY KEY (id),
+    CONSTRAINT alarms_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE SET NULL,
+    CONSTRAINT fk_alarms_asset FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE CASCADE,
+    CONSTRAINT fk_alarms_log_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE SET NULL,
+    CONSTRAINT fk_alarms_rule FOREIGN KEY (alarm_rule_id) REFERENCES alarm_rules(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_alarms_unit FOREIGN KEY (operational_unit_id) REFERENCES operational_units(id) ON DELETE SET NULL,
+    CONSTRAINT ck_alarms_closed_has_reason CHECK (((((state)::text = 'CLOSED'::text) AND (close_reason IS NOT NULL) AND (closed_at IS NOT NULL)) OR (((state)::text <> 'CLOSED'::text) AND (close_reason IS NULL) AND (closed_at IS NULL)))),
+    CONSTRAINT ck_alarms_last_breach_cause CHECK (((last_breach_cause IS NULL) OR ((last_breach_cause)::text = ANY ((ARRAY['BAND_WARNING'::character varying, 'BAND_DANGER'::character varying, 'RATE'::character varying, 'BAND_WARNING_AND_RATE'::character varying, 'BAND_DANGER_AND_RATE'::character varying])::text[])))),
+    CONSTRAINT ck_alarms_occurrences CHECK ((occurrence_count >= 1)),
+    CONSTRAINT ck_alarms_priority CHECK (((priority)::text = ANY ((ARRAY['LOW'::character varying, 'MEDIUM'::character varying, 'HIGH'::character varying])::text[]))),
+    CONSTRAINT ck_alarms_severity CHECK (((severity)::text = ANY ((ARRAY['WARNING'::character varying, 'DANGER'::character varying])::text[]))),
+    CONSTRAINT ck_alarms_state CHECK (((state)::text = ANY ((ARRAY['OPEN'::character varying, 'ACKNOWLEDGED'::character varying, 'CLOSED'::character varying])::text[]))),
+    CONSTRAINT ck_alarms_trigger CHECK (((trigger_severity)::text = ANY ((ARRAY['WARNING'::character varying, 'DANGER'::character varying])::text[])))
+);
+CREATE INDEX idx_alarms_asset_field_last_reading ON alarms USING btree (asset_id, field_definition_id, last_reading_at);
+CREATE INDEX idx_alarms_form_submission ON alarms USING btree (form_submission_id) WHERE (form_submission_id IS NOT NULL);
+CREATE INDEX idx_alarms_log_sheet ON alarms USING btree (log_sheet_id) WHERE (log_sheet_id IS NOT NULL);
+CREATE INDEX idx_alarms_rule_state ON alarms USING btree (alarm_rule_id, state);
+CREATE INDEX idx_alarms_unit_state ON alarms USING btree (operational_unit_id, state);
+CREATE UNIQUE INDEX ux_alarms_one_live_per_asset_and_field ON alarms USING btree (asset_id, field_definition_id) WHERE ((state)::text <> 'CLOSED'::text);
+COMMENT ON TABLE alarms IS 'One row per alarm condition (asset x rule), OPEN -> ACKNOWLEDGED -> CLOSED. Repeated breaching readings update the live row; they never add a second one (V17).';
+
+CREATE TABLE api_key_categories (
+    api_key_id  bigint NOT NULL,
+    category_id bigint NOT NULL,
+    CONSTRAINT pk_api_key_categories PRIMARY KEY (api_key_id, category_id),
+    CONSTRAINT fk_api_key_categories_category FOREIGN KEY (category_id) REFERENCES log_sheet_categories(id),
+    CONSTRAINT fk_api_key_categories_key FOREIGN KEY (api_key_id) REFERENCES api_keys(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_api_key_categories_category_id ON api_key_categories USING btree (category_id);
+
+CREATE TABLE api_key_forms (
+    api_key_id         bigint NOT NULL,
+    form_definition_id bigint NOT NULL,
+    CONSTRAINT pk_api_key_forms PRIMARY KEY (api_key_id, form_definition_id),
+    CONSTRAINT fk_api_key_forms_form FOREIGN KEY (form_definition_id) REFERENCES form_definitions(id) ON DELETE CASCADE,
+    CONSTRAINT fk_api_key_forms_key FOREIGN KEY (api_key_id) REFERENCES api_keys(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_api_key_forms_form ON api_key_forms USING btree (form_definition_id);
+
+CREATE TABLE api_key_usage (
+    id           bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    api_key_id   bigint,
+    key_id       character varying(64),
+    client_name  character varying(255),
+    method       character varying(10) NOT NULL,
+    path         character varying(512) NOT NULL,
+    query_string character varying(1000),
+    status_code  integer NOT NULL,
+    outcome      character varying(32) NOT NULL,
+    result_count integer,
+    duration_ms  bigint,
+    ip_address   character varying(64),
+    user_agent   character varying(512),
+    requested_at bigint NOT NULL,
+    CONSTRAINT api_key_usage_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_api_key_usage_key FOREIGN KEY (api_key_id) REFERENCES api_keys(id)
+);
+CREATE INDEX idx_api_key_usage_key_requested ON api_key_usage USING btree (api_key_id, requested_at);
+CREATE INDEX idx_api_key_usage_requested_at ON api_key_usage USING btree (requested_at);
+
+CREATE TABLE api_keys (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    client_name        character varying(255) NOT NULL,
+    description        character varying(1000),
+    key_id             character varying(64) NOT NULL,
+    secret_hash        character varying(64) NOT NULL,
+    prefix             character varying(32) NOT NULL,
+    active             boolean DEFAULT true NOT NULL,
+    created_at         bigint NOT NULL,
+    created_by_user_id bigint,
+    expires_at         bigint,
+    revoked_at         bigint,
+    revoked_by         bigint,
+    revoke_reason      character varying(500),
+    last_used_at       bigint,
+    scope_statuses     character varying(100),
+    form_scope         character varying(10) DEFAULT 'NONE'::character varying NOT NULL,
+    attachment_access  boolean DEFAULT false NOT NULL,
+    need_status_write  boolean DEFAULT false NOT NULL,
+    CONSTRAINT api_keys_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_api_keys_key_id UNIQUE (key_id),
+    CONSTRAINT fk_api_keys_created_by FOREIGN KEY (created_by_user_id) REFERENCES users(id),
+    CONSTRAINT fk_api_keys_revoked_by FOREIGN KEY (revoked_by) REFERENCES users(id),
+    CONSTRAINT ck_api_keys_form_scope CHECK (((form_scope)::text = ANY ((ARRAY['NONE'::character varying, 'ALL'::character varying, 'SELECTED'::character varying])::text[]))),
+    CONSTRAINT ck_api_keys_scope_statuses CHECK (((scope_statuses IS NULL) OR ((scope_statuses)::text ~ '^(SUBMITTED|APPROVED|VOIDED|EXPIRED|CANCELLED)(,(SUBMITTED|APPROVED|VOIDED|EXPIRED|CANCELLED))*$'::text)))
+);
+CREATE INDEX idx_api_keys_revoked_at ON api_keys USING btree (revoked_at);
+CREATE UNIQUE INDEX ux_api_keys_client_name_live ON api_keys USING btree (lower((client_name)::text)) WHERE (revoked_at IS NULL);
+COMMENT ON COLUMN api_keys.attachment_access IS 'V69: whether this key may download attachment files through /integration/v1/**/attachments/{id}/content. FALSE by default.';
+
+CREATE TABLE api_sessions (
+    id                    bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    jti                   character varying(64) NOT NULL,
+    user_id               bigint NOT NULL,
+    username              character varying(255),
+    device_label          character varying(255),
+    user_agent            character varying(512),
+    ip_address            character varying(64),
+    issued_at             bigint NOT NULL,
+    expires_at            bigint NOT NULL,
+    last_seen_at          bigint,
+    revoked_at            bigint,
+    revoked_by            bigint,
+    revoke_reason         character varying(32),
+    device_id             bigint,
+    undelivered_count     integer,
+    undelivered_oldest_at bigint,
+    backlog_reported_at   bigint,
+    wipe_inventory        character varying(512),
+    app_version           character varying(64),
+    CONSTRAINT api_sessions_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_api_sessions_jti UNIQUE (jti),
+    CONSTRAINT fk_api_sessions_device FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_api_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT ck_api_sessions_undelivered_count CHECK (((undelivered_count IS NULL) OR (undelivered_count >= 0)))
+);
+CREATE INDEX idx_api_sessions_device ON api_sessions USING btree (device_id) WHERE (device_id IS NOT NULL);
+CREATE INDEX idx_api_sessions_expires_at ON api_sessions USING btree (expires_at);
+CREATE INDEX idx_api_sessions_user_id ON api_sessions USING btree (user_id);
+CREATE UNIQUE INDEX ux_api_sessions_one_active ON api_sessions USING btree (user_id) WHERE (revoked_at IS NULL);
+
+CREATE TABLE app_settings (
+    setting_key character varying(100) NOT NULL,
+    value       character varying(500) NOT NULL,
+    updated_at  bigint,
+    CONSTRAINT app_settings_pkey PRIMARY KEY (setting_key)
+);
+
+CREATE TABLE asset_activation_history (
+    id            bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    asset_id      bigint NOT NULL,
+    was_active    boolean,
+    is_active     boolean NOT NULL,
+    change_type   character varying(20) NOT NULL,
+    actor_user_id bigint,
+    changed_at    bigint NOT NULL,
+    CONSTRAINT asset_activation_history_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_asset_activation_history_asset FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE CASCADE,
+    CONSTRAINT fk_asset_activation_history_user FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_asset_activation_history_change_type CHECK (((change_type)::text = ANY ((ARRAY['CREATED'::character varying, 'ACTIVATED'::character varying, 'DEACTIVATED'::character varying])::text[])))
+);
+CREATE INDEX idx_asset_activation_history_asset ON asset_activation_history USING btree (asset_id, changed_at DESC);
+
+CREATE TABLE asset_classes (
+    id         bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    name       character varying(255) NOT NULL,
+    created_at bigint,
+    updated_at bigint,
+    parent_id  bigint,
+    CONSTRAINT asset_classes_pkey PRIMARY KEY (id),
+    CONSTRAINT asset_classes_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES asset_classes(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_asset_classes_parent_id ON asset_classes USING btree (parent_id) WHERE (parent_id IS NOT NULL);
+CREATE INDEX idx_asset_classes_updated_at ON asset_classes USING btree (updated_at);
+CREATE UNIQUE INDEX ux_asset_classes_name_lower ON asset_classes USING btree (lower((name)::text));
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON asset_classes REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON asset_classes REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON asset_classes FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON asset_classes REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER trg_asset_classes_single_level BEFORE INSERT OR UPDATE OF parent_id, id ON asset_classes FOR EACH ROW EXECUTE FUNCTION asset_classes_enforce_single_level();
+
+CREATE TABLE asset_condition_events (
+    id            bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    asset_id      bigint NOT NULL,
+    event_type    character varying(16) NOT NULL,
+    state_before  character varying(16),
+    state_after   character varying(16),
+    note          character varying(1000),
+    actor_user_id bigint,
+    occurred_at   bigint NOT NULL,
+    CONSTRAINT asset_condition_events_pkey PRIMARY KEY (id),
+    CONSTRAINT asset_condition_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT asset_condition_events_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE CASCADE,
+    CONSTRAINT ck_asset_condition_events_type CHECK (((event_type)::text = ANY ((ARRAY['SUGGESTED'::character varying, 'REVIEWED'::character varying, 'REVIEW_CLEARED'::character varying])::text[])))
+);
+CREATE INDEX idx_asset_condition_events_asset ON asset_condition_events USING btree (asset_id, occurred_at DESC, id DESC);
+
+CREATE TABLE asset_conditions (
+    asset_id            bigint NOT NULL,
+    suggested_state     character varying(16) NOT NULL,
+    suggested_reason    character varying(500),
+    suggested_at        bigint NOT NULL,
+    reviewed_state      character varying(16),
+    review_note         character varying(1000),
+    review_basis        character varying(16),
+    reviewed_at         bigint,
+    reviewed_by_user_id bigint,
+    effective_state     character varying(16) NOT NULL,
+    updated_at          bigint NOT NULL,
+    CONSTRAINT asset_conditions_pkey PRIMARY KEY (asset_id),
+    CONSTRAINT asset_conditions_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE CASCADE,
+    CONSTRAINT asset_conditions_reviewed_by_user_id_fkey FOREIGN KEY (reviewed_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_asset_conditions_effective CHECK (((effective_state)::text = (COALESCE(reviewed_state, suggested_state))::text)),
+    CONSTRAINT ck_asset_conditions_review_complete CHECK ((((reviewed_state IS NULL) = (reviewed_at IS NULL)) AND ((reviewed_state IS NULL) OR ((review_note IS NOT NULL) AND (review_basis IS NOT NULL))))),
+    CONSTRAINT ck_asset_conditions_reviewed CHECK (((reviewed_state IS NULL) OR ((reviewed_state)::text = ANY ((ARRAY['NORMAL'::character varying, 'MONITORING'::character varying, 'WARNING'::character varying, 'DANGER'::character varying, 'CRITICAL'::character varying, 'UNKNOWN'::character varying])::text[])))),
+    CONSTRAINT ck_asset_conditions_suggested CHECK (((suggested_state)::text = ANY ((ARRAY['NORMAL'::character varying, 'MONITORING'::character varying, 'WARNING'::character varying, 'DANGER'::character varying])::text[])))
+);
+CREATE INDEX idx_asset_conditions_effective ON asset_conditions USING btree (effective_state, updated_at DESC, asset_id);
+
+CREATE TABLE asset_directory_revision (
+    source_table text NOT NULL,
+    revision     uuid DEFAULT gen_random_uuid() NOT NULL,
+    CONSTRAINT asset_directory_revision_pkey PRIMARY KEY (source_table)
+);
+
+CREATE TABLE asset_entries (
+    id              bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    asset_code      character varying(255) NOT NULL,
+    nfc_tag_id      character varying(255),
+    nfc_serial      character varying(255),
+    class_id        bigint,
+    asset_name      character varying(255),
+    asset_name_fa   character varying(255),
+    sub_function_id bigint NOT NULL,
+    description     character varying(500),
+    active          boolean DEFAULT true NOT NULL,
+    status          character varying(30),
+    created_at      bigint,
+    updated_at      bigint,
+    field_source    character varying(16) DEFAULT 'INHERIT'::character varying NOT NULL,
+    field_overrides jsonb,
+    field_bindings  jsonb DEFAULT '{}'::jsonb NOT NULL,
+    criticality     character varying(20),
+    CONSTRAINT asset_entries_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_asset_entries_class FOREIGN KEY (class_id) REFERENCES asset_classes(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_asset_entries_sub_function FOREIGN KEY (sub_function_id) REFERENCES sub_functions(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_asset_entries_criticality CHECK (((criticality IS NULL) OR ((criticality)::text = ANY ((ARRAY['CRITICAL'::character varying, 'IMPORTANT'::character varying, 'NORMAL'::character varying])::text[])))),
+    CONSTRAINT ck_asset_entries_field_overrides_match_source CHECK (((((field_source)::text = 'INHERIT'::text) AND (field_overrides IS NULL)) OR (((field_source)::text <> 'INHERIT'::text) AND (field_overrides IS NOT NULL)))),
+    CONSTRAINT ck_asset_entries_field_source CHECK (((field_source)::text = ANY ((ARRAY['INHERIT'::character varying, 'RANGES_ONLY'::character varying, 'FULL'::character varying])::text[])))
+);
+CREATE INDEX idx_asset_entries_active_code_prefix ON asset_entries USING btree (lower((asset_code)::text) COLLATE "C") WHERE active;
+CREATE INDEX idx_asset_entries_active_search_trgm ON asset_entries USING gin (asset_search_norm((((((((asset_code)::text || ' '::text) || (COALESCE(asset_name, ''::character varying))::text) || ' '::text) || (COALESCE(asset_name_fa, ''::character varying))::text) || ' '::text) || (COALESCE(nfc_tag_id, ''::character varying))::text)) gin_trgm_ops) WHERE active;
+CREATE INDEX idx_asset_entries_active_tag_prefix ON asset_entries USING btree (lower((nfc_tag_id)::text) COLLATE "C") WHERE (active AND (nfc_tag_id IS NOT NULL));
+CREATE INDEX idx_asset_entries_class_id ON asset_entries USING btree (class_id);
+CREATE INDEX idx_asset_entries_class_sub_function ON asset_entries USING btree (class_id, sub_function_id);
+CREATE INDEX idx_asset_entries_field_source ON asset_entries USING btree (field_source) WHERE ((field_source)::text <> 'INHERIT'::text);
+CREATE INDEX idx_asset_entries_updated_at ON asset_entries USING btree (updated_at);
+CREATE UNIQUE INDEX ux_asset_entries_active_sub_function ON asset_entries USING btree (sub_function_id) WHERE active;
+CREATE UNIQUE INDEX ux_asset_entries_asset_code_lower ON asset_entries USING btree (lower((asset_code)::text));
+CREATE UNIQUE INDEX ux_asset_entries_nfc_serial_lower ON asset_entries USING btree (lower((nfc_serial)::text));
+CREATE UNIQUE INDEX ux_asset_entries_nfc_tag_id_lower ON asset_entries USING btree (lower((nfc_tag_id)::text));
+CREATE TRIGGER asset_field_binding_change BEFORE INSERT OR UPDATE OF field_overrides ON asset_entries FOR EACH ROW EXECUTE FUNCTION maintain_asset_field_bindings();
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON asset_entries REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON asset_entries REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON asset_entries FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON asset_entries REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE asset_maintenance_need_events (
+    id            bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    need_id       bigint NOT NULL,
+    event_type    character varying(20) NOT NULL,
+    state_before  character varying(16),
+    state_after   character varying(16) NOT NULL,
+    note          character varying(1000),
+    actor_user_id bigint,
+    occurred_at   bigint NOT NULL,
+    CONSTRAINT asset_maintenance_need_events_pkey PRIMARY KEY (id),
+    CONSTRAINT asset_maintenance_need_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT asset_maintenance_need_events_need_id_fkey FOREIGN KEY (need_id) REFERENCES asset_maintenance_needs(id) ON DELETE CASCADE,
+    CONSTRAINT ck_maintenance_need_events_type CHECK (((event_type)::text = ANY ((ARRAY['RAISED'::character varying, 'STARTED'::character varying, 'DONE'::character varying, 'CANCELLED'::character varying, 'SOURCE_WITHDRAWN'::character varying, 'SOURCE_RESTORED'::character varying, 'ACTION_REQUESTED'::character varying, 'ACTION_RESENT'::character varying, 'ACTION_SENT'::character varying, 'ACTION_ACCEPTED'::character varying, 'ACTION_REJECTED'::character varying, 'ACTION_FAILED'::character varying, 'ACTION_COMPLETED'::character varying])::text[])))
+);
+CREATE INDEX idx_maintenance_need_events_need ON asset_maintenance_need_events USING btree (need_id, occurred_at, id);
+
+CREATE TABLE asset_maintenance_needs (
+    id                  bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    asset_id            bigint NOT NULL,
+    asset_code          character varying(255),
+    asset_name          character varying(255),
+    need_type_code      character varying(120) NOT NULL,
+    need_type_label     character varying(255) NOT NULL,
+    priority            character varying(8) NOT NULL,
+    state               character varying(16) NOT NULL,
+    description         character varying(2000),
+    operational_unit_id bigint,
+    form_submission_id  bigint,
+    form_definition_id  bigint,
+    raised_by_user_id   bigint,
+    raised_at           bigint NOT NULL,
+    started_at          bigint,
+    started_by_user_id  bigint,
+    closed_at           bigint,
+    closed_by_user_id   bigint,
+    close_note          character varying(1000),
+    close_reason        character varying(20),
+    created_at          bigint NOT NULL,
+    updated_at          bigint NOT NULL,
+    alarm_id            bigint,
+    CONSTRAINT asset_maintenance_needs_pkey PRIMARY KEY (id),
+    CONSTRAINT asset_maintenance_needs_alarm_id_fkey FOREIGN KEY (alarm_id) REFERENCES alarms(id) ON DELETE RESTRICT,
+    CONSTRAINT asset_maintenance_needs_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE RESTRICT,
+    CONSTRAINT asset_maintenance_needs_closed_by_user_id_fkey FOREIGN KEY (closed_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT asset_maintenance_needs_form_definition_id_fkey FOREIGN KEY (form_definition_id) REFERENCES form_definitions(id) ON DELETE RESTRICT,
+    CONSTRAINT asset_maintenance_needs_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE RESTRICT,
+    CONSTRAINT asset_maintenance_needs_operational_unit_id_fkey FOREIGN KEY (operational_unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
+    CONSTRAINT asset_maintenance_needs_raised_by_user_id_fkey FOREIGN KEY (raised_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT asset_maintenance_needs_started_by_user_id_fkey FOREIGN KEY (started_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_maintenance_needs_close_reason CHECK (((close_reason IS NULL) OR ((close_reason)::text = ANY ((ARRAY['DONE'::character varying, 'CANCELLED'::character varying, 'SOURCE_WITHDRAWN'::character varying])::text[])))),
+    CONSTRAINT ck_maintenance_needs_closed CHECK (((((state)::text = ANY ((ARRAY['DONE'::character varying, 'CANCELLED'::character varying])::text[])) = (closed_at IS NOT NULL)) AND ((closed_at IS NULL) = (close_reason IS NULL)))),
+    CONSTRAINT ck_maintenance_needs_closed_note CHECK (((close_reason IS NULL) OR ((close_reason)::text = 'SOURCE_WITHDRAWN'::text) OR (close_note IS NOT NULL))),
+    CONSTRAINT ck_maintenance_needs_filing_has_form CHECK (((form_submission_id IS NULL) = (form_definition_id IS NULL))),
+    CONSTRAINT ck_maintenance_needs_one_source CHECK (((form_submission_id IS NOT NULL) <> (alarm_id IS NOT NULL))),
+    CONSTRAINT ck_maintenance_needs_priority CHECK (((priority)::text = ANY ((ARRAY['LOW'::character varying, 'MEDIUM'::character varying, 'HIGH'::character varying])::text[]))),
+    CONSTRAINT ck_maintenance_needs_started CHECK ((((state)::text <> 'IN_PROGRESS'::text) OR (started_at IS NOT NULL))),
+    CONSTRAINT ck_maintenance_needs_state CHECK (((state)::text = ANY ((ARRAY['OPEN'::character varying, 'IN_PROGRESS'::character varying, 'DONE'::character varying, 'CANCELLED'::character varying])::text[])))
+);
+CREATE INDEX idx_maintenance_needs_live_asset ON asset_maintenance_needs USING btree (asset_id) WHERE ((state)::text = ANY ((ARRAY['OPEN'::character varying, 'IN_PROGRESS'::character varying])::text[]));
+CREATE INDEX idx_maintenance_needs_state_raised ON asset_maintenance_needs USING btree (state, raised_at DESC, id DESC);
+CREATE INDEX idx_maintenance_needs_unit_state ON asset_maintenance_needs USING btree (operational_unit_id, state, raised_at DESC, id DESC);
+CREATE UNIQUE INDEX ux_maintenance_needs_alarm_type ON asset_maintenance_needs USING btree (alarm_id, need_type_code) WHERE (alarm_id IS NOT NULL);
+CREATE UNIQUE INDEX ux_maintenance_needs_submission_type ON asset_maintenance_needs USING btree (form_submission_id, need_type_code);
+COMMENT ON COLUMN asset_maintenance_needs.alarm_id IS 'V67: the alarm a person raised this need from. Exactly one of form_submission_id and alarm_id is set. The system never withdraws a need raised from an alarm.';
+
+CREATE TABLE asset_status_change_requests (
+    id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    asset_id             bigint NOT NULL,
+    requested_status     character varying(30),
+    previous_status      character varying(30),
+    applied_old_status   character varying(30),
+    status               character varying(20) NOT NULL,
+    source               character varying(20) NOT NULL,
+    log_sheet_id         bigint,
+    log_sheet_entry_id   bigint,
+    field_key            character varying(255),
+    reason               character varying(1000),
+    requested_by_user_id bigint,
+    requested_at         bigint NOT NULL,
+    decided_by_user_id   bigint,
+    decided_at           bigint,
+    decision_note        character varying(1000),
+    created_at           bigint,
+    updated_at           bigint,
+    reading_recorded_at  bigint,
+    CONSTRAINT asset_status_change_requests_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_ascr_asset FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE CASCADE,
+    CONSTRAINT fk_ascr_decided_by FOREIGN KEY (decided_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_ascr_log_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE SET NULL,
+    CONSTRAINT fk_ascr_requested_by FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_ascr_source CHECK (((source)::text = ANY ((ARRAY['LOG_SHEET'::character varying, 'MANUAL'::character varying])::text[]))),
+    CONSTRAINT ck_ascr_status CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying])::text[])))
+);
+CREATE INDEX idx_ascr_asset ON asset_status_change_requests USING btree (asset_id, id DESC);
+CREATE INDEX idx_ascr_log_sheet ON asset_status_change_requests USING btree (log_sheet_id);
+CREATE INDEX idx_ascr_pending ON asset_status_change_requests USING btree (requested_at) WHERE ((status)::text = 'PENDING'::text);
+
+CREATE TABLE asset_status_history (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    asset_id           bigint NOT NULL,
+    old_status         character varying(30),
+    new_status         character varying(30),
+    change_type        character varying(20) NOT NULL,
+    source             character varying(20) NOT NULL,
+    log_sheet_id       bigint,
+    log_sheet_entry_id bigint,
+    field_key          character varying(255),
+    actor_user_id      bigint,
+    changed_at         bigint NOT NULL,
+    reverted_at        bigint,
+    request_id         bigint,
+    CONSTRAINT asset_status_history_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_asset_status_history_asset FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE CASCADE,
+    CONSTRAINT fk_asset_status_history_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE SET NULL,
+    CONSTRAINT fk_asset_status_history_user FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_asset_status_history_change_type CHECK (((change_type)::text = ANY ((ARRAY['APPLIED'::character varying, 'REVERTED'::character varying])::text[]))),
+    CONSTRAINT ck_asset_status_history_source CHECK (((source)::text = ANY ((ARRAY['LOG_SHEET'::character varying, 'MANUAL'::character varying])::text[])))
+);
+CREATE INDEX idx_asset_status_history_active ON asset_status_history USING btree (log_sheet_id) WHERE ((reverted_at IS NULL) AND ((change_type)::text = 'APPLIED'::text));
+CREATE INDEX idx_asset_status_history_asset ON asset_status_history USING btree (asset_id, changed_at DESC);
+
+CREATE TABLE attachments (
+    id                 character varying(36) NOT NULL,
+    log_sheet_id       bigint,
+    asset_id           bigint,
+    field_key          character varying(255) NOT NULL,
+    kind               character varying(10) NOT NULL,
+    mime_type          character varying(100) NOT NULL,
+    size_bytes         bigint NOT NULL,
+    sha256             character varying(64),
+    width              integer,
+    height             integer,
+    duration_ms        bigint,
+    storage_key        character varying(255) NOT NULL,
+    uploaded_at        bigint NOT NULL,
+    created_by_user_id bigint,
+    void_submission_id bigint,
+    form_submission_id bigint,
+    line_row_id        character varying(64),
+    line_column_key    character varying(100),
+    reclaimed_at       bigint,
+    CONSTRAINT attachments_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_attachments_storage_key UNIQUE (storage_key),
+    CONSTRAINT attachments_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE CASCADE,
+    CONSTRAINT attachments_void_submission_id_fkey FOREIGN KEY (void_submission_id) REFERENCES log_sheet_void_submissions(id) ON DELETE CASCADE,
+    CONSTRAINT fk_attachments_asset FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_attachments_log_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT fk_attachments_user FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_attachments_kind CHECK (((kind)::text = ANY ((ARRAY['IMAGE'::character varying, 'AUDIO'::character varying, 'VIDEO'::character varying])::text[]))),
+    CONSTRAINT ck_attachments_one_owner CHECK (((log_sheet_id IS NOT NULL) <> (form_submission_id IS NOT NULL))),
+    CONSTRAINT ck_attachments_void_needs_log_sheet CHECK (((void_submission_id IS NULL) OR (log_sheet_id IS NOT NULL)))
+);
+CREATE INDEX idx_attachments_asset_field ON attachments USING btree (log_sheet_id, asset_id, field_key);
+CREATE INDEX idx_attachments_form_field ON attachments USING btree (form_submission_id, field_key) WHERE (form_submission_id IS NOT NULL);
+CREATE INDEX idx_attachments_form_line ON attachments USING btree (form_submission_id, field_key, line_row_id, line_column_key) WHERE ((form_submission_id IS NOT NULL) AND (line_row_id IS NOT NULL));
+CREATE INDEX idx_attachments_form_submission_id ON attachments USING btree (form_submission_id) WHERE (form_submission_id IS NOT NULL);
+CREATE INDEX idx_attachments_log_sheet_id ON attachments USING btree (log_sheet_id);
+CREATE INDEX idx_attachments_reclaimed ON attachments USING btree (reclaimed_at, id) WHERE (reclaimed_at IS NOT NULL);
+CREATE INDEX idx_attachments_sheet_field ON attachments USING btree (log_sheet_id, field_key) WHERE (asset_id IS NULL);
+COMMENT ON COLUMN attachments.asset_id IS 'The asset this media belongs to, or NULL when it answers the ROUND''s own question — a question asked once per sheet rather than once per asset (V9/V10).';
+COMMENT ON COLUMN attachments.void_submission_id IS 'Set when the file is evidence for one voided submission rather than part of the live round; NULL otherwise.';
+
+CREATE TABLE audit_log (
+    id             bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    entity_type    character varying(100) NOT NULL,
+    entity_id      character varying(255),
+    action         character varying(20) NOT NULL,
+    actor_user_id  bigint,
+    actor_username character varying(255),
+    source         character varying(20),
+    request_id     character varying(64),
+    changes        jsonb,
+    recorded_at    bigint NOT NULL,
+    CONSTRAINT audit_log_pkey PRIMARY KEY (id)
+);
+CREATE INDEX idx_audit_log_entity ON audit_log USING btree (entity_type, entity_id);
+CREATE INDEX idx_audit_log_recorded_at ON audit_log USING btree (recorded_at DESC);
+COMMENT ON COLUMN audit_log.actor_user_id IS 'Who made the change, as a historical fact — deliberately NOT a foreign key. Audit rows are written asynchronously and can land after the account is deleted; a foreign key makes that write fail and the row is lost. actor_username is denormalised alongside and is the field to read: it survives deletion and rename, and it is what the audit screen shows.';
+
+CREATE TABLE device_auth_challenges (
+    nonce      character varying(64) NOT NULL,
+    device_id  bigint NOT NULL,
+    created_at bigint NOT NULL,
+    expires_at bigint NOT NULL,
+    CONSTRAINT device_auth_challenges_pkey PRIMARY KEY (nonce),
+    CONSTRAINT fk_device_auth_challenges_device FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_device_auth_challenges_device ON device_auth_challenges USING btree (device_id, created_at DESC);
+CREATE INDEX idx_device_auth_challenges_expires ON device_auth_challenges USING btree (expires_at);
+
+CREATE TABLE devices (
+    id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    public_key           text NOT NULL,
+    key_fingerprint      character varying(64) NOT NULL,
+    label                character varying(255),
+    user_agent           character varying(512),
+    request_ip           character varying(64),
+    status               character varying(16) NOT NULL,
+    requested_at         bigint NOT NULL,
+    request_expires_at   bigint NOT NULL,
+    code_hash            character varying(64),
+    code_issued_at       bigint,
+    code_expires_at      bigint,
+    code_issued_by       bigint,
+    code_failed_attempts integer DEFAULT 0 NOT NULL,
+    approved_at          bigint,
+    approved_by          bigint,
+    revoked_at           bigint,
+    revoked_by           bigint,
+    revoke_reason        character varying(16),
+    last_seen_at         bigint,
+    wipe_requested_at    bigint,
+    wipe_requested_by    bigint,
+    wipe_signalled_at    bigint,
+    wipe_confirmed_at    bigint,
+    CONSTRAINT devices_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_devices_key_fingerprint UNIQUE (key_fingerprint),
+    CONSTRAINT fk_devices_approved_by FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_devices_code_issued_by FOREIGN KEY (code_issued_by) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_devices_revoked_by FOREIGN KEY (revoked_by) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_devices_wipe_requested_by FOREIGN KEY (wipe_requested_by) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_devices_approved_shape CHECK ((((status)::text <> 'APPROVED'::text) OR (approved_at IS NOT NULL))),
+    CONSTRAINT ck_devices_code_attempts CHECK ((code_failed_attempts >= 0)),
+    CONSTRAINT ck_devices_code_only_when_pending CHECK ((((status)::text = 'PENDING'::text) OR (code_hash IS NULL))),
+    CONSTRAINT ck_devices_revoke_reason CHECK (((revoke_reason IS NULL) OR ((revoke_reason)::text = ANY ((ARRAY['ADMIN'::character varying, 'REJECTED'::character varying])::text[])))),
+    CONSTRAINT ck_devices_revoked_shape CHECK ((((status)::text <> 'REVOKED'::text) OR ((revoked_at IS NOT NULL) AND (revoke_reason IS NOT NULL)))),
+    CONSTRAINT ck_devices_status CHECK (((status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REVOKED'::character varying])::text[]))),
+    CONSTRAINT ck_devices_wipe_attributed CHECK (((wipe_requested_at IS NULL) = (wipe_requested_by IS NULL))),
+    CONSTRAINT ck_devices_wipe_confirm_needs_order CHECK (((wipe_confirmed_at IS NULL) OR (wipe_requested_at IS NOT NULL))),
+    CONSTRAINT ck_devices_wipe_only_when_revoked CHECK (((wipe_requested_at IS NULL) OR ((status)::text = 'REVOKED'::text))),
+    CONSTRAINT ck_devices_wipe_signal_needs_order CHECK (((wipe_signalled_at IS NULL) OR (wipe_requested_at IS NOT NULL)))
+);
+CREATE INDEX idx_devices_pending_ip ON devices USING btree (request_ip, request_expires_at) WHERE ((status)::text = 'PENDING'::text);
+CREATE INDEX idx_devices_status_requested ON devices USING btree (status, requested_at DESC);
+COMMENT ON TABLE devices IS 'Handheld devices that may use the mobile API when auth.device_enrollment.enabled is on. Never deleted: a device that must stop is REVOKED, so who approved it stays on record.';
+COMMENT ON COLUMN devices.public_key IS 'ECDSA P-256 public key, X.509 SubjectPublicKeyInfo DER, base64.';
+COMMENT ON COLUMN devices.key_fingerprint IS 'SHA-256 of the SPKI DER, lowercase hex. One device per key.';
+COMMENT ON COLUMN devices.code_hash IS 'SHA-256 of the one-time enrolment code. The code itself is never stored.';
+
+CREATE TABLE field_definitions (
+    id         bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    class_id   bigint NOT NULL,
+    field_key  character varying(255) NOT NULL,
+    label      character varying(255),
+    data_type  character varying(255),
+    unit       character varying(255),
+    required   boolean NOT NULL,
+    validation jsonb,
+    sort_order integer,
+    version    integer,
+    deleted    boolean NOT NULL,
+    synced     boolean NOT NULL,
+    created_at bigint,
+    updated_at bigint,
+    binding_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    help_text  character varying(500),
+    CONSTRAINT field_definitions_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_field_definitions_class FOREIGN KEY (class_id) REFERENCES asset_classes(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_field_definitions_class_id ON field_definitions USING btree (class_id);
+CREATE INDEX idx_field_definitions_updated_at ON field_definitions USING btree (updated_at);
+CREATE UNIQUE INDEX ux_field_definition_binding ON field_definitions USING btree (binding_id);
+CREATE UNIQUE INDEX ux_field_definitions_class_key_lower ON field_definitions USING btree (class_id, lower((field_key)::text));
+CREATE TRIGGER field_binding_change BEFORE UPDATE ON field_definitions FOR EACH ROW EXECUTE FUNCTION rotate_field_binding();
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON field_definitions REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON field_definitions REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON field_definitions FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON field_definitions REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE form_definition_units (
+    form_definition_id  bigint NOT NULL,
+    operational_unit_id bigint NOT NULL,
+    CONSTRAINT form_definition_units_pkey PRIMARY KEY (form_definition_id, operational_unit_id),
+    CONSTRAINT form_definition_units_form_definition_id_fkey FOREIGN KEY (form_definition_id) REFERENCES form_definitions(id) ON DELETE CASCADE,
+    CONSTRAINT form_definition_units_operational_unit_id_fkey FOREIGN KEY (operational_unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_form_definition_units_unit ON form_definition_units USING btree (operational_unit_id);
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON form_definition_units REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON form_definition_units REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON form_definition_units FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON form_definition_units REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE form_definitions (
+    id                       bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    code                     character varying(100) NOT NULL,
+    title                    character varying(255) NOT NULL,
+    description              character varying(2000),
+    active                   boolean DEFAULT true NOT NULL,
+    created_at               bigint NOT NULL,
+    updated_at               bigint NOT NULL,
+    created_by_user_id       bigint,
+    maintenance_need_mapping jsonb,
+    CONSTRAINT form_definitions_pkey PRIMARY KEY (id),
+    CONSTRAINT form_definitions_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_form_definitions_maintenance_need_mapping CHECK (((maintenance_need_mapping IS NULL) OR (jsonb_typeof(maintenance_need_mapping) = 'object'::text)))
+);
+CREATE INDEX idx_form_definitions_active ON form_definitions USING btree (active);
+CREATE UNIQUE INDEX ux_form_definitions_code_lower ON form_definitions USING btree (lower((code)::text));
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON form_definitions REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON form_definitions REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON form_definitions FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON form_definitions REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE form_fields (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    form_definition_id bigint NOT NULL,
+    field_key          character varying(255) NOT NULL,
+    label              character varying(255),
+    data_type          character varying(255),
+    unit               character varying(255),
+    required           boolean DEFAULT false NOT NULL,
+    validation         jsonb,
+    sort_order         integer,
+    version            integer,
+    deleted            boolean DEFAULT false NOT NULL,
+    created_at         bigint,
+    updated_at         bigint,
+    help_text          character varying(500),
+    CONSTRAINT form_fields_pkey PRIMARY KEY (id),
+    CONSTRAINT form_fields_form_definition_id_fkey FOREIGN KEY (form_definition_id) REFERENCES form_definitions(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_form_fields_form_id ON form_fields USING btree (form_definition_id);
+CREATE UNIQUE INDEX ux_form_fields_form_key_lower ON form_fields USING btree (form_definition_id, lower((field_key)::text));
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON form_fields REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON form_fields REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON form_fields FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON form_fields REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE form_history_counters (
+    reporter_id bigint NOT NULL,
+    position    bigint NOT NULL,
+    CONSTRAINT form_history_counters_pkey PRIMARY KEY (reporter_id),
+    CONSTRAINT form_history_counters_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE form_parameter_readings (
+    id                  bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    form_submission_id  bigint NOT NULL,
+    asset_id            bigint NOT NULL,
+    asset_name          character varying(255),
+    field_definition_id bigint NOT NULL,
+    field_key           character varying(255) NOT NULL,
+    field_label         character varying(255),
+    field_unit          character varying(100),
+    data_type           character varying(30) NOT NULL,
+    value_text          character varying(1000),
+    numeric_value       double precision,
+    severity            character varying(20) NOT NULL,
+    read_at             bigint NOT NULL,
+    operational_unit_id bigint,
+    active              boolean DEFAULT true NOT NULL,
+    breach_cause        character varying(40),
+    superseded          boolean DEFAULT false NOT NULL,
+    CONSTRAINT form_parameter_readings_pkey PRIMARY KEY (id),
+    CONSTRAINT form_parameter_readings_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE CASCADE,
+    CONSTRAINT form_parameter_readings_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE CASCADE,
+    CONSTRAINT ck_form_parameter_readings_breach_cause CHECK (((breach_cause IS NULL) OR ((breach_cause)::text = ANY ((ARRAY['BAND_WARNING'::character varying, 'BAND_DANGER'::character varying, 'RATE'::character varying, 'BAND_WARNING_AND_RATE'::character varying, 'BAND_DANGER_AND_RATE'::character varying])::text[]))))
+);
+CREATE INDEX idx_form_parameter_readings_asset_history ON form_parameter_readings USING btree (asset_id, read_at DESC, form_submission_id DESC) WHERE active;
+CREATE INDEX idx_form_parameter_readings_asset_key ON form_parameter_readings USING btree (asset_id, lower((field_key)::text), read_at DESC) WHERE active;
+CREATE INDEX idx_form_parameter_readings_submission ON form_parameter_readings USING btree (form_submission_id);
+
+CREATE TABLE form_schema_versions (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    form_definition_id bigint NOT NULL,
+    fields             jsonb NOT NULL,
+    created_at         bigint NOT NULL,
+    layout             jsonb,
+    CONSTRAINT form_schema_versions_pkey PRIMARY KEY (id),
+    CONSTRAINT form_schema_versions_form_definition_id_fkey FOREIGN KEY (form_definition_id) REFERENCES form_definitions(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_form_schema_versions_form ON form_schema_versions USING btree (form_definition_id, id DESC);
+
+CREATE TABLE form_submission_action_log (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    form_submission_id bigint NOT NULL,
+    action             character varying(30) NOT NULL,
+    source             character varying(20) NOT NULL,
+    actor_user_id      bigint,
+    action_at          bigint NOT NULL,
+    recorded_at        bigint NOT NULL,
+    comment            character varying(2000),
+    client_action_id   character varying(255),
+    CONSTRAINT form_submission_action_log_pkey PRIMARY KEY (id),
+    CONSTRAINT form_submission_action_log_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT form_submission_action_log_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE CASCADE,
+    CONSTRAINT ck_form_action_receipt CHECK (((client_action_id IS NULL) OR ((action)::text = 'SUBMIT'::text))),
+    CONSTRAINT ck_form_submission_action_log_action CHECK (((action)::text = ANY ((ARRAY['APPROVE'::character varying, 'UNAPPROVE'::character varying, 'VOID'::character varying, 'UNVOID'::character varying, 'REOPEN'::character varying, 'SUBMIT'::character varying])::text[])))
+);
+CREATE INDEX idx_form_submission_action_log_submission ON form_submission_action_log USING btree (form_submission_id, recorded_at DESC);
+CREATE UNIQUE INDEX ux_form_submit_receipt ON form_submission_action_log USING btree (client_action_id) WHERE (client_action_id IS NOT NULL);
+
+CREATE TABLE form_submission_revisions (
+    id                    bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    form_submission_id    bigint NOT NULL,
+    form_data             jsonb NOT NULL,
+    recorded_by_user_id   bigint,
+    recorded_at           bigint,
+    superseded_by_user_id bigint,
+    superseded_at         bigint NOT NULL,
+    superseded_source     character varying(20) NOT NULL,
+    submission_status     character varying(20) NOT NULL,
+    attachment_snapshot   jsonb,
+    CONSTRAINT form_submission_revisions_pkey PRIMARY KEY (id),
+    CONSTRAINT form_submission_revisions_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE CASCADE,
+    CONSTRAINT form_submission_revisions_recorded_by_user_id_fkey FOREIGN KEY (recorded_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT form_submission_revisions_superseded_by_user_id_fkey FOREIGN KEY (superseded_by_user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_fsr_submission ON form_submission_revisions USING btree (form_submission_id, id DESC);
+COMMENT ON COLUMN form_submission_revisions.attachment_snapshot IS 'Metadata for attachment ids named in form_data at revision time — survives deletion.';
+
+CREATE TABLE form_submissions (
+    id                         bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    form_definition_id         bigint NOT NULL,
+    status                     character varying(20) NOT NULL,
+    reporter_unit_id           bigint NOT NULL,
+    subject_unit_id            bigint NOT NULL,
+    form_data                  jsonb,
+    field_definitions_snapshot jsonb,
+    reported_by_user_id        bigint,
+    reported_by_name           character varying(255),
+    source                     character varying(20) NOT NULL,
+    local_id                   character varying(255),
+    client_action_id           character varying(255),
+    draft_client_action_id     character varying(255),
+    created_at                 bigint NOT NULL,
+    updated_at                 bigint NOT NULL,
+    submitted_at               bigint,
+    synced_at                  bigint,
+    device_time_at             bigint,
+    approved_at                bigint,
+    approved_by_user_id        bigint,
+    last_saved_by_user_id      bigint,
+    last_saved_by_name         character varying(255),
+    history_position           bigint DEFAULT 0 NOT NULL,
+    layout_snapshot            jsonb,
+    CONSTRAINT form_submissions_pkey PRIMARY KEY (id),
+    CONSTRAINT form_submissions_approved_by_user_id_fkey FOREIGN KEY (approved_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT form_submissions_form_definition_id_fkey FOREIGN KEY (form_definition_id) REFERENCES form_definitions(id) ON DELETE RESTRICT,
+    CONSTRAINT form_submissions_last_saved_by_user_id_fkey FOREIGN KEY (last_saved_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT form_submissions_reported_by_user_id_fkey FOREIGN KEY (reported_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT form_submissions_reporter_unit_id_fkey FOREIGN KEY (reporter_unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
+    CONSTRAINT form_submissions_subject_unit_id_fkey FOREIGN KEY (subject_unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_form_submissions_status CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'APPROVED'::character varying, 'VOIDED'::character varying])::text[])))
+);
+CREATE INDEX idx_form_submissions_form_status ON form_submissions USING btree (form_definition_id, status);
+CREATE INDEX idx_form_submissions_form_submitted ON form_submissions USING btree (form_definition_id, submitted_at, id) WHERE (submitted_at IS NOT NULL);
+CREATE INDEX idx_form_submissions_form_updated ON form_submissions USING btree (form_definition_id, updated_at DESC, id DESC);
+CREATE INDEX idx_form_submissions_last_saved_by ON form_submissions USING btree (last_saved_by_user_id) WHERE (last_saved_by_user_id IS NOT NULL);
+CREATE INDEX idx_form_submissions_reporter ON form_submissions USING btree (reported_by_user_id, updated_at DESC);
+CREATE INDEX idx_form_submissions_reporter_unit ON form_submissions USING btree (reporter_unit_id, updated_at DESC);
+CREATE INDEX idx_form_submissions_subject_unit ON form_submissions USING btree (subject_unit_id, updated_at DESC);
+CREATE INDEX idx_form_submissions_submitted ON form_submissions USING btree (submitted_at, id) WHERE (submitted_at IS NOT NULL);
+CREATE INDEX idx_form_submissions_updated ON form_submissions USING btree (updated_at DESC, id DESC);
+CREATE UNIQUE INDEX ux_form_history_position ON form_submissions USING btree (reported_by_user_id, history_position);
+CREATE UNIQUE INDEX ux_form_submissions_client_action_id ON form_submissions USING btree (client_action_id) WHERE (client_action_id IS NOT NULL);
+CREATE UNIQUE INDEX ux_form_submissions_local_id_user ON form_submissions USING btree (reported_by_user_id, local_id) WHERE ((local_id IS NOT NULL) AND (reported_by_user_id IS NOT NULL));
+CREATE TRIGGER trg_form_history_position BEFORE INSERT OR UPDATE ON form_submissions FOR EACH ROW EXECUTE FUNCTION stamp_form_history_position();
+
+CREATE TABLE import_job_errors (
+    id         bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    job_id     bigint NOT NULL,
+    row_num    integer NOT NULL,
+    message_en character varying(1024) NOT NULL,
+    CONSTRAINT import_job_errors_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_import_job_errors_job FOREIGN KEY (job_id) REFERENCES import_jobs(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_import_job_errors_job_id ON import_job_errors USING btree (job_id);
+
+CREATE TABLE import_jobs (
+    id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    job_uuid             character varying(36) NOT NULL,
+    entity_type          character varying(64) NOT NULL,
+    status               character varying(32) NOT NULL,
+    file_name            character varying(512) NOT NULL,
+    file_path            character varying(1024) NOT NULL,
+    file_size            bigint DEFAULT 0 NOT NULL,
+    total_rows           integer DEFAULT 0 NOT NULL,
+    processed_rows       integer DEFAULT 0 NOT NULL,
+    success_count        integer DEFAULT 0 NOT NULL,
+    error_count          integer DEFAULT 0 NOT NULL,
+    submitted_by_user_id bigint NOT NULL,
+    error_message        text,
+    created_at           bigint NOT NULL,
+    started_at           bigint,
+    completed_at         bigint,
+    heartbeat_at         bigint,
+    CONSTRAINT import_jobs_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_import_jobs_uuid UNIQUE (job_uuid),
+    CONSTRAINT fk_import_jobs_submitted_by_user FOREIGN KEY (submitted_by_user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_import_jobs_status ON import_jobs USING btree (status);
+CREATE INDEX idx_import_jobs_user_created ON import_jobs USING btree (submitted_by_user_id, created_at DESC);
+CREATE INDEX ix_import_jobs_status_heartbeat ON import_jobs USING btree (status, heartbeat_at);
+
+CREATE TABLE instruction_blocks (
+    id         bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    owner_type character varying(20) NOT NULL,
+    owner_id   bigint NOT NULL,
+    body       character varying(2000) NOT NULL,
+    sort_order integer NOT NULL,
+    retired    boolean DEFAULT false NOT NULL,
+    created_at bigint NOT NULL,
+    updated_at bigint NOT NULL,
+    CONSTRAINT instruction_blocks_pkey PRIMARY KEY (id),
+    CONSTRAINT ck_instruction_blocks_body CHECK (((char_length(btrim((body)::text)) >= 1) AND (char_length(btrim((body)::text)) <= 2000))),
+    CONSTRAINT ck_instruction_blocks_owner CHECK (((owner_type)::text = ANY ((ARRAY['FORM'::character varying, 'CLASS'::character varying, 'ASSET'::character varying, 'TEMPLATE'::character varying, 'LOG_SHEET'::character varying])::text[])))
+);
+CREATE INDEX idx_instruction_blocks_owner ON instruction_blocks USING btree (owner_type, owner_id, sort_order, id) WHERE (NOT retired);
+
+CREATE TABLE location_units (
+    location_id bigint NOT NULL,
+    unit_id     bigint NOT NULL,
+    CONSTRAINT location_units_pkey PRIMARY KEY (location_id, unit_id),
+    CONSTRAINT fk_location_units_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE CASCADE,
+    CONSTRAINT fk_location_units_unit FOREIGN KEY (unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_location_units_unit_id ON location_units USING btree (unit_id);
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON location_units REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON location_units REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON location_units FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON location_units REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE locations (
+    id         bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    code       character varying(255) NOT NULL,
+    name       character varying(255),
+    name_fa    character varying(255),
+    parent_id  bigint,
+    status     character varying(30),
+    created_at bigint,
+    updated_at bigint,
+    CONSTRAINT locations_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_locations_parent FOREIGN KEY (parent_id) REFERENCES locations(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_locations_parent_id ON locations USING btree (parent_id);
+CREATE INDEX idx_locations_updated_at ON locations USING btree (updated_at);
+CREATE UNIQUE INDEX ux_locations_code_lower ON locations USING btree (lower((code)::text));
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON locations REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON locations REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON locations FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON locations REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE log_sheet_action_log (
+    id                  bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    log_sheet_id        bigint NOT NULL,
+    action              character varying(30) NOT NULL,
+    actor_user_id       bigint,
+    from_user_id        bigint,
+    to_user_id          bigint,
+    source              character varying(20),
+    action_at           bigint NOT NULL,
+    recorded_at         bigint NOT NULL,
+    client_action_id    character varying(255),
+    comment             character varying(1000),
+    payload_hash        character varying(64),
+    accepted_replay_key character varying(255),
+    CONSTRAINT log_sheet_action_log_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_lsal_client_action_id UNIQUE (client_action_id),
+    CONSTRAINT fk_lsal_actor_user FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_lsal_from_user FOREIGN KEY (from_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_lsal_log_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT fk_lsal_to_user FOREIGN KEY (to_user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_lsal_log_sheet_id ON log_sheet_action_log USING btree (log_sheet_id);
+CREATE UNIQUE INDEX ux_lsal_accepted_replay ON log_sheet_action_log USING btree (accepted_replay_key) WHERE (accepted_replay_key IS NOT NULL);
+
+CREATE TABLE log_sheet_categories (
+    id         bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    code       character varying(50) NOT NULL,
+    name       character varying(255) NOT NULL,
+    active     boolean DEFAULT true NOT NULL,
+    created_at bigint,
+    updated_at bigint,
+    CONSTRAINT log_sheet_categories_pkey PRIMARY KEY (id),
+    CONSTRAINT ck_log_sheet_categories_code_not_blank CHECK ((btrim((code)::text) <> ''::text)),
+    CONSTRAINT ck_log_sheet_categories_name_not_blank CHECK ((btrim((name)::text) <> ''::text))
+);
+CREATE UNIQUE INDEX ux_log_sheet_categories_code_lower ON log_sheet_categories USING btree (lower((code)::text));
+
+CREATE TABLE log_sheet_entries (
+    id                bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    log_sheet_id      bigint,
+    asset_id          bigint,
+    asset_name        character varying(255),
+    nfc_tag_id        character varying(255),
+    nfc_serial        character varying(255),
+    sub_function_code character varying(255),
+    sub_function_tag  character varying(255),
+    class_id          bigint,
+    form_data         jsonb,
+    max_severity      character varying(10),
+    breached_fields   jsonb,
+    entry_source      character varying(20),
+    filled_by_user_id bigint,
+    created_at        bigint,
+    updated_at        bigint,
+    breach_causes     jsonb,
+    accepted_at       bigint,
+    CONSTRAINT log_sheet_entries_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_log_sheet_entries_asset FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_log_sheet_entries_class FOREIGN KEY (class_id) REFERENCES asset_classes(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_log_sheet_entries_filled_by_user FOREIGN KEY (filled_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_log_sheet_entries_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT ck_log_sheet_entries_max_severity CHECK (((max_severity IS NULL) OR ((max_severity)::text = ANY ((ARRAY['OK'::character varying, 'WARNING'::character varying, 'DANGER'::character varying])::text[]))))
+);
+CREATE INDEX idx_entries_accepted_history ON log_sheet_entries USING btree (asset_id, accepted_at DESC, log_sheet_id DESC) WHERE ((accepted_at IS NOT NULL) AND (jsonb_typeof(form_data) = 'object'::text) AND (form_data <> '{}'::jsonb));
+CREATE INDEX idx_log_sheet_entries_asset_id ON log_sheet_entries USING btree (asset_id);
+CREATE INDEX idx_log_sheet_entries_asset_read ON log_sheet_entries USING btree (asset_id) WHERE (max_severity IS NOT NULL);
+CREATE INDEX idx_log_sheet_entries_breaches ON log_sheet_entries USING btree (max_severity) WHERE ((max_severity)::text = ANY ((ARRAY['WARNING'::character varying, 'DANGER'::character varying])::text[]));
+CREATE INDEX idx_log_sheet_entries_filled ON log_sheet_entries USING btree (log_sheet_id) WHERE (max_severity IS NOT NULL);
+CREATE INDEX idx_log_sheet_entries_log_sheet_id ON log_sheet_entries USING btree (log_sheet_id);
+CREATE TRIGGER set_entry_accepted_at BEFORE INSERT OR UPDATE OF log_sheet_id ON log_sheet_entries FOR EACH ROW EXECUTE FUNCTION set_entry_accepted_at();
+COMMENT ON COLUMN log_sheet_entries.form_data IS 'Answers keyed by field key. A key is present only when the field was actually answered: an unfilled asset is {}. Empty strings, empty arrays and attachment references with no ids are never stored — both write paths strip them (FormDataValidationSupport.isAnswered), and the mobile merge treats "no answers" as the signal that a device holds nothing for an asset.';
+
+CREATE TABLE log_sheet_entry_revisions (
+    id                    bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    log_sheet_entry_id    bigint NOT NULL,
+    log_sheet_id          bigint NOT NULL,
+    asset_id              bigint,
+    form_data             jsonb NOT NULL,
+    max_severity          character varying(10),
+    breached_fields       jsonb,
+    entry_source          character varying(20),
+    recorded_by_user_id   bigint,
+    recorded_at           bigint,
+    superseded_by_user_id bigint,
+    superseded_at         bigint NOT NULL,
+    superseded_source     character varying(20),
+    sheet_status          character varying(30),
+    attachment_snapshot   jsonb,
+    breach_causes         jsonb,
+    CONSTRAINT log_sheet_entry_revisions_pkey PRIMARY KEY (id),
+    CONSTRAINT log_sheet_entry_revisions_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheet_entry_revisions_log_sheet_entry_id_fkey FOREIGN KEY (log_sheet_entry_id) REFERENCES log_sheet_entries(id) ON DELETE CASCADE,
+    CONSTRAINT log_sheet_entry_revisions_log_sheet_id_fkey FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT log_sheet_entry_revisions_recorded_by_user_id_fkey FOREIGN KEY (recorded_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheet_entry_revisions_superseded_by_user_id_fkey FOREIGN KEY (superseded_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_lser_entry_source CHECK (((entry_source IS NULL) OR ((entry_source)::text = ANY ((ARRAY['WEB'::character varying, 'PWA_NFC'::character varying, 'PWA_QR'::character varying, 'PWA_MANUAL'::character varying])::text[])))),
+    CONSTRAINT ck_lser_max_severity CHECK (((max_severity IS NULL) OR ((max_severity)::text = ANY ((ARRAY['OK'::character varying, 'WARNING'::character varying, 'DANGER'::character varying])::text[])))),
+    CONSTRAINT ck_lser_superseded_source CHECK (((superseded_source IS NULL) OR ((superseded_source)::text = ANY ((ARRAY['WEB'::character varying, 'MOBILE'::character varying, 'SERVER'::character varying])::text[]))))
+);
+CREATE INDEX idx_lser_entry ON log_sheet_entry_revisions USING btree (log_sheet_entry_id, id DESC);
+CREATE INDEX idx_lser_sheet ON log_sheet_entry_revisions USING btree (log_sheet_id);
+COMMENT ON TABLE log_sheet_entry_revisions IS 'Append-only history of log-sheet entry values. One row per overwrite of a non-empty form_data, holding the value that was REPLACED; the current value lives in log_sheet_entries. Filling an empty entry writes no row.';
+COMMENT ON COLUMN log_sheet_entry_revisions.attachment_snapshot IS 'Metadata for each attachment the superseded value referenced, keyed by attachment id: kind, mimeType, sizeBytes, durationMs, width, height, uploadedAt, createdByUserId. Written at revision time because the rows it describes may be deleted afterwards. Null when the superseded value referenced no attachments.';
+
+CREATE TABLE log_sheet_fields (
+    id           bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    template_id  bigint,
+    log_sheet_id bigint,
+    field_key    character varying(255) NOT NULL,
+    label        character varying(255),
+    data_type    character varying(255),
+    unit         character varying(255),
+    required     boolean DEFAULT false NOT NULL,
+    validation   jsonb,
+    sort_order   integer,
+    version      integer,
+    deleted      boolean DEFAULT false NOT NULL,
+    created_at   bigint,
+    updated_at   bigint,
+    help_text    character varying(500),
+    CONSTRAINT log_sheet_fields_pkey PRIMARY KEY (id),
+    CONSTRAINT log_sheet_fields_log_sheet_id_fkey FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT log_sheet_fields_template_id_fkey FOREIGN KEY (template_id) REFERENCES log_sheet_templates(id) ON DELETE CASCADE,
+    CONSTRAINT ck_log_sheet_fields_one_owner CHECK (((template_id IS NOT NULL) <> (log_sheet_id IS NOT NULL)))
+);
+CREATE UNIQUE INDEX ux_log_sheet_fields_sheet_key_lower ON log_sheet_fields USING btree (log_sheet_id, lower((field_key)::text)) WHERE (log_sheet_id IS NOT NULL);
+CREATE UNIQUE INDEX ux_log_sheet_fields_template_key_lower ON log_sheet_fields USING btree (template_id, lower((field_key)::text)) WHERE (template_id IS NOT NULL);
+
+CREATE TABLE log_sheet_revisions (
+    id                    bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    log_sheet_id          bigint NOT NULL,
+    form_data             jsonb NOT NULL,
+    recorded_by_user_id   bigint,
+    recorded_at           bigint,
+    superseded_by_user_id bigint,
+    superseded_at         bigint NOT NULL,
+    superseded_source     character varying(20),
+    sheet_status          character varying(30),
+    CONSTRAINT log_sheet_revisions_pkey PRIMARY KEY (id),
+    CONSTRAINT log_sheet_revisions_log_sheet_id_fkey FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT log_sheet_revisions_recorded_by_user_id_fkey FOREIGN KEY (recorded_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheet_revisions_superseded_by_user_id_fkey FOREIGN KEY (superseded_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_lsr_superseded_source CHECK (((superseded_source IS NULL) OR ((superseded_source)::text = ANY ((ARRAY['WEB'::character varying, 'MOBILE'::character varying, 'SERVER'::character varying])::text[]))))
+);
+CREATE INDEX idx_lsr_sheet ON log_sheet_revisions USING btree (log_sheet_id, id DESC);
+
+CREATE TABLE log_sheet_template_assets (
+    template_id bigint NOT NULL,
+    asset_id    bigint NOT NULL,
+    CONSTRAINT log_sheet_template_assets_pkey PRIMARY KEY (template_id, asset_id),
+    CONSTRAINT fk_lsta_asset FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_lsta_template FOREIGN KEY (template_id) REFERENCES log_sheet_templates(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_lsta_asset_id ON log_sheet_template_assets USING btree (asset_id);
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON log_sheet_template_assets REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON log_sheet_template_assets REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON log_sheet_template_assets FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON log_sheet_template_assets REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE log_sheet_templates (
+    id                        bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    name                      character varying(255) NOT NULL,
+    description               character varying(255),
+    scope_type                character varying(255),
+    scope_id                  bigint,
+    class_id                  bigint,
+    asset_selection_mode      character varying(20) DEFAULT 'SCOPE'::character varying NOT NULL,
+    operational_unit_id       bigint,
+    restrict_scope_to_unit    boolean DEFAULT true NOT NULL,
+    generation_mode           character varying(20) DEFAULT 'MANUAL'::character varying NOT NULL,
+    recurrence_unit           character varying(20),
+    recurrence_every          integer,
+    schedule_start_at         bigint,
+    schedule_active           boolean DEFAULT false NOT NULL,
+    next_run_at               bigint,
+    last_run_at               bigint,
+    completion_window_minutes integer,
+    active                    boolean DEFAULT true NOT NULL,
+    created_at                bigint,
+    updated_at                bigint,
+    scan_mode                 character varying(20) DEFAULT 'NFC'::character varying NOT NULL,
+    category_id               bigint,
+    parameter_rules           jsonb,
+    parameter_revision        bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT log_sheet_templates_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_log_sheet_templates_category FOREIGN KEY (category_id) REFERENCES log_sheet_categories(id),
+    CONSTRAINT fk_log_sheet_templates_class FOREIGN KEY (class_id) REFERENCES asset_classes(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_log_sheet_templates_unit FOREIGN KEY (operational_unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_log_sheet_templates_category_id ON log_sheet_templates USING btree (category_id) WHERE (category_id IS NOT NULL);
+CREATE INDEX idx_log_sheet_templates_next_run_at ON log_sheet_templates USING btree (next_run_at);
+CREATE INDEX idx_log_sheet_templates_operational_unit_id ON log_sheet_templates USING btree (operational_unit_id);
+CREATE INDEX idx_log_sheet_templates_updated_at ON log_sheet_templates USING btree (updated_at);
+CREATE UNIQUE INDEX ux_log_sheet_templates_name_lower ON log_sheet_templates USING btree (lower((name)::text));
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON log_sheet_templates REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed('next_run_at', 'last_run_at');
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON log_sheet_templates REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed('next_run_at', 'last_run_at');
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON log_sheet_templates FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON log_sheet_templates REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed('next_run_at', 'last_run_at');
+COMMENT ON COLUMN log_sheet_templates.scan_mode IS 'How a round raised from this template identifies its assets: NFC, QR, NFC_OR_QR or NONE. Copied onto each sheet at generation (V11).';
+
+CREATE TABLE log_sheet_void_submissions (
+    id                     bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    log_sheet_id           bigint NOT NULL,
+    submitted_by_user_id   bigint,
+    completed_at           bigint,
+    synced_at              bigint,
+    reason                 character varying(255),
+    payload                jsonb,
+    sheet_form_data        jsonb,
+    late_progress          boolean DEFAULT false NOT NULL,
+    payload_hash           character varying(64),
+    completed_at_reported  bigint,
+    client_clock_offset_ms bigint,
+    CONSTRAINT log_sheet_void_submissions_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_lsvs_log_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT fk_lsvs_submitted_by_user FOREIGN KEY (submitted_by_user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_lsvs_log_sheet_id ON log_sheet_void_submissions USING btree (log_sheet_id);
+CREATE INDEX idx_lsvs_sheet_submitter ON log_sheet_void_submissions USING btree (log_sheet_id, submitted_by_user_id);
+CREATE UNIQUE INDEX ux_lsvs_late_progress_per_user ON log_sheet_void_submissions USING btree (log_sheet_id, submitted_by_user_id) WHERE late_progress;
+COMMENT ON COLUMN log_sheet_void_submissions.sheet_form_data IS 'The round''s own answers exactly as the refused submission carried them; NULL when it carried none.';
+
+CREATE TABLE log_sheets (
+    id                               bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    template_id                      bigint,
+    template_name                    character varying(255),
+    scope_summary                    character varying(255),
+    operational_unit_id              bigint,
+    status                           character varying(30) DEFAULT 'PENDING'::character varying NOT NULL,
+    origin                           character varying(20) DEFAULT 'MANUAL'::character varying NOT NULL,
+    assignee_user_id                 bigint,
+    assignment_type                  character varying(30),
+    assigned_by_user_id              bigint,
+    completed_by_user_id             bigint,
+    operator_name                    character varying(255),
+    notes                            character varying(4000),
+    due_at                           bigint,
+    assigned_at                      bigint,
+    claimed_at                       bigint,
+    started_at                       bigint,
+    completed_at                     bigint,
+    expired_at                       bigint,
+    cancelled_at                     bigint,
+    submitted_at                     bigint,
+    synced_at                        bigint,
+    draft_saved_at                   bigint,
+    sync_status                      character varying(255),
+    field_definitions_snapshot       jsonb,
+    created_at                       bigint,
+    updated_at                       bigint,
+    draft_saved_by_user_id           bigint,
+    draft_source                     character varying(20),
+    approved_at                      bigint,
+    approved_by_user_id              bigint,
+    field_overrides_snapshot         jsonb,
+    sheet_field_definitions_snapshot jsonb,
+    sheet_form_data                  jsonb,
+    sheet_form_filled_by_user_id     bigint,
+    sheet_form_updated_at            bigint,
+    sheet_form_source                character varying(20),
+    scan_mode                        character varying(20) DEFAULT 'NFC'::character varying NOT NULL,
+    category_id                      bigint,
+    category_name                    character varying(255),
+    completed_at_reported            bigint,
+    client_clock_offset_ms           bigint,
+    entry_schema                     jsonb,
+    layout_snapshot                  jsonb,
+    source_alarm_id                  bigint,
+    CONSTRAINT log_sheets_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_log_sheets_assigned_by_user FOREIGN KEY (assigned_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_log_sheets_assignee_user FOREIGN KEY (assignee_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_log_sheets_category FOREIGN KEY (category_id) REFERENCES log_sheet_categories(id),
+    CONSTRAINT fk_log_sheets_completed_by_user FOREIGN KEY (completed_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_log_sheets_template FOREIGN KEY (template_id) REFERENCES log_sheet_templates(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_log_sheets_unit FOREIGN KEY (operational_unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheets_approved_by_user_id_fkey FOREIGN KEY (approved_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheets_draft_saved_by_user_id_fkey FOREIGN KEY (draft_saved_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheets_sheet_form_filled_by_user_id_fkey FOREIGN KEY (sheet_form_filled_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheets_source_alarm_id_fkey FOREIGN KEY (source_alarm_id) REFERENCES alarms(id) ON DELETE SET NULL,
+    CONSTRAINT ck_log_sheets_category_frozen CHECK (((category_id IS NULL) = (category_name IS NULL))),
+    CONSTRAINT ck_log_sheets_draft_source CHECK (((draft_source IS NULL) OR ((draft_source)::text = ANY ((ARRAY['WEB'::character varying, 'MOBILE'::character varying])::text[]))))
+);
+CREATE INDEX idx_log_sheets_assignee_user_id ON log_sheets USING btree (assignee_user_id);
+CREATE INDEX idx_log_sheets_awaiting_approval ON log_sheets USING btree (operational_unit_id, completed_at) WHERE ((status)::text = 'SUBMITTED'::text);
+CREATE INDEX idx_log_sheets_category_id ON log_sheets USING btree (category_id) WHERE (category_id IS NOT NULL);
+CREATE INDEX idx_log_sheets_due_at ON log_sheets USING btree (due_at);
+CREATE INDEX idx_log_sheets_operational_unit_id ON log_sheets USING btree (operational_unit_id);
+CREATE INDEX idx_log_sheets_source_alarm ON log_sheets USING btree (source_alarm_id, id) WHERE (source_alarm_id IS NOT NULL);
+CREATE INDEX idx_log_sheets_status ON log_sheets USING btree (status);
+CREATE INDEX idx_log_sheets_status_finalized_at ON log_sheets USING btree (status, COALESCE(completed_at, expired_at, cancelled_at));
+CREATE INDEX idx_log_sheets_unit_status ON log_sheets USING btree (operational_unit_id, status);
+CREATE TRIGGER update_sheet_accepted_entries AFTER UPDATE OF status, completed_at ON log_sheets FOR EACH ROW WHEN ((
+        CASE
+            WHEN ((old.status)::text = ANY ((ARRAY['SUBMITTED'::character varying, 'APPROVED'::character varying])::text[])) THEN old.completed_at
+            ELSE NULL::bigint
+        END IS DISTINCT FROM
+        CASE
+            WHEN ((new.status)::text = ANY ((ARRAY['SUBMITTED'::character varying, 'APPROVED'::character varying])::text[])) THEN new.completed_at
+            ELSE NULL::bigint
+        END)) EXECUTE FUNCTION update_sheet_accepted_entries();
+COMMENT ON COLUMN log_sheets.draft_saved_at IS 'Last time partial values were stored on this sheet without a submission, from either surface. See draft_source for which one.';
+COMMENT ON COLUMN log_sheets.approved_at IS 'When a supervisor accepted this completed round. Set with status = APPROVED and cleared when the approval is withdrawn. The approver may be the same person who completed it.';
+COMMENT ON COLUMN log_sheets.sheet_field_definitions_snapshot IS 'The sheet-level questions frozen when this round was raised. Editing the template later must not re-describe a round already walked — the same rule as field_definitions_snapshot.';
+COMMENT ON COLUMN log_sheets.sheet_form_data IS 'Answers to this round own questions, keyed by field_key. Unanswered keys are not stored.';
+COMMENT ON COLUMN log_sheets.scan_mode IS 'How THIS round identifies its assets, frozen when it was raised so a later change to the template cannot change the rules under an operator already walking it (V11).';
+COMMENT ON COLUMN log_sheets.source_alarm_id IS 'V70: the alarm this custom round was raised from («صدور لاگ‌شیت برای این تجهیز»); NULL for every other round.';
+
+CREATE TABLE lookup_downloads (
+    id               bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    list_id          bigint NOT NULL,
+    user_id          bigint,
+    session_jti      character varying(64),
+    revision         bigint NOT NULL,
+    item_count       integer NOT NULL,
+    since_updated_at bigint NOT NULL,
+    since_id         bigint NOT NULL,
+    fetched_at       bigint NOT NULL,
+    CONSTRAINT lookup_downloads_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_lookup_downloads_list FOREIGN KEY (list_id) REFERENCES lookup_lists(id),
+    CONSTRAINT fk_lookup_downloads_user FOREIGN KEY (user_id) REFERENCES users(id),
+    CONSTRAINT ck_lookup_downloads_item_count CHECK ((item_count >= 0))
+);
+CREATE INDEX idx_lookup_downloads_list ON lookup_downloads USING btree (list_id, fetched_at DESC);
+CREATE INDEX idx_lookup_downloads_user ON lookup_downloads USING btree (user_id, fetched_at DESC);
+
+CREATE TABLE lookup_items (
+    id             bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    list_id        bigint NOT NULL,
+    code           character varying(100) NOT NULL,
+    label          character varying(255) NOT NULL,
+    attributes     jsonb DEFAULT '{}'::jsonb NOT NULL,
+    parent_item_id bigint,
+    sort_order     integer DEFAULT 0 NOT NULL,
+    active         boolean DEFAULT true NOT NULL,
+    deactivated_at bigint,
+    anonymised_at  bigint,
+    search_text    text DEFAULT ''::text NOT NULL,
+    created_at     bigint NOT NULL,
+    updated_at     bigint NOT NULL,
+    CONSTRAINT lookup_items_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_lookup_items_list FOREIGN KEY (list_id) REFERENCES lookup_lists(id),
+    CONSTRAINT fk_lookup_items_parent FOREIGN KEY (parent_item_id) REFERENCES lookup_items(id),
+    CONSTRAINT ck_lookup_items_anonymised_inactive CHECK (((anonymised_at IS NULL) OR (NOT active))),
+    CONSTRAINT ck_lookup_items_attributes_obj CHECK ((jsonb_typeof(attributes) = 'object'::text)),
+    CONSTRAINT ck_lookup_items_code_not_blank CHECK ((btrim((code)::text) <> ''::text)),
+    CONSTRAINT ck_lookup_items_deactivated_at CHECK ((active = (deactivated_at IS NULL))),
+    CONSTRAINT ck_lookup_items_label_not_blank CHECK ((btrim((label)::text) <> ''::text)),
+    CONSTRAINT ck_lookup_items_parent_not_self CHECK (((parent_item_id IS NULL) OR (parent_item_id <> id)))
+);
+CREATE INDEX idx_lookup_items_list_sync ON lookup_items USING btree (list_id, updated_at, id);
+CREATE INDEX idx_lookup_items_parent_item_id ON lookup_items USING btree (parent_item_id) WHERE (parent_item_id IS NOT NULL);
+CREATE UNIQUE INDEX ux_lookup_items_list_code_lower ON lookup_items USING btree (list_id, lower((code)::text));
+
+CREATE TABLE lookup_list_imports (
+    id             bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    list_id        bigint NOT NULL,
+    mode           character varying(20) NOT NULL,
+    file_name      character varying(255),
+    file_sha256    character varying(64) NOT NULL,
+    rows_read      integer NOT NULL,
+    added          integer NOT NULL,
+    updated        integer NOT NULL,
+    unchanged      integer NOT NULL,
+    deactivated    integer NOT NULL,
+    reactivated    integer NOT NULL,
+    revision_after bigint NOT NULL,
+    actor_user_id  bigint,
+    created_at     bigint NOT NULL,
+    CONSTRAINT lookup_list_imports_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_lookup_list_imports_actor FOREIGN KEY (actor_user_id) REFERENCES users(id),
+    CONSTRAINT fk_lookup_list_imports_list FOREIGN KEY (list_id) REFERENCES lookup_lists(id) ON DELETE CASCADE,
+    CONSTRAINT ck_lookup_list_imports_mode CHECK (((mode)::text = ANY ((ARRAY['ADD_UPDATE'::character varying, 'FULL_REPLACE'::character varying])::text[])))
+);
+CREATE INDEX idx_lookup_list_imports_list ON lookup_list_imports USING btree (list_id, created_at DESC);
+
+CREATE TABLE lookup_lists (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    code               character varying(50) NOT NULL,
+    name               character varying(255) NOT NULL,
+    description        character varying(1000),
+    columns            jsonb DEFAULT '[]'::jsonb NOT NULL,
+    parent_list_id     bigint,
+    revision           bigint DEFAULT 0 NOT NULL,
+    active             boolean DEFAULT true NOT NULL,
+    created_at         bigint NOT NULL,
+    updated_at         bigint NOT NULL,
+    device_lease_hours integer DEFAULT 24 NOT NULL,
+    CONSTRAINT lookup_lists_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_lookup_lists_parent FOREIGN KEY (parent_list_id) REFERENCES lookup_lists(id),
+    CONSTRAINT ck_lookup_lists_code_not_blank CHECK ((btrim((code)::text) <> ''::text)),
+    CONSTRAINT ck_lookup_lists_columns_array CHECK ((jsonb_typeof(columns) = 'array'::text)),
+    CONSTRAINT ck_lookup_lists_device_lease_hours CHECK (((device_lease_hours >= 1) AND (device_lease_hours <= 720))),
+    CONSTRAINT ck_lookup_lists_name_not_blank CHECK ((btrim((name)::text) <> ''::text)),
+    CONSTRAINT ck_lookup_lists_parent_not_self CHECK (((parent_list_id IS NULL) OR (parent_list_id <> id))),
+    CONSTRAINT ck_lookup_lists_revision_nonneg CHECK ((revision >= 0))
+);
+CREATE INDEX idx_lookup_lists_parent_list_id ON lookup_lists USING btree (parent_list_id) WHERE (parent_list_id IS NOT NULL);
+CREATE UNIQUE INDEX ux_lookup_lists_code_lower ON lookup_lists USING btree (lower((code)::text));
+
+CREATE TABLE main_functions (
+    id          bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    code        character varying(255) NOT NULL,
+    name        character varying(255) NOT NULL,
+    name_fa     character varying(255),
+    parent_id   bigint,
+    system_id   bigint,
+    location_id bigint,
+    status      character varying(30),
+    created_at  bigint,
+    updated_at  bigint,
+    CONSTRAINT main_functions_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_main_functions_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_main_functions_parent FOREIGN KEY (parent_id) REFERENCES main_functions(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_main_functions_system FOREIGN KEY (system_id) REFERENCES plant_systems(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_main_functions_location_id ON main_functions USING btree (location_id);
+CREATE INDEX idx_main_functions_parent_id ON main_functions USING btree (parent_id);
+CREATE INDEX idx_main_functions_system_id ON main_functions USING btree (system_id);
+CREATE INDEX idx_main_functions_updated_at ON main_functions USING btree (updated_at);
+CREATE UNIQUE INDEX ux_main_functions_code_lower ON main_functions USING btree (lower((code)::text));
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON main_functions REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON main_functions REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON main_functions FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON main_functions REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE mobile_inventory_enrolments (
+    id                  bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    inventory_id        bigint NOT NULL,
+    device_id           bigint NOT NULL,
+    linked_at           bigint NOT NULL,
+    unlinked_at         bigint,
+    linked_by_user_id   bigint NOT NULL,
+    unlinked_by_user_id bigint,
+    CONSTRAINT mobile_inventory_enrolments_pkey PRIMARY KEY (id),
+    CONSTRAINT mobile_inventory_enrolments_device_id_fkey FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE RESTRICT,
+    CONSTRAINT mobile_inventory_enrolments_inventory_id_fkey FOREIGN KEY (inventory_id) REFERENCES mobile_inventory_items(id) ON DELETE RESTRICT,
+    CONSTRAINT mobile_inventory_enrolments_linked_by_user_id_fkey FOREIGN KEY (linked_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT mobile_inventory_enrolments_unlinked_by_user_id_fkey FOREIGN KEY (unlinked_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_mobile_inventory_enrolment_closed CHECK (((unlinked_at IS NULL) OR (unlinked_at >= linked_at))),
+    CONSTRAINT ck_mobile_inventory_enrolment_unlinked_by CHECK (((unlinked_at IS NULL) = (unlinked_by_user_id IS NULL)))
+);
+CREATE UNIQUE INDEX ux_mobile_inventory_enrolments_active_device ON mobile_inventory_enrolments USING btree (device_id) WHERE (unlinked_at IS NULL);
+CREATE UNIQUE INDEX ux_mobile_inventory_enrolments_active_item ON mobile_inventory_enrolments USING btree (inventory_id) WHERE (unlinked_at IS NULL);
+
+CREATE TABLE mobile_inventory_events (
+    id                  bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    inventory_id        bigint NOT NULL,
+    event_type          character varying(32) NOT NULL,
+    occurred_at         bigint NOT NULL,
+    actor_user_id       bigint NOT NULL,
+    enrolment_id        bigint,
+    unit_before_id      bigint,
+    unit_before_name    character varying(255),
+    unit_after_id       bigint,
+    unit_after_name     character varying(255),
+    custodian_before_id bigint,
+    custodian_after_id  bigint,
+    device_id           bigint,
+    lifecycle_before    character varying(16),
+    lifecycle_after     character varying(16),
+    CONSTRAINT mobile_inventory_events_pkey PRIMARY KEY (id),
+    CONSTRAINT mobile_inventory_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT mobile_inventory_events_enrolment_id_fkey FOREIGN KEY (enrolment_id) REFERENCES mobile_inventory_enrolments(id) ON DELETE RESTRICT,
+    CONSTRAINT mobile_inventory_events_inventory_id_fkey FOREIGN KEY (inventory_id) REFERENCES mobile_inventory_items(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_mobile_inventory_event_type CHECK (((event_type)::text = ANY ((ARRAY['CREATED'::character varying, 'SPECS_CHANGED'::character varying, 'TRANSFERRED'::character varying, 'CUSTODIAN_CHANGED'::character varying, 'LIFECYCLE_CHANGED'::character varying, 'LINKED'::character varying, 'UNLINKED'::character varying])::text[])))
+);
+CREATE INDEX idx_mobile_inventory_events_item ON mobile_inventory_events USING btree (inventory_id, occurred_at DESC, id DESC);
+
+CREATE TABLE mobile_inventory_items (
+    id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    tag                  character varying(64) NOT NULL,
+    display_name         character varying(120),
+    device_class         character varying(16) NOT NULL,
+    manufacturer         character varying(80),
+    model                character varying(80),
+    serial_number        character varying(80),
+    has_sim              boolean DEFAULT false NOT NULL,
+    sim_serial           character varying(22),
+    imei_1               character varying(15),
+    imei_2               character varying(15),
+    installation_channel character varying(8),
+    installed_version    character varying(64),
+    operational_unit_id  bigint,
+    custodian_user_id    bigint,
+    lifecycle            character varying(16) NOT NULL,
+    notes                character varying(500),
+    row_version          integer DEFAULT 0 NOT NULL,
+    created_at           bigint NOT NULL,
+    updated_at           bigint NOT NULL,
+    created_by_user_id   bigint NOT NULL,
+    CONSTRAINT mobile_inventory_items_pkey PRIMARY KEY (id),
+    CONSTRAINT mobile_inventory_items_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT mobile_inventory_items_custodian_user_id_fkey FOREIGN KEY (custodian_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT mobile_inventory_items_operational_unit_id_fkey FOREIGN KEY (operational_unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_mobile_inventory_channel CHECK (((installation_channel IS NULL) OR ((installation_channel)::text = ANY ((ARRAY['PWA'::character varying, 'APK'::character varying])::text[])))),
+    CONSTRAINT ck_mobile_inventory_class CHECK (((device_class)::text = ANY ((ARRAY['TABLET'::character varying, 'PHONE'::character varying])::text[]))),
+    CONSTRAINT ck_mobile_inventory_imei_distinct CHECK (((imei_2 IS NULL) OR (imei_1 IS NULL) OR ((imei_1)::text <> (imei_2)::text))),
+    CONSTRAINT ck_mobile_inventory_in_service_has_unit CHECK ((((lifecycle)::text <> 'IN_SERVICE'::text) OR (operational_unit_id IS NOT NULL))),
+    CONSTRAINT ck_mobile_inventory_lifecycle CHECK (((lifecycle)::text = ANY ((ARRAY['SPARE'::character varying, 'IN_SERVICE'::character varying, 'REPAIR'::character varying, 'RETIRED'::character varying])::text[]))),
+    CONSTRAINT ck_mobile_inventory_sim CHECK ((((NOT has_sim) AND (sim_serial IS NULL) AND (imei_1 IS NULL) AND (imei_2 IS NULL)) OR (has_sim AND (sim_serial IS NOT NULL) AND (imei_1 IS NOT NULL)))),
+    CONSTRAINT ck_mobile_inventory_version CHECK (((((installation_channel)::text = 'APK'::text) AND (installed_version IS NOT NULL)) OR (((installation_channel)::text IS DISTINCT FROM 'APK'::text) AND (installed_version IS NULL))))
+);
+CREATE INDEX idx_mobile_inventory_items_lifecycle ON mobile_inventory_items USING btree (lifecycle);
+CREATE INDEX idx_mobile_inventory_items_unit ON mobile_inventory_items USING btree (operational_unit_id);
+CREATE UNIQUE INDEX ux_mobile_inventory_items_imei1 ON mobile_inventory_items USING btree (imei_1) WHERE (imei_1 IS NOT NULL);
+CREATE UNIQUE INDEX ux_mobile_inventory_items_imei2 ON mobile_inventory_items USING btree (imei_2) WHERE (imei_2 IS NOT NULL);
+CREATE UNIQUE INDEX ux_mobile_inventory_items_serial_lower ON mobile_inventory_items USING btree (lower((serial_number)::text)) WHERE (serial_number IS NOT NULL);
+CREATE UNIQUE INDEX ux_mobile_inventory_items_tag_lower ON mobile_inventory_items USING btree (lower((tag)::text));
+
+CREATE TABLE need_action_requests (
+    id                   uuid NOT NULL,
+    action_id            bigint,
+    action_label         character varying(100) NOT NULL,
+    target_id            bigint,
+    target_name          character varying(100) NOT NULL,
+    need_id              bigint NOT NULL,
+    state                character varying(20) NOT NULL,
+    exclusive            boolean NOT NULL,
+    answers              jsonb NOT NULL,
+    body                 text NOT NULL,
+    body_shape           character varying(10) NOT NULL,
+    mapping_version      integer NOT NULL,
+    requested_by_user_id bigint NOT NULL,
+    requested_at         bigint NOT NULL,
+    attempts             integer DEFAULT 0 NOT NULL,
+    next_attempt_at      bigint NOT NULL,
+    last_attempt_at      bigint,
+    last_status_code     integer,
+    last_error           character varying(500),
+    external_id          character varying(100),
+    external_url         character varying(500),
+    external_message     character varying(500),
+    note                 character varying(500),
+    updated_at           bigint NOT NULL,
+    CONSTRAINT need_action_requests_pkey PRIMARY KEY (id),
+    CONSTRAINT need_action_requests_action_id_fkey FOREIGN KEY (action_id) REFERENCES outbound_actions(id) ON DELETE SET NULL,
+    CONSTRAINT need_action_requests_need_id_fkey FOREIGN KEY (need_id) REFERENCES asset_maintenance_needs(id) ON DELETE CASCADE,
+    CONSTRAINT need_action_requests_requested_by_user_id_fkey FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT need_action_requests_target_id_fkey FOREIGN KEY (target_id) REFERENCES outbound_targets(id) ON DELETE SET NULL,
+    CONSTRAINT ck_need_action_requests_body_shape CHECK (((body_shape)::text = ANY ((ARRAY['STANDARD'::character varying, 'MAPPED'::character varying])::text[]))),
+    CONSTRAINT ck_need_action_requests_state CHECK (((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'SENT'::character varying, 'ACCEPTED'::character varying, 'REJECTED'::character varying, 'FAILED'::character varying, 'COMPLETED'::character varying])::text[])))
+);
+CREATE INDEX idx_need_action_requests_due ON need_action_requests USING btree (next_attempt_at, id) WHERE ((state)::text = 'QUEUED'::text);
+CREATE INDEX idx_need_action_requests_need ON need_action_requests USING btree (need_id, requested_at);
+CREATE INDEX idx_need_action_requests_state ON need_action_requests USING btree (state, requested_at DESC);
+CREATE UNIQUE INDEX ux_need_action_requests_open ON need_action_requests USING btree (action_id, need_id) WHERE (exclusive AND ((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'SENT'::character varying, 'ACCEPTED'::character varying])::text[])));
+COMMENT ON TABLE need_action_requests IS 'V71: one press of an outbound action on a maintenance need. The body is built at the press and sent verbatim on every attempt; nothing that comes back ever moves the need.';
+
+CREATE TABLE nfc_fault_reports (
+    id                  bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    log_sheet_id        bigint NOT NULL,
+    asset_id            bigint NOT NULL,
+    operational_unit_id bigint,
+    reported_by_user_id bigint,
+    reported_by_name    character varying(255),
+    source              character varying(20) NOT NULL,
+    reason              character varying(2000),
+    status              character varying(20) DEFAULT 'OPEN'::character varying NOT NULL,
+    reviewed_by_user_id bigint,
+    reviewed_at         bigint,
+    created_at          bigint NOT NULL,
+    synced_at           bigint,
+    client_action_id    character varying(255),
+    local_id            character varying(255),
+    CONSTRAINT nfc_fault_reports_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_nfc_fault_reports_client_action_id UNIQUE (client_action_id),
+    CONSTRAINT fk_nfc_fault_reports_asset FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_nfc_fault_reports_log_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT fk_nfc_fault_reports_reported_by_user FOREIGN KEY (reported_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_nfc_fault_reports_reviewer FOREIGN KEY (reviewed_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_nfc_fault_reports_unit FOREIGN KEY (operational_unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_nfc_fault_reports_status CHECK (((status)::text = ANY ((ARRAY['OPEN'::character varying, 'REVIEWED'::character varying])::text[])))
+);
+CREATE INDEX idx_nfc_fault_reports_asset_id ON nfc_fault_reports USING btree (asset_id);
+CREATE INDEX idx_nfc_fault_reports_created_at ON nfc_fault_reports USING btree (created_at DESC, id DESC);
+CREATE INDEX idx_nfc_fault_reports_log_sheet_id ON nfc_fault_reports USING btree (log_sheet_id);
+CREATE INDEX idx_nfc_fault_reports_unit_id ON nfc_fault_reports USING btree (operational_unit_id);
+
+CREATE TABLE operational_units (
+    id         bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    code       character varying(255) NOT NULL,
+    name       character varying(255),
+    parent_id  bigint,
+    created_at bigint,
+    updated_at bigint,
+    CONSTRAINT operational_units_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_operational_units_parent FOREIGN KEY (parent_id) REFERENCES operational_units(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_operational_units_parent_id ON operational_units USING btree (parent_id);
+CREATE INDEX idx_operational_units_updated_at ON operational_units USING btree (updated_at);
+CREATE UNIQUE INDEX ux_operational_units_code_lower ON operational_units USING btree (lower((code)::text));
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON operational_units REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON operational_units REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON operational_units FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON operational_units REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE outbound_actions (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    label              character varying(100) NOT NULL,
+    subject            character varying(30) DEFAULT 'MAINTENANCE_NEED'::character varying NOT NULL,
+    target_id          bigint NOT NULL,
+    filters            jsonb DEFAULT '{}'::jsonb NOT NULL,
+    questions          jsonb DEFAULT '[]'::jsonb NOT NULL,
+    one_open           boolean DEFAULT true NOT NULL,
+    active             boolean DEFAULT true NOT NULL,
+    body_shape         character varying(10) DEFAULT 'STANDARD'::character varying NOT NULL,
+    body_mapping       jsonb,
+    answer_mapping     jsonb,
+    answer_max_bytes   integer DEFAULT 4096 NOT NULL,
+    mapping_version    integer DEFAULT 1 NOT NULL,
+    created_at         bigint NOT NULL,
+    created_by_user_id bigint,
+    updated_at         bigint NOT NULL,
+    CONSTRAINT outbound_actions_pkey PRIMARY KEY (id),
+    CONSTRAINT outbound_actions_target_id_fkey FOREIGN KEY (target_id) REFERENCES outbound_targets(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_outbound_actions_answer_bytes CHECK (((answer_max_bytes >= 1024) AND (answer_max_bytes <= 65536))),
+    CONSTRAINT ck_outbound_actions_body_shape CHECK (((body_shape)::text = ANY ((ARRAY['STANDARD'::character varying, 'MAPPED'::character varying])::text[]))),
+    CONSTRAINT ck_outbound_actions_label CHECK ((length(btrim((label)::text)) > 0)),
+    CONSTRAINT ck_outbound_actions_mapped_has_rows CHECK ((((body_shape)::text = 'STANDARD'::text) OR (body_mapping IS NOT NULL))),
+    CONSTRAINT ck_outbound_actions_subject CHECK (((subject)::text = 'MAINTENANCE_NEED'::text))
+);
+CREATE INDEX idx_outbound_actions_target ON outbound_actions USING btree (target_id);
+
+CREATE TABLE outbound_target_headers (
+    target_id    bigint NOT NULL,
+    position     integer NOT NULL,
+    name         character varying(64) NOT NULL,
+    value_stored text NOT NULL,
+    secret       boolean DEFAULT false NOT NULL,
+    CONSTRAINT pk_outbound_target_headers PRIMARY KEY (target_id, "position"),
+    CONSTRAINT outbound_target_headers_target_id_fkey FOREIGN KEY (target_id) REFERENCES outbound_targets(id) ON DELETE CASCADE,
+    CONSTRAINT ck_outbound_target_headers_position CHECK ((("position" >= 1) AND ("position" <= 5)))
+);
+CREATE UNIQUE INDEX ux_outbound_target_headers_name ON outbound_target_headers USING btree (target_id, lower((name)::text));
+
+CREATE TABLE outbound_targets (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    name               character varying(100) NOT NULL,
+    url                character varying(2000) NOT NULL,
+    signing_secret     character varying(100) NOT NULL,
+    auth_kind          character varying(20) DEFAULT 'NONE'::character varying NOT NULL,
+    auth_header_name   character varying(64),
+    auth_username      character varying(200),
+    auth_secret_enc    text,
+    active             boolean DEFAULT true NOT NULL,
+    created_at         bigint NOT NULL,
+    created_by_user_id bigint,
+    updated_at         bigint NOT NULL,
+    CONSTRAINT outbound_targets_pkey PRIMARY KEY (id),
+    CONSTRAINT ck_outbound_targets_auth_kind CHECK (((auth_kind)::text = ANY ((ARRAY['NONE'::character varying, 'API_KEY_HEADER'::character varying, 'BEARER'::character varying, 'BASIC'::character varying])::text[]))),
+    CONSTRAINT ck_outbound_targets_auth_secret CHECK ((((auth_kind)::text = 'NONE'::text) = (auth_secret_enc IS NULL))),
+    CONSTRAINT ck_outbound_targets_basic_user CHECK ((((auth_kind)::text = 'BASIC'::text) = (auth_username IS NOT NULL))),
+    CONSTRAINT ck_outbound_targets_name CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT ck_outbound_targets_url CHECK (((url)::text ~* '^https?://'::text))
+);
+CREATE UNIQUE INDEX ux_outbound_targets_name_lower ON outbound_targets USING btree (lower((name)::text));
+
+CREATE TABLE permissions (
+    id            bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    code          character varying(255) NOT NULL,
+    name          character varying(255),
+    category      character varying(255),
+    http_method   character varying(10),
+    endpoint_path character varying(512),
+    CONSTRAINT permissions_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_permissions_code UNIQUE (code)
+);
+
+CREATE TABLE plant_systems (
+    id          bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    code        character varying(255) NOT NULL,
+    name        character varying(255) NOT NULL,
+    name_fa     character varying(255),
+    parent_id   bigint,
+    location_id bigint,
+    status      character varying(30),
+    created_at  bigint,
+    updated_at  bigint,
+    CONSTRAINT plant_systems_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_plant_systems_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_plant_systems_parent FOREIGN KEY (parent_id) REFERENCES plant_systems(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_plant_systems_location_id ON plant_systems USING btree (location_id);
+CREATE INDEX idx_plant_systems_parent_id ON plant_systems USING btree (parent_id);
+CREATE INDEX idx_plant_systems_updated_at ON plant_systems USING btree (updated_at);
+CREATE UNIQUE INDEX ux_plant_systems_code_lower ON plant_systems USING btree (lower((code)::text));
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON plant_systems REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON plant_systems REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON plant_systems FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON plant_systems REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE reference_document_links (
+    id          bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    document_id bigint NOT NULL,
+    owner_type  character varying(20) NOT NULL,
+    owner_id    bigint NOT NULL,
+    sort_order  integer DEFAULT 0 NOT NULL,
+    created_at  bigint NOT NULL,
+    CONSTRAINT reference_document_links_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_reference_document_links UNIQUE (owner_type, owner_id, document_id),
+    CONSTRAINT fk_reference_document_links_document FOREIGN KEY (document_id) REFERENCES reference_documents(id) ON DELETE CASCADE,
+    CONSTRAINT ck_reference_document_links_owner_type CHECK (((owner_type)::text = ANY ((ARRAY['TEMPLATE'::character varying, 'FORM'::character varying, 'ASSET'::character varying, 'ASSET_CLASS'::character varying])::text[])))
+);
+CREATE INDEX ix_reference_document_links_document ON reference_document_links USING btree (document_id);
+
+CREATE TABLE reference_documents (
+    id                     bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    title                  character varying(255) NOT NULL,
+    description            character varying(1000),
+    file_name              character varying(255) NOT NULL,
+    mime_type              character varying(100) NOT NULL,
+    size_bytes             bigint NOT NULL,
+    sha256                 character varying(64),
+    storage_key            character varying(255) NOT NULL,
+    revision               integer DEFAULT 1 NOT NULL,
+    supersedes_document_id bigint,
+    active                 boolean DEFAULT true NOT NULL,
+    uploaded_by_user_id    bigint,
+    uploaded_at            bigint NOT NULL,
+    updated_at             bigint NOT NULL,
+    CONSTRAINT reference_documents_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_reference_documents_storage_key UNIQUE (storage_key),
+    CONSTRAINT fk_reference_documents_supersedes FOREIGN KEY (supersedes_document_id) REFERENCES reference_documents(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_reference_documents_uploader FOREIGN KEY (uploaded_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_reference_documents_revision CHECK ((revision >= 1)),
+    CONSTRAINT ck_reference_documents_size CHECK ((size_bytes > 0)),
+    CONSTRAINT ck_reference_documents_type CHECK (((mime_type)::text = ANY ((ARRAY['application/pdf'::character varying, 'image/jpeg'::character varying, 'image/png'::character varying])::text[])))
+);
+CREATE UNIQUE INDEX ux_reference_documents_supersedes ON reference_documents USING btree (supersedes_document_id) WHERE (supersedes_document_id IS NOT NULL);
+
+CREATE TABLE role_permissions (
+    role_id       bigint NOT NULL,
+    permission_id bigint NOT NULL,
+    CONSTRAINT role_permissions_pkey PRIMARY KEY (role_id, permission_id),
+    CONSTRAINT fk_role_permissions_permission FOREIGN KEY (permission_id) REFERENCES permissions(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_role_permissions_role FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_role_permissions_permission_id ON role_permissions USING btree (permission_id);
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON role_permissions REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON role_permissions REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON role_permissions FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON role_permissions REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE roles (
+    id          bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    code        character varying(255) NOT NULL,
+    name        character varying(255),
+    description character varying(255),
+    system_role boolean DEFAULT false NOT NULL,
+    created_at  bigint,
+    updated_at  bigint,
+    CONSTRAINT roles_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_roles_code UNIQUE (code)
+);
+
+CREATE TABLE sub_functions (
+    id               bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    code             character varying(255) NOT NULL,
+    name             character varying(255),
+    name_fa          character varying(255),
+    tag              character varying(255) NOT NULL,
+    parent_id        bigint,
+    main_function_id bigint,
+    system_id        bigint,
+    location_id      bigint,
+    status           character varying(30),
+    created_at       bigint,
+    updated_at       bigint,
+    CONSTRAINT sub_functions_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_sub_functions_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_sub_functions_main_function FOREIGN KEY (main_function_id) REFERENCES main_functions(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_sub_functions_parent FOREIGN KEY (parent_id) REFERENCES sub_functions(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_sub_functions_system FOREIGN KEY (system_id) REFERENCES plant_systems(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_sub_functions_location_id ON sub_functions USING btree (location_id);
+CREATE INDEX idx_sub_functions_main_function_id ON sub_functions USING btree (main_function_id);
+CREATE INDEX idx_sub_functions_parent_id ON sub_functions USING btree (parent_id);
+CREATE INDEX idx_sub_functions_system_id ON sub_functions USING btree (system_id);
+CREATE INDEX idx_sub_functions_updated_at ON sub_functions USING btree (updated_at);
+CREATE UNIQUE INDEX ux_sub_functions_code_lower ON sub_functions USING btree (lower((code)::text));
+CREATE UNIQUE INDEX ux_sub_functions_tag_lower ON sub_functions USING btree (lower((tag)::text));
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON sub_functions REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON sub_functions REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON sub_functions FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON sub_functions REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE unit_operators (
+    unit_id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    CONSTRAINT unit_operators_pkey PRIMARY KEY (unit_id, user_id),
+    CONSTRAINT fk_unit_operators_unit FOREIGN KEY (unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_unit_operators_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_unit_operators_user_id ON unit_operators USING btree (user_id);
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON unit_operators REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON unit_operators REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON unit_operators FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON unit_operators REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE unit_supervisors (
+    unit_id    bigint NOT NULL,
+    user_id    bigint NOT NULL,
+    is_primary boolean DEFAULT false NOT NULL,
+    CONSTRAINT unit_supervisors_pkey PRIMARY KEY (unit_id, user_id),
+    CONSTRAINT fk_unit_supervisors_unit FOREIGN KEY (unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_unit_supervisors_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_unit_supervisors_user_id ON unit_supervisors USING btree (user_id);
+CREATE UNIQUE INDEX ux_unit_supervisors_primary ON unit_supervisors USING btree (unit_id) WHERE is_primary;
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON unit_supervisors REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON unit_supervisors REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON unit_supervisors FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON unit_supervisors REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE user_roles (
+    user_id bigint NOT NULL,
+    role_id bigint NOT NULL,
+    CONSTRAINT user_roles_pkey PRIMARY KEY (user_id, role_id),
+    CONSTRAINT fk_user_roles_role FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_user_roles_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_user_roles_user_id ON user_roles USING btree (user_id);
+CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON user_roles REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON user_roles REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON user_roles FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
+CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON user_roles REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE users (
+    id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    username             character varying(255) NOT NULL,
+    password_hash        character varying(255) NOT NULL,
+    auth_type            character varying(32) DEFAULT 'LOCAL'::character varying NOT NULL,
+    full_name            character varying(255),
+    personnel_code       character varying(50) NOT NULL,
+    shift                character varying(100),
+    national_code        character varying(15),
+    phone_number         character varying(15),
+    nfc_tag_id           character varying(50),
+    active               boolean DEFAULT true NOT NULL,
+    created_at           bigint,
+    updated_at           bigint,
+    org_unit             character varying(150),
+    org_position         character varying(150),
+    must_change_password boolean DEFAULT false NOT NULL,
+    CONSTRAINT users_pkey PRIMARY KEY (id),
+    CONSTRAINT uk_users_username UNIQUE (username),
+    CONSTRAINT ck_users_auth_type CHECK (((auth_type)::text = ANY ((ARRAY['LOCAL'::character varying, 'ACTIVE_DIRECTORY'::character varying, 'HYBRID'::character varying])::text[])))
+);
+CREATE UNIQUE INDEX ux_users_national_code ON users USING btree (national_code);
+CREATE UNIQUE INDEX ux_users_nfc_tag_id_lower ON users USING btree (lower((nfc_tag_id)::text));
+CREATE UNIQUE INDEX ux_users_personnel_code_lower ON users USING btree (lower((personnel_code)::text));
+CREATE UNIQUE INDEX ux_users_phone_number ON users USING btree (phone_number);
+```
+<!-- schema-ddl:end -->

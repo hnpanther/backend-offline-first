@@ -1,6 +1,22 @@
 # LogSheet backup and restore
 
-One backup is one directory. The dump supplies the database snapshot. Four tar archives carry attachments, imports, template guides and application logs. Optional deployment files belong to the same set. Restore them together. A dump without the files, or files without that dump, is not a recovery set.
+One backup is one **set**. The dump supplies the database snapshot. Four tar archives carry attachments, imports, reference documents (`template-guides.tar`, the V60 home of the former template guides) and application logs. Optional deployment files belong to the same set. Restore them together. A dump without the files, or files without that dump, is not a recovery set.
+
+On the backup disk a set is a directory. **Off the host it is one object**: with `S3_ENABLED=1` the job tars the whole completed directory together again — dump, the four archives, `source.txt`, the selected configuration files and `SHA256SUMS` — and uploads that single `SET-ID.tar`, so no file archive can reach the bucket without its dump, or the reverse:
+
+```text
+DEST/SET-ID/                          s3://S3_BUCKET/S3_PREFIX/
+  db.dump                               SET-ID.tar          ← the whole directory, tarred again
+  attachments.tar                       SET-ID.tar.sha256   ← "<sha256>  SET-ID.tar", written last
+  imports.tar
+  template-guides.tar   (reference documents)
+  logs.tar
+  source.txt
+  compose.yaml, application.env   (when selected)
+  SHA256SUMS            (every file above)
+```
+
+Before uploading, the job lists the outer tar and refuses it unless it holds exactly the set's files. After uploading, it reads the object's length back from the store and fails unless it equals the file it sent; only then does it upload `SET-ID.tar.sha256`. A checksum object therefore means a whole upload, and a restore checks the outer tar against it before opening it ([§7](#restore)). A failed or short upload fails the job, keeps the local set and skips expiry.
 
 PostgreSQL keeps the readings, forms, and the keys that name each file. The application host keeps the file bytes — or, when `APP_STORAGE_TYPE=s3`, an S3 bucket keeps the attachment bytes and [§6a](#s3-attachments) archives them into the set the same way. Work that is still only on a tablet is not in the backup.
 
@@ -97,15 +113,15 @@ Install the [Linux job](../deploy/backup/recovery-backup.sh) as `/usr/local/sbin
 |---|---|
 | `LOG_DIR` | Required Logback directory, including rotated logs. Use `/logs` for the shipped container or the effective `app.log.path` on a native service (default `ProdLog` relative to its working directory). |
 | `INCLUDE_COMPOSE=1` + `COMPOSE_FILE` | Copy the chosen **host** Compose file as `compose.yaml`. Default off. |
-| `INCLUDE_ENV=1` + `APP_ENV_FILE` | Copy the chosen **host** application env file as `application.env`. Default off. A missing selected file fails the job. |
+| `INCLUDE_ENV=1` + `APP_ENV_FILE` | Copy the chosen **host** application env file as `application.env`. Default off. A missing selected file fails the job. That file may hold `APP_OUTBOUND_SECRETS_KEY` (V71), which opens the credentials of other systems stored encrypted in the database: with it in the same set, a stolen set hands over both. Keep the key in a separate env file the job does not copy, or keep `INCLUDE_ENV=0` and store the key with the other host secrets. Without the key a restore still starts only if no credential is stored; otherwise put the key back first ([deployment.md](deployment.md)). |
 | `RETENTION_DAYS` | Default 7. Expire completed local sets older than this many 24-hour periods by the UTC timestamp in the set name. Use 0 to disable local and remote pruning. |
-| `S3_ENABLED=1` | Upload the completed local set as one tar object. Default off. Allow temporary disk space for another copy. |
-| `S3_PRUNE` | Remote expiry with the same period after a successful upload. Unset, it follows `S3_ENABLED`. Set `S3_PRUNE=0` when the bucket keeps sets by its own rule (Object Lock, a lifecycle rule). |
+| `S3_ENABLED=1` | Tar the completed local set — dump, attachments, imports, reference documents, logs, configuration and `SHA256SUMS` — into **one** object `SET-ID.tar`, check its member list, upload it, check the stored length, then upload `SET-ID.tar.sha256`. Default off. Allow temporary disk space for another copy of the set. |
+| `S3_PRUNE` | Remote expiry with the same period after a successful upload; a set and its `.tar.sha256` expire together. Unset, it follows `S3_ENABLED`. Set `S3_PRUNE=0` when the bucket keeps sets by its own rule (Object Lock, a lifecycle rule). |
 | `GUIDE_S3_URI`, `IMPORT_S3_URI` | Only with `APP_STORAGE_TYPE=s3`: `template-guides.tar` and `imports.tar` are made from `<prefix>reference-documents/` and `<prefix>imports/` of the bucket instead of `GUIDE_DIR` and `IMPORT_DIR`, with the `ATTACH_S3_*` connection ([§6a](#s3-attachments)). |
 | `ATTACH_S3_URI`, `ATTACH_S3_ENDPOINT_URL`, `ATTACH_S3_REGION`, `ATTACH_S3_PROFILE` | Only when the application keeps attachments in an S3 bucket: `attachments.tar` is made from that prefix, and `ATTACH_DIR` is not read. See [§6a](#s3-attachments). |
 | `S3_BUCKET`, `S3_PREFIX`, `S3_ENDPOINT_URL` | Existing private bucket, dedicated site prefix, and optional HTTPS endpoint for an on-premises S3 service. Omit the endpoint for Amazon S3. Use letters, digits, underscores or hyphens per prefix component. |
 
-**Credentials.** Configure the CLI profile as the scheduled OS account (for example `aws configure --profile logsheet-backup`), or use a workload role. Set `AWS_PROFILE` for a named profile and `AWS_DEFAULT_REGION` whenever upload is enabled. For a private CA set `AWS_CA_BUNDLE` to its PEM file. If the site provides an access-key pair, set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (and `AWS_SESSION_TOKEN` for temporary credentials) in the protected installed recovery env. Keep that file separate from `APP_ENV_FILE` and never include recovery credentials in the archive. Restrict local ACLs and use encrypted local and bucket storage. The env file may carry passwords, and logs may identify operators. Grant object write and multipart permissions within the job prefix. Remote pruning also needs prefix-limited listing and object deletion. With `ATTACH_S3_URI` the upload also needs listing on `S3_PREFIX/attachments/`, because `aws s3 sync` compares before it copies. Use read credentials for restore drills. [AWS CLI upload](https://docs.aws.amazon.com/cli/latest/reference/s3/cp.html) · [Object listing](https://docs.aws.amazon.com/cli/latest/reference/s3api/list-objects-v2.html)
+**Credentials.** Configure the CLI profile as the scheduled OS account (for example `aws configure --profile logsheet-backup`), or use a workload role. Set `AWS_PROFILE` for a named profile and `AWS_DEFAULT_REGION` whenever upload is enabled. For a private CA set `AWS_CA_BUNDLE` to its PEM file. If the site provides an access-key pair, set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` (and `AWS_SESSION_TOKEN` for temporary credentials) in the protected installed recovery env. Keep that file separate from `APP_ENV_FILE` and never include recovery credentials in the archive. Restrict local ACLs and use encrypted local and bucket storage. The env file may carry passwords, and logs may identify operators. Grant object write, multipart and `s3:GetObject` (for `head-object`, the length check after the upload) within the job prefix. Remote pruning also needs prefix-limited listing and object deletion. With `ATTACH_S3_URI`, `GUIDE_S3_URI` or `IMPORT_S3_URI` the job reads the application's prefixes with `aws s3 sync`, which lists before it copies: that profile needs `s3:ListBucket` and `s3:GetObject` there ([§6a](#s3-attachments)). Use read credentials for restore drills. [AWS CLI upload](https://docs.aws.amazon.com/cli/latest/reference/s3/cp.html) · [Object listing](https://docs.aws.amazon.com/cli/latest/reference/s3api/list-objects-v2.html)
 
 To enable both configuration files, S3 upload and remote expiry, set these values in the installed `logsheet-recovery.env`:
 
@@ -547,7 +563,17 @@ SHA256SUMS
 
 With attachments in S3, `attachments.tar` is made from the bucket ([§6a](#s3-attachments)), so the set has the same files.
 
-For S3 recovery, download the exact object with the same region/profile/endpoint (for example `aws --profile logsheet-backup --endpoint-url https://objects.site.example s3 cp s3://plant-recovery/logsheet/site-a/SET-ID.tar recovery.tar`). Extract that outer tar into an empty private directory, then verify its manifest. For a known older set created before log archival, omit `logs.tar` from both verification lists. Review recovered Compose and env files in staging and restore their original names and permissions. Adjust drill endpoints and mounts before use.
+For S3 recovery, download the set **and its checksum** with the same region/profile/endpoint, and check the outer tar before you open it:
+
+```bash
+aws --profile logsheet-backup --endpoint-url https://objects.site.example \
+  s3 cp s3://plant-recovery/logsheet/site-a/SET-ID.tar SET-ID.tar
+aws --profile logsheet-backup --endpoint-url https://objects.site.example \
+  s3 cp s3://plant-recovery/logsheet/site-a/SET-ID.tar.sha256 SET-ID.tar.sha256
+sha256sum --check SET-ID.tar.sha256
+```
+
+On Windows: `(Get-FileHash -Algorithm SHA256 SET-ID.tar).Hash.ToLower()` must equal the first word of `SET-ID.tar.sha256`. A set without a `.tar.sha256` object was either uploaded before 2026-12-14 or never confirmed: prefer an older set that has one. Then extract the outer tar into an empty private directory and verify its manifest. For a known older set created before log archival, omit `logs.tar` from both verification lists. Review recovered Compose and env files in staging and restore their original names and permissions. Adjust drill endpoints and mounts before use.
 
 **1. Check the set.** Use the newest complete copy from before the incident. On Linux, in that directory:
 
@@ -695,7 +721,7 @@ After a drill of case 3 or case 4 succeeds, disable that older timer so the two 
 
 ## 9. After the job
 
-A completed local set has a generated UTC name, the payloads and `SHA256SUMS`. A failed upload keeps the new local set and skips expiry. To retry it, tar that exact completed directory and upload it to its original `s3://BUCKET/PREFIX/SET-ID.tar` key. Alert on job failure and on the age of the last completed off-host upload.
+A completed local set has a generated UTC name, the payloads and `SHA256SUMS`. A failed upload — refused, interrupted, or stored with a different length — keeps the new local set and skips expiry. To retry it by hand, tar that exact completed directory, upload it to its original `s3://BUCKET/PREFIX/SET-ID.tar` key, compare `aws s3api head-object … --query ContentLength` with the file's size, and only then upload `SET-ID.tar.sha256` (`sha256sum SET-ID.tar`, the second word the bare `SET-ID.tar`). Alert on job failure and on the age of the last completed off-host upload — the job prints `Uploaded set: … (N bytes, sha256 …)` on success.
 
 Local retention defaults to seven days. Remote expiry follows `S3_ENABLED` unless `S3_PRUNE=0`. Both use a strict UTC cutoff and preserve the current set. Local cleanup skips partial sets, links and directories containing unexpected items. Remote cleanup lists direct children of the dedicated prefix and deletes only matching set objects. Separate installations need separate prefixes. On versioned buckets ordinary deletion creates a delete marker. Set a bucket lifecycle rule if noncurrent versions also need to expire. Object Lock and provider policy may extend retention. Keep a separately protected, drill-tested recovery copy. [S3 version deletion](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DeletingObjectVersions.html)
 

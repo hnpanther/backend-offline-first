@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>دکمهٔ ارتباط با سامانهٔ دیگر</title></head>
+<body>
+<!--/* V71 — one button on a maintenance need: where it shows, what it asks, what it sends and
+     where the answer carries the number. Fixed slots (no script): 5 questions, the saved mapping
+     rows plus 10 blank ones; every repeated field is posted in the same order, booleans as a
+     select so the arrays stay aligned. */-->
+<div id="pageContent" class="enterprise-list-page" data-outbound-action-form>
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{/outbound-actions}">ارتباط با سامانه‌های دیگر</a></li>
+            <li class="active" aria-current="page" th:text="${action != null and action.id != null} ? ${action.label} : 'دکمهٔ تازه'"></li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
+        <h4 class="page-title mb-0" th:text="${action != null and action.id != null} ? ('دکمهٔ «' + ${action.label} + '»') : 'دکمهٔ تازه'"></h4>
+        <a th:if="${action != null and action.id != null}" class="btn btn-sm btn-outline-secondary" th:href="@{/outbound-actions/{id}/preview(id=${action.id})}">
+            <i class="bi bi-eye me-1" aria-hidden="true"></i>پیش‌نمایش درخواست
+        </a>
+    </div>
+
+    <form th:action="${action != null and action.id != null} ? @{/outbound-actions/{id}(id=${action.id})} : @{/outbound-actions}" method="post" autocomplete="off">
+        <fieldset th:disabled="${!#authorization.expression('hasAuthority(''POST:/outbound-actions'')')}">
+
+        <!--/* ── The button ─────────────────────────────────────────── */-->
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-transparent fw-semibold">دکمه</div>
+            <div class="card-body row g-3">
+                <div class="col-md-5">
+                    <label class="form-label" for="actionLabel">عنوان دکمه <span class="text-danger">*</span></label>
+                    <input id="actionLabel" type="text" name="label" class="form-control" required maxlength="100"
+                           th:value="${action?.label}" placeholder="مثلاً: صدور درخواست کار، درخواست کالا">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="actionTarget">سامانهٔ مقصد <span class="text-danger">*</span></label>
+                    <select id="actionTarget" name="targetId" class="form-select" required>
+                        <option value="">— انتخاب کنید —</option>
+                        <option th:each="t : ${targetNames}" th:value="${t.key}" th:text="${t.value}"
+                                th:selected="${action != null and action.targetId == t.key}"></option>
+                    </select>
+                </div>
+                <div class="col-md-3 d-flex flex-column justify-content-end gap-1">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="active" value="true" id="actionActive" th:checked="${action == null or action.active}">
+                        <label class="form-check-label" for="actionActive">فعال</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="oneOpen" value="true" id="actionOneOpen" th:checked="${action == null or action.oneOpen}">
+                        <label class="form-check-label" for="actionOneOpen">فقط یک درخواست باز برای هر نیاز</label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!--/* ── Where it shows ─────────────────────────────────────── */-->
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-transparent fw-semibold">کجا دیده شود <span class="small text-muted fw-normal">— هیچ انتخابی یعنی همه؛ نیاز بسته هیچ دکمه‌ای ندارد</span></div>
+            <div class="card-body row g-3">
+                <div class="col-md-4">
+                    <label class="form-label" for="filterNeedType">نوع نیاز</label>
+                    <select id="filterNeedType" name="filterNeedType" class="form-select" multiple size="5">
+                        <option th:each="o : ${needTypeOptions}" th:value="${o.code()}" th:text="${o.label()}"
+                                th:selected="${filters.needTypes().contains(o.code())}"></option>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="filterUnit">واحد عملیاتی</label>
+                    <select id="filterUnit" name="filterUnitId" class="form-select" multiple size="5">
+                        <option th:each="u : ${unitOptions}" th:value="${u.id}" th:text="${u.name} + ' (' + ${u.code} + ')'"
+                                th:selected="${filters.unitIds().contains(u.id)}"></option>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <span class="form-label d-block">اولویت</span>
+                    <div class="form-check form-check-inline" th:each="p : ${priorityOptions}">
+                        <input class="form-check-input" type="checkbox" name="filterPriority" th:value="${p.name()}" th:id="${'fp-' + p.name()}"
+                               th:checked="${filters.priorities().contains(p.name())}">
+                        <label class="form-check-label" th:for="${'fp-' + p.name()}" th:text="${p.labelFa()}"></label>
+                    </div>
+                    <span class="form-label d-block mt-2">وضعیت نیاز</span>
+                    <div class="form-check form-check-inline" th:each="s : ${stateOptions}">
+                        <input class="form-check-input" type="checkbox" name="filterState" th:value="${s.name()}" th:id="${'fs-' + s.name()}"
+                               th:checked="${filters.states().contains(s.name())}">
+                        <label class="form-check-label" th:for="${'fs-' + s.name()}" th:text="${s.labelFa()}"></label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!--/* ── What it asks ───────────────────────────────────────── */-->
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-transparent fw-semibold">پرسش‌ها از کاربر <span class="small text-muted fw-normal">— حداکثر ۵؛ کلید خالی یعنی آن ردیف استفاده نمی‌شود</span></div>
+            <div class="card-body">
+                <div class="row g-2 mb-2 align-items-start" th:each="q, st : ${questionSlots}" data-question-slot>
+                    <div class="col-md-2"><input type="text" name="qKey" class="form-control form-control-sm" maxlength="40" dir="ltr"
+                                                 th:value="${q.key()}" placeholder="key" th:attr="aria-label=${'کلید پرسش ' + st.count}"></div>
+                    <div class="col-md-3"><input type="text" name="qLabel" class="form-control form-control-sm" maxlength="100"
+                                                 th:value="${q.label()}" placeholder="عنوان پرسش" th:attr="aria-label=${'عنوان پرسش ' + st.count}"></div>
+                    <div class="col-md-2">
+                        <select name="qKind" class="form-select form-select-sm" th:attr="aria-label=${'نوع پرسش ' + st.count}">
+                            <option th:each="k : ${questionKinds}" th:value="${k.name()}" th:text="${k.labelFa()}" th:selected="${q.kind() == k.name()}"></option>
+                        </select>
+                    </div>
+                    <div class="col-md-1">
+                        <select name="qRequired" class="form-select form-select-sm" th:attr="aria-label=${'الزامی بودن پرسش ' + st.count}">
+                            <option value="false" th:selected="${!q.required()}">اختیاری</option>
+                            <option value="true" th:selected="${q.required()}">الزامی</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <select name="qPrefill" class="form-select form-select-sm" th:attr="aria-label=${'مقدار اولیهٔ پرسش ' + st.count}">
+                            <option value="NONE" th:selected="${q.prefill() == 'NONE'}">بدون مقدار اولیه</option>
+                            <option value="NEED_DESCRIPTION" th:selected="${q.prefill() == 'NEED_DESCRIPTION'}">با شرح نیاز</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2"><textarea name="qOptions" rows="1" class="form-control form-control-sm"
+                                                    th:text="${q.options()}" placeholder="گزینه‌ها، هر خط یکی"
+                                                    th:attr="aria-label=${'گزینه‌های پرسش ' + st.count}"></textarea></div>
+                </div>
+                <div class="form-text">پاسخ تاریخ با انتخاب‌گر تاریخ شمسی گرفته می‌شود و با قالب ردیف نگاشت فرستاده می‌شود. پاسخ هر پرسش در بدنهٔ استاندارد زیر <bdi><code>data.answers</code></bdi> می‌آید و در بدنهٔ نگاشت‌شده با فیلد <bdi><code>answers.&lt;key&gt;</code></bdi> (پرسش را اول ذخیره کنید تا در فهرست بیاید).</div>
+            </div>
+        </div>
+
+        <!--/* ── What it sends ──────────────────────────────────────── */-->
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-transparent fw-semibold">بدنهٔ درخواست</div>
+            <div class="card-body">
+                <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="radio" name="bodyShape" value="STANDARD" id="shapeStandard"
+                           th:checked="${action == null or action.bodyShape.name() == 'STANDARD'}">
+                    <label class="form-check-label" for="shapeStandard">استاندارد — قرارداد <bdi><code>need.action.requested.v1</code></bdi> (همهٔ اطلاعات؛ مبدل سمت مقصد آن را می‌خواند)</label>
+                </div>
+                <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="radio" name="bodyShape" value="MAPPED" id="shapeMapped"
+                           th:checked="${action != null and action.bodyShape.name() == 'MAPPED'}">
+                    <label class="form-check-label" for="shapeMapped">نگاشت‌شده — با نام کلیدهای خود سامانهٔ مقصد</label>
+                </div>
+                <div class="form-text mb-3">
+                    در بدنهٔ نگاشت‌شده هر ردیف یک کلید (مسیر با نقطه، مثل <bdi><code>WorkOrder.AssetCode</code></bdi>) و مقدار آن است:
+                    یک فیلد از فهرست یا یک مقدار ثابت (مثلاً نوع یا کلاس ثابتی که سامانهٔ مقصد می‌خواهد). ردیف «الزامی» اگر خالی باشد،
+                    دکمه پیام می‌دهد و چیزی فرستاده نمی‌شود. ردیف‌های بی‌مسیر نادیده گرفته می‌شوند؛ پس از ذخیره ۱۰ ردیف خالی دیگر می‌آید.
+                </div>
+                <div class="table-responsive enterprise-table-viewport">
+                <table class="table table-sm align-middle enterprise-data-table" data-enterprise-table-key="outbound-mapping-rows" data-mapping-rows>
+                    <thead class="table-light">
+                    <tr>
+                        <th>مسیر کلید</th><th>مقدار</th><th>مقدار ثابت</th><th>قالب زمان</th><th>عدد به‌صورت متن</th>
+                        <th>اگر خالی بود</th><th>الزامی</th><th>سرپرستان: واحدها</th><th>تعداد</th><th>شکل</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="r, st : ${rowSlots}" data-mapping-row>
+                        <td><input type="text" name="rowPath" class="form-control form-control-sm" maxlength="260" dir="ltr"
+                                   th:value="${r.path()}" placeholder="WorkOrder.AssetCode" th:attr="aria-label=${'مسیر ردیف ' + st.count}"></td>
+                        <td>
+                            <select name="rowSource" class="form-select form-select-sm" th:attr="aria-label=${'مقدار ردیف ' + st.count}">
+                                <option value="">—</option>
+                                <option th:each="o : ${sourceOptions}" th:value="${o.value()}"
+                                        th:text="${o.label()}" th:selected="${o.value() == r.source()}"></option>
+                            </select>
+                        </td>
+                        <td><input type="text" name="rowConstant" class="form-control form-control-sm" maxlength="500"
+                                   th:value="${r.constant()}" th:attr="aria-label=${'مقدار ثابت ردیف ' + st.count}"></td>
+                        <td>
+                            <select name="rowTimeFormat" class="form-select form-select-sm" th:attr="aria-label=${'قالب زمان ردیف ' + st.count}">
+                                <option value="">—</option>
+                                <option th:each="f : ${timeFormats}" th:value="${f.name()}" th:text="${f.labelFa()}" th:selected="${f.name() == r.timeFormat()}"></option>
+                            </select>
+                        </td>
+                        <td>
+                            <select name="rowNumberAsText" class="form-select form-select-sm" th:attr="aria-label=${'عدد به صورت متن ردیف ' + st.count}">
+                                <option value="false" th:selected="${!r.numberAsText()}">خیر</option>
+                                <option value="true" th:selected="${r.numberAsText()}">بله</option>
+                            </select>
+                        </td>
+                        <td>
+                            <select name="rowWhenEmpty" class="form-select form-select-sm" th:attr="aria-label=${'اگر خالی بود ردیف ' + st.count}">
+                                <option th:each="w : ${whenEmptyOptions}" th:value="${w.name()}" th:text="${w.labelFa()}" th:selected="${w.name() == r.whenEmpty()}"></option>
+                            </select>
+                        </td>
+                        <td>
+                            <select name="rowRequired" class="form-select form-select-sm" th:attr="aria-label=${'الزامی بودن ردیف ' + st.count}">
+                                <option value="false" th:selected="${!r.required()}">خیر</option>
+                                <option value="true" th:selected="${r.required()}">بله</option>
+                            </select>
+                        </td>
+                        <td>
+                            <select name="rowSupUnits" class="form-select form-select-sm" th:attr="aria-label=${'واحدهای سرپرستان ردیف ' + st.count}">
+                                <option th:each="u : ${supervisorUnits}" th:value="${u.name()}" th:text="${u.labelFa()}" th:selected="${u.name() == r.supUnits()}"></option>
+                            </select>
+                        </td>
+                        <td>
+                            <select name="rowSupCount" class="form-select form-select-sm" th:attr="aria-label=${'تعداد سرپرستان ردیف ' + st.count}">
+                                <option value="ALL" th:selected="${r.supCount() == 'ALL'}">همه (آرایه)</option>
+                                <option value="FIRST" th:selected="${r.supCount() == 'FIRST'}">نخستین (سرپرست اصلی)</option>
+                            </select>
+                        </td>
+                        <td>
+                            <select name="rowSupAs" class="form-select form-select-sm" th:attr="aria-label=${'شکل سرپرستان ردیف ' + st.count}">
+                                <option value="CODES" th:selected="${r.supAs() == 'CODES'}">کد پرسنلی</option>
+                                <option value="OBJECTS" th:selected="${r.supAs() == 'OBJECTS'}">شیء (کد، واحد، سطح)</option>
+                            </select>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label small" for="standardAt">پیوست بدنهٔ استاندارد زیر کلید (اختیاری)</label>
+                        <input id="standardAt" type="text" name="standardAt" class="form-control form-control-sm" maxlength="64" dir="ltr"
+                               th:value="${standardAt}" placeholder="logsheetEvent">
+                    </div>
+                    <div class="col-md-8 form-text">
+                        سه ستون آخر فقط برای «سرپرستان واحد» است: «نخستین» سرپرستی است که در صفحهٔ واحد عملیاتی «سرپرست اصلی» شده
+                        و اگر تعیین نشده باشد کوچک‌ترین کد پرسنلی؛ سرپرست بدون کد پرسنلی فرستاده نمی‌شود و روی درخواست یادداشت می‌شود.
+                        «نام درخواست‌دهنده» داده شخصی است و فقط وقتی سامانهٔ مقصد واقعاً لازم دارد انتخاب شود.
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!--/* ── What comes back ────────────────────────────────────── */-->
+        <div class="card shadow-sm mb-3">
+            <div class="card-header bg-transparent fw-semibold">خواندن پاسخ <span class="small text-muted fw-normal">— JSON Pointer، مثل <bdi><code>/result/woNumber</code></bdi></span></div>
+            <div class="card-body row g-3">
+                <div class="col-md-3">
+                    <label class="form-label small" for="ansExternalId">شمارهٔ خارجی</label>
+                    <input id="ansExternalId" type="text" name="ansExternalId" class="form-control form-control-sm" dir="ltr" maxlength="200" th:value="${answer.externalIdPointer()}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small" for="ansExternalIdHeader">یا از هدر پاسخ</label>
+                    <input id="ansExternalIdHeader" type="text" name="ansExternalIdHeader" class="form-control form-control-sm" dir="ltr" maxlength="64"
+                           th:value="${answer.externalIdHeader()}" placeholder="Location">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small" for="ansUrl">پیوند</label>
+                    <input id="ansUrl" type="text" name="ansUrl" class="form-control form-control-sm" dir="ltr" maxlength="200" th:value="${answer.urlPointer()}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small" for="ansMessage">پیام</label>
+                    <input id="ansMessage" type="text" name="ansMessage" class="form-control form-control-sm" dir="ltr" maxlength="200" th:value="${answer.messagePointer()}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small" for="ansSuccessPointer">شرط موفقیت: اشاره‌گر</label>
+                    <input id="ansSuccessPointer" type="text" name="ansSuccessPointer" class="form-control form-control-sm" dir="ltr" maxlength="200"
+                           th:value="${answer.successPointer()}" placeholder="/ok">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small" for="ansSuccessEquals">برابر با (JSON)</label>
+                    <input id="ansSuccessEquals" type="text" name="ansSuccessEquals" class="form-control form-control-sm" dir="ltr" maxlength="200"
+                           th:value="${answer.successEquals()}" placeholder="true">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small" for="answerMaxBytes">سقف پاسخ خوانده‌شده (بایت)</label>
+                    <input id="answerMaxBytes" type="number" min="1024" max="65536" name="answerMaxBytes" class="form-control form-control-sm"
+                           th:value="${action != null} ? ${action.answerMaxBytes} : 4096">
+                </div>
+                <div class="col-12 form-text">
+                    پاسخ 2xx با شماره «پذیرفته شد»، بی‌شماره «ارسال شد»؛ پاسخ 4xx (جز 408 و 429) یا شرط موفقیتِ برقرارنشده «رد شد» با پیام سامانهٔ مقصد؛
+                    هر چیز دیگر دوباره تلاش می‌شود و پس از تعداد تلاش تنظیمات «ناموفق» می‌ماند. شماره حداکثر ۱۰۰ و پیام و پیوند حداکثر ۵۰۰ نویسه نگه داشته می‌شود.
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex gap-2 mb-4" sec:authorize="hasAuthority('POST:/outbound-actions')">
+            <button type="submit" class="btn btn-primary"><i class="bi bi-check2 me-1" aria-hidden="true"></i>ذخیره</button>
+            <a class="btn btn-outline-secondary" th:href="@{/outbound-actions}">بازگشت</a>
+        </div>
+        </fieldset>
+    </form>
+</div>
+</body>
+</html>

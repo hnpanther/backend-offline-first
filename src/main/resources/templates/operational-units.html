@@ -185,6 +185,14 @@
                         <div class="row">
                             <div class="col-md-6 mb-3">
                                 <div th:replace="~{fragments/user-picker :: picker('supervisorIds', ${editSupervisorCsv}, 'سرپرستان')}"></div>
+                                <label class="form-label mt-2" for="primarySupervisorId">سرپرست اصلی</label>
+                                <select class="form-select form-select-sm" id="primarySupervisorId" name="primarySupervisorId">
+                                    <option value="">— تعیین نشده —</option>
+                                    <option th:each="option : ${editSupervisorOptions}"
+                                            th:value="${option.key}" th:text="${option.value}"
+                                            th:selected="${option.key == editPrimarySupervisorId}"></option>
+                                </select>
+                                <div class="form-text">وقتی درخواستی به سامانهٔ دیگر «نخستین سرپرست» را می‌فرستد، همین شخص فرستاده می‌شود. از میان سرپرستان ذخیره‌شده انتخاب می‌شود؛ سرپرستی که اینجا حذف شود، اصلی هم نمی‌ماند.</div>
                             </div>
                             <div class="col-md-6 mb-3">
                                 <div th:replace="~{fragments/user-picker :: picker('operatorIds', ${editOperatorCsv}, 'اپراتورها')}"></div>

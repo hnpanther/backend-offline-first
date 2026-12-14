@@ -75,6 +75,7 @@ change of host or network, and once a year. The PWA's
 | 8 | Switch on «قفل نشست آفلاین روی تبلت» ("offline session lock on the tablet") in «تنظیمات» ("settings"), with hours sized to the longest real outage (24–72). Where one tablet is shared between shifts, also switch on the end of the session at the token's expiry (V55), with `auth.jwt.expiry_minutes` set to a shift and a grace that covers finishing a round (default 60 minutes) | R-13 | A tablet kept offline past that time asks for a sign-in and keeps its unsent work; with the V55 switch on, a session ends at the shift boundary even when the tablet synced recently |
 | 9 | Set `APP_ALARM_WEBHOOK_ALLOWED_HOSTS` before the first webhook receiver, and allow egress only to the receivers. To make the list mandatory, set `APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS=true` | R-14 | See the alarm webhook paragraph below |
 | 10 | Exactly one backend instance per database | R-15 | Covered at the top of this guide |
+| 10a | Before the first request to another system with a credential (V71): set `APP_OUTBOUND_SECRETS_KEY` (`openssl rand -base64 32`), keep a copy with the database backups' keys but **not** in the backup itself, and list the target hosts in `APP_ALARM_WEBHOOK_ALLOWED_HOSTS` | — | See «Requests to other systems» below |
 | 11 | Scheduled backups, an off-host copy and a paired restore drill | — | [backup.md](backup.md) |
 | 12 | Before each release: run new migrations against a copy of the site database; walk one round offline on a physical Android tablet (disconnect the server, reopen, reconnect, see it delivered); check that the update notice («نسخهٔ جدید برنامه آماده است», "a new version of the app is ready") appears through the live nginx; run `npm audit --omit=dev` on a machine with internet access | December 6 review | Recorded in the release notes |
 
@@ -154,6 +155,31 @@ empty — as the upgrade leaves it — `APP_ALARM_WEBHOOK_MAX_ATTEMPTS` / `app.a
 another. No restart: the sender reads it at every pass. Failed deliveries are listed and resent at
 «ارسال‌های وب‌هوک» (`/alarm-deliveries`).
 
+**Requests to other systems (V71)** — the buttons on a maintenance need, «ارتباط با سامانه‌های
+دیگر» ([outbound-requests.md](outbound-requests.md)) — use the same egress rules: a target's host
+must pass `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`, and the firewall should allow the application host to
+reach each target and nothing else. **Webhooks and these requests are the only outbound connections
+this server makes.**
+
+A target's API key, bearer token or Basic password, and any fixed header marked secret, are stored
+**encrypted** with `APP_OUTBOUND_SECRETS_KEY` — 32 random bytes in Base64:
+
+```bash
+openssl rand -base64 32
+```
+
+- **Without it** nothing breaks until somebody types a credential: the panel then refuses to save
+  it and says why. Targets that need no credential work without a key.
+- **Once a credential is stored, the application will not start without the key** (the log names
+  `APP_OUTBOUND_SECRETS_KEY`). Losing the key loses every stored credential: they must be typed
+  again in the panel, nothing else is lost.
+- **Keep it out of the database backup** and next to the other secrets of this host (the JWT secret,
+  the database password). A dump alone then does not hand anyone a working token for another system.
+  [backup.md](backup.md) lists it with what a restore needs.
+- **Changing it** without re-entering the credentials makes each send to such a target fail with
+  «رمز ذخیره‌شده با کلید فعلی باز نمی‌شود» on the request — never the value. Re-type each credential
+  in the target's form after the change, then resend the failed requests.
+
 **Upgrading a deployment that set `APP_ALARM_WEBHOOK_URL`:** the first start after V21 imports it
 once as a receiver (with `APP_ALARM_WEBHOOK_API_KEY` and `APP_ALARM_WEBHOOK_INCLUDE_CONTACT_DETAILS`),
 attaching anything still queued; check «وب‌هوک‌های آلارم» afterwards, give the receiver the signing
@@ -229,6 +255,8 @@ SPRING_DATASOURCE_PASSWORD=<a real password>
 
 APP_AUTH_JWT_SECRET=<openssl rand -base64 48>
 APP_CORS_ALLOWED_ORIGINS=https://192.168.1.4
+# Requests to other systems (V71): seals target credentials. Required once one is stored.
+APP_OUTBOUND_SECRETS_KEY=<openssl rand -base64 32>
 
 APP_AUTH_LDAP_ENABLED=true
 APP_AUTH_LDAP_URL=ldaps://dc01.site.hnp:636 ldaps://dc02.site.hnp:636
@@ -577,7 +605,8 @@ Two options, and the choice matters:
 - **`<env name="..." value="..."/>` entries in the XML**, one per variable, using the names in the
   [README's configuration table](../README.md#configuration-applicationproperties).
 
-Either way the file ends up holding the database password and the JWT secret, so restrict it:
+Either way the file ends up holding the database password, the JWT secret and
+`APP_OUTBOUND_SECRETS_KEY` (V71), so restrict it:
 
 ```powershell
 icacls "D:\MyApp\backend-offline-first\BackendOfflineFirst.xml" /inheritance:r `

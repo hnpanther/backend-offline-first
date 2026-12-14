@@ -110,6 +110,24 @@
             لاگ‌شیت‌ها و فرم‌هایی داده می‌شود که در محدوده بالا مجاز است.
         </div>
     </div>
+    <!--/* V71: the integration API's one write — a target system reporting what became of a
+         request a maintenance need sent it. Off by default, never implied by a read scope. */-->
+    <div class="col-12">
+        <label class="form-label mb-1">
+            <i class="bi bi-box-arrow-in-down-left me-1" aria-hidden="true"></i>درخواست‌های خارجی
+        </label>
+        <div class="form-check">
+            <input class="form-check-input scope-need-status-write" type="checkbox" name="needStatusWrite" value="true"
+                   th:id="${prefix + '-need-status-write'}">
+            <label class="form-check-label" th:for="${prefix + '-need-status-write'}">
+                اجازه ثبت وضعیت درخواست‌هایی که نیازهای نگهداری به سامانه‌های دیگر فرستاده‌اند
+            </label>
+        </div>
+        <div class="form-text mt-1">
+            برای سامانه‌ای که درخواست را گرفته و بعداً «پذیرفته شد»، «رد شد» یا «انجام شد» را گزارش می‌دهد
+            (<bdi><code>POST /integration/v1/need-requests/{id}/status</code></bdi>). وضعیت خود نیاز هرگز با آن تغییر نمی‌کند.
+        </div>
+    </div>
 </div>
 </body>
 </html>

@@ -1,0 +1,238 @@
+# Requests to other systems — the guide for a receiving system
+
+> **Who this is for.** Whoever writes the adapter on the receiving side: the piece that turns a
+> request from this plant into a work order in a CMMS, a requisition in a warehouse system, or
+> whatever the button means. It is self-contained and in English; Persian appears only where it is
+> the literal text an operator sees.
+>
+> **What it is.** On a maintenance need's page in the panel, an administrator can put buttons —
+> «صدور درخواست کار», «درخواست کالا», anything the site needs — each sending **one HTTP POST** to one
+> registered system. This file is that POST's contract, what your answer does, and how to report a
+> later outcome. Configuring a button is the panel's page «ارتباط با سامانه‌های دیگر»
+> (`/outbound-actions`); the tables are [schema.md](schema.md) «Requests to other systems (V71)»; the
+> design and its decisions are [roadmap.md](roadmap.md) §66.
+
+## 1. At a glance
+
+| | |
+|---|---|
+| Method, content | `POST`, `application/json; charset=utf-8`, UTF-8 JSON |
+| When | After a person presses the button and the press commits. Delivery is **at least once** |
+| Identity | `X-Event-Id` — a UUID, the request's id. The same on every attempt and every resend. **Deduplicate on it** |
+| Authenticity | `X-Webhook-Signature: sha256=<hex>` over `X-Webhook-Timestamp + "." + body`, keyed by the signing secret the plant gave you (§4) |
+| Your credential | Whatever the plant configured: none, an API-key header, `Authorization: Bearer …` or `Authorization: Basic …`, plus up to five fixed headers you asked for (§4) |
+| Body | Either **our standard envelope** (`need.action.requested.v1`, §2) or **your own keys** filled from a closed list of fields and constants (§3) — the plant chooses per button |
+| Your answer | A 2xx, with your number in the body or in a header if you have one (§5) |
+| Later | `POST /integration/v1/need-requests/{id}/status` with an integration key (§6) |
+| Never | Your answer never closes, starts or changes the maintenance need. A person does that |
+
+The body is **built once, when the button is pressed**, and sent byte for byte on every attempt. An
+edit of the need, the unit's supervisors or the button afterwards never changes a request already
+made; a new press makes a new request with a new id.
+
+## 2. The standard body — `need.action.requested.v1`
+
+CloudEvents-shaped. Every key is always present; a value the plant does not have is `null`.
+
+```json
+{
+  "specversion": "1.0",
+  "id": "0b6f3c1e-6a8f-4f0c-9a51-2b6c0d4e7a10",
+  "type": "need.action.requested.v1",
+  "source": "logsheet",
+  "time": "2026-12-14T06:12:40.512Z",
+  "subject": "need/1842",
+  "data": {
+    "action": { "id": 3, "label": "صدور درخواست کار" },
+    "requestedBy": { "username": "s.karimi", "personnelCode": "84512" },
+    "need": {
+      "id": 1842,
+      "type": { "code": "BEARING", "label": "تعویض بیرینگ" },
+      "priority": "HIGH",
+      "state": "OPEN",
+      "description": "صدای غیرعادی یاتاقان سمت کوپلینگ",
+      "raisedAt": "2026-12-14T05:58:02.000Z",
+      "raisedByPersonnelCode": "84512",
+      "unit": {
+        "code": "U-UTIL",
+        "name": "یوتیلیتی",
+        "supervisors": [ { "personnelCode": "70011", "primary": true },
+                         { "personnelCode": "70234", "primary": false } ]
+      }
+    },
+    "asset": {
+      "id": 5531, "code": "P-101A", "name": "Feed pump A", "nameFa": "پمپ تغذیه A",
+      "criticality": "A", "className": "Centrifugal pump",
+      "subFunctionCode": "SF-101", "subFunctionTag": "TAG-101", "mainFunctionCode": "MF-10",
+      "systemCode": "SYS-1", "locationCode": "L-UTIL-02"
+    },
+    "source": {
+      "kind": "ALARM", "alarmId": 26,
+      "parameter": { "key": "bearing_temp", "label": "دمای یاتاقان" },
+      "value": 96.5, "unit": "°C", "severity": "DANGER",
+      "expectedAction": "اعزام مکانیک"
+    },
+    "answers": { "desc": "تعویض بیرینگ سمت کوپلینگ", "due": "2026-12-20T20:30:00Z" }
+  }
+}
+```
+
+- `source.kind` is `ALARM` (the need was raised from an alarm) or `FORM` (from a form filing); a
+  `FORM` source carries `formCode` and `filingId` instead of the alarm's keys.
+- `need.unit.supervisors` are the active supervisors of the need's own unit, the one marked
+  «سرپرست اصلی» first, then by personnel code. Their names and phone numbers are never sent.
+- `answers` are the person's answers to the button's questions (at most five), keyed by the
+  question's key; a date question is an ISO instant.
+- Times are ISO-8601 instants in UTC. The asset's codes are the codes **at the press**.
+- No person's name is in this body. A new key may be added inside `data` without a new version, so
+  **ignore keys you do not know**; a renamed or removed key is a new `type` (`…v2`), sent only to a
+  button the plant switches to it.
+
+## 3. A body in your own keys — «نگاشت‌شده»
+
+When your system expects its own field names, the plant builds the body row by row: each row is a
+**key path** in your body (`WorkOrder.AssetCode`, up to four levels) and either **one field from a
+closed list** (§3.1) or **a constant** (text, number, `true`/`false`, `null`). Only the keys you
+asked for are sent — nothing else, so a system that wants six fields never has to ignore anything.
+The plant may also put the whole standard envelope under one key of yours, for a system that
+stores what it is sent.
+
+A minimal example — a CMMS that wants the asset code, a fixed asset kind, a fixed type and class, a
+description, the requester's personnel code and the supervisor's:
+
+```json
+{
+  "WorkOrder": {
+    "AssetCode": "P-101A",
+    "AssetKind": "ASSET",
+    "Type": "CM",
+    "Class": "MECH",
+    "Description": "تعویض بیرینگ سمت کوپلینگ",
+    "ReportedBy": "84512",
+    "Supervisor": "70011"
+  }
+}
+```
+
+Here `AssetKind`, `Type` and `Class` are constants typed once in the panel; `Description` is the
+answer to a question «شرح کار» prefilled from the need's description; `Supervisor` is «the first»
+supervisor of the need's unit (the primary one, or the lowest code if none is marked).
+
+Per row the plant can also choose:
+
+| Option | Effect |
+|---|---|
+| Time format | `ISO_UTC` (default), `EPOCH_MS` (a number), `DATE` / `DATE_TIME` (plant time, `yyyy-MM-dd[ HH:mm]`), `JALALI_DATE` (`1405/09/23`) |
+| Number as text | `"42"` instead of `42` |
+| When empty | omit the key (default), send `null`, or send `""` |
+| Required | an empty value **refuses the press** in the panel with the field's name, so you never receive a request without it |
+| Supervisors | which unit (the need's own; with its ancestors; the nearest unit up the tree that has any), all or the first, and as codes (`"70011"`) or objects (`{"personnelCode","unitCode","level"}`, `level` 0 for the need's own unit, 1 for its parent, …) |
+
+### 3.1 The fields a row can take
+
+| Field | Meaning |
+|---|---|
+| `need.id`, `need.description`, `need.type.code`, `need.type.label` | The need |
+| `need.priority` (`LOW`/`MEDIUM`/`HIGH`), `need.priority.label` (Persian), `need.state` (`OPEN`/`IN_PROGRESS`) | |
+| `need.raisedAt`, `need.raisedBy.personnelCode` | When and by whom it was raised |
+| `unit.code`, `unit.name`, `unit.supervisors` | The need's operational unit, and its supervisors' personnel codes |
+| `asset.id`, `asset.code`, `asset.name`, `asset.nameFa`, `asset.criticality`, `asset.class.name` | The asset |
+| `asset.subFunction.code`, `asset.subFunction.tag`, `asset.mainFunction.code`, `asset.system.code`, `asset.location.code` | Where it sits in the plant's hierarchy — e.g. whether your system wants the asset, its location or its system |
+| `source.kind`, `source.alarm.id`, `source.parameter.key`, `source.parameter.label`, `source.value`, `source.unit`, `source.severity`, `source.expectedAction` | The alarm the need came from |
+| `source.form.code`, `source.filing.id` | The form filing it came from |
+| `request.id`, `request.time`, `action.id`, `action.label` | This request and the button |
+| `requestedBy.username`, `requestedBy.personnelCode` | Who pressed |
+| `requestedBy.fullName` | Who pressed, by name — **personal data**, sent only when the plant maps it explicitly |
+| `answers.<key>` | The answer to one of the button's questions |
+
+Nothing outside this list can be sent: there is no template or expression language.
+
+## 4. Headers, credentials and the signature
+
+Every request carries:
+
+| Header | Value |
+|---|---|
+| `Content-Type` | `application/json; charset=utf-8` |
+| `X-Event-Id` | The request's UUID |
+| `X-Event-Type` | `need.action.requested.v1` (for a mapped body too) |
+| `X-Webhook-Timestamp` | Epoch seconds when this attempt was signed |
+| `X-Webhook-Signature` | `sha256=` + lowercase hex HMAC-SHA256 of `timestamp + "." + raw body bytes` |
+| `User-Agent` | `logsheet-outbound/1` |
+
+plus the credential the plant configured — an API key in a header you name (default `X-API-Key`),
+`Authorization: Bearer <token>` or `Authorization: Basic <user:password>` — and up to five fixed
+headers (`X-Tenant: plant-1`). The plant stores credentials encrypted and never shows them again;
+to change one, give the plant the new value.
+
+To verify: recompute the HMAC over the exact bytes you received with the signing secret the plant
+gave you once, compare in constant time, and refuse a timestamp more than a few minutes old. The
+plant can rotate the secret («کلید امضای جدید»); a request already queued is signed with the new one
+at its next attempt.
+
+The plant only sends to hosts on its own allow list, never follows a redirect, and gives up on an
+attempt after its timeout (`app.alarm.webhook.request-timeout-ms`, 10 s by default). Answer fast and
+do the work afterwards.
+
+## 5. Your answer
+
+| You answer | The request becomes | Retried? |
+|---|---|---|
+| 2xx with your number (§5.1) | `ACCEPTED`, the number shown on the need | no |
+| 2xx without a number | `SENT` | no |
+| 2xx, but the success condition the plant set does not hold | `REJECTED`, «شرط موفقیت برقرار نبود» | no |
+| 4xx other than 408 and 429 | `REJECTED`, with your message if you sent one | no — a person reads why and may resend |
+| 408, 429, 5xx, a timeout, a refused connection | stays `QUEUED` | yes: 30 s, doubling, at most 1 h apart |
+| … until the attempts run out (`alarm.webhook.max_attempts`, 10 by default) | `FAILED` | by a person, «ارسال دوباره» |
+
+A resend — of a `FAILED` or `REJECTED` request — sends the **same id and the same bytes** again,
+so deduplicating on `X-Event-Id` is what keeps you from creating two work orders.
+
+### 5.1 Where the number, a link and a message are read from
+
+By default from your JSON body: `externalId`, `url` and `message` at the top level. The plant can
+point elsewhere with JSON Pointers (`/result/woNumber`), or read the number from a response header —
+for `Location`, the last path segment (`/api/work-orders/WO-501` → `WO-501`). It can also set a
+success condition: a pointer and the JSON value it must equal (`/ok` = `true`; the string `"true"`
+does not match the boolean `true`).
+
+What is kept is bounded and cleaned: the number at most 100 characters, the link and the message at
+most 500, control characters removed; at most the first `answer_max_bytes` of your body is read
+(4 KiB by default, 64 KiB at most) and a longer body is treated as having no number. A link is shown
+as a link only if it is `http(s)` on a host the plant allows; otherwise as text.
+
+## 6. Reporting later — accepted, refused, finished
+
+If your system decides later, report it with an integration key the plant gives you, with its
+«گزارش وضعیت درخواست‌ها» switch on:
+
+```http
+POST /integration/v1/need-requests/{X-Event-Id}/status
+X-API-Key: <integration key>
+Content-Type: application/json
+
+{ "state": "COMPLETED", "externalId": "WO-501", "message": "Bearing replaced" }
+```
+
+`state` is `ACCEPTED`, `REJECTED` or `COMPLETED`; what may follow what, the idempotent repeat and
+every error are [integration-api.md](integration-api.md) §18. The report adds a line to the need's
+timeline. It never changes the need.
+
+## 7. What a person in the plant sees
+
+On the need's page, a card «ارتباط با سامانه‌های دیگر» with the buttons this need qualifies for
+(a button may be limited to need types, units, priorities and states, and only a live need shows any)
+and every request made from it: the button, the system, the state, your number or link, the last
+error, and «ارسال دوباره» for a failed or refused one. A button marked «one open request» refuses a
+second press while one is `QUEUED`, `SENT` or `ACCEPTED`, naming it. Every step is a line on the
+need's timeline. The panel's «درخواست‌های ارسالی» lists every request with filters and an Excel file,
+and the need list shows each need's latest request and number.
+
+## 8. Checklist for a receiver
+
+1. Verify the signature and the timestamp; reject anything else with `401`.
+2. Deduplicate on `X-Event-Id`: a repeat must answer as the first did, with the same number.
+3. Answer within a few seconds; put the number where the plant reads it (§5.1).
+4. Answer `4xx` only for a request that will never succeed as sent; a `4xx` is not retried.
+5. Ignore keys you do not know in the standard body.
+6. If your decision comes later, ask the plant for an integration key with the status switch (§6).

@@ -128,12 +128,30 @@ pattern='^[0-9]{8}T[0-9]{6}Z-([A-Za-z0-9]{6}|[0-9a-f]{32})$'
 cutoff=$(date -u -d "$days days ago" +%Y%m%dT%H%M%SZ)
 expired() { [[ $1 =~ $pattern && ${1:0:16} < $cutoff && $1 != "$id" ]]; }
 if [[ ${S3_ENABLED:-0} == 1 ]]; then
+  # The off-host copy is ONE object: the whole set — db.dump, attachments.tar, imports.tar,
+  # template-guides.tar (reference documents), logs.tar, source.txt, the selected configuration
+  # files and SHA256SUMS — tarred together again, so a dump never travels without its files.
   archive=$(mktemp "$DEST/.upload-XXXXXXXX")
-  trap 'rm -f -- "$archive"' EXIT
+  trap 'rm -f -- "$archive" "$archive.sha256"' EXIT
   tar -cf "$archive" -C "$complete" .
-  "${awscli[@]}" s3 cp "$archive" "s3://$S3_BUCKET/$S3_PREFIX/$id.tar" --only-show-errors
-  rm -- "$archive"
+  # Check the bundle before it leaves: exactly the set's files and nothing else.
+  expected=$(printf './%s\n' "${files[@]}" SHA256SUMS | sort)
+  actual=$(tar -tf "$archive" | grep -vx '\./' | sort)
+  [[ $actual == "$expected" ]] || { echo "Upload bundle does not hold the set" >&2; exit 1; }
+  sum=$(sha256sum -- "$archive"); sum=${sum%% *}
+  printf '%s  %s\n' "$sum" "$id.tar" > "$archive.sha256"
+  key="$S3_PREFIX/$id.tar"
+  "${awscli[@]}" s3 cp "$archive" "s3://$S3_BUCKET/$key" --only-show-errors
+  # Read the object back: a length that differs is a failed upload, and expiry does not run.
+  size=$(stat -c %s -- "$archive")
+  remote_size=$("${awscli[@]}" s3api head-object --bucket "$S3_BUCKET" --key "$key" \
+    --query ContentLength --output text)
+  [[ $remote_size == "$size" ]] || { echo "Uploaded set is $remote_size bytes, expected $size" >&2; exit 1; }
+  # The checksum goes up only after the set is confirmed, so its presence means a whole upload.
+  "${awscli[@]}" s3 cp "$archive.sha256" "s3://$S3_BUCKET/$key.sha256" --only-show-errors
+  rm -- "$archive" "$archive.sha256"
   trap - EXIT
+  echo "Uploaded set: s3://$S3_BUCKET/$key ($size bytes, sha256 $sum)"
   if [[ $prune == 1 && $days != 0 ]]; then
     # Paginate with the CLI. Only direct children with a generated name reach deletion.
     "${awscli[@]}" s3api list-objects-v2 --bucket "$S3_BUCKET" --prefix "$S3_PREFIX/" --delimiter / \
@@ -142,9 +160,13 @@ if [[ ${S3_ENABLED:-0} == 1 ]]; then
       while IFS= read -r key; do
         # URL encoding keeps tabs/newlines inside unrelated keys out of the record stream.
         key=${key//%2F//}
-        [[ $key == "$S3_PREFIX/"*.tar ]] || continue
-        name=${key#"$S3_PREFIX/"}
-        if expired "${name%.tar}"; then "${awscli[@]}" s3api delete-object --bucket "$S3_BUCKET" --key "$key" >/dev/null; fi
+        # A set and its checksum expire together.
+        case $key in
+          "$S3_PREFIX/"*.tar) name=${key#"$S3_PREFIX/"}; name=${name%.tar};;
+          "$S3_PREFIX/"*.tar.sha256) name=${key#"$S3_PREFIX/"}; name=${name%.tar.sha256};;
+          *) continue;;
+        esac
+        if expired "$name"; then "${awscli[@]}" s3api delete-object --bucket "$S3_BUCKET" --key "$key" >/dev/null; fi
       done
   fi
 fi

@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>ارتباط با سامانه‌های دیگر</title></head>
+<body>
+<!--/* V71 — target systems and the buttons a maintenance need offers («صدور درخواست کار»,
+     «درخواست کالا» …: the labels are the administrator's). Never shows a credential, a secret
+     header or a signing secret after it is saved; the signing secret once, as a flash. */-->
+<div id="pageContent" class="enterprise-list-page" data-outbound-page>
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li class="active" aria-current="page">ارتباط با سامانه‌های دیگر</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
+        <h4 class="page-title mb-0"><i class="bi bi-box-arrow-up-left me-2" aria-hidden="true"></i>ارتباط با سامانه‌های دیگر</h4>
+        <div class="d-flex align-items-center gap-2">
+            <a class="btn btn-sm btn-outline-secondary" th:href="@{/outbound-requests}">
+                <i class="bi bi-list-ul me-1" aria-hidden="true"></i>درخواست‌ها
+                <span th:if="${failedRequests > 0}" class="badge bg-danger ms-1" th:text="${failedRequests}"></span>
+            </a>
+            <a th:replace="~{fragments/list-toolbar :: exportLink('/outbound-actions/export')}"></a>
+        </div>
+    </div>
+
+    <div th:if="${createdSigningSecret}" class="alert alert-success border-success" data-created-secret>
+        <h6 class="alert-heading">
+            <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
+            کلید امضای «<span th:text="${createdSigningSecretTarget}"></span>»
+        </h6>
+        <p class="mb-2 small">
+            این کلید <strong>فقط همین یک بار</strong> نمایش داده می‌شود. آن را به سامانهٔ مقصد (یا مبدل آن) بدهید تا
+            امضای هر درخواست را بررسی کند. اگر گم شود، کلید تازه بسازید.
+        </p>
+        <div class="input-group">
+            <input type="text" class="form-control font-monospace" id="createdSigningSecretValue"
+                   th:value="${createdSigningSecret}" readonly dir="ltr">
+            <button class="btn btn-outline-success" type="button" data-copy-from="createdSigningSecretValue" data-copy-done="کپی شد">کپی</button>
+        </div>
+    </div>
+
+    <div class="alert alert-light border small">
+        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+        هر دکمه روی صفحهٔ یک <a th:href="@{/maintenance-needs}">نیاز نگهداری</a> دیده می‌شود و با زدن آن، درخواستی با شناسهٔ یکتا
+        (<bdi><code>X-Event-Id</code></bdi>) و امضای همان سامانه (<bdi><code>X-Webhook-Signature</code></bdi>) به سامانهٔ مقصد
+        فرستاده می‌شود. پاسخ سامانهٔ مقصد فقط روی همان درخواست و تاریخچهٔ نیاز نوشته می‌شود و وضعیت نیاز را تغییر نمی‌دهد.
+        نشانی‌ها همان قاعدهٔ وب‌هوک‌های آلارم را دارند
+        <span th:if="${!#lists.isEmpty(allowedHosts)}">— فقط این میزبان‌ها مجازند:
+            <bdi th:each="h, st : ${allowedHosts}"><code th:text="${h}"></code><span th:if="${!st.last}">، </span></bdi></span>.
+        <div th:if="${secretsKeyProblem != null}" class="text-danger mt-1" data-secrets-key-problem>
+            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i><span th:text="${secretsKeyProblem}"></span>
+            سامانه‌ای بدون رمز (احراز هویت «ندارد» و بدون هدر محرمانه) همچنان قابل تعریف است.
+        </div>
+    </div>
+
+    <!--/* ── Target systems ─────────────────────────────────────────────── */-->
+    <div class="card enterprise-data-card mb-4">
+        <div class="card-header bg-transparent fw-semibold">سامانه‌های مقصد</div>
+        <div class="card-body p-0">
+            <div class="enterprise-table-viewport">
+            <table class="table table-sm table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="outbound-targets">
+                <thead class="table-light">
+                <tr>
+                    <th>شناسه</th><th class="enterprise-primary-column">نام</th><th>مقصد</th><th>احراز هویت</th>
+                    <th>هدرهای ثابت</th><th>وضعیت</th><th class="text-center enterprise-operation-column">عملیات</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="t : ${targets}" th:attr="data-target-id=${t.id()}">
+                    <td th:text="${t.id()}"></td>
+                    <td class="enterprise-primary-cell" th:text="${t.name()}"></td>
+                    <td dir="ltr"><i th:if="${!t.https()}" class="bi bi-unlock text-warning me-1" title="بدون HTTPS"></i><span th:text="${t.target()}"></span></td>
+                    <td th:text="${t.authLabel()}"></td>
+                    <td dir="ltr" class="small" th:text="${#lists.isEmpty(t.headerNames())} ? '—' : ${#strings.listJoin(t.headerNames(), ', ')}"></td>
+                    <td><span class="badge" th:classappend="${t.active()} ? 'bg-success' : 'bg-secondary'" th:text="${t.active()} ? 'فعال' : 'غیرفعال'"></span></td>
+                    <td class="text-center enterprise-operation-column text-nowrap" sec:authorize="hasAuthority('POST:/outbound-actions')">
+                        <a class="btn btn-sm btn-outline-primary" th:href="@{/outbound-actions(editTarget=${t.id()})}" title="ویرایش" aria-label="ویرایش"><i class="bi bi-pencil"></i></a>
+                        <form th:action="@{/outbound-targets/{id}/secret(id=${t.id()})}" method="post" class="d-inline"
+                              data-confirm="کلید امضای تازه ساخته شود؟ کلید قبلی بی‌درنگ از کار می‌افتد.">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary" title="کلید امضای تازه" aria-label="کلید امضای تازه"><i class="bi bi-key"></i></button>
+                        </form>
+                        <form th:action="@{/outbound-targets/{id}/delete(id=${t.id()})}" method="post" class="d-inline"
+                              data-confirm="این سامانهٔ مقصد حذف شود؟ درخواست‌های در صف آن ناموفق علامت می‌خورند.">
+                            <button type="submit" class="btn btn-sm btn-outline-danger" title="حذف" aria-label="حذف"><i class="bi bi-trash"></i></button>
+                        </form>
+                    </td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(targets)}" class="enterprise-empty-row">
+                    <td colspan="7" class="text-center text-muted py-4 enterprise-empty-cell">هنوز سامانهٔ مقصدی تعریف نشده است</td>
+                </tr>
+                </tbody>
+            </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4" sec:authorize="hasAuthority('POST:/outbound-actions')"
+         th:classappend="${editingTarget != null} ? 'border-primary-subtle'">
+        <div class="card-header bg-transparent fw-semibold"
+             th:text="${editingTarget != null} ? ('ویرایش «' + ${editingTarget.name} + '»') : 'سامانهٔ مقصد تازه'"></div>
+        <div class="card-body">
+            <form th:action="${editingTarget != null} ? @{/outbound-targets/{id}(id=${editingTarget.id})} : @{/outbound-targets}"
+                  method="post" class="row g-3" autocomplete="off" data-target-form>
+                <div class="col-md-4">
+                    <label class="form-label" for="targetName">نام <span class="text-danger">*</span></label>
+                    <input id="targetName" type="text" name="name" class="form-control" required maxlength="100"
+                           th:value="${editingTarget?.name}" placeholder="مثلاً: سامانهٔ نگهداری (CMMS)">
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label" for="targetUrl">نشانی <span class="text-danger">*</span></label>
+                    <input id="targetUrl" type="url" name="url" class="form-control" required maxlength="2000" dir="ltr"
+                           th:value="${editingTarget?.url}" placeholder="https://cmms.example.com/api/requests">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="targetAuthKind">احراز هویت در سامانهٔ مقصد</label>
+                    <select id="targetAuthKind" name="authKind" class="form-select">
+                        <option th:each="k : ${authKinds}" th:value="${k.name()}" th:text="${k.labelFa()}"
+                                th:selected="${editingTarget != null and editingTarget.authKind == k}"></option>
+                    </select>
+                    <div class="form-text">کلید در هدر، <bdi><code>Authorization: Bearer</code></bdi> یا <bdi><code>Basic</code></bdi>.</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="targetAuthHeader">نام هدر کلید</label>
+                    <input id="targetAuthHeader" type="text" name="authHeaderName" class="form-control" maxlength="64" dir="ltr"
+                           th:value="${editingTarget?.authHeaderName}" placeholder="X-API-Key">
+                    <div class="form-text">فقط برای «کلید در هدر»؛ خالی یعنی <bdi><code>X-API-Key</code></bdi>.</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="targetAuthUser">نام کاربری Basic</label>
+                    <input id="targetAuthUser" type="text" name="authUsername" class="form-control" maxlength="200" dir="ltr"
+                           th:value="${editingTarget?.authUsername}">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="targetAuthSecret">کلید، توکن یا گذرواژه</label>
+                    <input id="targetAuthSecret" type="password" name="authSecret" class="form-control" maxlength="1000" dir="ltr"
+                           autocomplete="new-password"
+                           th:placeholder="${editingTarget != null and editingTarget.authSecretEnc != null} ? 'تنظیم شده — برای تغییر بنویسید' : ''">
+                    <div class="form-text">رمزنگاری‌شده ذخیره می‌شود و دیگر نمایش داده نمی‌شود؛ خالی گذاشتن در ویرایش یعنی همان قبلی بماند.</div>
+                </div>
+                <div class="col-md-6 d-flex align-items-end">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="active" value="true" id="targetActive"
+                               th:checked="${editingTarget == null or editingTarget.active}">
+                        <label class="form-check-label" for="targetActive">فعال</label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <span class="form-label d-block">هدرهای ثابت (حداکثر ۵)</span>
+                    <div class="row g-2 mb-1" th:each="h, st : ${editingHeaders}">
+                        <div class="col-md-4">
+                            <input type="text" name="headerName" class="form-control form-control-sm" maxlength="64" dir="ltr"
+                                   th:value="${h.name()}" placeholder="X-Tenant" th:attr="aria-label=${'نام هدر ' + st.count}">
+                        </div>
+                        <div class="col-md-5">
+                            <input th:type="${h.secret()} ? 'password' : 'text'" name="headerValue" class="form-control form-control-sm" maxlength="1000" dir="ltr"
+                                   th:value="${h.value()}" autocomplete="new-password"
+                                   th:placeholder="${h.secret() and h.stored()} ? 'تنظیم شده — برای تغییر بنویسید' : 'مقدار'"
+                                   th:attr="aria-label=${'مقدار هدر ' + st.count}">
+                        </div>
+                        <div class="col-md-3">
+                            <select name="headerSecret" class="form-select form-select-sm" th:attr="aria-label=${'محرمانه بودن هدر ' + st.count}">
+                                <option value="false" th:selected="${!h.secret()}">آشکار</option>
+                                <option value="true" th:selected="${h.secret()}">محرمانه (رمزنگاری‌شده)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-text">
+                        هدرهایی که خود سامانه می‌فرستد (<bdi><code>Authorization</code></bdi>، <bdi><code>Content-Type</code></bdi>،
+                        <bdi><code>X-Event-Id</code></bdi>، امضا و…) پذیرفته نمی‌شوند.
+                    </div>
+                </div>
+                <div class="col-12 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary"><i class="bi bi-check2 me-1" aria-hidden="true"></i>ذخیره</button>
+                    <a th:if="${editingTarget != null}" class="btn btn-outline-secondary" th:href="@{/outbound-actions}">انصراف</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!--/* ── Buttons ─────────────────────────────────────────────────────── */-->
+    <div class="card enterprise-data-card">
+        <div class="card-header bg-transparent d-flex justify-content-between align-items-center">
+            <span class="fw-semibold">دکمه‌های نیاز نگهداری</span>
+            <a sec:authorize="hasAuthority('POST:/outbound-actions')" class="btn btn-sm btn-primary" th:href="@{/outbound-actions/new}">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>دکمهٔ تازه
+            </a>
+        </div>
+        <div class="card-body p-0">
+            <div class="enterprise-table-viewport">
+            <table class="table table-sm table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="outbound-actions">
+                <thead class="table-light">
+                <tr>
+                    <th>شناسه</th><th class="enterprise-primary-column">عنوان دکمه</th><th>سامانهٔ مقصد</th><th>بدنه</th>
+                    <th>پرسش‌ها</th><th>فقط یک درخواست باز</th><th>نسخهٔ نگاشت</th><th>وضعیت</th>
+                    <th class="text-center enterprise-operation-column">عملیات</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="a : ${actions}" th:attr="data-action-id=${a.id()}">
+                    <td th:text="${a.id()}"></td>
+                    <td class="enterprise-primary-cell" th:text="${a.label()}"></td>
+                    <td th:text="${a.targetName()}"></td>
+                    <td th:text="${a.bodyShapeLabel()} + (${a.rowCount() > 0} ? ' (' + ${a.rowCount()} + ' ردیف)' : '')"></td>
+                    <td th:text="${a.questionCount()}"></td>
+                    <td th:text="${a.oneOpen()} ? 'بله' : 'خیر'"></td>
+                    <td th:text="${a.mappingVersion()}"></td>
+                    <td><span class="badge" th:classappend="${a.active()} ? 'bg-success' : 'bg-secondary'" th:text="${a.active()} ? 'فعال' : 'غیرفعال'"></span></td>
+                    <td class="text-center enterprise-operation-column text-nowrap">
+                        <a class="btn btn-sm btn-outline-primary" th:href="@{/outbound-actions/{id}/edit(id=${a.id()})}" title="ویرایش" aria-label="ویرایش"><i class="bi bi-pencil"></i></a>
+                        <a class="btn btn-sm btn-outline-secondary" th:href="@{/outbound-actions/{id}/preview(id=${a.id()})}" title="پیش‌نمایش درخواست" aria-label="پیش‌نمایش درخواست"><i class="bi bi-eye"></i></a>
+                        <form sec:authorize="hasAuthority('POST:/outbound-actions')" th:action="@{/outbound-actions/{id}/delete(id=${a.id()})}" method="post" class="d-inline"
+                              data-confirm="این دکمه حذف شود؟ درخواست‌هایی که فرستاده با همان عنوان باقی می‌مانند.">
+                            <button type="submit" class="btn btn-sm btn-outline-danger" title="حذف" aria-label="حذف"><i class="bi bi-trash"></i></button>
+                        </form>
+                    </td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(actions)}" class="enterprise-empty-row">
+                    <td colspan="9" class="text-center text-muted py-4 enterprise-empty-cell">هنوز دکمه‌ای تعریف نشده است</td>
+                </tr>
+                </tbody>
+            </table>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

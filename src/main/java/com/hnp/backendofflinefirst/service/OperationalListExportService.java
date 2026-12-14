@@ -64,6 +64,7 @@ public class OperationalListExportService {
     private final ReadingBreachCauseText breachCauses;
     private final AppSettingsService appSettingsService;
     private final DateUtils dateUtils;
+    private final com.hnp.backendofflinefirst.repository.NeedActionRequestRepository needActionRequestRepository;
     private final com.hnp.backendofflinefirst.ui.FormFilingLabels formFilingLabels;
 
     @Transactional(readOnly = true)
@@ -127,8 +128,17 @@ public class OperationalListExportService {
         Map<Long, String> users = users(needs.stream().map(AssetMaintenanceNeed::getRaisedByUserId).toList());
         Map<Long, String> formTitles = formFilingLabels.titlesBySubmission(
                 needs.stream().map(AssetMaintenanceNeed::getFormSubmissionId).toList());
+        // V71: the newest request each need sent to another system, one query for the file.
+        Map<Long, com.hnp.backendofflinefirst.entity.NeedActionRequest> latestRequest = new java.util.HashMap<>();
+        if (!needs.isEmpty()) {
+            for (var request : needActionRequestRepository.findByNeedIds(
+                    needs.stream().map(AssetMaintenanceNeed::getId).toList())) {
+                latestRequest.putIfAbsent(request.getNeedId(), request);
+            }
+        }
         List<String[]> rows = new ArrayList<>(needs.size());
         for (AssetMaintenanceNeed need : needs) {
+            var lr = latestRequest.get(need.getId());
             rows.add(new String[]{
                     String.valueOf(need.getId()),
                     need.getPriority() == null ? "" : need.getPriority().labelFa(),
@@ -145,14 +155,17 @@ public class OperationalListExportService {
                     need.getCloseNote(),
                     need.getFormSubmissionId() == null ? "" : String.valueOf(need.getFormSubmissionId()),
                     need.getFormSubmissionId() == null ? "" : formTitles.getOrDefault(need.getFormSubmissionId(), ""),
-                    need.getAlarmId() == null ? "" : String.valueOf(need.getAlarmId())
+                    need.getAlarmId() == null ? "" : String.valueOf(need.getAlarmId()),
+                    lr == null ? "" : lr.getActionLabel() + " — " + lr.getState().labelFa(),
+                    lr == null || lr.getExternalId() == null ? "" : lr.getExternalId()
             });
         }
-        // «شمارهٔ آلارم» is last (V67), so a sheet built on the earlier column positions still reads.
+        // New columns go last (V67 «شمارهٔ آلارم», V71 the request to another system), so a sheet
+        // built on the earlier column positions still reads.
         write(response, "maintenance-needs-export.xlsx", "needs", new String[]{
                 "شناسه", "اولویت", "کد تجهیز", "نام تجهیز", "نوع نیاز", "شرح", "واحد عملیاتی", "ثبت‌کننده",
                 "زمان ثبت", "وضعیت", "شروع اقدام", "زمان بستن", "یادداشت بستن", "شمارهٔ فرم", "فرم مبدأ",
-                "شمارهٔ آلارم"
+                "شمارهٔ آلارم", "آخرین درخواست خارجی", "شمارهٔ خارجی"
         }, rows);
     }
 

@@ -44,6 +44,12 @@ public record IntegrationErrorResponse(String error, String message) {
     /** V69: the file store did not answer. Answered 503 with {@code Retry-After}; try again. */
     public static final String STORAGE_UNAVAILABLE = "storage_unavailable";
 
+    /**
+     * V71: a status report that cannot apply to the request as it stands — reporting ACCEPTED for
+     * a request already COMPLETED, say. Answered 409; the message names both states.
+     */
+    public static final String CONFLICT = "conflict";
+
     /** Anything unhandled. Never carries the exception text. */
     public static final String INTERNAL_ERROR = "internal_error";
 
@@ -58,6 +64,10 @@ public record IntegrationErrorResponse(String error, String message) {
 
     public static IntegrationErrorResponse forbidden(String message) {
         return new IntegrationErrorResponse(FORBIDDEN, message);
+    }
+
+    public static IntegrationErrorResponse conflict(String message) {
+        return new IntegrationErrorResponse(CONFLICT, message);
     }
 
     public static IntegrationErrorResponse notFound(String message) {

@@ -111,12 +111,25 @@ public class OperationalUnitService {
         unit.setCreatedAt(now);
         unit.setUpdatedAt(now);
         OperationalUnit saved = operationalUnitRepository.save(unit);
-        saveAssignments(saved.getId(), supervisorIds, operatorIds);
+        saveAssignments(saved.getId(), supervisorIds, operatorIds, null);
         return saved;
     }
 
+    /** Updates a unit and keeps its «سرپرست اصلی» if that person is still one of its supervisors. */
     @Transactional
     public void update(Long id, OperationalUnit form, List<Long> supervisorIds, List<Long> operatorIds) {
+        update(id, form, supervisorIds, operatorIds, currentPrimarySupervisorId(id));
+    }
+
+    /**
+     * Updates a unit with its «سرپرست اصلی» (V71) — who «the first supervisor» is when a request to
+     * another system sends one. {@code primarySupervisorId} null: none. A primary who is not among
+     * {@code supervisorIds} is dropped rather than refused: removing a supervisor in the picker
+     * must not make the page fail on a select the administrator did not touch.
+     */
+    @Transactional
+    public void update(Long id, OperationalUnit form, List<Long> supervisorIds, List<Long> operatorIds,
+                       Long primarySupervisorId) {
         OperationalUnit unit = operationalUnitRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Operational unit not found."));
         if (id.equals(form.getParentId())) {
@@ -128,7 +141,14 @@ public class OperationalUnitService {
         unit.setParentId(form.getParentId());
         unit.setUpdatedAt(System.currentTimeMillis());
         operationalUnitRepository.save(unit);
-        saveAssignments(id, supervisorIds, operatorIds);
+        saveAssignments(id, supervisorIds, operatorIds, primarySupervisorId);
+    }
+
+    /** The unit's «سرپرست اصلی», or null. */
+    @Transactional(readOnly = true)
+    public Long currentPrimarySupervisorId(Long unitId) {
+        return unitSupervisorRepository.findByUnitId(unitId).stream()
+                .filter(UnitSupervisor::isPrimary).map(UnitSupervisor::getUserId).findFirst().orElse(null);
     }
 
     /**
@@ -246,16 +266,22 @@ public class OperationalUnitService {
         return trimmed;
     }
 
-    private void saveAssignments(Long unitId, List<Long> supervisorIds, List<Long> operatorIds) {
+    private void saveAssignments(Long unitId, List<Long> supervisorIds, List<Long> operatorIds,
+                                 Long primarySupervisorId) {
         unitSupervisorRepository.deleteByUnitId(unitId);
         unitOperatorRepository.deleteByUnitId(unitId);
+        // The deletes reach the database before the inserts: a partial unique index on
+        // is_primary (V71) would otherwise see the old primary and the new one at once.
+        unitSupervisorRepository.flush();
 
         if (supervisorIds != null) {
+            java.util.Set<Long> seen = new java.util.HashSet<>();
             for (Long userId : supervisorIds) {
-                if (userId == null) continue;
+                if (userId == null || !seen.add(userId)) continue;
                 UnitSupervisor link = new UnitSupervisor();
                 link.setUnitId(unitId);
                 link.setUserId(userId);
+                link.setPrimary(userId.equals(primarySupervisorId));
                 unitSupervisorRepository.save(link);
             }
         }

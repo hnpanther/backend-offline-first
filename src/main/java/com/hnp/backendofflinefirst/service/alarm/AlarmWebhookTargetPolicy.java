@@ -100,6 +100,28 @@ public class AlarmWebhookTargetPolicy {
     }
 
     /**
+     * Whether an address another system sent back (V71: a work order's link) may be shown as a
+     * link: an http(s) address on a host the allow-list names. No resolution — it is a page render,
+     * not a request — and with no allow-list nothing is linked: the text is still shown.
+     */
+    public boolean isListedLink(String raw) {
+        if (raw == null || raw.isBlank() || !hasAllowList()) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(raw.trim());
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+            if (!scheme.equals("http") && !scheme.equals("https") || uri.getHost() == null) {
+                return false;
+            }
+            String host = uri.getHost().toLowerCase(Locale.ROOT);
+            return allowedHosts.contains(host) || allowedHosts.stream().anyMatch(entry -> wildcardMatches(entry, host));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
      * Parses and checks an address typed into the panel.
      *
      * @return the normalised URI

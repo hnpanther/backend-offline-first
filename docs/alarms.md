@@ -453,6 +453,13 @@ round is made by the one path custom rounds always take, with every rule that pa
 - The round does not touch the alarm: it does not acknowledge or close it, and its readings are
   evaluated like any other round's (§3).
 
+**From the need onward (V71).** A need raised from an alarm may then be sent to another system — a
+work order in a CMMS, a requisition — with a button an administrator defines, pressed **only on the
+need's page** («ارتباط با سامانه‌های دیگر», [outbound-requests.md](outbound-requests.md)). There is no
+such button on the alarm page. A request carries the alarm's id, parameter, last value, severity and
+the rule's expected action when the need came from an alarm, and nothing it sends or receives
+touches the alarm.
+
 ---
 
 ## 6. Who sees what

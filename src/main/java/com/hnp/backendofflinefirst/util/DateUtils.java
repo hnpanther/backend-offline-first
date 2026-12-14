@@ -42,6 +42,14 @@ public class DateUtils {
             "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"
     };
 
+    /** The Jalali date of an instant in Asia/Tehran, {@code 1405/09/22} — for a request to another system. */
+    public static String jalaliDate(long epochMs) {
+        ZonedDateTime zdt = Instant.ofEpochMilli(epochMs).atZone(TEHRAN);
+        JalaliConverter.JalaliDate j = JalaliConverter.fromGregorian(
+                zdt.getYear(), zdt.getMonthValue(), zdt.getDayOfMonth());
+        return String.format("%04d/%02d/%02d", j.year(), j.month(), j.day());
+    }
+
     /** Jalali date + time in Asia/Tehran, e.g. ۱۴۰۴/۰۴/۱۳ ۰۹:۱۶ */
     public String format(Long epochMs) {
         if (epochMs == null) return "—";

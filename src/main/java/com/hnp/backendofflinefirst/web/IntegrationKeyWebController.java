@@ -275,6 +275,7 @@ public class IntegrationKeyWebController {
                          @RequestParam(required = false) String formScope,
                          @RequestParam(required = false) List<Long> formIds,
                          @RequestParam(defaultValue = "false") boolean attachmentAccess,
+                         @RequestParam(defaultValue = "false") boolean needStatusWrite,
                          RedirectAttributes ra) {
         try {
             // The panel is Persian throughout, so the expiry field is the shared Jalali
@@ -284,6 +285,9 @@ public class IntegrationKeyWebController {
             IntegrationFormScope forms = apiKeyScopeService.parseFormScope(formScope, formIds);
             var issued = apiKeyService.create(clientName, description, expiry, scope, forms, attachmentAccess,
                     SecurityUtils.currentUserId());
+            if (needStatusWrite) {
+                apiKeyService.setNeedStatusWrite(issued.key().getId(), true, SecurityUtils.currentUserId());
+            }
             // Flash, so it survives exactly one redirect and then no longer exists anywhere.
             ra.addFlashAttribute("createdApiKey", issued.apiKey());
             ra.addFlashAttribute("createdApiKeyClient", issued.key().getClientName());
@@ -322,6 +326,7 @@ public class IntegrationKeyWebController {
                            @RequestParam(required = false) String formScope,
                            @RequestParam(required = false) List<Long> formIds,
                            @RequestParam(defaultValue = "false") boolean attachmentAccess,
+                           @RequestParam(defaultValue = "false") boolean needStatusWrite,
                            RedirectAttributes ra) {
         try {
             // Both scopes and the attachment grant in one transaction: the dialog edits them
@@ -329,6 +334,7 @@ public class IntegrationKeyWebController {
             apiKeyService.updateScope(id, apiKeyScopeService.parse(categoryIds, statuses),
                     apiKeyScopeService.parseFormScope(formScope, formIds), attachmentAccess,
                     SecurityUtils.currentUserId());
+            apiKeyService.setNeedStatusWrite(id, needStatusWrite, SecurityUtils.currentUserId());
             ra.addFlashAttribute("successMessage", FaMessages.integrationKeyScopeUpdated());
         } catch (IllegalArgumentException | IllegalStateException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));

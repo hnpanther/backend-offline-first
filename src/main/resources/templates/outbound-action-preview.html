@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org">
+<head><title>پیش‌نمایش درخواست</title></head>
+<body>
+<!--/* V71 — the request a press would send, built on a real need: URL, headers with every secret
+     masked, and the body. Nothing is sent and nothing is stored. */-->
+<div id="pageContent" class="enterprise-list-page" data-outbound-preview>
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{/outbound-actions}">ارتباط با سامانه‌های دیگر</a></li>
+            <li><a th:href="@{/outbound-actions/{id}/edit(id=${action.id})}" th:text="${action.label}"></a></li>
+            <li class="active" aria-current="page">پیش‌نمایش</li>
+        </ol>
+    </nav>
+    <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
+        <h4 class="page-title mb-0">پیش‌نمایش «<span th:text="${action.label}"></span>»</h4>
+        <form method="get" class="d-flex gap-2 align-items-center">
+            <label for="previewNeed" class="small text-muted text-nowrap">روی نیاز شمارهٔ</label>
+            <input id="previewNeed" type="number" min="1" name="needId" class="form-control form-control-sm"
+                   th:value="${preview != null} ? ${preview.needId()} : ''">
+            <button type="submit" class="btn btn-sm btn-outline-primary">ساختن</button>
+        </form>
+    </div>
+    <div class="alert alert-light border small">
+        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+        این صفحه چیزی نمی‌فرستد و ذخیره نمی‌کند. پاسخ پرسش‌ها نمونه است؛ شناسه و زمان در هر درخواست واقعی تازه ساخته می‌شود.
+    </div>
+    <div th:if="${previewError != null}" class="alert alert-warning" th:text="${previewError}"></div>
+    <th:block th:if="${preview != null}">
+        <div th:if="${!#lists.isEmpty(preview.missingRequired())}" class="alert alert-danger" data-preview-missing>
+            این دکمه روی این نیاز فرستاده نمی‌شود، چون این اطلاعات لازم خالی است:
+            <ul class="mb-0"><li th:each="m : ${preview.missingRequired()}" th:text="${m}"></li></ul>
+        </div>
+        <div th:if="${preview.note() != null}" class="alert alert-info small" th:text="${preview.note()}"></div>
+        <div class="card shadow-sm mb-3">
+            <div class="card-body">
+                <div class="mb-2"><strong>POST</strong> <code dir="ltr" th:text="${preview.url()}"></code></div>
+                <pre class="small bg-light p-2 mb-0" dir="ltr" data-preview-headers><th:block th:each="h : ${preview.headers()}"><span th:text="${h.key} + ': ' + ${h.value}"></span>
+</th:block></pre>
+            </div>
+        </div>
+        <div class="card shadow-sm">
+            <div class="card-header bg-transparent fw-semibold">بدنه</div>
+            <div class="card-body"><pre class="small mb-0" dir="ltr" data-preview-body th:text="${preview.body()}"></pre></div>
+        </div>
+    </th:block>
+</div>
+</body>
+</html>

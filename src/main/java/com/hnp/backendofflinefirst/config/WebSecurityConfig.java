@@ -139,7 +139,8 @@ public class WebSecurityConfig {
      *   <li><b>No session.</b> {@code STATELESS}, so no {@code JSESSIONID} is ever minted and a
      *       key cannot be traded for a cookie that outlives its revocation.</li>
      *   <li><b>No CSRF.</b> There is no ambient credential to ride on — that is the whole of
-     *       what CSRF exploits — and every endpoint here is a GET.</li>
+     *       what CSRF exploits; every endpoint here is a GET but one (V71: a target system
+     *       reporting a need request's status), which carries the key like every other.</li>
      *   <li><b>No form login and no entry point that redirects.</b> A machine client must get
      *       JSON with a status code, never a 302 to an HTML login page.</li>
      * </ul>

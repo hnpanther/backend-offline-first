@@ -85,4 +85,7 @@ public interface AssetMaintenanceNeedRepository extends JpaRepository<AssetMaint
               AND n.state = :state
             """)
     long countInScope(@Param("unitIds") Collection<Long> unitIds, @Param("state") MaintenanceNeedState state);
+
+    /** The newest needs — where an outbound action's preview looks for one its button would show on (V71). */
+    List<AssetMaintenanceNeed> findTop50ByOrderByIdDesc();
 }

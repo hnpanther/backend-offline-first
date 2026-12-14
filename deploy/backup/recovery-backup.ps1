@@ -191,18 +191,42 @@ try {
     $cutoff = [DateTime]::UtcNow.AddDays(-$RetentionDays).ToString('yyyyMMddTHHmmssZ')
     $idPattern = '^[0-9]{8}T[0-9]{6}Z-([A-Za-z0-9]{6}|[0-9a-f]{32})\z'
     if ($S3Enabled) {
+        # The off-host copy is ONE object: the whole set - db.dump, attachments.tar, imports.tar,
+        # template-guides.tar (reference documents), logs.tar, source.txt, the selected configuration
+        # files and SHA256SUMS - tarred together again, so a dump never travels without its files.
         $archive = Join-Path $root "$id.upload.partial"
+        $sidecar = "$archive.sha256"
         try {
             Run 'tar.exe' @('-cf',$archive,'-C',$complete,'.')
-            Run 'aws.exe' ($awsArgs + @('s3','cp',$archive,"s3://$S3Bucket/$S3Prefix/$id.tar",'--only-show-errors'))
-        } finally { if (Test-Path -LiteralPath $archive) { Remove-Item -LiteralPath $archive } }
+            # Check the bundle before it leaves: exactly the set's files and nothing else.
+            $expected = @(@($files + 'SHA256SUMS') | ForEach-Object { "./$_" } | Sort-Object)
+            $actual = @(Run 'tar.exe' @('-tf',$archive) | Where-Object { $_ -ne './' } | Sort-Object)
+            if (($actual -join '|') -cne ($expected -join '|')) { throw 'Upload bundle does not hold the set' }
+            $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+            [IO.File]::WriteAllText($sidecar,"$sum  $id.tar`n",[Text.Encoding]::ASCII)
+            $key = "$S3Prefix/$id.tar"
+            Run 'aws.exe' ($awsArgs + @('s3','cp',$archive,"s3://$S3Bucket/$key",'--only-show-errors'))
+            # Read the object back: a length that differs is a failed upload, and expiry does not run.
+            $size = (Get-Item -LiteralPath $archive).Length
+            $remoteSize = (Run 'aws.exe' ($awsArgs + @('s3api','head-object','--bucket',$S3Bucket,'--key',$key,
+                '--query','ContentLength','--output','text')) | Out-String).Trim()
+            if ($remoteSize -cne [string]$size) { throw "Uploaded set is $remoteSize bytes, expected $size" }
+            # The checksum goes up only after the set is confirmed, so its presence means a whole upload.
+            Run 'aws.exe' ($awsArgs + @('s3','cp',$sidecar,"s3://$S3Bucket/$key.sha256",'--only-show-errors'))
+            Write-Output "Uploaded set: s3://$S3Bucket/$key ($size bytes, sha256 $sum)"
+        } finally {
+            foreach ($temp in $archive,$sidecar) { if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp } }
+        }
         if ($S3Prune -and $RetentionDays -gt 0) {
             $listing = Run 'aws.exe' ($awsArgs + @('s3api','list-objects-v2','--bucket',$S3Bucket,'--prefix',"$S3Prefix/",'--delimiter','/','--output','json'))
             foreach ($obj in (($listing | Out-String | ConvertFrom-Json).Contents)) {
                 $key = [string]$obj.Key
-                if (!$key.StartsWith("$S3Prefix/",[StringComparison]::Ordinal) -or !$key.EndsWith('.tar')) { continue }
+                if (!$key.StartsWith("$S3Prefix/",[StringComparison]::Ordinal)) { continue }
                 $name = $key.Substring($S3Prefix.Length + 1)
-                $oldId = $name.Substring(0,$name.Length - 4)
+                # A set and its checksum expire together.
+                if ($name.EndsWith('.tar.sha256',[StringComparison]::Ordinal)) { $oldId = $name.Substring(0,$name.Length - 11) }
+                elseif ($name.EndsWith('.tar',[StringComparison]::Ordinal)) { $oldId = $name.Substring(0,$name.Length - 4) }
+                else { continue }
                 if ($oldId -cmatch $idPattern -and $oldId -cne $id -and
                     [string]::CompareOrdinal($oldId.Substring(0,16),$cutoff) -lt 0) {
                     Run 'aws.exe' ($awsArgs + @('s3api','delete-object','--bucket',$S3Bucket,'--key',$key)) | Out-Null

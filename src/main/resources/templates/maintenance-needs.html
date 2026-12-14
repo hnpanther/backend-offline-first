@@ -90,6 +90,7 @@
                         <th>منبع</th>
                         <th>ثبت</th>
                         <th>وضعیت</th>
+                        <th>درخواست خارجی</th>
                         <th class="text-center enterprise-operation-column">عملیات</th>
                     </tr>
                 </thead>
@@ -127,6 +128,15 @@
                                                   : 'bg-secondary-subtle text-secondary-emphasis'))"
                                   th:text="${n.state.labelFa()}"></span>
                         </td>
+                        <!--/* V71: the newest request this need sent to another system. */-->
+                        <td class="small" th:with="lr=${latestRequestByNeed.get(n.id)}">
+                            <th:block th:if="${lr != null}">
+                                <span class="badge" th:classappend="${lr.state.badge()}" th:text="${lr.state.labelFa()}"></span>
+                                <span th:text="${lr.actionLabel}"></span>
+                                <span th:if="${lr.externalId != null}" dir="ltr" class="font-monospace" th:text="${lr.externalId}"></span>
+                            </th:block>
+                            <span th:if="${lr == null}" class="text-muted">—</span>
+                        </td>
                         <td class="text-center enterprise-operation-column">
                             <a class="btn btn-sm btn-outline-primary" th:href="@{/maintenance-needs/{id}(id=${n.id})}" title="جزئیات و اقدام">
                                 <i class="bi bi-eye"></i>
@@ -134,7 +144,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(needs)}" class="enterprise-empty-row">
-                        <td colspan="9" class="text-center text-muted py-4 enterprise-empty-cell"
+                        <td colspan="10" class="text-center text-muted py-4 enterprise-empty-cell"
                             th:text="${stateFilter == 'LIVE'} ? 'نیاز نگهداری جاری در محدوده شما نیست' : 'نیازی با این فیلترها یافت نشد'"></td>
                     </tr>
                 </tbody>

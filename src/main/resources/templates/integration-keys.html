@@ -180,6 +180,10 @@
                                 <span th:if="${k.attachmentAccess}" class="badge bg-warning-subtle text-dark border">دریافت فایل مجاز</span>
                                 <span th:unless="${k.attachmentAccess}" class="text-muted">فقط مشخصات</span>
                             </div>
+                            <div th:if="${k.needStatusWrite}">
+                                <span class="text-muted">درخواست خارجی:</span>
+                                <span class="badge bg-info-subtle text-dark border">ثبت وضعیت مجاز</span>
+                            </div>
                         </td>
                         <td class="text-center text-nowrap enterprise-operation-column">
                             <a class="btn btn-sm btn-outline-secondary"
@@ -196,7 +200,8 @@
                                     th:data-statuses="${scope != null} ? ${scope.statuses} : ''"
                                     th:data-form-scope="${keyFormScopes[k.id] != null} ? ${keyFormScopes[k.id].mode} : 'NONE'"
                                     th:data-forms="${keyFormScopes[k.id] != null} ? ${keyFormScopes[k.id].formIds} : ''"
-                                    th:data-attachment-access="${k.attachmentAccess} ? 'yes' : 'no'">
+                                    th:data-attachment-access="${k.attachmentAccess} ? 'yes' : 'no'"
+                                    th:data-need-status-write="${k.needStatusWrite} ? 'yes' : 'no'">
                                 <i class="bi bi-funnel"></i>
                             </button>
                             <form th:if="${!k.revoked and k.active}"

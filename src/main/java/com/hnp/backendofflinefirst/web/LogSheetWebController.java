@@ -403,7 +403,11 @@ public class LogSheetWebController {
         // sees that alarm; anyone else reads the number alone.
         if (sheet.getSourceAlarmId() != null) {
             model.addAttribute("sourceAlarmId", sheet.getSourceAlarmId());
-            model.addAttribute("sourceAlarm", visibleAlarmOrNull(sheet.getSourceAlarmId()));
+            var sourceAlarm = visibleAlarmOrNull(sheet.getSourceAlarmId());
+            model.addAttribute("sourceAlarm", sourceAlarm);
+            // The way back to the alarm: only when the viewer may open it (its unit and GET:/alarms).
+            model.addAttribute("sourceAlarmLinked", sourceAlarm != null
+                    && SecurityUtils.hasPermission("GET:/alarms"));
         }
         model.addAttribute("attachmentsById", attachmentService.findForLogSheet(id).stream()
                 .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a, LinkedHashMap::new)));

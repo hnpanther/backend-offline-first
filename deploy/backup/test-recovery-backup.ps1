@@ -40,8 +40,22 @@ function aws.exe {
         $rest = @($args[2..($args.Count - 1)])
     }
     switch ($rest[1]) {
-        'cp' { Copy-Item -LiteralPath $rest[2] -Destination "$testRoot\remote.tar" }
-        'list-objects-v2' { '{"Contents":[{"Key":"site/a/20000101T000000Z-abc123.tar"},{"Key":"site/a/unrelated.tar"}]}' }
+        'cp' {
+            # The set and its checksum land beside each other, as the two objects of one key.
+            if ($rest[3] -like '*.tar.sha256') {
+                Copy-Item -LiteralPath $rest[2] -Destination "$testRoot\remote.tar.sha256"
+                Set-Content -LiteralPath "$testRoot\sidecar-key" -Value $rest[3]
+            } else {
+                Copy-Item -LiteralPath $rest[2] -Destination "$testRoot\remote.tar"
+                Set-Content -LiteralPath "$testRoot\set-key" -Value $rest[3]
+                Remove-Item -LiteralPath "$testRoot\remote.tar.sha256" -ErrorAction SilentlyContinue
+            }
+        }
+        'head-object' {
+            # A store that kept fewer bytes than were sent.
+            if (Test-Path -LiteralPath "$testRoot\short-upload") { '1' } else { [string](Get-Item -LiteralPath "$testRoot\remote.tar").Length }
+        }
+        'list-objects-v2' { '{"Contents":[{"Key":"site/a/20000101T000000Z-abc123.tar"},{"Key":"site/a/20000101T000000Z-abc123.tar.sha256"},{"Key":"site/a/unrelated.tar"}]}' }
         'delete-object' { Add-Content -LiteralPath "$testRoot\deletions" -Value $rest[-1] }
         'sync' {
             # The application's bucket is a directory per bucket under $testRoot\buckets.
@@ -63,8 +77,19 @@ $settings = @(
 try {
     [IO.File]::WriteAllLines($configPath,$settings)
     & $job -ConfigFile $configPath
+    # An expired set and its checksum go together; an unrelated key stays.
     if ((Test-Path -LiteralPath "$destination\$stale") -or
-        (Get-Content -LiteralPath "$testRoot\deletions" -Raw).Trim() -ne "site/a/$stale.tar") { throw 'Incorrect pruning' }
+        (@(Get-Content -LiteralPath "$testRoot\deletions") -join '|') -ne "site/a/$stale.tar|site/a/$stale.tar.sha256") { throw 'Incorrect pruning' }
+    # One object holds the whole set, exactly its files, and the checksum object names and matches it.
+    $setKey = (Get-Content -LiteralPath "$testRoot\set-key").Trim()
+    $setId = [IO.Path]::GetFileNameWithoutExtension($setKey)
+    if ($setKey -cne "s3://test-bucket/site/a/$setId.tar" -or
+        (Get-Content -LiteralPath "$testRoot\sidecar-key").Trim() -cne "$setKey.sha256") { throw "Wrong keys: $setKey" }
+    $members = (@(& tar.exe -tf "$testRoot\remote.tar" | Where-Object { $_ -ne './' } | Sort-Object) -join ' ')
+    if ($members -cne './application.env ./attachments.tar ./compose.yaml ./db.dump ./imports.tar ./logs.tar ./SHA256SUMS ./source.txt ./template-guides.tar') { throw "Wrong bundle: $members" }
+    $hashLine = (Get-Content -LiteralPath "$testRoot\remote.tar.sha256").Trim()
+    $remoteHash = (Get-FileHash -Algorithm SHA256 -LiteralPath "$testRoot\remote.tar").Hash.ToLowerInvariant()
+    if ($hashLine -cne "$remoteHash  $setId.tar") { throw "Checksum object does not match: $hashLine" }
     $restoreDir = (New-Item -ItemType Directory -Path "$testRoot\restore").FullName
     & tar.exe -xf "$testRoot\remote.tar" -C $restoreDir
     if ($LASTEXITCODE -ne 0) { throw 'Outer tar failed' }
@@ -87,7 +112,7 @@ try {
         'ATTACH_S3_PROFILE=fixture-reader')
     [IO.File]::WriteAllLines($configPath,$s3Settings)
     foreach ($file in 'order','aws-calls','remote.tar','deletions') { Remove-Item -LiteralPath "$testRoot\$file" -ErrorAction SilentlyContinue }
-    $setPath = (& $job -ConfigFile $configPath) -replace '^Local set: ',''
+    $setPath = (@(& $job -ConfigFile $configPath) | Where-Object { $_ -like 'Local set: *' }) -replace '^Local set: ',''
     $listing = @(& tar.exe -tf "$setPath\attachments.tar")
     if (@($listing | Where-Object { $_ -like '*.webp' }).Count -ne 1) { throw "Wrong attachment archive: $listing" }
     $s3Files = (New-Item -ItemType Directory -Path "$testRoot\s3-files").FullName
@@ -103,13 +128,28 @@ try {
     & tar.exe -xf "$testRoot\remote.tar" -C $s3Set
     if ((Get-FileHash "$s3Set\attachments.tar").Hash -ne (Get-FileHash "$setPath\attachments.tar").Hash) { throw 'Uploaded archive differs' }
     if ((Test-Path -LiteralPath "$destination\$stale") -or
-        (Get-Content -LiteralPath "$testRoot\deletions" -Raw).Trim() -ne "site/a/$stale.tar") { throw 'Expiry did not follow S3_ENABLED' }
+        @(Get-Content -LiteralPath "$testRoot\deletions")[0] -ne "site/a/$stale.tar") { throw 'Expiry did not follow S3_ENABLED' }
 
     # S3_PRUNE=0 keeps every remote set.
     Remove-Item -LiteralPath "$testRoot\deletions"
     [IO.File]::WriteAllLines($configPath,$s3Settings + @('S3_PRUNE=0'))
     $null = & $job -ConfigFile $configPath
     if (Test-Path -LiteralPath "$testRoot\deletions") { throw 'S3_PRUNE=0 deleted a remote set' }
+
+    # A store that keeps fewer bytes than were sent fails the job: no checksum object, no expiry,
+    # no temporary bundle left behind, and the local set stays complete for a retry.
+    $null = New-Item -ItemType Directory -Path "$destination\$stale"
+    Set-Content -LiteralPath "$destination\$stale\SHA256SUMS" -Value 'fixture'
+    [IO.File]::WriteAllLines($configPath,$s3Settings)
+    New-Item -ItemType File -Path "$testRoot\short-upload" | Out-Null
+    $refused = $false
+    try { $null = & $job -ConfigFile $configPath } catch { $refused = "$_" -like '*Uploaded set is 1 bytes*' }
+    Remove-Item -LiteralPath "$testRoot\short-upload"
+    if (!$refused) { throw 'A short upload was accepted' }
+    if ((Test-Path -LiteralPath "$testRoot\remote.tar.sha256") -or (Test-Path -LiteralPath "$testRoot\deletions") -or
+        !(Test-Path -LiteralPath "$destination\$stale") -or
+        @(Get-ChildItem -LiteralPath $destination -Filter '*.upload.partial*').Count -ne 0) { throw 'A short upload left the wrong state' }
+    Remove-Item -LiteralPath "$destination\$stale" -Recurse
 
     # The recovery upload must never land inside the prefix the application sweeps, nor the reverse.
     foreach ($clash in @(@('app-files','logsheet'),@('app-files','logsheet/attachments/sets'))) {
@@ -134,7 +174,7 @@ try {
         @('GUIDE_S3_URI=s3://app-files/logsheet/reference-documents/','S3_PRUNE=0')
     [IO.File]::WriteAllLines($configPath,$docSettings)
     Remove-Item -LiteralPath "$testRoot\aws-calls" -ErrorAction SilentlyContinue
-    $docSet = (& $job -ConfigFile $configPath) -replace '^Local set: ',''
+    $docSet = (@(& $job -ConfigFile $configPath) | Where-Object { $_ -like 'Local set: *' }) -replace '^Local set: ',''
     $docFiles = (New-Item -ItemType Directory -Path "$testRoot\doc-files").FullName
     & tar.exe -xf "$docSet\template-guides.tar" -C $docFiles
     if ((Get-FileHash "$docFiles\2026\12\12\manual.pdf").Hash -ne (Get-FileHash "$docs\manual.pdf").Hash) { throw 'Document bytes differ' }

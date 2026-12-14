@@ -1442,6 +1442,9 @@ tr.log-sheet-entry-filled:hover > td {
 
 .log-detail-scope { gap: 0.35rem; margin-top: 0.3rem; color: #cbd5e1; font-size: 0.78rem; }
 .log-detail-scope i { color: #7dd3fc; }
+.log-detail-source-alarm { flex-wrap: wrap; }
+.log-detail-source-alarm .log-detail-source-alarm-link { padding: 0.1rem 0.55rem; font-size: 0.76rem; font-weight: 600; }
+.log-detail-source-alarm .log-detail-source-alarm-link i { color: inherit; }
 
 .log-detail-hero-metrics { gap: 0.65rem; flex-wrap: wrap; justify-content: flex-end; position: relative; z-index: 1; }
 

@@ -19,7 +19,8 @@ the same commit.
 | [docs/forms.md](docs/forms.md) | Published form versions, filing units, offline recovery and edit conflicts; plant-wide asset search and the maintenance needs a form raises. |
 | [docs/roadmap.md](docs/roadmap.md) | Design proposals, implementation status and acceptance criteria. |
 | [docs/issue.md](docs/issue.md) | Investigation findings and remediation status. |
-| [docs/integration-api.md](docs/integration-api.md) | External read-only API contract, authentication and response examples. |
+| [docs/integration-api.md](docs/integration-api.md) | External read-only API contract, authentication and response examples — and its one write, a request's later status (§18). |
+| [docs/outbound-requests.md](docs/outbound-requests.md) | The guide for a system that **receives** a request from a maintenance need («ارتباط با سامانه‌های دیگر», V71): both bodies, the headers and signature, what an answer does, reporting a later status. |
 | [docs/alarms.md](docs/alarms.md) | Alarm evaluation, response lifecycle and webhook delivery. |
 | [src/test/resources/ldap-tls/README.md](src/test/resources/ldap-tls/README.md) | LDAP TLS test certificates and fixture maintenance. |
 | **[docs/architecture.md](docs/architecture.md)** | **The map, and the place to start.** The four tiers and what each is for, a diagram of the whole system, how a round flows from generation to submission, the four runtime principles, and the three identifiers that cross the tablet/server boundary. |
@@ -359,6 +360,21 @@ This project implements a periodic industrial inspection ("round") system where:
   only work nobody had started. Each asset has one condition at «وضعیت سلامت تجهیزات»: suggested by
   the system from live alarms and urgent needs, and reviewable by an engineer, with a note, to any of
   six states. It is not a CMMS: no planning, parts or cost.
+- ✅ **Requests to other systems** — «ارتباط با سامانه‌های دیگر» (`V71`;
+  [docs/outbound-requests.md](docs/outbound-requests.md), roadmap §66). An administrator registers a
+  target system (its address behind the same SSRF guard as the webhooks; a credential — API-key
+  header, bearer token or Basic — and up to five fixed headers, stored encrypted with
+  `APP_OUTBOUND_SECRETS_KEY`) and defines buttons with their own labels — «صدور درخواست کار»,
+  «درخواست کالا», whatever the site needs — each limited to need types, units, priorities and states,
+  with up to five questions for the person pressing. A button sends either our standard envelope or
+  **exactly the keys the target asked for**, row by row from a closed list of fields (the asset's code
+  and its hierarchy codes, the need, its alarm, the requester's personnel code, the unit's
+  supervisors — all, or the first, «سرپرست اصلی» chosen on the unit) and constants, with a preview
+  that sends nothing. The request is pressed on the **maintenance need's page**, delivered after
+  commit by its own outbox with retries, and followed there: its state, the number the other system
+  answered with (read from the answer's body or a header), and every step on the need's timeline.
+  «درخواست‌های ارسالی» lists them all with filters, Excel and «ارسال دوباره». The other system may report
+  later through the integration API. Nothing that comes back ever changes the need.
 - ✅ **A form's readings in its Excel file** (2026-12-13). A form's «خروجی اکسل» has, beside the
   one-column-per-question sheet, a sheet per line group with one row per line — for an
   asset-parameter group the asset, parameter, reading as a number, unit, verdict and why it breached.
@@ -423,7 +439,9 @@ This project implements a periodic industrial inspection ("round") system where:
   filters by category code too. Since `V68` it also publishes **finished form filings**
   (`/integration/v1/form-submissions`) to a key the administrator allows — none by default, all
   forms, or a ticked list — and since `V69` **the attachment files** (photos, voice notes, videos,
-  signatures) to a key allowed them, at the `contentPath` each attachment carries.
+  signatures) to a key allowed them, at the `contentPath` each attachment carries. Since `V71` it
+  has one write: a system that received a request from a maintenance need reports its later state
+  (`POST /integration/v1/need-requests/{id}/status`), for a key with that switch on.
 - ✅ **Asset and record reporting**.
 - ✅ **Localized (Farsi) error messages** for API responses.
 
@@ -2094,6 +2112,7 @@ All values below can be set in `application.properties` or overridden with **env
 | `server.port` | `SERVER_PORT` | `8081` |
 | `app.cors.allowed-origins` | `APP_CORS_ALLOWED_ORIGINS` | `*` (comma-separated list to restrict, e.g. `https://pwa.example.com,http://localhost:5173`) |
 | `app.auth.jwt.secret` | `APP_AUTH_JWT_SECRET` | `dev-only-change-me-use-long-random-secret-key!!` |
+| `app.outbound.secrets-key` | `APP_OUTBOUND_SECRETS_KEY` | *(empty)* — 32 bytes of Base64 (`openssl rand -base64 32`) sealing the credentials of other systems (V71); required at boot once one is stored ([docs/deployment.md](docs/deployment.md)) |
 | `app.auth.login-attempt.max-attempts` | `APP_AUTH_LOGIN_ATTEMPT_MAX_ATTEMPTS` | `5` |
 | `app.auth.login-attempt.lock-minutes` | `APP_AUTH_LOGIN_ATTEMPT_LOCK_MINUTES` | `15` |
 | `app.auth.ldap.enabled` | `APP_AUTH_LDAP_ENABLED` | `true` |

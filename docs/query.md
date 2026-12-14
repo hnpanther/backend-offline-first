@@ -1,6 +1,6 @@
 # PostgreSQL administrator queries
 
-These examples use PostgreSQL 16, `psql` and the schema through V70 (the bulk blocks in §4–§9 were run against a V69 database on 2026-12-13 and §10–§11 against V70 the same day, each inside a transaction that was rolled back; V70 changes nothing §4–§9 read or write). See [schema.md](schema.md) for tables, timestamps and frozen form definitions and [reports.md](reports.md) for report clocks. Direct SQL bypasses application role and unit scoping. Use a read-only reporting account, restrict results to authorized units and protect CSVs containing personnel data.
+These examples use PostgreSQL 16, `psql` and the schema through V71 (the bulk blocks in §4–§9 were run against a V69 database on 2026-12-13, §10–§11 against V70 the same day and §12 against V71 on 2026-12-14, each inside a transaction that was rolled back; V70 changes nothing §4–§9 read or write, and V71 only widens the need-event types §6 writes). See [schema.md](schema.md) for tables, timestamps and frozen form definitions and [reports.md](reports.md) for report clocks. Direct SQL bypasses application role and unit scoping. Use a read-only reporting account, restrict results to authorized units and protect CSVs containing personnel data.
 
 ## Set the inputs
 
@@ -471,3 +471,75 @@ A paused receiver's requeued rows wait, unattempted, until it is switched back o
 receivers are claimed). To give up on rows instead, leave them `FAILED`: nothing ever deletes them.
 
 For each new example document the time source, eligible states, access scope and effect of retries. After a schema or workflow change run the example against disposable PostgreSQL data.
+
+## 12. Requests to other systems: what failed, and sending it again
+
+What «درخواست‌های ارسالی» shows (V71), per target and state, and the same requeue as «ارسال دوبارهٔ
+همهٔ ناموفق‌ها» for when the panel cannot be used — after a target's outage longer than the attempts
+in force (`alarm.webhook.max_attempts`, shared with alarm receivers). As in
+`NeedActionRequestService.resend`, only a `FAILED` row whose target still exists is requeued, with
+its attempts reset, and only when no other open request of the same exclusive button holds the need
+(the unique index `ux_need_action_requests_open` would refuse it anyway). The running application
+sends it within `app.alarm.webhook.poll-ms` (15 s) with the same bytes and the same `X-Event-Id`, so
+a target that already took it can deduplicate it. A `REJECTED` row is not requeued here: the target
+refused it, and a person should read why first. The body is not selected: it may carry personnel
+codes and the person's answers.
+
+The panel writes an `ACTION_RESENT` event on the need's timeline for each resend; the block writes
+the same event, attributed to `actor_id`, so the need's page still says what happened. An inactive or
+unknown `actor_id` requeues nothing.
+
+```sql
+\set actor_id 7
+\set target_id ''
+SELECT coalesce(t.name, r.target_name) AS target, r.state, count(*) AS requests,
+       max(r.attempts) AS max_attempts, to_timestamp(max(r.requested_at) / 1000.0) AS newest
+FROM need_action_requests r
+LEFT JOIN outbound_targets t ON t.id = r.target_id
+GROUP BY 1, 2 ORDER BY 1, 2;
+
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT id, username, active FROM users WHERE id=:'actor_id'::bigint;
+SELECT r.id, r.need_id, r.action_label, r.target_name, r.attempts, r.last_status_code, r.last_error
+  FROM need_action_requests r JOIN outbound_targets t ON t.id = r.target_id
+ WHERE r.state = 'FAILED' AND (nullif(:'target_id','') IS NULL OR r.target_id = nullif(:'target_id','')::bigint)
+ ORDER BY r.requested_at, r.id;
+WITH operator_input AS (
+  SELECT u.id AS actor, floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS ts
+  FROM users u WHERE u.id=:'actor_id'::bigint AND u.active
+), requeued AS (
+  UPDATE need_action_requests r
+     SET state='QUEUED', attempts=0, last_error=NULL, next_attempt_at=p.ts, updated_at=p.ts
+    FROM operator_input p, outbound_targets t
+   WHERE t.id = r.target_id AND r.state = 'FAILED'
+     AND (nullif(:'target_id','') IS NULL OR r.target_id = nullif(:'target_id','')::bigint)
+     AND NOT (r.exclusive AND EXISTS (
+           SELECT 1 FROM need_action_requests o
+            WHERE o.action_id = r.action_id AND o.need_id = r.need_id AND o.id <> r.id AND o.exclusive
+              AND o.state IN ('QUEUED','SENT','ACCEPTED')))
+  RETURNING r.id, r.need_id, r.action_label, r.target_name, p.actor, p.ts
+), events AS (
+  INSERT INTO asset_maintenance_need_events (need_id, event_type, state_before, state_after, note, actor_user_id, occurred_at)
+  SELECT q.need_id, 'ACTION_RESENT', n.state, n.state,
+         q.action_label || ' → ' || q.target_name || ' (درخواست ' || left(q.id::text, 8) || '، با SQL)',
+         q.actor, q.ts
+    FROM requeued q JOIN asset_maintenance_needs n ON n.id = q.need_id
+  RETURNING need_id
+) SELECT (SELECT count(*) FROM requeued) AS requeued, (SELECT count(*) FROM events) AS timeline_events;
+ROLLBACK;
+```
+
+Tested 2026-12-14 against V71 with the one live request (button «صدور درخواست کار», need 1302,
+ACCEPTED as WO-501), forced to `FAILED` inside the transaction: 1 row requeued to `QUEUED` with its
+attempts reset and 1 `ACTION_RESENT` event; with a second, `ACCEPTED` request of the same exclusive
+button added on the same need inside the transaction, 0 requeued and 0 events. Both rolled back; the
+request was still `ACCEPTED` afterwards.
+
+A paused target's requeued rows wait, unattempted, until it is switched back on (only active targets
+are claimed). Nothing here deletes a request, and nothing here touches the need's state: a request
+never moves a need, by the panel or by SQL.
+
+Closing needs with §6 does not withdraw their requests: a work order already accepted by the CMMS
+is the CMMS's to cancel, and the request keeps its state. To list what is still open there for the
+needs §6 closed, read `need_action_requests` where `state IN ('QUEUED','SENT','ACCEPTED')` joined to
+the closed needs.

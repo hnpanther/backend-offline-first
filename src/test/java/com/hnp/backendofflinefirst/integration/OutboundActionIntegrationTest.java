@@ -1,0 +1,807 @@
+package com.hnp.backendofflinefirst.integration;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedEventType;
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
+import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
+import com.hnp.backendofflinefirst.domain.NeedActionRequestState;
+import com.hnp.backendofflinefirst.domain.OutboundAuthKind;
+import com.hnp.backendofflinefirst.domain.OutboundBodyShape;
+import com.hnp.backendofflinefirst.entity.AssetClass;
+import com.hnp.backendofflinefirst.entity.AssetEntry;
+import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
+import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeedEvent;
+import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.entity.Location;
+import com.hnp.backendofflinefirst.entity.NeedActionRequest;
+import com.hnp.backendofflinefirst.entity.OperationalUnit;
+import com.hnp.backendofflinefirst.entity.OutboundAction;
+import com.hnp.backendofflinefirst.entity.SubFunction;
+import com.hnp.backendofflinefirst.entity.User;
+import com.hnp.backendofflinefirst.repository.AssetClassRepository;
+import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.AssetMaintenanceNeedEventRepository;
+import com.hnp.backendofflinefirst.repository.AssetMaintenanceNeedRepository;
+import com.hnp.backendofflinefirst.repository.FieldDefinitionRepository;
+import com.hnp.backendofflinefirst.repository.LocationRepository;
+import com.hnp.backendofflinefirst.repository.NeedActionRequestRepository;
+import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
+import com.hnp.backendofflinefirst.repository.UserRepository;
+import com.hnp.backendofflinefirst.security.Capabilities;
+import com.hnp.backendofflinefirst.service.ApiKeyService;
+import com.hnp.backendofflinefirst.service.AssetHierarchyService;
+import com.hnp.backendofflinefirst.service.OperationalUnitService;
+import com.hnp.backendofflinefirst.service.alarm.SignedWebhookPost;
+import com.hnp.backendofflinefirst.service.outbound.NeedActionDelivery;
+import com.hnp.backendofflinefirst.service.outbound.NeedActionRequestService;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.AnswerMapping;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyMapping;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyRow;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.ConstantType;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.Filters;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.Question;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.QuestionKind;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.SupervisorAs;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.SupervisorCount;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.SupervisorOptions;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.SupervisorUnits;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.WhenEmpty;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionService;
+import com.hnp.backendofflinefirst.service.outbound.OutboundTargetService;
+import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
+import com.hnp.backendofflinefirst.support.WithAppUser;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
+
+/**
+ * A maintenance need's request to another system (V71), end to end against a real HTTP receiver
+ * on loopback: what is sent (both bodies, the credential and fixed headers, the signature), what
+ * the answer does to the request, and that nothing ever moves the need.
+ *
+ * <p>Not {@code @Transactional}: the delivery reads and writes in its own transactions, which
+ * would not see rows a test transaction never committed. Every row is removed after each test.
+ */
+@WithAppUser(roles = "ADMIN", authorities = {
+        "GET:/maintenance-needs", "POST:/maintenance-needs/{id}/transition",
+        "POST:/maintenance-needs/{id}/actions/{actionId}", "GET:/outbound-actions", "POST:/outbound-actions",
+        "POST:/outbound-requests/{id}/retry", Capabilities.SCOPE_PLANT_WIDE, Capabilities.SUPERVISE_ANY_UNIT
+})
+class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String TOKEN = "tok-cmms-123";
+
+    private record Received(String path, Map<String, List<String>> headers, String body) {
+        String header(String name) {
+            return headers.entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase(name))
+                    .map(e -> e.getValue().getFirst()).findFirst().orElse(null);
+        }
+    }
+
+    private record Answer(int status, String body, Map<String, String> headers) {}
+
+    private static final List<Received> RECEIVED = new CopyOnWriteArrayList<>();
+    private static final ConcurrentLinkedQueue<Answer> ANSWERS = new ConcurrentLinkedQueue<>();
+    private static final HttpServer SERVER;
+
+    static {
+        try {
+            SERVER = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        SERVER.createContext("/", exchange -> {
+            try {
+                if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                    exchange.sendResponseHeaders(404, -1);
+                    return;
+                }
+                byte[] body = exchange.getRequestBody().readAllBytes();
+                RECEIVED.add(new Received(exchange.getRequestURI().getPath(),
+                        Map.copyOf(exchange.getRequestHeaders()), new String(body, StandardCharsets.UTF_8)));
+                Answer answer = ANSWERS.poll();
+                if (answer == null) {
+                    answer = new Answer(200, "{}", Map.of());
+                }
+                answer.headers().forEach((k, v) -> exchange.getResponseHeaders().add(k, v));
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                byte[] out = answer.body().getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(answer.status(), out.length == 0 ? -1 : out.length);
+                if (out.length > 0) {
+                    try (OutputStream stream = exchange.getResponseBody()) {
+                        stream.write(out);
+                    }
+                }
+            } finally {
+                exchange.close();
+            }
+        });
+        SERVER.setExecutor(Executors.newCachedThreadPool());
+        SERVER.start();
+    }
+
+    @DynamicPropertySource
+    static void receiver(DynamicPropertyRegistry registry) {
+        registry.add("app.alarm.webhook.allowed-hosts", () -> "127.0.0.1");
+        registry.add("app.alarm.webhook.max-attempts", () -> "2");
+        registry.add("app.alarm.webhook.request-timeout-ms", () -> "2000");
+    }
+
+    @Autowired JdbcTemplate jdbc;
+    @Autowired OperationalUnitRepository unitRepository;
+    @Autowired OperationalUnitService unitService;
+    @Autowired UserRepository userRepository;
+    @Autowired LocationRepository locationRepository;
+    @Autowired AssetHierarchyService hierarchyService;
+    @Autowired AssetClassRepository classRepository;
+    @Autowired FieldDefinitionRepository fieldRepository;
+    @Autowired AssetEntryRepository assetRepository;
+    @Autowired AssetMaintenanceNeedRepository needRepository;
+    @Autowired AssetMaintenanceNeedEventRepository eventRepository;
+    @Autowired NeedActionRequestRepository requestRepository;
+    @Autowired OutboundTargetService targetService;
+    @Autowired OutboundActionService actionService;
+    @Autowired NeedActionRequestService requestService;
+    @Autowired NeedActionDelivery delivery;
+    @Autowired ApiKeyService apiKeyService;
+    @Autowired WebApplicationContext context;
+
+    private String suffix;
+    private Long parentUnitId;
+    private Long unitId;
+    private User requester;
+    private User supervisorLow;
+    private User supervisorPrimary;
+    private User parentSupervisor;
+    private Long locationId;
+    private Long subFunctionId;
+    private Long classId;
+    private Long fieldId;
+    private AssetEntry asset;
+    private Long ruleId;
+    private Long alarmId;
+    private AssetMaintenanceNeed need;
+    private Long targetId;
+    private String signingSecret;
+    private final List<Long> apiKeyIds = new ArrayList<>();
+
+    @BeforeEach
+    void setUp() {
+        RECEIVED.clear();
+        ANSWERS.clear();
+        seed();
+        var target = targetService.create(new OutboundTargetService.Form("CMMS " + suffix, url("/cmms"), true,
+                OutboundAuthKind.BEARER, null, null, TOKEN, List.of(
+                        new OutboundTargetService.HeaderForm("X-Tenant", "plant-1", false),
+                        new OutboundTargetService.HeaderForm("X-Client-Secret", "s3cr3t-value", true))), requester.getId());
+        targetId = target.target().getId();
+        signingSecret = target.signingSecret();
+    }
+
+    @AfterEach
+    void tearDown() {
+        delivery.drain();
+        if (need == null || targetId == null) {
+            return; // The seed itself failed; its own exception is the report.
+        }
+        jdbc.update("DELETE FROM outbound_actions WHERE target_id = ?", targetId);
+        jdbc.update("DELETE FROM need_action_requests WHERE need_id = ?", need.getId());
+        jdbc.update("DELETE FROM outbound_targets WHERE name LIKE ?", "%" + suffix);
+        jdbc.update("DELETE FROM asset_maintenance_needs WHERE asset_id = ?", asset.getId());
+        jdbc.update("DELETE FROM alarms WHERE id = ?", alarmId);
+        jdbc.update("DELETE FROM alarm_rules WHERE id = ?", ruleId);
+        jdbc.update("DELETE FROM asset_conditions WHERE asset_id = ?", asset.getId());
+        jdbc.update("DELETE FROM asset_entries WHERE id = ?", asset.getId());
+        jdbc.update("DELETE FROM field_definitions WHERE id = ?", fieldId);
+        jdbc.update("DELETE FROM asset_classes WHERE id = ?", classId);
+        jdbc.update("DELETE FROM sub_functions WHERE id = ?", subFunctionId);
+        jdbc.update("DELETE FROM locations WHERE id = ?", locationId);
+        for (Long keyId : apiKeyIds) {
+            jdbc.update("DELETE FROM api_key_usage WHERE api_key_id = ?", keyId);
+            jdbc.update("DELETE FROM api_key_forms WHERE api_key_id = ?", keyId);
+            jdbc.update("DELETE FROM api_key_categories WHERE api_key_id = ?", keyId);
+            jdbc.update("DELETE FROM api_keys WHERE id = ?", keyId);
+        }
+        for (User u : List.of(requester, supervisorLow, supervisorPrimary, parentSupervisor)) {
+            jdbc.update("DELETE FROM unit_supervisors WHERE user_id = ?", u.getId());
+            jdbc.update("DELETE FROM users WHERE id = ?", u.getId());
+        }
+        jdbc.update("DELETE FROM operational_units WHERE id = ?", unitId);
+        jdbc.update("DELETE FROM operational_units WHERE id = ?", parentUnitId);
+    }
+
+    // ================================================================== the two receivers the user described
+
+    @Test
+    @DisplayName("a minimal target: asset code, a fixed asset kind, type and class, a description, the requester and the first supervisor")
+    void aMinimalMappedBodyCarriesOnlyWhatTheTargetAskedFor() throws Exception {
+        OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.MAPPED, true, Filters.none(),
+                List.of(new Question("desc", "شرح کار", QuestionKind.LONG_TEXT, true, List.of(),
+                        OutboundActionDefinition.Prefill.NEED_DESCRIPTION)),
+                new BodyMapping(List.of(
+                        field("WorkOrder.AssetCode", "asset.code", true),
+                        constant("WorkOrder.AssetKind", ConstantType.TEXT, "ASSET"),
+                        constant("WorkOrder.Type", ConstantType.TEXT, "CM"),
+                        constant("WorkOrder.Class", ConstantType.TEXT, "MECH"),
+                        field("WorkOrder.Description", "answers.desc", true),
+                        field("WorkOrder.ReportedBy", "requestedBy.personnelCode", true),
+                        new BodyRow("WorkOrder.Supervisor", "unit.supervisors", null, null, null, false, WhenEmpty.OMIT,
+                                true, new SupervisorOptions(SupervisorUnits.OWN, SupervisorCount.FIRST, SupervisorAs.CODES))),
+                        null),
+                new AnswerMapping("/result/woNumber", "/result/link", "/result/message", null, null, null));
+        ANSWERS.add(new Answer(201, "{\"result\":{\"woNumber\":\"WO-77\",\"link\":\"http://127.0.0.1/wo/77\",\"message\":\"ثبت شد\"}}", Map.of()));
+
+        NeedActionRequest request = requestService.press(need.getId(), action.getId(), Map.of("desc", "تعویض بیرینگ سمت کوپلینگ"),
+                requester.getId());
+        assertThat(request.getState()).isEqualTo(NeedActionRequestState.QUEUED);
+        delivery.drain();
+
+        assertThat(RECEIVED).hasSize(1);
+        Received received = RECEIVED.getFirst();
+        JsonNode body = JSON.readTree(received.body());
+        // Exactly the keys asked for, nothing else: the first system ignores nothing because it gets nothing extra.
+        assertThat(body.fieldNames()).toIterable().containsExactly("WorkOrder");
+        JsonNode wo = body.get("WorkOrder");
+        assertThat(wo.fieldNames()).toIterable().containsExactly(
+                "AssetCode", "AssetKind", "Type", "Class", "Description", "ReportedBy", "Supervisor");
+        assertThat(wo.get("AssetCode").asText()).isEqualTo(asset.getAssetCode());
+        assertThat(wo.get("AssetKind").asText()).isEqualTo("ASSET");
+        assertThat(wo.get("Type").asText()).isEqualTo("CM");
+        assertThat(wo.get("Class").asText()).isEqualTo("MECH");
+        assertThat(wo.get("Description").asText()).isEqualTo("تعویض بیرینگ سمت کوپلینگ");
+        assertThat(wo.get("ReportedBy").asText()).isEqualTo(requester.getPersonnelCode());
+        // «The first» is the unit's primary supervisor, not the lowest code.
+        assertThat(wo.get("Supervisor").asText()).isEqualTo(supervisorPrimary.getPersonnelCode());
+
+        // The credential, the fixed headers (the secret one decrypted), the event headers and the signature.
+        assertThat(received.header("Authorization")).isEqualTo("Bearer " + TOKEN);
+        assertThat(received.header("X-Tenant")).isEqualTo("plant-1");
+        assertThat(received.header("X-Client-Secret")).isEqualTo("s3cr3t-value");
+        assertThat(received.header("X-Event-Type")).isEqualTo("need.action.requested.v1");
+        assertThat(received.header("X-Event-Id")).isEqualTo(request.getId().toString());
+        String timestamp = received.header("X-Webhook-Timestamp");
+        assertThat(received.header("X-Webhook-Signature")).isEqualTo("sha256=" + SignedWebhookPost.signature(
+                signingSecret, timestamp, received.body().getBytes(StandardCharsets.UTF_8)));
+
+        NeedActionRequest done = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(done.getState()).isEqualTo(NeedActionRequestState.ACCEPTED);
+        assertThat(done.getExternalId()).isEqualTo("WO-77");
+        assertThat(done.getExternalMessage()).isEqualTo("ثبت شد");
+        assertThat(done.getMappingVersion()).isEqualTo(1);
+        // Nothing that came back moved the need; the timeline says what happened.
+        assertThat(needRepository.findById(need.getId()).orElseThrow().getState()).isEqualTo(MaintenanceNeedState.OPEN);
+        assertThat(eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(need.getId()))
+                .extracting(AssetMaintenanceNeedEvent::getEventType)
+                .contains(MaintenanceNeedEventType.ACTION_REQUESTED, MaintenanceNeedEventType.ACTION_ACCEPTED);
+    }
+
+    @Test
+    @DisplayName("a target that wants more gets the standard envelope: asset, hierarchy, unit and supervisors, the source alarm and the answers")
+    void theStandardEnvelopeCarriesTheWholePicture() throws Exception {
+        OutboundAction action = action("درخواست کالا", OutboundBodyShape.STANDARD, false, Filters.none(),
+                List.of(new Question("qty", "تعداد", QuestionKind.SHORT_TEXT, true, List.of(), null)), null,
+                AnswerMapping.defaults());
+        requestService.press(need.getId(), action.getId(), Map.of("qty", "2"), requester.getId());
+        delivery.drain();
+
+        JsonNode root = JSON.readTree(RECEIVED.getFirst().body());
+        assertThat(root.get("type").asText()).isEqualTo("need.action.requested.v1");
+        assertThat(root.get("specversion").asText()).isEqualTo("1.0");
+        JsonNode data = root.get("data");
+        assertThat(data.at("/action/label").asText()).isEqualTo("درخواست کالا " + suffix);
+        assertThat(data.at("/asset/code").asText()).isEqualTo(asset.getAssetCode());
+        assertThat(data.at("/asset/subFunctionCode").asText()).isEqualTo("OSF-" + suffix);
+        assertThat(data.at("/asset/locationCode").asText()).isEqualTo("OLOC-" + suffix);
+        assertThat(data.at("/asset/className").asText()).isEqualTo("پمپ " + suffix);
+        assertThat(data.at("/need/id").asLong()).isEqualTo(need.getId());
+        assertThat(data.at("/need/type/code").asText()).isEqualTo("BEARING");
+        assertThat(data.at("/need/unit/code").asText()).isEqualTo("OU-" + suffix);
+        JsonNode supervisors = data.at("/need/unit/supervisors");
+        assertThat(supervisors).hasSize(2);
+        assertThat(supervisors.get(0).get("personnelCode").asText()).isEqualTo(supervisorPrimary.getPersonnelCode());
+        assertThat(supervisors.get(0).get("primary").asBoolean()).isTrue();
+        assertThat(data.at("/source/kind").asText()).isEqualTo("ALARM");
+        assertThat(data.at("/source/alarmId").asLong()).isEqualTo(alarmId);
+        assertThat(data.at("/source/parameter/key").asText()).isEqualTo("temp");
+        assertThat(data.at("/requestedBy/personnelCode").asText()).isEqualTo(requester.getPersonnelCode());
+        assertThat(data.at("/answers/qty").asText()).isEqualTo("2");
+        // No person's name in the standard envelope.
+        assertThat(RECEIVED.getFirst().body()).doesNotContain(requester.getFullName());
+        // A 2xx without a number is SENT.
+        assertThat(requestRepository.findByNeedIdOrderByRequestedAtDesc(need.getId()).getFirst().getState())
+                .isEqualTo(NeedActionRequestState.SENT);
+    }
+
+    // ================================================================== refusals at the press
+
+    @Test
+    @DisplayName("an exclusive button refuses a second press while one is open, and allows it again once the first is rejected")
+    void oneOpenRequestPerNeedForAnExclusiveButton() throws Exception {
+        OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.STANDARD, true, Filters.none(), List.of(), null,
+                AnswerMapping.defaults());
+        NeedActionRequest first = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        assertThatThrownBy(() -> requestService.press(need.getId(), action.getId(), Map.of(), requester.getId()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(NeedActionRequestService.shortId(first.getId()));
+
+        ANSWERS.add(new Answer(422, "{\"message\":\"کد تجهیز در سامانه نیست\"}", Map.of()));
+        delivery.drain();
+        NeedActionRequest rejected = requestRepository.findById(first.getId()).orElseThrow();
+        assertThat(rejected.getState()).isEqualTo(NeedActionRequestState.REJECTED);
+        assertThat(rejected.getExternalMessage()).isEqualTo("کد تجهیز در سامانه نیست");
+        assertThat(rejected.getAttempts()).isEqualTo(1);
+
+        // Rejected is not open: a new press is allowed — and a resend of the rejected one would be refused now.
+        NeedActionRequest second = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        assertThatThrownBy(() -> requestService.resend(first.getId(), requester.getId()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(NeedActionRequestService.shortId(second.getId()));
+    }
+
+    @Test
+    @DisplayName("an empty required field, a closed need, a filter that does not match and an unknown choice all refuse the press and store nothing")
+    void thePressIsRefusedWithAReason() {
+        OutboundAction needsCriticality = action("با بحرانیت", OutboundBodyShape.MAPPED, false, Filters.none(), List.of(),
+                new BodyMapping(List.of(field("Criticality", "asset.criticality", true)), null), AnswerMapping.defaults());
+        assertThatThrownBy(() -> requestService.press(need.getId(), needsCriticality.getId(), Map.of(), requester.getId()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("بحرانیت تجهیز");
+
+        OutboundAction highOnly = action("فقط فوری", OutboundBodyShape.STANDARD, false,
+                new Filters(List.of(), List.of(), List.of("HIGH"), List.of()), List.of(), null, AnswerMapping.defaults());
+        assertThat(requestService.availableFor(need)).extracting(a -> a.action().getId()).doesNotContain(highOnly.getId());
+        assertThatThrownBy(() -> requestService.press(need.getId(), highOnly.getId(), Map.of(), requester.getId()))
+                .isInstanceOf(IllegalStateException.class);
+
+        OutboundAction choice = action("با انتخاب", OutboundBodyShape.STANDARD, false, Filters.none(),
+                List.of(new Question("kind", "نوع", QuestionKind.CHOICE, true, List.of("PM", "CM"), null)), null,
+                AnswerMapping.defaults());
+        assertThatThrownBy(() -> requestService.press(need.getId(), choice.getId(), Map.of("kind", "XX"), requester.getId()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> requestService.press(need.getId(), choice.getId(), Map.of(), requester.getId()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("نوع");
+
+        jdbc.update("UPDATE asset_maintenance_needs SET state = 'DONE', close_reason = 'DONE', close_note = 'x', closed_at = 1 WHERE id = ?",
+                need.getId());
+        assertThatThrownBy(() -> requestService.press(need.getId(), choice.getId(), Map.of("kind", "PM"), requester.getId()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("بسته");
+        assertThat(requestRepository.findByNeedIdOrderByRequestedAtDesc(need.getId())).isEmpty();
+    }
+
+    // ================================================================== what the answer does
+
+    @Test
+    @DisplayName("a 503 is retried and then FAILED; a resend goes out with the same id and the same bytes")
+    void aTargetThatIsDownFailsAfterTheAttemptsAndIsResentUnchanged() {
+        OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.STANDARD, true, Filters.none(), List.of(), null,
+                AnswerMapping.defaults());
+        NeedActionRequest request = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        ANSWERS.add(new Answer(503, "", Map.of()));
+        ANSWERS.add(new Answer(503, "", Map.of()));
+        delivery.drain();
+        assertThat(requestRepository.findById(request.getId()).orElseThrow().getState()).isEqualTo(NeedActionRequestState.QUEUED);
+        jdbc.update("UPDATE need_action_requests SET next_attempt_at = 0 WHERE id = ?", request.getId());
+        delivery.drain();
+        NeedActionRequest failed = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(failed.getState()).isEqualTo(NeedActionRequestState.FAILED);
+        assertThat(failed.getAttempts()).isEqualTo(2);
+        assertThat(failed.getLastStatusCode()).isEqualTo(503);
+
+        assertThat(requestService.resendFailed(targetId, requester.getId())).isEqualTo(1);
+        ANSWERS.add(new Answer(200, "{\"externalId\":\"REQ-9\"}", Map.of()));
+        delivery.drain();
+        assertThat(RECEIVED).hasSize(3);
+        assertThat(RECEIVED.get(2).body()).isEqualTo(RECEIVED.get(0).body());
+        assertThat(RECEIVED.get(2).header("X-Event-Id")).isEqualTo(request.getId().toString());
+        NeedActionRequest accepted = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(accepted.getState()).isEqualTo(NeedActionRequestState.ACCEPTED);
+        assertThat(accepted.getExternalId()).isEqualTo("REQ-9");
+        assertThat(eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(need.getId()))
+                .extracting(AssetMaintenanceNeedEvent::getEventType)
+                .containsSubsequence(MaintenanceNeedEventType.ACTION_REQUESTED, MaintenanceNeedEventType.ACTION_FAILED,
+                        MaintenanceNeedEventType.ACTION_RESENT, MaintenanceNeedEventType.ACTION_ACCEPTED);
+    }
+
+    @Test
+    @DisplayName("a success condition that does not hold is REJECTED; a number may come from the Location header")
+    void theSuccessConditionAndTheLocationHeader() {
+        OutboundAction strict = action("شرط‌دار", OutboundBodyShape.STANDARD, false, Filters.none(), List.of(), null,
+                new AnswerMapping(null, null, "/error", "/ok", "true", null));
+        NeedActionRequest refused = requestService.press(need.getId(), strict.getId(), Map.of(), requester.getId());
+        ANSWERS.add(new Answer(200, "{\"ok\":false,\"error\":\"unknown asset\"}", Map.of()));
+        delivery.drain();
+        NeedActionRequest row = requestRepository.findById(refused.getId()).orElseThrow();
+        assertThat(row.getState()).isEqualTo(NeedActionRequestState.REJECTED);
+        assertThat(row.getExternalMessage()).isEqualTo("unknown asset");
+
+        OutboundAction located = action("از هدر", OutboundBodyShape.STANDARD, false, Filters.none(), List.of(), null,
+                new AnswerMapping(null, null, null, null, null, "Location"));
+        NeedActionRequest created = requestService.press(need.getId(), located.getId(), Map.of(), requester.getId());
+        ANSWERS.add(new Answer(201, "", Map.of("Location", "/api/work-orders/WO-501?x=1")));
+        delivery.drain();
+        assertThat(requestRepository.findById(created.getId()).orElseThrow().getExternalId()).isEqualTo("WO-501");
+    }
+
+    // ================================================================== targets, secrets, preview
+
+    @Test
+    @DisplayName("a credential and a secret header are stored encrypted, never shown again, and refused when they could inject a header")
+    void credentialsAreEncryptedAndChecked() {
+        String stored = jdbc.queryForObject("SELECT auth_secret_enc FROM outbound_targets WHERE id = ?", String.class, targetId);
+        assertThat(stored).startsWith("v1:").doesNotContain(TOKEN);
+        String header = jdbc.queryForObject(
+                "SELECT value_stored FROM outbound_target_headers WHERE target_id = ? AND name = 'X-Client-Secret'", String.class, targetId);
+        assertThat(header).startsWith("v1:").doesNotContain("s3cr3t");
+
+        // An edit with the secrets left blank keeps them.
+        targetService.update(targetId, new OutboundTargetService.Form("CMMS " + suffix, url("/cmms"), true,
+                OutboundAuthKind.BEARER, null, null, "", List.of(
+                        new OutboundTargetService.HeaderForm("X-Tenant", "plant-2", false),
+                        new OutboundTargetService.HeaderForm("X-Client-Secret", "", true))), requester.getId());
+        assertThat(jdbc.queryForObject("SELECT auth_secret_enc FROM outbound_targets WHERE id = ?", String.class, targetId))
+                .isEqualTo(stored);
+        assertThat(jdbc.queryForObject("SELECT value_stored FROM outbound_target_headers WHERE target_id = ? AND name = 'X-Client-Secret'",
+                String.class, targetId)).isEqualTo(header);
+
+        assertThatThrownBy(() -> targetService.update(targetId, new OutboundTargetService.Form("CMMS " + suffix, url("/cmms"), true,
+                OutboundAuthKind.BEARER, null, null, "", List.of(new OutboundTargetService.HeaderForm("Authorization", "x", false))),
+                requester.getId())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> targetService.update(targetId, new OutboundTargetService.Form("CMMS " + suffix, url("/cmms"), true,
+                OutboundAuthKind.BEARER, null, null, "", List.of(new OutboundTargetService.HeaderForm("X-Ok", "a\r\nX-Evil: 1", false))),
+                requester.getId())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> targetService.create(new OutboundTargetService.Form("Other " + suffix, "http://169.254.169.254/x", true,
+                OutboundAuthKind.NONE, null, null, null, List.of()), requester.getId()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("the preview builds the request on a real need, masks every secret and sends nothing")
+    void thePreviewSendsNothing() {
+        OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.MAPPED, true, Filters.none(), List.of(),
+                new BodyMapping(List.of(field("AssetCode", "asset.code", true)), null), AnswerMapping.defaults());
+        var preview = actionService.preview(action.getId(), need.getId(), requester);
+        assertThat(preview.body()).contains(asset.getAssetCode());
+        assertThat(preview.headers().get("Authorization")).isEqualTo("Bearer ••••");
+        assertThat(preview.headers().get("X-Client-Secret")).isEqualTo("••••");
+        assertThat(preview.headers().get("X-Tenant")).isEqualTo("plant-1");
+        assertThat(preview.headers().values()).noneMatch(v -> v.contains(TOKEN) || v.contains("s3cr3t"));
+        delivery.drain();
+        assertThat(RECEIVED).isEmpty();
+        assertThat(requestRepository.findByNeedIdOrderByRequestedAtDesc(need.getId())).isEmpty();
+    }
+
+    @Test
+    @WithAppUser(username = "ob-outsider", authorities = {"GET:/outbound-actions", "POST:/outbound-actions"})
+    @DisplayName("the preview and the press read only a need the person may see")
+    void aNeedOutsideTheViewersUnitsIsNeitherPreviewedNorPressed() {
+        OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.STANDARD, false, Filters.none(), List.of(), null,
+                AnswerMapping.defaults());
+        assertThatThrownBy(() -> actionService.preview(action.getId(), need.getId(), requester))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        // Without a need named, a sample is taken only from what the viewer sees — here nothing.
+        assertThatThrownBy(() -> actionService.preview(action.getId(), null, requester))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> requestService.press(need.getId(), action.getId(), Map.of(), requester.getId()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThat(requestRepository.findByNeedIdOrderByRequestedAtDesc(need.getId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("supervisors: own unit, with ancestors, or the nearest unit that has any — and a primary kept through a unit edit")
+    void supervisorsFollowTheChosenRule() throws Exception {
+        OutboundAction action = action("سرپرستان", OutboundBodyShape.MAPPED, false, Filters.none(), List.of(),
+                new BodyMapping(List.of(
+                        new BodyRow("own", "unit.supervisors", null, null, null, false, WhenEmpty.OMIT, false,
+                                new SupervisorOptions(SupervisorUnits.OWN, SupervisorCount.ALL, SupervisorAs.CODES)),
+                        new BodyRow("up", "unit.supervisors", null, null, null, false, WhenEmpty.OMIT, false,
+                                new SupervisorOptions(SupervisorUnits.OWN_AND_ANCESTORS, SupervisorCount.ALL, SupervisorAs.OBJECTS))),
+                        null), AnswerMapping.defaults());
+        // An edit of the unit that does not post the primary keeps it.
+        OperationalUnit form = unitRepository.findById(unitId).orElseThrow();
+        unitService.update(unitId, form, List.of(supervisorLow.getId(), supervisorPrimary.getId()), List.of());
+        assertThat(unitService.currentPrimarySupervisorId(unitId)).isEqualTo(supervisorPrimary.getId());
+
+        requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        delivery.drain();
+        JsonNode body = JSON.readTree(RECEIVED.getFirst().body());
+        assertThat(body.get("own")).extracting(JsonNode::asText)
+                .containsExactly(supervisorPrimary.getPersonnelCode(), supervisorLow.getPersonnelCode());
+        assertThat(body.get("up")).hasSize(3);
+        assertThat(body.get("up").get(2).get("personnelCode").asText()).isEqualTo(parentSupervisor.getPersonnelCode());
+        assertThat(body.get("up").get(2).get("level").asInt()).isEqualTo(1);
+    }
+
+    // ================================================================== a later answer (§66 phase 3)
+
+    @Test
+    @DisplayName("the target reports COMPLETED through the integration API with a key allowed to; nothing moves the need")
+    void theTargetReportsTheStatusLater() throws Exception {
+        OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.STANDARD, true, Filters.none(), List.of(), null,
+                AnswerMapping.defaults());
+        NeedActionRequest request = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        delivery.drain();
+
+        var allowed = apiKeyService.create("CMMS-status " + suffix, null, null, null);
+        apiKeyIds.add(allowed.key().getId());
+        apiKeyService.setNeedStatusWrite(allowed.key().getId(), true, requester.getId());
+        var readOnly = apiKeyService.create("CMMS-read " + suffix, null, null, null);
+        apiKeyIds.add(readOnly.key().getId());
+
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        String path = "/integration/v1/need-requests/" + request.getId() + "/status";
+        String completed = "{\"state\":\"COMPLETED\",\"externalId\":\"WO-88\",\"message\":\"done in CMMS\"}";
+
+        mvc.perform(post(path).header("X-API-Key", readOnly.apiKey()).contentType("application/json").content(completed))
+                .andExpect(status().isForbidden());
+        String answer = mvc.perform(post(path).header("X-API-Key", allowed.apiKey()).contentType("application/json").content(completed))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JSON.readTree(answer).get("changed").asBoolean()).isTrue();
+        String again = mvc.perform(post(path).header("X-API-Key", allowed.apiKey()).contentType("application/json").content(completed))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(JSON.readTree(again).get("changed").asBoolean()).isFalse();
+        mvc.perform(post(path).header("X-API-Key", allowed.apiKey()).contentType("application/json").content("{\"state\":\"ACCEPTED\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/integration/v1/need-requests/" + UUID.randomUUID() + "/status").header("X-API-Key", allowed.apiKey())
+                .contentType("application/json").content(completed)).andExpect(status().isNotFound());
+        mvc.perform(post(path).header("X-API-Key", allowed.apiKey()).contentType("application/json").content("{\"state\":\"DONE\"}"))
+                .andExpect(status().isBadRequest());
+
+        NeedActionRequest row = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(row.getState()).isEqualTo(NeedActionRequestState.COMPLETED);
+        assertThat(row.getExternalId()).isEqualTo("WO-88");
+        assertThat(needRepository.findById(need.getId()).orElseThrow().getState()).isEqualTo(MaintenanceNeedState.OPEN);
+        assertThat(eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(need.getId()))
+                .extracting(AssetMaintenanceNeedEvent::getEventType).contains(MaintenanceNeedEventType.ACTION_COMPLETED);
+    }
+
+    // ================================================================== the panel
+
+    @Test
+    @DisplayName("the panel: a mapped button saved from the form, shown on the need page, pressed there, and listed with its Excel")
+    void thePanelRoundTrip() throws Exception {
+        var admin = new com.hnp.backendofflinefirst.security.AppUserDetails(requester, Set.of("ADMIN"), Set.of(
+                "GET:/maintenance-needs", "POST:/maintenance-needs/{id}/actions/{actionId}", "GET:/outbound-actions",
+                "POST:/outbound-actions", "POST:/outbound-requests/{id}/retry", Capabilities.SCOPE_PLANT_WIDE));
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+
+        mvc.perform(post("/outbound-actions").with(user(admin)).with(csrf())
+                        .param("label", "درخواست کالا " + suffix).param("targetId", String.valueOf(targetId))
+                        .param("active", "true").param("oneOpen", "true").param("bodyShape", "MAPPED")
+                        .param("qKey", "qty", "").param("qLabel", "تعداد", "").param("qKind", "SHORT_TEXT", "SHORT_TEXT")
+                        .param("qRequired", "true", "false").param("qPrefill", "NONE", "NONE").param("qOptions", "", "")
+                        .param("rowPath", "Item.Asset", "Item.Note", "")
+                        .param("rowSource", "asset.code", "const:TEXT", "")
+                        .param("rowConstant", "", "Pump, main", "")
+                        .param("rowTimeFormat", "", "", "").param("rowNumberAsText", "false", "false", "false")
+                        .param("rowWhenEmpty", "OMIT", "OMIT", "OMIT").param("rowRequired", "true", "false", "false")
+                        .param("rowSupUnits", "OWN", "OWN", "OWN").param("rowSupCount", "ALL", "ALL", "ALL")
+                        .param("rowSupAs", "CODES", "CODES", "CODES"))
+                .andExpect(status().is3xxRedirection());
+        Long actionId = jdbc.queryForObject("SELECT id FROM outbound_actions WHERE label = ?", Long.class, "درخواست کالا " + suffix);
+        BodyMapping saved = BodyMapping.parse(jdbc.queryForObject("SELECT body_mapping::text FROM outbound_actions WHERE id = ?",
+                String.class, actionId));
+        // A constant with a comma survives: repeated fields are read with getParameterValues.
+        assertThat(saved.rows()).extracting(BodyRow::path).containsExactly("Item.Asset", "Item.Note");
+        assertThat(saved.rows().get(1).constant()).isEqualTo("Pump, main");
+
+        String page = mvc.perform(get("/maintenance-needs/" + need.getId()).with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(page).contains("data-outbound-card").contains("درخواست کالا " + suffix).contains("answer_qty");
+
+        mvc.perform(post("/maintenance-needs/" + need.getId() + "/actions/" + actionId).with(user(admin)).with(csrf())
+                .param("answer_qty", "3")).andExpect(status().is3xxRedirection());
+        delivery.drain();
+        JsonNode body = JSON.readTree(RECEIVED.getFirst().body());
+        assertThat(body.at("/Item/Asset").asText()).isEqualTo(asset.getAssetCode());
+        assertThat(body.at("/Item/Note").asText()).isEqualTo("Pump, main");
+
+        String list = mvc.perform(get("/outbound-requests").param("needId", String.valueOf(need.getId())).with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(list).contains("درخواست کالا " + suffix).contains("data-request-state=\"SENT\"");
+        mvc.perform(get("/outbound-requests/export").with(user(admin))).andExpect(status().isOk());
+        String targets = mvc.perform(get("/outbound-actions").with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(targets).contains("CMMS " + suffix).doesNotContain(TOKEN).doesNotContain("s3cr3t");
+        mvc.perform(get("/outbound-actions/" + actionId + "/edit").with(user(admin))).andExpect(status().isOk());
+        mvc.perform(get("/outbound-actions/" + actionId + "/preview").with(user(admin))).andExpect(status().isOk());
+        mvc.perform(get("/outbound-actions/export").with(user(admin))).andExpect(status().isOk());
+        String needs = mvc.perform(get("/maintenance-needs").param("state", "ALL").with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(needs).contains("درخواست خارجی");
+
+        // A refused save keeps what was typed: a row with a path and no value is refused, and the form
+        // comes back with the label, every row, the questions and the answer pointers — not an empty
+        // form (found live: ten typed rows were lost to one empty row). Nothing is stored.
+        String refused = mvc.perform(post("/outbound-actions").with(user(admin)).with(csrf())
+                        .param("label", "رد شده " + suffix).param("targetId", String.valueOf(targetId))
+                        .param("active", "true").param("bodyShape", "MAPPED")
+                        .param("qKey", "note").param("qLabel", "یادداشت کار").param("qKind", "SHORT_TEXT")
+                        .param("qRequired", "false").param("qPrefill", "NONE").param("qOptions", "")
+                        .param("rowPath", "WO.Asset", "WO.When")
+                        .param("rowSource", "asset.code", "")
+                        .param("rowConstant", "", "").param("rowTimeFormat", "", "JALALI_DATE")
+                        .param("rowNumberAsText", "false", "false").param("rowWhenEmpty", "OMIT", "NULL")
+                        .param("rowRequired", "true", "false").param("rowSupUnits", "OWN", "OWN")
+                        .param("rowSupCount", "ALL", "ALL").param("rowSupAs", "CODES", "CODES")
+                        .param("ansExternalId", "/result/woNumber"))
+                .andExpect(status().isOk()).andExpect(view().name("outbound-action-form"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(refused).contains("WO.When").contains("یک مقدار ثابت")
+                .contains("value=\"رد شده " + suffix + "\"").contains("value=\"WO.Asset\"")
+                .contains("value=\"note\"").contains("value=\"/result/woNumber\"")
+                .contains("answers.note")
+                .contains("action=\"/outbound-actions\"").doesNotContain("پیش‌نمایش درخواست");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbound_actions WHERE label = ?", Integer.class,
+                "رد شده " + suffix)).isZero();
+
+        // The same on an edit: the saved button is untouched and the form posts back to it.
+        String refusedEdit = mvc.perform(post("/outbound-actions/" + actionId).with(user(admin)).with(csrf())
+                        .param("label", "ویرایش رد شده").param("targetId", String.valueOf(targetId))
+                        .param("bodyShape", "MAPPED").param("rowPath", "X.Y").param("rowSource", ""))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(refusedEdit).contains("value=\"ویرایش رد شده\"")
+                .contains("action=\"/outbound-actions/" + actionId + "\"");
+        assertThat(jdbc.queryForObject("SELECT label FROM outbound_actions WHERE id = ?", String.class, actionId))
+                .isEqualTo("درخواست کالا " + suffix);
+    }
+
+    // ================================================================== helpers
+
+    private OutboundAction action(String label, OutboundBodyShape shape, boolean oneOpen, Filters filters,
+                                  List<Question> questions, BodyMapping mapping, AnswerMapping answer) {
+        return actionService.create(new OutboundActionService.Form(label + " " + suffix, targetId, true, oneOpen, filters,
+                questions, shape, mapping, answer, null), requester.getId());
+    }
+
+    private static BodyRow field(String path, String field, boolean required) {
+        return new BodyRow(path, field, null, null, null, false, WhenEmpty.OMIT, required, null);
+    }
+
+    private static BodyRow constant(String path, ConstantType type, String value) {
+        return new BodyRow(path, null, type, value, null, false, WhenEmpty.OMIT, false, null);
+    }
+
+    private static String url(String path) {
+        return "http://127.0.0.1:" + SERVER.getAddress().getPort() + path;
+    }
+
+    private void seed() {
+        long now = System.currentTimeMillis();
+        suffix = Long.toString(System.nanoTime(), 36).toUpperCase() + UUID.randomUUID().toString().substring(0, 4);
+        parentUnitId = unitRepository.save(unit("OUP-" + suffix, null)).getId();
+        unitId = unitRepository.save(unit("OU-" + suffix, parentUnitId)).getId();
+        requester = person("ob-req-" + suffix, "درخواست‌دهنده " + suffix, "REQ-" + suffix);
+        supervisorLow = person("ob-s1-" + suffix, "سرپرست ۱", "A-" + suffix);
+        supervisorPrimary = person("ob-s2-" + suffix, "سرپرست اصلی", "B-" + suffix);
+        parentSupervisor = person("ob-sp-" + suffix, "سرپرست مادر", "C-" + suffix);
+        jdbc.update("INSERT INTO unit_supervisors (unit_id, user_id) VALUES (?, ?)", unitId, supervisorLow.getId());
+        jdbc.update("INSERT INTO unit_supervisors (unit_id, user_id, is_primary) VALUES (?, ?, TRUE)", unitId, supervisorPrimary.getId());
+        jdbc.update("INSERT INTO unit_supervisors (unit_id, user_id) VALUES (?, ?)", parentUnitId, parentSupervisor.getId());
+
+        Location location = new Location();
+        location.setCode("OLOC-" + suffix);
+        location.setName("OLOC-" + suffix);
+        location.setCreatedAt(now);
+        location.setUpdatedAt(now);
+        locationId = locationRepository.save(location).getId();
+        SubFunction sf = new SubFunction();
+        sf.setCode("OSF-" + suffix);
+        sf.setName("OSF-" + suffix);
+        sf.setTag("OTAG-" + suffix);
+        sf.setCreatedAt(now);
+        sf.setUpdatedAt(now);
+        hierarchyService.applySubFunctionParent(sf, AssetHierarchyService.SCOPE_LOCATION, locationId);
+        subFunctionId = hierarchyService.saveSubFunction(sf).getId();
+        AssetClass assetClass = new AssetClass();
+        assetClass.setName("پمپ " + suffix);
+        assetClass.setCreatedAt(now);
+        assetClass.setUpdatedAt(now);
+        classId = classRepository.save(assetClass).getId();
+        FieldDefinition field = new FieldDefinition();
+        field.setClassId(classId);
+        field.setKey("temp");
+        field.setLabel("دما");
+        field.setDataType("number");
+        field.setUnit("°C");
+        field.setRequired(false);
+        field.setOrder(1);
+        field.setVersion(1);
+        field.setCreatedAt(now);
+        field.setUpdatedAt(now);
+        fieldId = fieldRepository.save(field).getId();
+        AssetEntry entry = new AssetEntry();
+        entry.setAssetCode("OA-" + suffix);
+        entry.setAssetName("پمپ تغذیه");
+        entry.setClassId(classId);
+        entry.setSubFunctionId(subFunctionId);
+        entry.setActive(true);
+        entry.setCreatedAt(now);
+        entry.setUpdatedAt(now);
+        asset = assetRepository.save(entry);
+
+        ruleId = jdbc.queryForObject("""
+                INSERT INTO alarm_rules (name, scope, trigger_severity, expected_action, active, created_at, updated_at)
+                VALUES (?, 'FIELDS', 'DANGER', 'اعزام مکانیک', TRUE, ?, ?) RETURNING id
+                """, Long.class, "OB rule " + suffix, now, now);
+        alarmId = jdbc.queryForObject("""
+                INSERT INTO alarms (alarm_rule_id, asset_id, field_definition_id, field_key, field_label, field_unit,
+                                    operational_unit_id, state, severity, priority, trigger_severity, consecutive_readings,
+                                    clear_after_readings, expected_action, occurrence_count, condition_met_at,
+                                    first_reading_at, last_reading_at, last_value, created_at, updated_at)
+                VALUES (?, ?, ?, 'temp', 'دما', '°C', ?, 'OPEN', 'DANGER', 'HIGH', 'DANGER', 1, 1, 'اعزام مکانیک', 1,
+                        ?, ?, ?, '120', ?, ?) RETURNING id
+                """, Long.class, ruleId, asset.getId(), fieldId, unitId, now, now, now, now, now);
+
+        AssetMaintenanceNeed row = new AssetMaintenanceNeed();
+        row.setAssetId(asset.getId());
+        row.setAssetCode(asset.getAssetCode());
+        row.setAssetName(asset.getAssetName());
+        row.setNeedTypeCode("BEARING");
+        row.setNeedTypeLabel("تعویض بیرینگ");
+        row.setPriority(MaintenanceNeedPriority.MEDIUM);
+        row.setState(MaintenanceNeedState.OPEN);
+        row.setDescription("صدای غیرعادی یاتاقان");
+        row.setOperationalUnitId(unitId);
+        row.setAlarmId(alarmId);
+        row.setRaisedByUserId(requester.getId());
+        row.setRaisedAt(now);
+        row.setCreatedAt(now);
+        row.setUpdatedAt(now);
+        need = needRepository.save(row);
+    }
+
+    private static OperationalUnit unit(String code, Long parentId) {
+        OperationalUnit unit = new OperationalUnit();
+        unit.setCode(code);
+        unit.setName(code);
+        unit.setParentId(parentId);
+        unit.setCreatedAt(1L);
+        unit.setUpdatedAt(1L);
+        return unit;
+    }
+
+    private User person(String username, String fullName, String personnelCode) {
+        User user = new User();
+        user.setUsername(username);
+        user.setFullName(fullName);
+        user.setPersonnelCode(personnelCode);
+        user.setPasswordHash("x");
+        user.setActive(true);
+        return userRepository.save(user);
+    }
+}

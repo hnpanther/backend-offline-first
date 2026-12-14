@@ -18,8 +18,9 @@ import java.util.HexFormat;
 
 /**
  * One signed JSON POST to a receiver registered in the panel (V21). Taken out of the alarm
- * dispatcher on 2026-12-13 so that the rules below are written once: a maintenance need's external
- * request (roadmap §66 phase 2, not built) is meant to send through this same class.
+ * dispatcher on 2026-12-13 so that the rules below are written once: a maintenance need's request
+ * to another system (V71, {@code NeedActionDelivery}) sends through this same class, adding the
+ * target's credential and fixed headers.
  *
  * <ul>
  *   <li>The target is checked by {@link AlarmWebhookTargetPolicy} before every request, on what
@@ -53,9 +54,20 @@ public class SignedWebhookPost {
         this.targetPolicy = targetPolicy;
     }
 
-    /** What to send. {@code apiKey} may be null; {@code signingSecret} may not. */
+    /**
+     * What to send. {@code apiKey} may be null; {@code signingSecret} may not. {@code extraHeaders}
+     * — a target system's credential and fixed headers (V71) — are checked by the caller
+     * ({@code OutboundCredentialPolicy}) and never override one this class sets.
+     */
     public record Request(String url, String eventId, String eventType, byte[] body,
-                          String signingSecret, String apiKey, String userAgent) {}
+                          String signingSecret, String apiKey, String userAgent,
+                          java.util.List<java.util.Map.Entry<String, String>> extraHeaders) {
+
+        public Request(String url, String eventId, String eventType, byte[] body,
+                       String signingSecret, String apiKey, String userAgent) {
+            this(url, eventId, eventType, body, signingSecret, apiKey, userAgent, java.util.List.of());
+        }
+    }
 
     /**
      * What came back. {@code delivered} is any 2xx. {@code body} holds at most the bytes asked for
@@ -63,10 +75,16 @@ public class SignedWebhookPost {
      * is then empty too. {@code error} is ours — the status line or the exception — never the
      * receiver's text.
      */
-    public record Response(boolean delivered, Integer statusCode, String error, byte[] body, boolean bodyTooLong) {
+    public record Response(boolean delivered, Integer statusCode, String error, byte[] body, boolean bodyTooLong,
+                           java.net.http.HttpHeaders headers) {
 
         static Response failed(Integer statusCode, String error) {
-            return new Response(false, statusCode, error, new byte[0], false);
+            return new Response(false, statusCode, error, new byte[0], false, null);
+        }
+
+        /** A response header's first value, or null — e.g. {@code Location} for a created work order. */
+        public String header(String name) {
+            return headers == null ? null : headers.firstValue(name).orElse(null);
         }
     }
 
@@ -90,6 +108,9 @@ public class SignedWebhookPost {
             if (request.apiKey() != null && !request.apiKey().isBlank()) {
                 builder.header("X-API-Key", request.apiKey());
             }
+            for (java.util.Map.Entry<String, String> header : request.extraHeaders()) {
+                builder.header(header.getKey(), header.getValue());
+            }
             HttpResponse<InputStream> response = httpClient().send(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
             int status = response.statusCode();
             int keep = Math.max(0, keepBodyBytes);
@@ -97,11 +118,11 @@ public class SignedWebhookPost {
             boolean tooLong = keep > 0 && read.length > keep;
             byte[] kept = keep == 0 || tooLong ? new byte[0] : read;
             if (status >= 200 && status < 300) {
-                return new Response(true, status, null, kept, tooLong);
+                return new Response(true, status, null, kept, tooLong, response.headers());
             }
             // The status code only: the body is somebody else's answer to a request whose address
             // was typed in a page, and the delivery log is readable in that page.
-            return new Response(false, status, "HTTP " + status, kept, tooLong);
+            return new Response(false, status, "HTTP " + status, kept, tooLong, response.headers());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Response.failed(null, "Interrupted");

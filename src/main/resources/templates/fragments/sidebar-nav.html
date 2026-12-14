@@ -10,7 +10,7 @@
         </a>
     </li>
 
-    <li sec:authorize="hasAnyAuthority('GET:/users','GET:/roles','GET:/settings','GET:/operational-units','GET:/api-sessions','GET:/devices','GET:/tablets','GET:/web-sessions','GET:/login-attempts','GET:/integration-keys','GET:/alarm-rules','GET:/alarm-webhooks')">
+    <li sec:authorize="hasAnyAuthority('GET:/users','GET:/roles','GET:/settings','GET:/operational-units','GET:/api-sessions','GET:/devices','GET:/tablets','GET:/web-sessions','GET:/login-attempts','GET:/integration-keys','GET:/alarm-rules','GET:/alarm-webhooks','GET:/outbound-actions')">
         <div class="section-label">مدیریت سازمان</div>
     </li>
     <li sec:authorize="hasAuthority('GET:/users')">
@@ -61,6 +61,11 @@
     <li sec:authorize="hasAuthority('GET:/alarm-webhooks')">
         <a th:classappend="${activePage == 'alarm-webhooks'} ? ' active'" class="nav-link d-flex align-items-center gap-2" href="/alarm-webhooks">
             <i class="bi bi-send"></i> وب‌هوک‌های آلارم
+        </a>
+    </li>
+    <li sec:authorize="hasAuthority('GET:/outbound-actions')">
+        <a th:classappend="${activePage == 'outbound-actions'} ? ' active'" class="nav-link d-flex align-items-center gap-2" href="/outbound-actions">
+            <i class="bi bi-box-arrow-up-left"></i> ارتباط با سامانه‌های دیگر
         </a>
     </li>
     <li sec:authorize="hasAuthority('GET:/web-sessions')">

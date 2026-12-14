@@ -70,7 +70,11 @@ public final class AuditEntitySupport {
             "Alarm",
             "AlarmEvent",
             "AlarmEvaluationRequest",
-            "AlarmWebhookDelivery"
+            "AlarmWebhookDelivery",
+            // V71. A request to another system is recorded on its need's timeline with the person
+            // who pressed it (ACTION_REQUESTED / ACTION_RESENT) — that is its trail, as alarm_events
+            // are an alarm's. Every attempt rewrites the row, and its body may carry names.
+            "NeedActionRequest"
     );
 
     private static final Set<String> SKIPPED_FIELDS = Set.of(
@@ -96,7 +100,10 @@ public final class AuditEntitySupport {
      * readable by anyone who may read the trail. The trail still records that they changed.
      */
     private static final Set<String> MASKED_FIELDS = Set.of(
-            "passwordHash", "password", "secretHash", "codeHash", "apiKey", "signingSecret"
+            "passwordHash", "password", "secretHash", "codeHash", "apiKey", "signingSecret",
+            // V71: a target system's credential and its fixed headers. Ciphertext, but the trail
+            // needs only that they changed.
+            "authSecretEnc", "valueStored"
     );
 
     private AuditEntitySupport() {

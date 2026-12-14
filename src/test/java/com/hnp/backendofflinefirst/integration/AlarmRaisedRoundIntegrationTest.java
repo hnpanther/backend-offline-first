@@ -203,7 +203,10 @@ class AlarmRaisedRoundIntegrationTest extends AbstractPostgresIntegrationTest {
         mvc.perform(get("/log-sheets/" + raised.getId()))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("data-source-alarm")))
-                .andExpect(content().string(containsString("/alarms/" + alarmId)));
+                // The way back is a button with the alarm's address, not only a line of text.
+                .andExpect(content().string(containsString("data-source-alarm-link")))
+                .andExpect(content().string(containsString("href=\"/alarms/" + alarmId + "\"")))
+                .andExpect(content().string(containsString("رفتن به آلارم #" + alarmId)));
 
         // An ordinary custom round says nothing about alarms.
         mvc.perform(post("/log-sheets/custom").with(csrf())

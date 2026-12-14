@@ -688,7 +688,9 @@ form-filing list ([forms.md](forms.md), *The filing list as an Excel file*). Sin
 file has «منبع آخرین قرائت» (the round, or the form's title and filing id) and the need file «فرم
 مبدأ», as their pages show (`OperationalListExportService.readingSource`) — each as the **last**
 column, so a sheet built on the earlier column positions still reads. Since V67 the need file ends
-with «شمارهٔ آلارم» (the alarm a need was raised from) and follows the list's «منبع» filter, and the
+with «شمارهٔ آلارم» (the alarm a need was raised from) and, since V71, «آخرین درخواست خارجی» and
+«شمارهٔ خارجی» (the need's newest request to another system, its state, and the number that system
+gave), and follows the list's «منبع» filter, and the
 asset-parameter and asset-history files follow the page's «منبع» (§7, §8).
 
 **The administration lists (roadmap §67, built 2026-12-13).** Every list that had no file now has
@@ -705,6 +707,8 @@ characters cut with «…[بریده شد]», dates in the panel's Jalali format
 | `/alarm-rules/assets/{id}` | `/alarm-rules/assets/{id}/export` | «پارامترها», «قواعد تجهیز»; 404 for an asset outside the reader's units |
 | `/alarm-webhooks` | `/alarm-webhooks/export` | «گیرنده‌ها», «ارسال‌ها»; **never** the key, the signing secret or a payload |
 | `/alarm-deliveries` (V70) | `/alarm-deliveries/export` | «ارسال‌ها» with the page's state, receiver and alarm filters: id, created, receiver, event, alarm, state, attempts, last attempt, last status code, last error, delivered; **never** a payload, key or secret |
+| `/outbound-actions` (V71) | `/outbound-actions/export` | «سامانه‌های مقصد» (id, name, scheme + host + port, credential kind, fixed header **names**, state), «دکمه‌ها» (id, label, target, body shape, mapping rows, questions, one open request, mapping version, state); **never** a credential, a header value, a signing secret or a full URL |
+| `/outbound-requests` (V71) | `/outbound-requests/export` | «درخواست‌ها» with the page's state, button, target and need filters: request id (UUID), requested, button, target, need, state, external number, target's message, attempts, last attempt, last status code, last error, mapping version; **never** a body or an answer's body |
 | `/devices` | `/devices/export` | «درخواست‌ها», «دستگاه‌ها»; never a public key, fingerprint or code hash |
 | `/tablets` | `/tablets/export` | one |
 | `/web-sessions`, `/api-sessions`, `/login-attempts` | `…/export` | one each; a web session's «شناسه» is the first 12 characters of its digest, never the session id; a login attempt has no id of its own (its identity is user + address) |

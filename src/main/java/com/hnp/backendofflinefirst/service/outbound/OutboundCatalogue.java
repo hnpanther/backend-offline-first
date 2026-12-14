@@ -1,0 +1,106 @@
+package com.hnp.backendofflinefirst.service.outbound;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * The closed list of facts a mapped body may send (V71, roadmap §66.10.2), each with the Persian
+ * label the panel's picker shows. The panel never offers a column name or a path into our data; a
+ * new entry here is a contract change, reviewed like one.
+ *
+ * <p>Every key is filled by {@link NeedActionFacts} at the press; a fact the need does not have
+ * (a form need has no alarm parameter) is simply empty, and the row's «when empty» decides.
+ */
+public final class OutboundCatalogue {
+
+    public enum ValueType { TEXT, NUMBER, TIME, SUPERVISORS, ANSWER }
+
+    /** {@code personal}: a person's name leaving the plant — flagged on the row and in the docs. */
+    public record Entry(String key, String labelFa, ValueType type, boolean personal) {}
+
+    private static final Pattern ANSWER_KEY = Pattern.compile("answers\\.[A-Za-z][A-Za-z0-9_]{0,39}");
+
+    private static final Map<String, Entry> ENTRIES = new LinkedHashMap<>();
+
+    static {
+        add("need.id", "شناسهٔ نیاز", ValueType.NUMBER);
+        add("need.description", "شرح نیاز", ValueType.TEXT);
+        add("need.type.code", "کد نوع نیاز", ValueType.TEXT);
+        add("need.type.label", "عنوان نوع نیاز", ValueType.TEXT);
+        add("need.priority", "اولویت نیاز (LOW / MEDIUM / HIGH)", ValueType.TEXT);
+        add("need.priority.label", "اولویت نیاز (فارسی)", ValueType.TEXT);
+        add("need.state", "وضعیت نیاز (OPEN / IN_PROGRESS)", ValueType.TEXT);
+        add("need.raisedAt", "زمان ثبت نیاز", ValueType.TIME);
+        add("need.raisedBy.personnelCode", "کد پرسنلی ثبت‌کنندهٔ نیاز", ValueType.TEXT);
+        add("unit.code", "کد واحد عملیاتی", ValueType.TEXT);
+        add("unit.name", "نام واحد عملیاتی", ValueType.TEXT);
+        add("unit.supervisors", "سرپرستان واحد (کد پرسنلی)", ValueType.SUPERVISORS);
+        add("asset.id", "شناسهٔ تجهیز", ValueType.NUMBER);
+        add("asset.code", "کد تجهیز", ValueType.TEXT);
+        add("asset.name", "نام تجهیز", ValueType.TEXT);
+        add("asset.nameFa", "نام فارسی تجهیز", ValueType.TEXT);
+        add("asset.criticality", "بحرانیت تجهیز", ValueType.TEXT);
+        add("asset.class.name", "کلاس تجهیز", ValueType.TEXT);
+        add("asset.subFunction.code", "کد ساب‌فانکشن", ValueType.TEXT);
+        add("asset.subFunction.tag", "تگ ساب‌فانکشن", ValueType.TEXT);
+        add("asset.mainFunction.code", "کد مین‌فانکشن", ValueType.TEXT);
+        add("asset.system.code", "کد سیستم", ValueType.TEXT);
+        add("asset.location.code", "کد لوکیشن", ValueType.TEXT);
+        add("source.kind", "منبع نیاز (ALARM / FORM)", ValueType.TEXT);
+        add("source.alarm.id", "شمارهٔ آلارم", ValueType.NUMBER);
+        add("source.parameter.key", "کلید پارامتر آلارم", ValueType.TEXT);
+        add("source.parameter.label", "عنوان پارامتر آلارم", ValueType.TEXT);
+        add("source.value", "آخرین مقدار پارامتر", ValueType.NUMBER);
+        add("source.unit", "واحد اندازه‌گیری پارامتر", ValueType.TEXT);
+        add("source.severity", "شدت آلارم", ValueType.TEXT);
+        add("source.expectedAction", "اقدام مورد انتظار قاعدهٔ آلارم", ValueType.TEXT);
+        add("source.form.code", "کد فرم مبدأ", ValueType.TEXT);
+        add("source.filing.id", "شمارهٔ فرم ثبت‌شده", ValueType.NUMBER);
+        add("request.id", "شناسهٔ درخواست (UUID)", ValueType.TEXT);
+        add("request.time", "زمان درخواست", ValueType.TIME);
+        add("action.id", "شناسهٔ دکمه", ValueType.NUMBER);
+        add("action.label", "عنوان دکمه", ValueType.TEXT);
+        add("requestedBy.username", "نام کاربری درخواست‌دهنده", ValueType.TEXT);
+        add("requestedBy.personnelCode", "کد پرسنلی درخواست‌دهنده", ValueType.TEXT);
+        ENTRIES.put("requestedBy.fullName",
+                new Entry("requestedBy.fullName", "نام درخواست‌دهنده (داده شخصی)", ValueType.TEXT, true));
+    }
+
+    private OutboundCatalogue() {
+    }
+
+    private static void add(String key, String labelFa, ValueType type) {
+        ENTRIES.put(key, new Entry(key, labelFa, type, false));
+    }
+
+    public static List<Entry> entries() {
+        return List.copyOf(ENTRIES.values());
+    }
+
+    public static boolean isKnown(String key) {
+        return key != null && (ENTRIES.containsKey(key) || ANSWER_KEY.matcher(key).matches());
+    }
+
+    public static ValueType typeOf(String key) {
+        Entry entry = ENTRIES.get(key);
+        if (entry != null) {
+            return entry.type();
+        }
+        return ANSWER_KEY.matcher(key == null ? "" : key).matches() ? ValueType.ANSWER : null;
+    }
+
+    public static boolean isPersonal(String key) {
+        Entry entry = ENTRIES.get(key);
+        return entry != null && entry.personal();
+    }
+
+    public static String labelOf(String key) {
+        Entry entry = ENTRIES.get(key);
+        if (entry != null) {
+            return entry.labelFa();
+        }
+        return key != null && key.startsWith("answers.") ? "پاسخ: " + key.substring("answers.".length()) : key;
+    }
+}

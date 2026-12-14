@@ -8,7 +8,8 @@
 >
 > **What it is.** One read-only HTTP surface: **finished log sheets** and — for a key the plant
 > allows — **finished form filings** (§17), by date range or by id, and — for a key the plant
-> allows that too — **the files attached to them** (§9). `GET` only, JSON only,
+> allows that too — **the files attached to them** (§9). `GET` only, JSON only — with one write:
+> a system that received a **request from a maintenance need** may report what became of it (§18) —
 > authenticated by an API key on its own filter chain — no user account, no session, no OAuth.
 >
 > For the reasoning behind the design (why a separate filter chain, why only finished sheets, why
@@ -37,6 +38,7 @@
 15. [Compatibility promise](#15-compatibility-promise)
 16. [Go-live checklist](#16-go-live-checklist)
 17. [Form filings — `GET /form-submissions`](#17-form-filings--get-form-submissions)
+18. [Reporting a request's status — `POST /need-requests/{id}/status`](#18-reporting-a-requests-status--post-need-requestsidstatus)
 
 ---
 
@@ -775,6 +777,7 @@ whoever reads your logs and may be reworded.
 | 401 | `unauthorized` | Anything wrong with the key. One answer for every reason ([§3](#3-your-key)) |
 | 403 | `forbidden` | The key is valid but limited, and the request names a **status** outside its scope. The message lists what it may read ([§3](#3-your-key)). Also: the key may read no form filing at all and called `/form-submissions` ([§17.2](#172-your-keys-access-to-forms)); or it may not download attachment files and asked for one ([§9.2](#92-your-keys-access-to-files)) |
 | 404 | `not_found` | No finished round (or filing) with that id — including an id whose round is still in flight or whose filing is a draft. For a file: not this owner's, not named by its answers, or its bytes missing on the server (§9.4) |
+| 409 | `conflict` | Only on `POST /need-requests/{id}/status`: the state you report does not follow the one the request has (§18.3) |
 | 429 | `too_many_requests` | A file download while the key already has as many running as the plant allows. Wait `Retry-After` seconds ([§9.4](#94-limits-and-the-errors-only-downloads-have)) |
 | 503 | `storage_unavailable` | A file download while the plant's file store is not answering. Retry later; the file is not lost |
 | 500 | `internal_error` | Something broke. Never carries exception text, a table name or SQL. Retry with backoff; if it persists, the plant's logs have the detail |
@@ -792,6 +795,7 @@ Retry policy that matches the server's behaviour:
 | 400 | **do not retry** — fix the request |
 | 401 | **do not retry in a loop.** Stop, alert, and ask the plant to check the key's usage log |
 | 403 | **do not retry** — drop the status you are not given, or ask the plant to widen the key |
+| 409 | **do not retry** — read the request's state; it already moved on (§18.3) |
 | 404 | treat as "not available"; do not retry the same id on a schedule |
 | 429 | wait `Retry-After` seconds, then retry the same download; lower your number of parallel downloads |
 | 5xx | retry with exponential backoff and a jitter, and keep your window `from` where it was |
@@ -1172,6 +1176,64 @@ The `SUBMITTED` window, with or without a form, reads a dedicated index; so does
 `assetId` filter is not indexed: it is checked on each filing already inside your window and
 filters, so keep a window narrow (a day to a week) when you use it, and combine it with `formId`
 where you can.
+
+---
+
+## 18. Reporting a request's status — `POST /need-requests/{id}/status`
+
+For a system that **receives** requests from this plant — a CMMS, a warehouse system — through a
+button on a maintenance need («ارتباط با سامانه‌های دیگر»). What such a request looks like, how it
+is signed and what your immediate answer means is [outbound-requests.md](outbound-requests.md);
+this section is the one thing you may send back **later**: that you accepted it, refused it, or
+finished it. It is the only write this API offers.
+
+### 18.1 Your key
+
+The same `X-API-Key` as every other endpoint, with one more switch the plant turns on for it:
+«گزارش وضعیت درخواست‌ها». It is off for every key and never implied by a read scope; a key without
+it is answered `403 forbidden`. A key that only reports needs no read scope at all. Every call is in
+the key's usage log like a read.
+
+### 18.2 The call
+
+```http
+POST /integration/v1/need-requests/0b6f3c1e-6a8f-4f0c-9a51-2b6c0d4e7a10/status
+X-API-Key: <your key>
+Content-Type: application/json
+
+{ "state": "COMPLETED", "externalId": "WO-2026-0412", "url": "https://cmms.example/wo/0412",
+  "message": "Bearing replaced" }
+```
+
+- `{id}` is the request's id: the `X-Event-Id` header of the request you received (also `id` in the
+  standard body). It is a random UUID that only the system it was sent to has seen.
+- `state` — required: `ACCEPTED`, `REJECTED` or `COMPLETED`. Anything else is `400`.
+- `externalId` (≤ 100 characters), `url` (≤ 500) and `message` (≤ 500) are optional; a value sent
+  replaces the stored one, a value left out keeps it. A longer value is refused with `400`.
+- A body that is not JSON is `400`.
+
+```json
+{ "id": "0b6f3c1e-6a8f-4f0c-9a51-2b6c0d4e7a10", "state": "COMPLETED", "externalId": "WO-2026-0412",
+  "url": "https://cmms.example/wo/0412", "message": "Bearing replaced", "changed": true }
+```
+
+### 18.3 Which state may follow which
+
+| The request is | You may report |
+|---|---|
+| `QUEUED`, `SENT`, `FAILED` (no usable answer reached us) | `ACCEPTED`, `REJECTED` or `COMPLETED` |
+| `ACCEPTED` | `REJECTED` or `COMPLETED` |
+| `REJECTED`, `COMPLETED` | nothing — final |
+
+Reporting the state the request **already has** is `200` with `"changed": false` and writes nothing,
+so a retry after a lost answer is safe. Anything else that does not follow is `409 conflict`. An id
+that is not a request is `404 not_found`, whether or not it is a well-formed UUID.
+
+### 18.4 What it does — and does not do
+
+It changes the request's state (and number, link or message) and adds one line to the need's
+timeline in the panel, naming your key's client. **It never changes the maintenance need itself**:
+a person in the plant closes the need. It sends nothing back to you.
 
 ---
 

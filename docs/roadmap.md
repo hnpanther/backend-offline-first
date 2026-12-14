@@ -9173,7 +9173,7 @@ turn into 51 calls to the CMMS.
 
 <a id="outbound-actions"></a>
 
-# 66. From an alarm to work, and from a need to another system — «ثبت نیاز نگهداری», «صدور درخواست کار» — **phase 1 built (V67, 2026-12-13); the outbound actions not built**
+# 66. From an alarm to work, and from a need to another system — «ثبت نیاز نگهداری», «ارتباط با سامانه‌های دیگر» — **phase 1 built (V67, 2026-12-13); phases 2, 2b and 3 built (V71, 2026-12-14)**
 
 *Asked on 2026-12-12: "a user should be able to press, on an alarm, «issue a work request» or
 «issue a work order» or «send to system X», so a request goes to an address where something is
@@ -9231,7 +9231,61 @@ Two decisions taken while building it, kept so they are not re-argued:
 Not built in phase 1, on purpose: raising a need from the tablet (it waits for phase 5 below and
 §62), and an automatic need when an alarm opens (declined below).
 
-## Phase 2 and later — outbound actions on the need page
+## Phases 2, 2b and 3 — built (V71, 2026-12-14): «ارتباط با سامانه‌های دیگر»
+
+*Asked on 2026-12-14: build the work-order request completely, with tests — one target system wants
+only the asset code, a fixed asset kind, a fixed type and class, a description, the requester's
+personnel code and the supervisor's; another wants much more. Then, the same day: "that part is not
+really «work order» — it is an adapter to the other services; the button may be «work order», it may
+be «درخواست کالا» based on the asset, and so on."*
+
+So nothing in the code, the tables or the panel is named after a kind of work. The page is
+«ارتباط با سامانه‌های دیگر» (`/outbound-actions`); an administrator registers **target systems**
+and defines **buttons** with their own labels. The two receivers of the request are the two body
+shapes: «نگاشت‌شده» sends exactly the keys a target asked for and nothing else — the first system
+never has to ignore anything — and «استاندارد» sends the whole picture in our versioned envelope
+(`need.action.requested.v1`). Both are covered end to end against a real HTTP receiver in
+`OutboundActionIntegrationTest`.
+
+Where to read what was built:
+
+| What | Where |
+|---|---|
+| The tables, the states, the indexes, the encrypted credentials | [schema.md](schema.md) «Requests to other systems (V71)» |
+| The receiver's contract — both bodies, headers, signature, what an answer means, the later status | [outbound-requests.md](outbound-requests.md) |
+| The permissions and their derived grants, the secrets key, the integration key's first write | [security.md](security.md) §4, §7 |
+| The delivery thread and how it fails | [jobs.md](jobs.md) |
+| `APP_OUTBOUND_SECRETS_KEY` | [deployment.md](deployment.md) |
+| The status endpoint for an integrator | [integration-api.md](integration-api.md) §18 |
+| Requeue by SQL | [query.md](query.md) §12 |
+
+**Decided differently from the plan below, and why:**
+
+- **Targets have their own table** (`outbound_targets`), not a flag on `alarm_webhook_endpoints`: a
+  CMMS receives requests, never alarm events, and every alarm-receiver path would otherwise have to
+  learn to skip it. The SSRF guard, the signing and the bounded answer are the same code
+  (`AlarmWebhookTargetPolicy`, `SignedWebhookPost`).
+- **Questions are JSON on the action** (at most five), not an `outbound_action_questions` table: they
+  are read and validated whole, never queried.
+- **A request's own outbox** (`need_action_requests`), not §48's generic one, which does not exist.
+  The attempts setting is **shared** with alarm receivers (`alarm.webhook.max_attempts`), so a site
+  has one number to tune.
+- **One administrator authority** (`POST:/outbound-actions`) for targets and buttons, derived from
+  `POST:/alarm-webhooks`; pressing is its own permission derived from moving needs; resending from
+  the need's page reuses the press permission.
+- **`subject` is a column** (`MAINTENANCE_NEED` only, by CHECK), so a button on another subject — an
+  asset, a filing — is a widened CHECK and a new catalogue, not a new table.
+- **The person's full name** is in the catalogue (`requestedBy.fullName`) but marked as personal and
+  never in the standard envelope; the personnel code is the identifier sent by default — §8's open
+  question, answered by leaving it to the administrator per button.
+- **Not built:** the need list's «with/without an external request» filter (the column and the Excel
+  columns are); OAuth2 client credentials (§10.9); the press on the tablet (phase 5); publishing the
+  external number in the integration API (phase 4); offering to finish a need when the target reports
+  `COMPLETED` (§8, still open — nothing that comes back moves a need).
+
+The sections below are the design as it was written before the build, kept for the reasoning.
+
+## Phase 2 and later — outbound actions on the need page (the design)
 
 ### What this system offers, and what it never learns
 
@@ -9340,9 +9394,9 @@ V67's), and on the asset card's need line for a viewer of the need's unit.
 | Phase | What ships | Estimate |
 |---|---|---|
 | 1 | «ثبت نیاز نگهداری» from an alarm | **built — V67** |
-| 2 | `/outbound-actions` (configuration), the press with its questions on the need page, the outbox delivery with the existing guard and signing, the «درخواست‌های خارجی» card and timeline lines, the bounded `externalId` answer, the need list's column, filter and Excel column | 4–6 days, one migration (`outbound_actions`, `outbound_action_questions`, `need_action_requests`, the permission and its derived grant, receivers serving actions) |
-| 2b | The receiver's credentials, the mapped body (key names, constants, the supervisors, formats), the answer's paths and success condition, the preview — §10 | 3–4 days, one migration (§10.8) |
-| 3 | `POST /integration/v1/need-requests/{requestId}/status` — a later number or state from the other system, authenticated by an integration key with a new scope (`needs:write-status`), idempotent by (request, state) | 1–2 days |
+| 2 | **built — V71.** `/outbound-actions` (configuration), the press with its questions on the need page, the outbox delivery with the existing guard and signing, the «درخواست‌های خارجی» card and timeline lines, the bounded `externalId` answer, the need list's column, filter and Excel column | 4–6 days, one migration (`outbound_actions`, `outbound_action_questions`, `need_action_requests`, the permission and its derived grant, receivers serving actions) |
+| 2b | **built — V71.** The receiver's credentials, the mapped body (key names, constants, the supervisors, formats), the answer's paths and success condition, the preview — §10 | 3–4 days, one migration (§10.8) |
+| 3 | **built — V71** (the key's switch is `api_keys.need_status_write`). `POST /integration/v1/need-requests/{requestId}/status` — a later number or state from the other system, authenticated by an integration key with a new scope (`needs:write-status`), idempotent by (request, state) | 1–2 days |
 | 4 | The external reference published in the integration API (§68 if needs are published there) | with §68 |
 | 5 | The press on the tablet, queued offline | decide after §62 |
 | — | §48's generic outbox: if it is built first, phase 2 writes into it instead of a table of its own | — |
@@ -9637,7 +9691,7 @@ three answer fields.
 on another need, see the retries and `FAILED`, start it, «ارسال دوباره», see one work order; return a
 `422`, see `REJECTED`; send a 1 MB body, see `SENT` without a number.
 
-### 10. Shaping the request for the receiving system — credentials, key names, constants, supervisors and the answer (written 2026-12-13, not built)
+### 10. Shaping the request for the receiving system — credentials, key names, constants, supervisors and the answer (written 2026-12-13, built in V71)
 
 *Asked on 2026-12-13: "sometimes fixed optional parameters must be sent, definable, with the target
 system's authentication header; customisable — say the main JSON fields hold the need's description,

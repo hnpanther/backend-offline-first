@@ -557,6 +557,29 @@ public class MaintenanceNeedService {
         return need;
     }
 
+    /**
+     * The need, row-locked, for a write that is not a state change — a request to another system
+     * (V71). Same scope rule as every other read; the lock orders a press against a transition, so
+     * a need cancelled a moment earlier is not sent out.
+     */
+    @Transactional
+    public AssetMaintenanceNeed requireVisibleForUpdate(Long id) {
+        AssetMaintenanceNeed need = needRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new IllegalArgumentException("نیاز نگهداری پیدا نشد."));
+        requireInScope(need);
+        return need;
+    }
+
+    /**
+     * Writes one line on a need's timeline that does not move the need (V71: a request to another
+     * system was made, sent, accepted …). {@code state_before} and {@code state_after} are both the
+     * need's current state — nothing that comes back from another system ever changes it.
+     */
+    @Transactional
+    public void recordEvent(AssetMaintenanceNeed need, MaintenanceNeedEventType type, String note, Long actorUserId) {
+        event(need, type, need.getState(), limit(note, MAX_NOTE), actorUserId, System.currentTimeMillis());
+    }
+
     @Transactional(readOnly = true)
     public List<AssetMaintenanceNeedEvent> timeline(Long needId) {
         return eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(needId);
@@ -592,10 +615,15 @@ public class MaintenanceNeedService {
     }
 
     private void requireInScope(AssetMaintenanceNeed need) {
-        Set<Long> unitIds = assetAccessService.visibleUnitIds();
-        if (unitIds != null && (need.getOperationalUnitId() == null || !unitIds.contains(need.getOperationalUnitId()))) {
+        if (!isInScope(need)) {
             throw new AccessDeniedException("این نیاز نگهداری در محدوده واحدهای شما نیست.");
         }
+    }
+
+    /** Whether the current user may see this need — the same rule as {@link #requireVisible}. */
+    public boolean isInScope(AssetMaintenanceNeed need) {
+        Set<Long> unitIds = assetAccessService.visibleUnitIds();
+        return unitIds == null || (need.getOperationalUnitId() != null && unitIds.contains(need.getOperationalUnitId()));
     }
 
     private void event(AssetMaintenanceNeed need, MaintenanceNeedEventType type, MaintenanceNeedState before,

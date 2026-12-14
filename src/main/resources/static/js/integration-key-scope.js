@@ -48,6 +48,9 @@ document.querySelectorAll('.js-edit-scope').forEach(function (button) {
         // way can read «false» as true.
         var attachmentBox = form.querySelector('input.scope-attachment-access');
         if (attachmentBox) attachmentBox.checked = button.dataset.attachmentAccess === 'yes';
+        // V71: the status-report grant, the same 'yes' / 'no' shape.
+        var needStatusBox = form.querySelector('input.scope-need-status-write');
+        if (needStatusBox) needStatusBox.checked = button.dataset.needStatusWrite === 'yes';
         var formScope = form.querySelector('.js-form-scope');
         if (formScope) syncFormScope(formScope);
         bootstrap.Modal.getOrCreateInstance(modalEl).show();

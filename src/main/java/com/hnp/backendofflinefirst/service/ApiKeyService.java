@@ -205,6 +205,26 @@ public class ApiKeyService {
         return key;
     }
 
+    /**
+     * Whether the key may report the status of need requests (V71) — the integration API's one
+     * write. Its own switch: a read scope never implies it.
+     */
+    @Transactional
+    public ApiKey setNeedStatusWrite(Long id, boolean allowed, Long actorUserId) {
+        ApiKey key = apiKeyRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("API key not found."));
+        if (key.isNeedStatusWrite() != allowed) {
+            if (key.isRevoked()) {
+                throw new IllegalStateException("A revoked API key cannot be changed.");
+            }
+            key.setNeedStatusWrite(allowed);
+            apiKeyRepository.save(key);
+            log.info("User {} {} need-request status reports for integration API key {} (client='{}')",
+                    actorUserId, allowed ? "allowed" : "withdrew", id, key.getClientName());
+        }
+        return key;
+    }
+
     private static String describe(IntegrationFormScope scope) {
         return scope.mode() == IntegrationFormScope.Mode.SELECTED
                 ? "SELECTED" + scope.formIds().stream().sorted().toList()

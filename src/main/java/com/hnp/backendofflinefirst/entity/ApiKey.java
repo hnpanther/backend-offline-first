@@ -105,6 +105,14 @@ public class ApiKey {
     private boolean attachmentAccess = false;
 
     /**
+     * V71: whether this key may report the state of a request this server sent to another system
+     * ({@code POST /integration/v1/need-requests/{id}/status}) — the first write a key can make.
+     * Off by default and never implied by a read scope.
+     */
+    @Column(name = "need_status_write", nullable = false)
+    private boolean needStatusWrite = false;
+
+    /**
      * Throttled — see {@code ApiKeyService.LAST_USED_THROTTLE_MS}. Written by a
      * {@code @Modifying} query rather than {@code save()}, which keeps a polling integration
      * from producing an {@code audit_log} row per request.

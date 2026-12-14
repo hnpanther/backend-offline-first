@@ -490,6 +490,36 @@ timeouts — five seconds each, up to five hundred rows. On the shared scheduler
 stop log-sheet generation and expiry for the duration. `AlarmWebhookIntegrationTest
 .theScheduledPassNeverHoldsTheSharedSchedulerThread` pins it.
 
+## Requests to other systems (V71)
+
+`NeedActionDelivery.scheduledNudge` — on the same schedule as the alarm webhook
+(`app.alarm.webhook.poll-ms`, 15 s; first after `initial-delay-ms`, 20 s), and only a nudge: the
+work runs on its own single thread, `outbound-requests`, never on the shared scheduler thread. A
+press nudges it after its commit (a press that rolls back sends nothing). The shape is the alarm
+webhook's, deliberately: a pass claims due `QUEUED` rows of `need_action_requests` twenty-five at a
+time, at most twenty batches, with `FOR UPDATE SKIP LOCKED` joined to **active** targets (a paused
+target's requests wait unattempted; one claimed just before the pause gives its attempt back),
+leases them for connect + request timeout + 60 s **counting the attempt before the POST**, decrypts
+the target's credential, sends through `SignedWebhookPost` **with no transaction open**, and writes
+the outcome in a new one. With nothing queued a pass is one indexed query
+(`idx_need_action_requests_due`).
+
+What an answer does is a table in `NeedActionDelivery.read` and in
+[outbound-requests.md](outbound-requests.md) §5: a 2xx is `ACCEPTED` (a number was found) or `SENT`;
+a 4xx other than 408/429, or a success condition that did not hold, is `REJECTED` and not retried;
+anything else is retried with the same backoff (30 s doubling to 1 h) until the attempts in force —
+**the same number as the alarm webhook** (`alarm.webhook.max_attempts`, else
+`app.alarm.webhook.max-attempts`) — then `FAILED`. A credential the current
+`APP_OUTBOUND_SECRETS_KEY` cannot open is a failed attempt with that reason, never the value. Every
+outcome is one line on the need's timeline (`ACTION_SENT`, `ACTION_ACCEPTED`, `ACTION_REJECTED`,
+`ACTION_FAILED`); a retry in between writes none. Only an administrator or the need's press
+permission resends, and a resend reuses the id and the stored bytes.
+
+**At-least-once**, as for the webhook: a process killed between the target's 2xx and the write
+resends after the lease, and the target deduplicates on `X-Event-Id`. One instance per database,
+like every job here; a second instance's pass would skip the rows the first holds (`SKIP LOCKED`)
+rather than send them twice, but the rule is not relaxed for it.
+
 # 2. Startup runners
 
 These implement `ApplicationRunner` and run once, after the context is ready. Two have a fixed
@@ -635,6 +665,16 @@ The drain loop has a hard pass limit. Its termination depends on every stamped r
 candidate set, which is true today; the failure mode of that ever becoming false is an
 application that never finishes starting, so the limit turns it into a warning and a boot
 instead. `EntrySeverityBackfillRunnerIntegrationTest` pins all of it.
+
+## Outbound secrets check (V71)
+
+`OutboundSecretsStartupCheck` refuses to start the application when a target's credential or a
+secret fixed header is stored encrypted and `app.outbound.secrets-key` (`APP_OUTBOUND_SECRETS_KEY`)
+is empty or not 32 bytes of Base64. Two indexed `EXISTS` reads; with no sealed value it passes
+whatever the key says, so an installation that never uses a credential needs no key. Failing at
+boot is the point: without it every send would fail later, quietly, one request at a time. It does
+not check that the key **opens** the values — a wrong key is reported per attempt
+([deployment.md](deployment.md)).
 
 ## Import job recovery
 
@@ -1056,8 +1096,9 @@ synchronisation active) the refresh runs immediately.
 | `app.alarm.webhook.connect-timeout-ms` | `5000` | Per request |
 | `app.alarm.webhook.request-timeout-ms` | `10000` | Per request |
 | `app.alarm.webhook.max-attempts` | `10` | Then `FAILED`; the default only — «تنظیمات» → «تعداد تلاش برای هر ارسال» (`alarm.webhook.max_attempts`, V70) overrides it when set |
-| `app.alarm.webhook.poll-ms` | `15000` | The scheduled webhook nudge |
-| `app.alarm.webhook.initial-delay-ms` | `20000` | Its first run after startup |
+| `app.alarm.webhook.poll-ms` | `15000` | The scheduled webhook nudge, and the requests-to-other-systems nudge (V71) |
+| `app.alarm.webhook.initial-delay-ms` | `20000` | Its first run after startup (both) |
+| `app.outbound.secrets-key` | *(empty)* | `APP_OUTBOUND_SECRETS_KEY`: the AES-256 key sealing target credentials (V71). Required at boot once any is stored |
 
 ## Debugging checklist
 

@@ -104,6 +104,11 @@ public class OperationalUnitWebController {
                 model.addAttribute("editEntity", u);
                 model.addAttribute("editSupervisorCsv", UserPickerHelper.toCsv(supervisorIds));
                 model.addAttribute("editOperatorCsv", UserPickerHelper.toCsv(operatorIds));
+                // V71: «سرپرست اصلی» is chosen among the supervisors already saved.
+                model.addAttribute("editSupervisorOptions", supervisorIds.stream()
+                        .map(userId -> Map.entry(userId, userNameById.getOrDefault(userId, String.valueOf(userId))))
+                        .toList());
+                model.addAttribute("editPrimarySupervisorId", operationalUnitService.currentPrimarySupervisorId(u.getId()));
                 // The remote parent picker needs the saved parent's label to render it preselected.
                 model.addAttribute("editParentOption", u.getParentId() == null ? null
                         : masterDataOptionsService.operationalUnitOptionsByIds(List.of(u.getParentId()))
@@ -191,9 +196,16 @@ public class OperationalUnitWebController {
                          @ModelAttribute OperationalUnit form,
                          @RequestParam(required = false) List<Long> supervisorIds,
                          @RequestParam(required = false) List<Long> operatorIds,
+                         @RequestParam(required = false) String primarySupervisorId,
                          RedirectAttributes ra) {
         try {
-            operationalUnitService.update(id, form, supervisorIds, operatorIds);
+            // Absent (an older page): keep the stored primary. Posted empty: none.
+            if (primarySupervisorId == null) {
+                operationalUnitService.update(id, form, supervisorIds, operatorIds);
+            } else {
+                operationalUnitService.update(id, form, supervisorIds, operatorIds,
+                        primarySupervisorId.isBlank() ? null : Long.valueOf(primarySupervisorId.trim()));
+            }
             ra.addFlashAttribute("successMessage", FaMessages.unitUpdated());
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));

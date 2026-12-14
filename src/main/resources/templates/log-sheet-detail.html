@@ -46,15 +46,17 @@
                         <span th:text="${@labels.formatScopeSummary(logSheet.scopeSummary)}">محدوده</span>
                     </div>
                     <!--/* V70: only a round raised from an alarm says so; an ordinary round shows nothing. */-->
-                    <div th:if="${sourceAlarmId != null}" class="log-detail-scope" data-source-alarm>
+                    <!--/* The way back is a button, not an inline link: a link on the dark hero was
+                         nearly invisible. Offered only when the viewer may open the alarm. */-->
+                    <div th:if="${sourceAlarmId != null}" class="log-detail-scope log-detail-source-alarm" data-source-alarm>
                         <i class="bi bi-bell" aria-hidden="true"></i>
-                        <span>ساخته‌شده از
-                            <a th:if="${sourceAlarm != null}" sec:authorize="hasAuthority('GET:/alarms')"
-                               th:href="@{/alarms/{id}(id=${sourceAlarmId})}" th:text="'آلارم #' + ${sourceAlarmId}">آلارم #1</a>
-                            <span th:if="${sourceAlarm == null}" th:text="'آلارم #' + ${sourceAlarmId}">آلارم #1</span>
-                            <span th:if="${sourceAlarm != null}" sec:authorize="!hasAuthority('GET:/alarms')"
-                                  th:text="'آلارم #' + ${sourceAlarmId}">آلارم #1</span>
-                        </span>
+                        <span th:text="'ساخته‌شده از آلارم #' + ${sourceAlarmId}">ساخته‌شده از آلارم #1</span>
+                        <a th:if="${sourceAlarmLinked}"
+                           class="btn btn-sm btn-light log-detail-source-alarm-link" data-source-alarm-link
+                           th:href="@{/alarms/{id}(id=${sourceAlarmId})}">
+                            <i class="bi bi-box-arrow-up-left" aria-hidden="true"></i>
+                            <span th:text="'رفتن به آلارم #' + ${sourceAlarmId}">رفتن به آلارم #1</span>
+                        </a>
                     </div>
                 </div>
             </div>
@@ -120,7 +122,9 @@
                     <span class="log-detail-info-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
                     <div><span>ساخته‌شده از آلارم</span>
                         <strong>
-                            <th:block th:text="'#' + ${sourceAlarmId}">#1</th:block>
+                            <a th:if="${sourceAlarmLinked}"
+                               th:href="@{/alarms/{id}(id=${sourceAlarmId})}" th:text="'#' + ${sourceAlarmId}">#1</a>
+                            <th:block th:unless="${sourceAlarmLinked}" th:text="'#' + ${sourceAlarmId}">#1</th:block>
                             <th:block th:if="${sourceAlarm != null}"
                                       th:text="' — ' + ${sourceAlarm.assetName ?: ''} + ' / ' + ${sourceAlarm.fieldLabel ?: sourceAlarm.fieldKey}">— P-1 / فشار</th:block>
                         </strong></div>

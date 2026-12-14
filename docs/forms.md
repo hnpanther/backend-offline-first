@@ -209,6 +209,13 @@ need is raised, moved or withdrawn, not when a page opens. An engineer may revie
 including `CRITICAL` and `UNKNOWN`, with a note; the review stands until it is changed or cleared,
 and is marked for a second look when the suggestion moves.
 
+**To another system (V71).** A live need — from a filing or an alarm — can be sent to another system
+with a button on its page («ارتباط با سامانه‌های دیگر»): a work order, a requisition, whatever an
+administrator defines, in our standard envelope or in the target's own keys. The request names the
+form and the filing a need came from; it never changes the need, and voiding the filing does not
+withdraw a request already sent. The contract is [outbound-requests.md](outbound-requests.md); the
+tables, [schema.md](schema.md) «Requests to other systems (V71)».
+
 ## Where a new field type is offered
 
 A type is considered on five surfaces: a class parameter, an asset's own parameters, a

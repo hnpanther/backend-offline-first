@@ -75,6 +75,21 @@ public class IntegrationApiExceptionHandler {
     }
 
     /** Everything {@code IntegrationLogSheetQuery.parse} rejects. */
+    /** V71: a need-request status that does not follow from the request's current one. */
+    @ExceptionHandler(com.hnp.backendofflinefirst.service.outbound.NeedRequestStatusService.StatusConflictException.class)
+    public ResponseEntity<IntegrationErrorResponse> conflict(
+            com.hnp.backendofflinefirst.service.outbound.NeedRequestStatusService.StatusConflictException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(IntegrationErrorResponse.conflict(e.getMessage()));
+    }
+
+    /** V71: the one endpoint with a body — a body that is not JSON, or not this shape. */
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<IntegrationErrorResponse> unreadableBody(
+            org.springframework.http.converter.HttpMessageNotReadableException e) {
+        return ResponseEntity.badRequest().body(IntegrationErrorResponse.invalidRequest(
+                "The body must be a JSON object: {\"state\": \"ACCEPTED\" | \"REJECTED\" | \"COMPLETED\", ...}."));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<IntegrationErrorResponse> badRequest(IllegalArgumentException e) {
         return ResponseEntity.badRequest()

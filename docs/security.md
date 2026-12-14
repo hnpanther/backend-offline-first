@@ -1155,6 +1155,16 @@ Five more from the 2026-12-07 work reuse in the same way:
 | `POST:/log-sheets/{id}/fields/instructions/{blockId}` | `POST:/log-sheets/{id}/fields` | Changing that text, while the sheet's questions are still editable |
 | `POST:/log-sheets/{id}/fields/instructions/{blockId}/retire` | `POST:/log-sheets/{id}/fields` | Retiring it, on the same condition |
 
+The requests to other systems (V71) seed four permissions (§7b) and reuse them for the rest:
+
+| Endpoint | Reuses | Why that one |
+|---|---|---|
+| `POST:/outbound-targets`, `/outbound-targets/{id}`, `/{id}/delete`, `/{id}/secret` | `POST:/outbound-actions` | A target is half of a button: one administrator decision |
+| `GET:/outbound-actions/new`, `/{id}/edit`, `/{id}/preview` | `GET:/outbound-actions` (the forms) and `POST:/outbound-actions` (the saves) | Reading and editing the same configuration; the preview builds only on a need the viewer may see |
+| `GET:/outbound-requests`, `/outbound-requests/export` | `GET:/outbound-actions` | The delivery log of what that page configures, like «ارسال‌های وب‌هوک» |
+| `POST:/outbound-requests/retry-failed` | `POST:/outbound-requests/{id}/retry` | The same decision for many rows, each through the need's scope |
+| `POST:/maintenance-needs/{id}/requests/{requestId}/resend` | `POST:/maintenance-needs/{id}/actions/{actionId}` | Sending the same request again is pressing again; refused unless the request belongs to that need |
+
 The alarm rules for one asset (V65) reuse the rules page's authorities. Each also applies the
 exception form's unit scope in `AlarmRuleService.requireAsset`: a unit-scoped administrator is told
 an asset outside their units does not exist, cannot create, edit, delete or switch its rules, and
@@ -1198,7 +1208,7 @@ hold a row the page would not show:
 | Endpoint | Reuses | Scope comes from |
 |---|---|---|
 | `GET:/alarms/export` | `GET:/alarms` | `AlarmService.findVisible` — the alarm's unit; the text search and every filter narrow it, none widens it |
-| `GET:/maintenance-needs/export` | `GET:/maintenance-needs` | `MaintenanceNeedService.findVisible` |
+| `GET:/maintenance-needs/export` | `GET:/maintenance-needs` | `MaintenanceNeedService.findVisible`; since V71 the last two columns are the need's latest request to another system and its external number |
 | `GET:/asset-conditions/export` | `GET:/asset-conditions` | `AssetConditionService.exportRows` — the asset's location, as the dashboard |
 | `GET:/reports/{overview,compliance,exceptions,data-quality,workforce,actions}/export` | `GET:/reports` | `ManagementReportService`, the same calls as each page; an `exceptions` `unitId` outside the reader's scope gives an empty file, not a wider one |
 | `GET:/form-submissions/export` (no `formId`) | `GET:/form-submissions/all` | `FormSubmissionService.pageVisible`, as «همهٔ ارسال‌های فرم» |
@@ -1207,6 +1217,7 @@ hold a row the page would not show:
 | `GET:/nfc-fault-reports/export`, `GET:/asset-status-requests/export` (2026-12-13) | the list's `GET` | the page's own unit-scoped query; a scoped reader's file holds only their units |
 | `GET:/alarm-rules/export`, `GET:/alarm-rules/assets/{assetId}/export` | `GET:/alarm-rules` | an asset rule outside a scoped reader's units is left out; the one-asset file is a 404 for an asset outside them |
 | `GET:/alarm-deliveries/export` (V70) | `GET:/alarm-webhooks` | the page's filters (state, receiver, alarm); the same columns as the page — never a payload (it carries supervisors' phone numbers), a key or a secret |
+| `GET:/outbound-actions/export`, `GET:/outbound-requests/export` (V71) | `GET:/outbound-actions` | targets and buttons, and the request log with the page's filters — never a credential, a header value, a signing secret, a body or an answer's body |
 | `GET:/alarm-webhooks/export`, `/devices/export`, `/tablets/export`, `/integration-keys/export` | the list's `GET` | **no secret is ever a column** — no webhook key or signing secret, no device public key, fingerprint or code hash, no API key, hash or key id (`ListExportIntegrationTest.noSecretIsEverACell` scans every cell) |
 | `GET:/audit-logs/export`, `/web-sessions/export`, `/api-sessions/export`, `/login-attempts/export` | the list's `GET` | the page's filters; a web session is named by 12 characters of its digest, never its id |
 | `GET:/lookup-lists/export`, `/log-sheet-categories/export`, `/forms/export`, `/batch-import/export`, `/reference-documents/export` | the list's `GET` (`/reference-documents` under its any-owner read) | the page's own query; the batch-import file is the reader's own jobs, as the page |
@@ -2080,6 +2091,75 @@ viewer's units (`AssetUnitScopeSql`), and a review requires `AssetAccessService.
 the asset, so an engineer cannot set the condition of equipment they cannot see. The system's own
 writes (raising, withdrawing and restoring a need, the suggested condition) have no actor and need
 no permission; they follow from an accepted filing or an alarm change.
+
+## Requests to other systems (V71) — «ارتباط با سامانه‌های دیگر»
+
+The second outbound call this server makes, and the first that **reads something back**. The
+receiver's contract is [outbound-requests.md](outbound-requests.md); the tables are
+[schema.md](schema.md) «Requests to other systems (V71)».
+
+| Code | What | Granted (derived) to |
+|---|---|---|
+| `GET:/outbound-actions` | the page «ارتباط با سامانه‌های دیگر» (targets and buttons), its Excel, the preview, «درخواست‌های ارسالی» and its Excel | every role holding `GET:/alarm-webhooks` |
+| `POST:/outbound-actions` | create, edit and delete targets and buttons, set credentials and fixed headers, regenerate a signing secret | every role holding `POST:/alarm-webhooks` |
+| `POST:/outbound-requests/{id}/retry` | resend a `FAILED` or `REJECTED` request from the list; «ارسال دوبارهٔ همهٔ ناموفق‌ها» (at most 500 a press, `FAILED` only) | every role holding `POST:/alarm-webhooks` |
+| `POST:/maintenance-needs/{id}/actions/{actionId}` | press a button on a need's page; resend one of that need's requests from the same page | every role holding `POST:/maintenance-needs/{id}/transition` |
+
+Pointing this server's requests at another system is the same decision as pointing its alarm
+events somewhere, so one administrator authority covers targets and buttons alike; pressing belongs
+to whoever moves needs. A resend from the need's page reuses the press permission (§4) and first
+checks that the request belongs to that need.
+
+**Scope.** A press, a resend and a preview all go through `MaintenanceNeedService`'s unit scope:
+the need must be visible to the person (its unit, or plant-wide), and a press row-locks it so a
+need cancelled a moment earlier is not sent out. A button shows only on a live need its filters
+match, and the press re-checks every condition rather than trusting the page. The preview builds
+only on a need the viewer may see — named, or the newest visible one. «درخواست‌های ارسالی» is an
+administrator's delivery log like «ارسال‌های وب‌هوک»: plant-wide, showing the button, the target,
+the need's id, the state, the external number and the last error — never a body or an answer's
+body.
+
+**The target URL** passes `AlarmWebhookTargetPolicy` at save and before every attempt — the same
+SSRF rules, the same `app.alarm.webhook.allowed-hosts` and `require-allowed-hosts`. Redirects are
+not followed and timeouts are always set (`SignedWebhookPost`, shared with alarm receivers).
+
+**Reading the answer** is bounded on every axis: at most `answer_max_bytes` (1–64 KiB, default 4
+KiB) of the body is read; only the values at the configured JSON Pointers are kept — a number of at
+most 100 characters, a link and a message of at most 500, control characters removed; the rest of
+the body is discarded and never stored or logged. An external link is rendered as a link only when
+it is `http(s)` on an allow-listed host (`AlarmWebhookTargetPolicy.isListedLink`), with
+`rel="noopener noreferrer"`; otherwise it is text. Nothing a target answers ever moves a need.
+
+**Credentials are encrypted, not just masked.** Unlike an alarm receiver's `X-API-Key`, a target's
+key, bearer token or Basic password — and any fixed header marked secret — is sealed with
+AES-256-GCM under `APP_OUTBOUND_SECRETS_KEY` (`app.outbound.secrets-key`, 32 bytes of Base64, kept
+outside the database — [deployment.md](deployment.md)), so a database dump or backup alone does not
+hand over a working credential to another system. The value is decrypted only on the delivery
+thread, just before the request, and never logged, put in a request row, an error, the preview
+(«••••») or an Excel file. The panel shows only «تنظیم شده»; an empty field on an edit keeps the
+stored value. `auth_secret_enc` and `value_stored` are masked in `audit_log`. Without the key the
+panel refuses to save a credential, and the application **refuses to start** when sealed values
+exist and no key is configured (`OutboundSecretsStartupCheck`); a key changed without re-entering
+the credentials makes each send fail with «با کلید فعلی باز نمی‌شود», never with the value. Header
+names the transport writes itself are refused, and so is a value with a control character, so a
+configured header cannot inject another. The signing secret is generated, shown once, and stored
+as written, as for an alarm receiver.
+
+**What crosses the boundary is decided per button**, from a closed catalogue (`OutboundCatalogue`)
+— there is no template or expression language. The standard envelope carries personnel codes and
+usernames, never a name, phone number or national code; supervisors are only active users of the
+need's unit. A person's full name is in the catalogue marked as personal data and leaves only when
+an administrator maps it. `need_action_requests` is excluded from `audit_log`: its body may carry
+personnel codes and answers, and its own timeline events on the need are the audit.
+
+**The integration API's first write.** `POST /integration/v1/need-requests/{id}/status` lets a
+target report a later state ([integration-api.md](integration-api.md) §18). It sits on the
+integration chain like every other `/integration/**` call (API key, CSRF not applicable, every call
+in `api_key_usage`), and it needs `api_keys.need_status_write`, off by default and never implied by
+a read scope (403 otherwise, recorded as `FORBIDDEN`). It changes only the request's state, number,
+link and message, and writes a timeline line naming the key's client; it can never change a need.
+The request id is a random UUID only the target it was sent to has seen; a key allowed to report
+can report on any request whose id it holds — which is the target's own.
 
 # 8. When a change to a user takes effect
 

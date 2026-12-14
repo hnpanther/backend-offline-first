@@ -127,11 +127,15 @@ Four security filter chains, in order, because they authenticate four different 
 Authorization is by **permission**, never by role name — a duplicated role behaves exactly like
 its original. Read [`docs/security.md`](security.md) before adding any endpoint.
 
-**One connection goes the other way, and only when configured.** Since V17 a finished round can
-raise an **alarm** ([alarms.md](alarms.md)), and a new or escalated alarm can be POSTed to a webhook
-whose URL is server configuration. That is the only outbound call this server makes; it is off
-unless `APP_ALARM_WEBHOOK_URL` is set, it runs from an outbox on its own thread, and no request —
-least of all a tablet delivering a round — ever waits for it.
+**Two connections go the other way, and only when configured.** Since V17 a finished round can
+raise an **alarm** ([alarms.md](alarms.md)), and a new or escalated alarm can be POSTed to webhook
+receivers an administrator registers (V21). Since V71 a person can send a **maintenance need** to
+another system — a CMMS, a warehouse system — with a button on the need's page
+([outbound-requests.md](outbound-requests.md)). Those are the only outbound calls this server
+makes: both are off until somebody registers a receiver or a target, both pass one SSRF guard
+(`AlarmWebhookTargetPolicy`) and one signed POST (`SignedWebhookPost`), both run from an outbox on
+a thread of their own, and no request — least of all a tablet delivering a round — ever waits for
+them. Only the second reads anything back, and only a bounded number, link and message.
 
 ## The panel's HTML arrives finished — the script only adds behaviour
 
@@ -412,6 +416,7 @@ Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table
 | `repository` (list queries) | `FormSubmissionListQuery`, like `ScopeTemplateAssetQuery`, builds its statement from the filters actually given and returns a projection (issue R-20). |
 | `service` | Transactional application behavior. `LogSheetGenerationService` and `CustomLogSheetService` issue rounds. `LogSheetFieldDefinitionsService` resolves issued fields. `FormAccessService` gates filing and review. `LogSheetScheduler` drives generation and expiry here. |
 | `service.alarm` | `AlarmEvaluationProcessor` consumes queued work. `AlarmEvaluationService` evaluates readings, `AlarmLifecycle` records transitions, `AlarmWebhookDispatcher` delivers queued notifications. |
+| `service.outbound` | Requests to other systems (V71). `NeedActionRequestService` takes a press, `NeedActionBodies` builds the body from `NeedActionFacts` and the closed `OutboundCatalogue`, `NeedActionDelivery` delivers the outbox on its own thread, `OutboundSecretCipher` seals credentials, `NeedRequestStatusService` takes a target's later report. |
 | `service.importjob` | `ImportJobRunner`, `ImportFileStorageService` and `ImportJobWatchdog` manage asynchronous imports, input files and abandoned jobs. |
 | `domain` | Workflow enums and reusable calculations. `AssetFieldResolver`, `TemplateParameterPlan` and `IssuedEntrySchema` resolve, select and freeze definitions. Keep these calculations independent of HTTP. |
 | `entity`, `repository` | JPA persistence types such as `LogSheetEntry` and Spring Data queries such as `LogSheetEntryRepository`. Put joins, pagination and atomic update predicates close to the data. Flyway under `resources/db/migration` owns DDL. |
