@@ -18,21 +18,27 @@ import java.util.Locale;
  *
  * <p>An outbound address an administrator can type is a way to make this server send requests
  * somewhere its network reaches and the administrator's does not (server-side request forgery):
- * the database on the loopback interface, a cloud metadata service on a link-local address, an
- * internal admin console. Three things here, and one in the dispatcher, keep that bounded:
+ * a cloud metadata service on a link-local address, an internal admin console. Three things here,
+ * and one in the dispatcher, keep that bounded:
  *
  * <ol>
- *   <li><b>Addresses that are never a receiver are refused</b> — loopback ({@code 127.0.0.0/8},
- *       {@code ::1}), link-local ({@code 169.254.0.0/16}, where {@code 169.254.169.254} serves
- *       cloud metadata, and {@code fe80::/10}), unspecified ({@code 0.0.0.0}, {@code ::}) and
- *       multicast. Private ranges ({@code 10/8}, {@code 192.168/16}, …) are <em>allowed</em>:
- *       a plant's SMS gateway or CMMS is normally exactly there.</li>
+ *   <li><b>Addresses that are never a receiver are refused</b> — link-local
+ *       ({@code 169.254.0.0/16}, where {@code 169.254.169.254} serves cloud metadata, and
+ *       {@code fe80::/10}), unspecified ({@code 0.0.0.0}, {@code ::}) and multicast. Private ranges
+ *       ({@code 10/8}, {@code 192.168/16}, …) are <em>allowed</em>: a plant's SMS gateway or CMMS
+ *       is normally exactly there. <b>Loopback ({@code 127.0.0.0/8}, {@code ::1}, {@code localhost})
+ *       is allowed too, since 2026-12-14</b>: an adapter or a workflow tool (n8n, Node-RED) on the
+ *       application's own host is an ordinary receiver at a plant with one server, and refusing it
+ *       sent administrators to a property they could not set from the panel. The cost is that an
+ *       administrator can now point a webhook at a service on this host — the database port, the
+ *       panel itself; the dispatcher still keeps no response body and follows no redirect, and a
+ *       site that wants loopback closed sets the allow-list, which then decides alone.</li>
  *   <li><b>{@code app.alarm.webhook.allowed-hosts}</b>, when set, is the complete list of hosts an
  *       endpoint may name — {@code hooks.example.com}, {@code *.plant.local} or an address. The
  *       production setting: it moves «where may alarms go» back under the control of whoever
  *       runs the server, while leaving the day-to-day choice in the panel. A host listed
- *       <em>exactly</em> (not by wildcard) skips the address check, so a receiver on the same
- *       machine can be allowed deliberately; nothing else can reach loopback.</li>
+ *       <em>exactly</em> (not by wildcard) skips the address check, so even a link-local receiver
+ *       can be allowed deliberately; a wildcard never opens one.</li>
  *   <li><b>The check is made at save and again before every request</b>, on the addresses the
  *       name resolves to <em>then</em>, so a name re-pointed at an internal address after it was
  *       saved (DNS rebinding) is refused when it matters. The HTTP client resolves once more
@@ -53,6 +59,9 @@ public class AlarmWebhookTargetPolicy {
 
     /** Refusal while the allow-list is required and empty. ErrorTranslator renders it in Persian. */
     static final String ALLOW_LIST_REQUIRED = "Webhook deliveries need app.alarm.webhook.allowed-hosts.";
+
+    /** Refusal of a link-local, unspecified or multicast address. ErrorTranslator renders it in Persian. */
+    static final String FORBIDDEN_ADDRESS = "Webhook host resolves to a link-local, unspecified or multicast address.";
 
     private final List<String> allowedHosts;
     private final Resolver resolver;
@@ -162,7 +171,7 @@ public class AlarmWebhookTargetPolicy {
         }
         for (InetAddress address : addresses) {
             if (isNeverAReceiver(address)) {
-                return "Webhook host resolves to a loopback, link-local or unspecified address.";
+                return FORBIDDEN_ADDRESS;
             }
         }
         return null;
@@ -194,9 +203,9 @@ public class AlarmWebhookTargetPolicy {
         return uri;
     }
 
+    /** Loopback is deliberately absent (2026-12-14): a receiver on this host is allowed. */
     static boolean isNeverAReceiver(InetAddress address) {
-        return address.isLoopbackAddress()
-                || address.isLinkLocalAddress()
+        return address.isLinkLocalAddress()
                 || address.isAnyLocalAddress()
                 || address.isMulticastAddress();
     }

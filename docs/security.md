@@ -1987,8 +1987,10 @@ rules that keep that change safe:
 - **Since V21 the receivers are data, entered in the panel — and the guard moved into code.** V17
   kept the URL in configuration because an admin-editable outbound URL is a way to point the
   server at an internal address and read the response (SSRF). `AlarmWebhookTargetPolicy` now
-  refuses loopback, link-local (cloud metadata) and unspecified addresses **by what the name
-  resolves to**, at save and again before every request; `app.alarm.webhook.allowed-hosts`, when
+  refuses link-local (cloud metadata), unspecified and multicast addresses **by what the name
+  resolves to**, at save and again before every request — **loopback is allowed since
+  2026-12-14** (a receiver on the application host, such as an adapter or n8n; the cost and the
+  way to close it again are in [alarms.md](alarms.md) §7); `app.alarm.webhook.allowed-hosts`, when
   set, is the complete list of hosts (production should set it — [deployment.md](deployment.md)).
   `app.alarm.webhook.require-allowed-hosts=true` (issue R-14, off by default) makes it mandatory:
   with the list empty, nothing is saved or sent, and the webhooks page says so. The check resolves
@@ -2120,7 +2122,8 @@ the need's id, the state, the external number and the last error — never a bod
 body.
 
 **The target URL** passes `AlarmWebhookTargetPolicy` at save and before every attempt — the same
-SSRF rules, the same `app.alarm.webhook.allowed-hosts` and `require-allowed-hosts`. Redirects are
+SSRF rules (loopback allowed since 2026-12-14, link-local refused), the same
+`app.alarm.webhook.allowed-hosts` and `require-allowed-hosts`. Redirects are
 not followed and timeouts are always set (`SignedWebhookPost`, shared with alarm receivers).
 
 **Reading the answer** is bounded on every axis: at most `answer_max_bytes` (1–64 KiB, default 4

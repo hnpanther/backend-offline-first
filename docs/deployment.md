@@ -120,8 +120,11 @@ signing secret, events and choice of alarms. What stays with whoever runs the se
 may point: set `APP_ALARM_WEBHOOK_ALLOWED_HOSTS` in production** (comma-separated: exact names,
 `*.suffix` wildcards or addresses, e.g. `sms.plant.local,*.cmms.plant.local`). With it set, an
 address on any other host is refused at save and before every request; without it, any host is
-accepted except loopback, link-local (cloud metadata) and unspecified addresses. A receiver on the
-application host itself must be listed **exactly**. **Webhooks are the only outbound connection
+accepted except link-local (cloud metadata), unspecified and multicast addresses — **loopback is
+allowed since 2026-12-14**, so an adapter or n8n on the application host (`http://localhost:5678/…`)
+needs no setting. With the list set, a receiver on the application host must be listed **exactly**
+(`127.0.0.1` or `localhost`, whichever the panel's address uses). The same guard and list apply to
+requests to other systems (V71). **Webhooks are the only outbound connection
 this server ever makes**: on a plant LAN, allow egress from the application host to the receivers'
 addresses and ports and nothing else.
 
@@ -134,14 +137,14 @@ entry that silently matches nothing:
 | `*.cmms.plant.local` | its sub-domains (`api.cmms.plant.local`) | `cmms.plant.local` itself — list it too if it is a receiver |
 | `10.20.0.15` | exactly that address | `10.0.0.0/8` — no ranges; list each address |
 | `[fd00::5]` | an IPv6 address, bracketed as in a URL | `fd00::5` without brackets |
-| `127.0.0.1` | a receiver on the application host — only an **exact** entry opens loopback | `*.local` or any wildcard |
+| `127.0.0.1` | with a list set, a receiver on the application host — only an **exact** entry opens loopback (no list: loopback is allowed) | `*.local` or any wildcard |
 
 - **The host only.** No scheme, port or path: `10.20.0.15:8080` matches nothing, and any port and
   path on a listed host is allowed.
 - **Matched against the host as typed in the receiver's address, not the address a name resolves
   to.** Listing `10.20.0.15` does not allow `http://sms.plant.local/…`, even if that name resolves
   to it; list whichever form administrators will type, or both. (Separately, the resolved addresses
-  of anything not listed exactly are still checked against loopback and link-local.)
+  of anything not listed exactly are still checked against link-local, unspecified and multicast.)
 - Commas separate entries; spaces around them and letter case are ignored; no quotes in `app.env`
   or a systemd `EnvironmentFile`.
 - **Read once at startup** — restart after changing it. Narrowing it deletes nothing: a receiver
@@ -601,7 +604,9 @@ element is not optional. Without it the service inherits the SCM's directory and
 Two options, and the choice matters:
 
 - **`application-prod.properties`** next to the JAR, selected by `--spring.profiles.active=prod`.
-  This is what the arguments above assume. Keep the file **out of Git**.
+  This is what the arguments above assume. Keep the file **out of Git**. (Its developer-machine
+  twin, `application-local.properties` with the `local` profile, is described in the README
+  «Local settings»; it is never copied to a server.)
 - **`<env name="..." value="..."/>` entries in the XML**, one per variable, using the names in the
   [README's configuration table](../README.md#configuration-applicationproperties).
 

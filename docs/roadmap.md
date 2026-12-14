@@ -9449,8 +9449,9 @@ organisation's IT, in front of its CMMS. A maintenance planner working only in t
 
 1. **The receiver.** «گیرنده‌های رویداد» (`/alarm-webhooks`) → new receiver «آداپتور CMMS»,
    address `https://cmms-adapter.plant.local/needs`. The address must pass the SSRF guard
-   (`AlarmWebhookTargetPolicy`: the host is in `app.alarm.webhook.allowed-hosts`, no private or
-   loopback address unless that list names it). The page shows the `X-API-Key` and the signing
+   (`AlarmWebhookTargetPolicy`: the host is in `app.alarm.webhook.allowed-hosts` when that list is
+   set; no link-local address unless the list names it exactly — loopback is allowed since
+   2026-12-14). The page shows the `X-API-Key` and the signing
    secret **once**; IT puts both into the adapter's configuration. A receiver gains one switch in
    phase 2, «برای اقدامات خروجی» ("for outbound actions"), so a receiver of alarm events does not
    start receiving work requests by accident.

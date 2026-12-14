@@ -610,17 +610,28 @@ V17 kept the address in configuration because an outbound URL an administrator c
 to point the server at an internal service (SSRF). The panel now holds it, and the guard is
 `AlarmWebhookTargetPolicy`:
 
-- **Never a receiver:** loopback (`127.0.0.0/8`, `::1`), link-local (`169.254.0.0/16` — the cloud
-  metadata address — and `fe80::/10`), unspecified (`0.0.0.0`, `::`) and multicast — judged on
-  **what the name resolves to**, so a public name pointed at `127.0.0.1` is refused like the address
-  itself. Private ranges (`10/8`, `192.168/16`, …) are allowed: that is where a plant's receivers
-  are.
+- **Never a receiver:** link-local (`169.254.0.0/16` — the cloud metadata address — and
+  `fe80::/10`), unspecified (`0.0.0.0`, `::`) and multicast — judged on **what the name resolves
+  to**, so a public name pointed at `169.254.169.254` is refused like the address itself. Private
+  ranges (`10/8`, `192.168/16`, …) are allowed: that is where a plant's receivers are.
+- **Loopback is allowed (since 2026-12-14).** `localhost`, `127.0.0.0/8` and `::1` were refused
+  until then, with the message «این نشانی به خود سرور یا نشانی‌های محلی و فراداده (loopback /
+  link-local) می‌رسد…» ("this address reaches the server itself or local and metadata addresses…").
+  A receiver on the application's own host — an adapter, or a workflow tool such as n8n at
+  `http://localhost:5678/webhook-test/…` — is an ordinary receiver at a plant with one server, and
+  the refusal sent administrators to a property they could not set from the panel. **What it
+  costs:** an administrator can point a webhook, or a request to another system (V71), at any
+  service on this host — the database port, the panel, the actuator. The dispatcher still keeps no
+  response body and follows no redirect, so nothing is read back; a site that wants loopback closed
+  sets `app.alarm.webhook.allowed-hosts`, which then decides alone (loopback only if `127.0.0.1` or
+  `localhost` is listed exactly). The same rule applies to «ارتباط با سامانه‌های دیگر», which uses
+  this guard.
 - **`app.alarm.webhook.allowed-hosts`** (`APP_ALARM_WEBHOOK_ALLOWED_HOSTS`), when set, is the
   **complete** list of hosts — exact names, `*.suffix` wildcards or addresses. **Set it in
   production** ([deployment.md](deployment.md)): «where may alarms go» stays under the control of
   whoever runs the server, and the day-to-day choice stays in the panel. A host listed **exactly**
-  skips the address check, so a receiver on the same machine can be allowed deliberately; a
-  wildcard never opens loopback. Entries are the **host only** (no port, no ranges), matched
+  skips the address check, so even a link-local receiver can be allowed deliberately; a wildcard
+  never opens one. With a list set, loopback is allowed only if it is listed exactly. Entries are the **host only** (no port, no ranges), matched
   against the host **as typed** in the receiver's address rather than what it resolves to — the
   full rules, with the entries that silently match nothing, are in
   [deployment.md](deployment.md) and `deploy/app/app.env.example`.

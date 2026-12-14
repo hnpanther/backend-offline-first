@@ -928,9 +928,10 @@ public final class ErrorTranslator {
             case "Webhook deliveries need app.alarm.webhook.allowed-hosts." ->
                     "این سرور هیچ وب‌هوکی نمی‌فرستد تا فهرست میزبان‌های مجاز (app.alarm.webhook.allowed-hosts) "
                             + "تنظیم شود؛ با مسئول استقرار سرور هماهنگ کنید.";
-            case "Webhook host resolves to a loopback, link-local or unspecified address." ->
-                    "این نشانی به خود سرور یا نشانی‌های محلی و فراداده (loopback / link-local) می‌رسد و برای جلوگیری از "
-                            + "سوءاستفاده پذیرفته نمی‌شود. اگر عمداً لازم است، میزبان را در app.alarm.webhook.allowed-hosts بیاورید.";
+            case "Webhook host resolves to a link-local, unspecified or multicast address." ->
+                    "این نشانی به یک نشانی link-local (مانند 169.254.169.254 که فرادادهٔ سرور ابری را می‌دهد)، "
+                            + "نشانی نامشخص (0.0.0.0) یا چندپخشی می‌رسد و پذیرفته نمی‌شود. نشانی‌های خود سرور "
+                            + "(localhost / 127.0.0.1) و شبکهٔ داخلی مجازند.";
             case "Webhook API key must be printable ASCII without spaces." ->
                     "کلید API فقط می‌تواند نویسه‌های چاپ‌پذیر لاتین و بدون فاصله باشد (حداکثر ۵۰۰ نویسه).";
             case "Unknown webhook event type." -> "نوع رویداد انتخاب‌شده معتبر نیست.";

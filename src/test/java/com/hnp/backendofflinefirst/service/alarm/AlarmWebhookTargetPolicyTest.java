@@ -17,13 +17,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class AlarmWebhookTargetPolicyTest {
 
-    private static final String FORBIDDEN = "Webhook host resolves to a loopback, link-local or unspecified address.";
+    private static final String FORBIDDEN = "Webhook host resolves to a link-local, unspecified or multicast address.";
     private static final String NOT_LISTED = "Webhook host is not in app.alarm.webhook.allowed-hosts.";
 
     private static final Map<String, String> DNS = Map.of(
             "sms.plant.local", "10.20.0.15",
             "hooks.example.com", "203.0.113.10",
-            "rebind.example.com", "127.0.0.1",
+            "rebind.example.com", "169.254.10.1",
             "metadata.example.com", "169.254.169.254",
             "localhost", "127.0.0.1");
 
@@ -50,12 +50,29 @@ class AlarmWebhookTargetPolicyTest {
     }
 
     @Test
-    void loopbackLinkLocalAndUnspecifiedAreNeverAReceiver() {
+    void linkLocalUnspecifiedAndMulticastAreNeverAReceiver() {
         AlarmWebhookTargetPolicy open = policy("");
-        for (String url : new String[]{"http://localhost/x", "http://127.0.0.1:5432/", "http://[::1]/x",
-                "http://169.254.169.254/latest/meta-data", "http://0.0.0.0/", "http://[fe80::1]/x"}) {
+        for (String url : new String[]{"http://169.254.169.254/latest/meta-data", "http://0.0.0.0/",
+                "http://[fe80::1]/x", "http://[::]/x", "http://224.0.0.1/x"}) {
             assertThatThrownBy(() -> open.validate(url)).as(url).hasMessage(FORBIDDEN);
         }
+    }
+
+    /**
+     * Since 2026-12-14 a receiver on the application's own host — an adapter, n8n on
+     * localhost:5678 — is allowed with no allow-list; the list, once set, still decides alone.
+     */
+    @Test
+    void loopbackIsAnOrdinaryReceiverUnlessAnAllowListLeavesItOut() {
+        AlarmWebhookTargetPolicy open = policy("");
+        for (String url : new String[]{"http://localhost:5678/webhook-test/test1", "http://127.0.0.1:5432/",
+                "http://[::1]/x"}) {
+            assertThat(open.validate(url)).as(url).isNotNull();
+        }
+        assertThatThrownBy(() -> policy("hooks.example.com").validate("http://localhost:5678/webhook-test/test1"))
+                .hasMessage(NOT_LISTED);
+        assertThatThrownBy(() -> policy("*.example.com").validate("https://rebind.example.com/hook"))
+                .as("a wildcard never opens a link-local address").hasMessage(FORBIDDEN);
     }
 
     @Test
@@ -76,7 +93,7 @@ class AlarmWebhookTargetPolicyTest {
     }
 
     @Test
-    void aWildcardNeverOpensLoopbackButAnExactEntryDeliberatelyDoes() {
+    void aWildcardNeverOpensAForbiddenAddressButAnExactEntryDeliberatelyDoes() {
         assertThatThrownBy(() -> policy("*.example.com").validate("https://rebind.example.com/hook"))
                 .hasMessage(FORBIDDEN);
         assertThat(policy("127.0.0.1").validate("http://127.0.0.1:9000/hook")).isNotNull();

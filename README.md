@@ -4238,6 +4238,24 @@ status output either way.
 
 Production environment settings can be overridden via the environment variables in the [Configuration](#configuration-applicationproperties) table, or via an `application-prod.properties` file (kept out of Git).
 
+### Local settings — the `local` profile
+
+A developer machine keeps its own values (database, JWT secret, `APP_OUTBOUND_SECRETS_KEY`, the
+webhook allow-list, storage paths) in **`src/main/resources/application-local.properties`**, read
+from the classpath only while the `local` profile is active:
+
+- IntelliJ: Run configuration → *Active profiles*: `local`;
+- Maven: `mvn spring-boot:run -Dspring-boot.run.profiles=local`;
+- a JAR: `--spring.profiles.active=local`.
+
+Start from the committed template beside it, **`application-local.properties.example`**, which
+lists every key worth overriding with a comment and no secret. The real file is in `.gitignore`
+(`application-*.properties`); both are copied to `target/classes` for the IDE but **excluded from
+the JAR** (`maven-jar-plugin` in `pom.xml`), and the real one is never read by the tests (they run
+with the `test` profile) or by a production service (`prod`). Environment variables still override it. One rule matters: **once a target system's
+credential has been saved with `app.outbound.secrets-key`, keep that key** — another key cannot open
+it, and the application refuses to start while a stored secret has no key.
+
 ---
 
 ## How big a log sheet may get

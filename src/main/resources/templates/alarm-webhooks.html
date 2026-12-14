@@ -60,7 +60,7 @@
             این سرور تا تنظیم فهرست میزبان‌های مجاز (<bdi><code>app.alarm.webhook.allowed-hosts</code></bdi>) هیچ وب‌هوکی نمی‌فرستد.
         </span>
         <span th:if="${#lists.isEmpty(allowedHosts) and !webhooksBlockedUntilAllowList}">
-            نشانی‌هایی که به خود سرور یا نشانی‌های محلی و فراداده (loopback / link-local) برسند پذیرفته نمی‌شوند.
+            نشانی‌های خود سرور (<bdi><code>localhost</code></bdi>) و شبکهٔ داخلی مجازند؛ نشانی‌های link-local (مانند فرادادهٔ ابری <bdi><code>169.254.169.254</code></bdi>) پذیرفته نمی‌شوند.
             برای محیط عملیاتی توصیه می‌شود فهرست میزبان‌های مجاز (<bdi><code>app.alarm.webhook.allowed-hosts</code></bdi>) روی سرور تنظیم شود.
         </span>
         <span th:if="${!#lists.isEmpty(allowedHosts)}">

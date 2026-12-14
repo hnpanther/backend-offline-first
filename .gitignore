@@ -44,6 +44,7 @@ ProdLog/
 !deploy/backup/logsheet-recovery.env
 application-local.properties
 application-local.yml
+!application-local.properties.example
 application-*.properties
 !application.properties
 !application-test.properties

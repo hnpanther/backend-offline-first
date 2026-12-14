@@ -25,6 +25,7 @@
 | Your answer | A 2xx, with your number in the body or in a header if you have one (§5) |
 | Later | `POST /integration/v1/need-requests/{id}/status` with an integration key (§6) |
 | Never | Your answer never closes, starts or changes the maintenance need. A person does that |
+| Where you may listen | Any http(s) address the plant server reaches — a plant LAN address, or the server itself (`http://localhost:5678/…` for an adapter or n8n on the same machine, allowed since 2026-12-14) — except link-local, unspecified and multicast addresses. If the plant set `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`, your host must be on it ([alarms.md](alarms.md) §7) |
 
 The body is **built once, when the button is pressed**, and sent byte for byte on every attempt. An
 edit of the need, the unit's supervisors or the button afterwards never changes a request already

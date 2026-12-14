@@ -1,0 +1,52 @@
+# Local development settings — the «local» Spring profile.
+#
+# Copy this file to application-local.properties beside it (src/main/resources) and fill in your
+# own values. application-local.properties is in .gitignore: it holds secrets and must never be
+# committed. This .example file is committed and must never hold a real secret.
+#
+# Spring reads application-local.properties from the classpath only while the «local» profile is
+# active:
+#   IntelliJ  : Run configuration → Active profiles: local
+#   Maven     : mvn spring-boot:run -Dspring-boot.run.profiles=local
+#   java -jar : --spring.profiles.active=local
+# Nothing else reads it: the test suite runs with the «test» profile and a production service with
+# «prod» (application-prod.properties next to the JAR, deployment.md). Both files are copied to
+# target/classes for the IDE but excluded from the JAR by maven-jar-plugin in pom.xml, so a
+# developer's secrets never ship.
+#
+# Every key below overrides application.properties; leave a line out to keep the default there.
+# Environment variables still win over this file.
+
+# --- Database --------------------------------------------------------------------------------
+spring.datasource.url=jdbc:postgresql://localhost:5432/offline_first_db
+spring.datasource.username=offline_first_app
+spring.datasource.password=change-me
+
+# --- Server ----------------------------------------------------------------------------------
+server.port=8081
+
+# --- Sign-in -----------------------------------------------------------------------------------
+# At least 32 bytes. Generate one: openssl rand -base64 48
+app.auth.jwt.secret=change-me-to-a-long-random-local-secret
+# No domain controller on a developer machine: local accounts only.
+app.auth.ldap.enabled=false
+
+# --- Requests to other systems (V71) ---------------------------------------------------------
+# 32 random bytes in Base64; encrypts a target system's credential and secret headers.
+#   openssl rand -base64 32
+#   PowerShell: [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }))
+# Once a credential is stored with it, keep it: another key cannot open what this one sealed, and
+# the application refuses to start while a stored secret has no key (OutboundSecretsStartupCheck).
+app.outbound.secrets-key=
+
+# --- Where webhooks and requests to other systems may point ----------------------------------
+# Empty: any host except link-local, unspecified and multicast — localhost included (an adapter or
+# n8n at http://localhost:5678/ on this machine). Set a list to try what production will use.
+app.alarm.webhook.allowed-hosts=
+
+# --- Files and logs --------------------------------------------------------------------------
+app.storage.type=filesystem
+app.attachments.storage-dir=./data/attachments
+app.reference-documents.storage-dir=./data/template-guides
+app.import.storage-path=./data/imports
+app.log.path=ProdLog

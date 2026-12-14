@@ -74,8 +74,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * The alarm webhook against a real HTTP receiver: a JDK {@code HttpServer} on a loopback port.
  *
  * <p>Receivers are registered through {@link AlarmWebhookEndpointService} — the panel's path
- * (V21) — and {@code app.alarm.webhook.allowed-hosts} lists {@code 127.0.0.1} exactly, which is the
- * one way a loopback receiver is allowed (AlarmWebhookTargetPolicy).
+ * (V21) — and {@code app.alarm.webhook.allowed-hosts} lists {@code 127.0.0.1} exactly, so every
+ * other host, {@code localhost} included, is refused here; with no list at all loopback is allowed
+ * since 2026-12-14 (AlarmWebhookTargetPolicy).
  *
  * <p>Its own Spring context, with the after-commit evaluation switched ON — so one test here
  * proves the whole chain runs by itself: a round commits, its alarm is evaluated on a background

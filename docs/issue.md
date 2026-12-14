@@ -1539,7 +1539,7 @@ The PWA's `docs/sync.md` says this number answers "what would be lost if this ta
 - **JWT.** The token carries identity only (`sub`, `uid`, `jti`). Authorities are read from the database per request. The `jti` must be a live session of the same uid. A key shorter than 32 bytes refuses to start.
 - **Panel.** CSRF is on, one session per user, a strict CSP (`script-src 'self'`, `frame-ancestors 'none'`). Actuator exposes only the health probes publicly, and Swagger is admin-only.
 - **Files.** MIME type is detected from magic bytes, never the client's label. Storage paths are guarded with `normalize` + `startsWith(root)`. The size ceiling is applied while reading, and downloads are streamed with `Range` support.
-- **Webhooks.** Redirects are not followed. Loopback, link-local and unspecified addresses are refused.
+- **Webhooks.** Redirects are not followed. Loopback, link-local and unspecified addresses are refused. *(As reviewed. Since 2026-12-14 loopback is allowed — a receiver on the application host — and link-local, unspecified and multicast stay refused; [alarms.md](alarms.md) §7.)*
 - **APK.** `allowBackup=false`, cleartext is forbidden, and the plant CA is bundled.
 
 ## Performance

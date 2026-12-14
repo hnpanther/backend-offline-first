@@ -265,6 +265,20 @@
 
     <build>
         <plugins>
+            <!-- application-local.properties (the «local» profile, gitignored) and its .example live in
+                 src/main/resources so Spring finds them on the classpath of an IDE or spring-boot:run;
+                 they stay in target/classes but never enter the JAR, so a developer's secrets cannot
+                 ship (README «Local settings»). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>application-local.properties</exclude>
+                        <exclude>application-local.properties.example</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
