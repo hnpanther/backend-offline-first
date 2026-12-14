@@ -31,7 +31,7 @@ public class OutboundSecretsStartupCheck implements ApplicationRunner {
         }
         if (targetRepository.anyEncryptedCredential() || headerRepository.anySecret()) {
             throw new IllegalStateException("Outbound target secrets are stored but APP_OUTBOUND_SECRETS_KEY "
-                    + "is missing or not 32 bytes of Base64. Set the key the secrets were saved with.");
+                    + cipher.keyProblemForLog() + ". Set the key the secrets were saved with.");
         }
     }
 }

@@ -96,5 +96,13 @@ class OutboundDefinitionTest {
         assertThat(none.isConfigured()).isFalse();
         assertThatThrownBy(() -> none.encrypt("x")).isInstanceOf(IllegalStateException.class);
         assertThat(new OutboundSecretCipher("c2hvcnQ=").isConfigured()).isFalse();
+
+        // The startup refusal says which of the two it is, and never the value (found 2026-12-14:
+        // «missing or not 32 bytes» left a developer guessing which file or variable was wrong).
+        assertThat(cipher.keyProblemForLog()).isNull();
+        assertThat(none.keyProblemForLog()).startsWith("is not set");
+        assertThat(new OutboundSecretCipher("   ").keyProblemForLog()).startsWith("is not set");
+        assertThat(new OutboundSecretCipher("c2hvcnQ=").keyProblemForLog())
+                .isEqualTo("is set but is not 32 bytes of Base64").doesNotContain("c2hvcnQ=");
     }
 }

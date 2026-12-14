@@ -321,6 +321,13 @@ the application warns about at every boot, the datasource, the four paths, `TZ`,
 knobs (`SPRING_PROFILES_ACTIVE=json-logs`, `SERVER_FORWARD_HEADERS_STRATEGY`, the scheduler
 intervals, `APP_SECURITY_TRUSTED_PROXIES`, `SERVER_SERVLET_SESSION_COOKIE_SECURE`).
 
+A developer's `src/main/resources/application-local.properties` (gitignored, README «Local
+settings») **never reaches the image**: `maven-jar-plugin` leaves it out of the JAR, and the build
+context is the JAR alone (`.dockerignore`). `local` is the default profile, so a container started
+with no `SPRING_PROFILES_ACTIVE` logs `profile is active: "local"`, finds no such file and runs on
+`application.properties` and `app.env` exactly as before; with `json-logs` set, `local` is not
+active at all.
+
 **One value is baked into the image, as a default that `app.env` overrides:**
 `APP_SECURITY_TRUSTED_PROXIES=127.0.0.0/8,::1/128,172.16.0.0/12` (issue B-08). Here nginx reaches the
 application through a Docker bridge, so its connection arrives from the bridge gateway, and Docker's

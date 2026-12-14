@@ -32,6 +32,7 @@ public class OutboundSecretCipher {
 
     private final SecretKeySpec key;
     private final String keyProblem;
+    private final boolean keyGiven;
 
     public OutboundSecretCipher(@Value("${app.outbound.secrets-key:}") String configuredKey) {
         SecretKeySpec parsed = null;
@@ -52,6 +53,7 @@ public class OutboundSecretCipher {
         }
         this.key = parsed;
         this.keyProblem = problem;
+        this.keyGiven = configuredKey != null && !configuredKey.isBlank();
     }
 
     public boolean isConfigured() {
@@ -61,6 +63,19 @@ public class OutboundSecretCipher {
     /** Why nothing can be encrypted, in the panel's language; null when a key is configured. */
     public String keyProblem() {
         return keyProblem;
+    }
+
+    /**
+     * Why the key is unusable, in English for a startup error and never containing the value: «not
+     * set» (nothing reached {@code app.outbound.secrets-key} — no environment variable, no line in a
+     * profile file, or an empty one) or «not 32 bytes of Base64» (a value arrived, but the wrong one).
+     */
+    public String keyProblemForLog() {
+        if (key != null) {
+            return null;
+        }
+        return keyGiven ? "is set but is not 32 bytes of Base64" : "is not set (no environment variable, and no "
+                + "non-empty app.outbound.secrets-key in application.properties or the active profile's file)";
     }
 
     public String encrypt(String plain) {
