@@ -137,6 +137,7 @@ Per row the plant can also choose:
 | `need.priority` (`LOW`/`MEDIUM`/`HIGH`), `need.priority.label` (Persian), `need.state` (`OPEN`/`IN_PROGRESS`) | |
 | `need.raisedAt`, `need.raisedBy.personnelCode` | When and by whom it was raised |
 | `unit.code`, `unit.name`, `unit.supervisors` | The need's operational unit, and its supervisors' personnel codes |
+| `unit.supervisors.first` | **One** personnel code as text (since 2026-12-14): the unit's «سرپرست اصلی», or the lowest code when none is marked. The same as `unit.supervisors` with «the first» and «codes» — fixed, so only «which units» applies. Empty when the unit has no supervisor with a code |
 | `asset.id`, `asset.code`, `asset.name`, `asset.nameFa`, `asset.criticality`, `asset.class.name` | The asset |
 | `asset.subFunction.code`, `asset.subFunction.tag`, `asset.mainFunction.code`, `asset.system.code`, `asset.location.code` | Where it sits in the plant's hierarchy — e.g. whether your system wants the asset, its location or its system |
 | `source.kind`, `source.alarm.id`, `source.parameter.key`, `source.parameter.label`, `source.value`, `source.unit`, `source.severity`, `source.expectedAction` | The alarm the need came from |

@@ -9831,7 +9831,10 @@ are the identifier every target already holds.
 
 #### 10.3 The supervisors — all of them, or the first
 
-A row whose value is «سرپرستان واحد» (`unit.supervisors`) has three settings:
+A row whose value is «سرپرستان واحد» (`unit.supervisors`) has three settings (and since 2026-12-14
+the catalogue also offers «کد پرسنلی نخستین سرپرست واحد», `unit.supervisors.first` — the same field
+with `FIRST` and codes pinned, so it always sends one code as text and only «which units» is read;
+added because the two pinned choices were easy to miss in the row's last columns):
 
 | Setting | Choices | Default |
 |---|---|---|

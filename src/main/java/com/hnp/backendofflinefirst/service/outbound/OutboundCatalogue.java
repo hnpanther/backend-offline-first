@@ -20,6 +20,14 @@ public final class OutboundCatalogue {
     /** {@code personal}: a person's name leaving the plant — flagged on the row and in the docs. */
     public record Entry(String key, String labelFa, ValueType type, boolean personal) {}
 
+    /**
+     * The personnel code of one supervisor, the first (2026-12-14): the unit's «سرپرست اصلی», or the
+     * lowest code when none is marked — a single text value, not a list. It is {@code unit.supervisors}
+     * with «the first» and «personnel code» fixed ({@link OutboundActionDefinition.BodyRow} pins them),
+     * so a row needs only its units; offered because those two choices were easy to miss.
+     */
+    public static final String FIRST_SUPERVISOR = "unit.supervisors.first";
+
     private static final Pattern ANSWER_KEY = Pattern.compile("answers\\.[A-Za-z][A-Za-z0-9_]{0,39}");
 
     private static final Map<String, Entry> ENTRIES = new LinkedHashMap<>();
@@ -37,6 +45,7 @@ public final class OutboundCatalogue {
         add("unit.code", "کد واحد عملیاتی", ValueType.TEXT);
         add("unit.name", "نام واحد عملیاتی", ValueType.TEXT);
         add("unit.supervisors", "سرپرستان واحد (کد پرسنلی)", ValueType.SUPERVISORS);
+        add(FIRST_SUPERVISOR, "کد پرسنلی نخستین سرپرست واحد (سرپرست اصلی، وگرنه کوچک‌ترین کد)", ValueType.SUPERVISORS);
         add("asset.id", "شناسهٔ تجهیز", ValueType.NUMBER);
         add("asset.code", "کد تجهیز", ValueType.TEXT);
         add("asset.name", "نام تجهیز", ValueType.TEXT);

@@ -313,7 +313,11 @@ public final class OutboundActionDefinition {
                     throw new IllegalArgumentException("فیلد «" + field + "» در فهرست فیلدهای قابل ارسال نیست.");
                 }
                 constant = null;
-                if (OutboundCatalogue.typeOf(field) == OutboundCatalogue.ValueType.SUPERVISORS) {
+                if (OutboundCatalogue.FIRST_SUPERVISOR.equals(field)) {
+                    // One code, whatever the row's «تعداد» and «شکل» columns say; only the units are chosen.
+                    supervisors = new SupervisorOptions(supervisors == null ? SupervisorUnits.OWN : supervisors.units(),
+                            SupervisorCount.FIRST, SupervisorAs.CODES);
+                } else if (OutboundCatalogue.typeOf(field) == OutboundCatalogue.ValueType.SUPERVISORS) {
                     supervisors = supervisors == null ? SupervisorOptions.defaults() : supervisors;
                 } else {
                     supervisors = null;

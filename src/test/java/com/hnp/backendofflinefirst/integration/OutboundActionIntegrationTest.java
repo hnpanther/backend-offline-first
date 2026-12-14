@@ -51,6 +51,7 @@ import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.Sup
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.SupervisorUnits;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.WhenEmpty;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionService;
+import com.hnp.backendofflinefirst.service.outbound.OutboundCatalogue;
 import com.hnp.backendofflinefirst.service.outbound.OutboundTargetService;
 import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
 import com.hnp.backendofflinefirst.support.WithAppUser;
@@ -603,6 +604,38 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(body.get("up")).hasSize(3);
         assertThat(body.get("up").get(2).get("personnelCode").asText()).isEqualTo(parentSupervisor.getPersonnelCode());
         assertThat(body.get("up").get(2).get("level").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("«کد پرسنلی نخستین سرپرست واحد»: one code as text — the primary, else the lowest code — whatever the row's count and shape say")
+    void theFirstSupervisorFieldSendsOneCode() throws Exception {
+        // The row asks for «all, as objects»; the field pins «the first, as a code» and keeps only the units.
+        OutboundAction action = action("نخستین سرپرست", OutboundBodyShape.MAPPED, false, Filters.none(), List.of(),
+                new BodyMapping(List.of(new BodyRow("WorkOrder.Supervisor", OutboundCatalogue.FIRST_SUPERVISOR, null, null,
+                        null, false, WhenEmpty.OMIT, true,
+                        new SupervisorOptions(SupervisorUnits.OWN, SupervisorCount.ALL, SupervisorAs.OBJECTS))), null),
+                AnswerMapping.defaults());
+        BodyRow stored = BodyMapping.parse(action.getBodyMapping()).rows().getFirst();
+        assertThat(stored.supervisors()).isEqualTo(
+                new SupervisorOptions(SupervisorUnits.OWN, SupervisorCount.FIRST, SupervisorAs.CODES));
+
+        requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        delivery.drain();
+        JsonNode supervisor = JSON.readTree(RECEIVED.getLast().body()).at("/WorkOrder/Supervisor");
+        assertThat(supervisor.isTextual()).isTrue();
+        assertThat(supervisor.asText()).isEqualTo(supervisorPrimary.getPersonnelCode());
+
+        // With no «سرپرست اصلی» marked, the lowest personnel code — and the request's note says so.
+        jdbc.update("UPDATE unit_supervisors SET is_primary = FALSE WHERE unit_id = ?", unitId);
+        NeedActionRequest second = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        delivery.drain();
+        String lowest = java.util.stream.Stream.of(supervisorPrimary.getPersonnelCode(), supervisorLow.getPersonnelCode())
+                .sorted().findFirst().orElseThrow();
+        assertThat(JSON.readTree(RECEIVED.getLast().body()).at("/WorkOrder/Supervisor").asText()).isEqualTo(lowest);
+        assertThat(second.getNote()).contains("سرپرست اصلی تعیین نشده");
+
+        // The panel offers it in the row's value list.
+        assertThat(OutboundCatalogue.labelOf(OutboundCatalogue.FIRST_SUPERVISOR)).startsWith("کد پرسنلی نخستین سرپرست واحد");
     }
 
     // ================================================================== a later answer (§66 phase 3)
