@@ -21,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §64, §65) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §64, §65, §69 — a path towards services and Kafka, recorded as **not a priority**) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -6884,7 +6884,9 @@ there and delivered after commit, the rule V17 already follows.
 ## Still open
 
 - Which systems exist and what each can receive — HTTP, Kafka, or pull only (§39 «Still open»).
-- Whether the alarm outbox is migrated into the generic one or read beside it.
+- Whether the alarm outbox is migrated into the generic one or read beside it. **Since V71 there
+  are two** — `alarm_webhook_deliveries` and `need_action_requests` — each with its own claim loop;
+  [§69](#services-and-kafka-path) records this as a debt and puts the merge in its phase 2.
 - Whether personal data (names in an HSE violation, §39) is ever in an event, or only by pull with
   its own scope.
 
@@ -10072,3 +10074,141 @@ the half-open window; paging stable under inserts; a voided filing published wit
 key page writing one audit row per form granted.
 
 **Estimate:** 2–3 days with its tests and the integrator's guide.
+
+---
+
+<a id="services-and-kafka-path"></a>
+# 69. A path towards services, and Kafka beside the webhook — **not built; recorded 2026-12-14, not a priority**
+
+*Asked on 2026-12-14: "if in future we want to go towards microservices, say exactly what changes
+are needed, and whether besides the webhook we should also go to Kafka — give a precise plan."
+Recorded the same day as **not a priority**: nothing here starts ahead of §62 or of anything a
+plant is waiting for. It does not reverse §14; it is the order in which §14's «modular monolith
+instead», §48's outbox and §19's N instances would be done if the conditions below ever arrive.*
+
+## The answer, in two lines
+
+- **A split into microservices is still declined for this system** (§14), and the numbers have
+  moved further against it since: 635 Java files, about 97,000 lines, 3,628 tests, one maintainer,
+  one plant, one Windows host, no public internet and no infrastructure team. What would change the
+  answer is in «What would make it worth starting» below.
+- **Kafka: yes as a second, optional transport beside the webhook — never instead of it, and never
+  the only path** (§48 «Kafka, honestly»). The webhook stays the default because it needs nothing
+  installed in an air-gapped plant and its guard, signing and retries are already built.
+
+## Why the split still does not fit (the facts, refreshed)
+
+| Fact | Why it resists a service boundary |
+|---|---|
+| An offline sync is one transaction per batch — sheet, entries, attachments, a row lock on `log_sheet_entries` | across services it becomes a saga with compensation, in the part of the system where a lost write is lost field data |
+| Unit scope is a recursive CTE joined into the query (`AssetUnitScopeSql`) | there is no JOIN over HTTP; materialising ids in Java already broke at 5,000 assets (AGENTS.md #124) |
+| Reports read every table together | a database per service turns each report into a project of its own |
+| One host, one `pg_dump`, one restore drill (backup.md) | N services means N backups whose consistency with each other is somebody's job |
+| One maintainer | services solve a *team* problem — several teams releasing independently |
+
+## A known debt this section also records
+
+Since V71 there are **two outboxes with two delivery machineries**: `alarm_webhook_deliveries`
+(V17/V21, alarms.md §7) and `need_action_requests` (V71, outbound-requests.md). They share the
+attempt limit (`alarm.webhook.max_attempts`), the SSRF guard and `SignedWebhookPost`, but each has
+its own claim loop, backoff and panel. §48 already said there must end up being one delivery
+machinery; phase 2 below is where that happens. It is worth doing before a third producer is added.
+
+## The plan — five phases, each worth having on its own, each reversible
+
+| # | Phase | Size | Start when |
+|---|---|---|---|
+| 1 | Modular monolith | 10–15 days, no migration | useful at any time; the cheapest insurance |
+| 2 | One event outbox for everything (§48) | 7–10 days, one migration | the first consumer of events, or before a third outbox, or before phase 5 |
+| 3 | More than one instance (§19) | 8–12 days | a requirement for high availability or more load |
+| 4 | Kafka as an optional transport | 3–5 days, plus the broker's operation | the organisation runs a broker, or ≥ 3 consumers want the same stream |
+| 5 | Extract a service where it has a reason | 15–25 days for the first | several teams, several sites, or one part needing its own release cadence |
+
+### Phase 1 — a modular monolith
+
+- **Packages by business module, not by technical layer.** Today everything sits under `service/`
+  (107 classes), `web/` and `repository/`, so a feature boundary never forms on its own. Modules:
+  `logsheet` (templates, generation, filling, sync), `forms`, `alarms`, `maintenance` (needs,
+  asset conditions), `assets` (hierarchy, classes, parameters), `identity` (users, roles, scope,
+  devices), `reference` (lookup lists), `storage` (attachments, reference documents, `BlobStore`),
+  `integration` (`/integration/v1/**`, alarm webhooks, requests to other systems), `reports`.
+- **Every table has one owning module.** Another module reads through the owner's public service,
+  never its repository. `reports` is the one exception, read-only, and the reason it is the second
+  extraction candidate rather than the first.
+- **Between modules, in-process events** — `ApplicationEventPublisher` with
+  `@TransactionalEventListener` (three uses today). «A round completed» publishes an event instead
+  of calling alarm evaluation directly.
+- **A test that fails the build** when a dependency points the wrong way — Spring Modulith's
+  verification or ArchUnit, in the shape of the three boundary tests the codebase already has.
+- **Docs:** architecture.md gains the module table and the allowed dependency direction; AGENTS.md
+  the rule «never read another module's repository».
+
+### Phase 2 — one outbox for every event (§48, unchanged in substance)
+
+- `outbound_events` — the event's UUID, type, the subject's business key, server time, payload,
+  schema version — written **in the transaction of the change it describes**.
+- Subscriptions instead of destinations: a transport, an address, event types and filters; one
+  delivery row per (event, subscription), so one receiver down never holds back another.
+- The alarm webhook and the requests to other systems move onto that one delivery machinery.
+  `need_action_requests` keeps its own table, because a request has an answer, an `externalId` and
+  a later status; what it gives up is its own claim loop.
+- A CloudEvents-shaped envelope (`id`, `type` such as `logsheet.completed.v1`, `source`, `time`,
+  `subject`, `dataVersion`, `data`), business identifiers only, never a database id.
+- First events: `logsheet.completed`, `logsheet.approved`, `logsheet.expired`, `alarm.raised`,
+  `alarm.cleared`, `need.raised`, `need.closed`, `form.submitted`.
+- Replay of a time range to one subscription; bounded retention of delivered rows.
+- Docs: a new `docs/events.md` (the contract), schema.md, query.md, jobs.md, security.md,
+  alarms.md, outbound-requests.md.
+
+### Phase 3 — more than one instance (§19, in §19h's order)
+
+1. One shared store — **done** (`app.storage.type=s3`, §63).
+2. The `api` (N replicas) / `worker` (one: schedulers and the importer) split, by
+   `app.scheduler.enabled` and `app.import.worker.enabled` — which also removes §19a, the import
+   recovery that deletes another instance's running file.
+3. Spring Session on JDBC for the panel; the login throttle in the database rather than a map
+   (today five pods mean twenty-five guesses instead of five).
+4. `forward-headers-strategy`, connection-pool arithmetic, JSON logs to stdout.
+5. Migrations written expand-then-contract, because old and new code are live together during a
+   rollout.
+
+The mobile side needs nothing: the JWT carries only *who*, sessions are in `api_sessions`.
+
+### Phase 4 — Kafka as an optional transport
+
+- A second transport behind the phase-2 interface, writing the same envelope; the message key is
+  the `subject`, so order holds per asset or per round.
+- `spring-kafka`, **off by default**; the application boots and works with no broker configured.
+- A broker that does not answer means events wait in the outbox — never lost, never a round that
+  fails to complete.
+- TLS and SASL, credentials as deployment secrets, topic ACLs on the broker side.
+- **The «ارتباط با سامانه‌های دیگر» buttons stay HTTP.** A button that issues a work order wants an
+  answer now — the work-order number. Kafka is right for «something happened» and wrong for
+  «create this and tell me its number»; over Kafka the number could only come back on a reply
+  topic or through the status endpoint (integration-api.md §18).
+- **Declined again: change-data-capture (Debezium)** — every internal column would become a public
+  contract (§48).
+
+### Phase 5 — extracting a service, only where it has a reason
+
+| Order | Candidate | Why it is cheap |
+|---|---|---|
+| 1 | **Integration hub** — the delivery engine (HTTP, Kafka), `/integration/v1/**`, the outbound buttons' sending | already asynchronous, reads the outbox, talks to the rest only through events and an API |
+| 2 | **Reports / BI** — read-only on a replica, over report views (§45) | writes nothing |
+| 3 | **Files** | already behind `BlobStore` and S3 |
+| never | log sheets, sync, attachments, alarm evaluation, unit scope | they share one transaction; cutting them loses field data |
+
+Each extracted service needs its own schema and database user, a versioned contract,
+service-to-service authentication (a service token or mTLS), OpenTelemetry with one correlation id
+across services, a gateway so the PWA and the panel keep one origin and one CSP, a coordinated
+backup, and a container runtime — which the single Windows host with WinSW does not provide today.
+
+## What would make it worth starting
+
+- **Phase 1:** any time the code feels tangled; it is a refactor, not a commitment.
+- **Phase 2:** a first system that wants events with a date, or a third producer about to get its
+  own outbox.
+- **Phase 3:** a requirement that the panel or the sync survives one host going down.
+- **Phase 4:** an organisational Kafka with a team behind it, or three or more consumers.
+- **Phase 5:** a second team, a second plant on the same installation, or one part that must ship
+  on its own schedule.
