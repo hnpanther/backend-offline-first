@@ -1,0 +1,26 @@
+# /etc/systemd/system/logsheet-recovery-backup.service — docs/backup.md §2, the same unit for all
+# four cases; /etc/logsheet-recovery.env chooses the case (APP_UNIT or APP_CONTAINER).
+#
+# Runs as root: cases 1–2 stop and start the application's service, cases 3–4 read the running
+# container through the Docker socket, and membership of the `docker` group is root on this host
+# anyway. UMask=0077 keeps every set readable by root only.
+
+[Unit]
+Description=Back up LogSheet database and application files
+Wants=network-online.target
+# docker.service: in cases 3–4 a run made up at boot (Persistent=true on the timer) must wait for
+# the daemon, or `docker exec` fails with a socket error. Ordering only — a native host without
+# Docker is not affected.
+After=network-online.target docker.service
+# A missing backup disk must not fill the system disk: the run is refused when /backup is not a
+# mount. Change both lines with DEST.
+RequiresMountsFor=/backup
+AssertPathIsMountPoint=/backup
+
+[Service]
+Type=oneshot
+UMask=0077
+EnvironmentFile=/etc/logsheet-recovery.env
+ExecStart=/usr/local/sbin/logsheet-recovery-backup
+# Raise it when a measured run needs longer than six hours.
+TimeoutStartSec=6h

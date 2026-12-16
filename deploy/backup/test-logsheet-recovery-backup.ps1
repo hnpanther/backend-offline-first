@@ -1,6 +1,6 @@
 # Standalone Windows regression test with real tar and local service/database/S3 doubles.
 $ErrorActionPreference = 'Stop'
-$job = Join-Path $PSScriptRoot 'recovery-backup.ps1'
+$job = Join-Path $PSScriptRoot 'logsheet-recovery-backup.ps1'
 $testRoot = Join-Path ([IO.Path]::GetTempPath()) ('logsheet-backup-test-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $testRoot
 $destination = (New-Item -ItemType Directory -Path "$testRoot\sets").FullName

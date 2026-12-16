@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run with Bash and GNU tar/coreutils. All service, database and network calls stay in the fixture.
 set -euo pipefail
-job="$(cd "$(dirname "$0")" && pwd)/recovery-backup.sh"
+job="$(cd "$(dirname "$0")" && pwd)/logsheet-recovery-backup.sh"
 fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 export DEST="$fixture/sets" ATTACH_DIR="$fixture/attachments" IMPORT_DIR="$fixture/imports"

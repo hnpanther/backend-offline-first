@@ -107,7 +107,18 @@ For cases 1–2, agree the outage with the shift lead and stop other writers. Th
 
 ### Job settings shared by all four cases
 
-Install the [Linux job](../deploy/backup/recovery-backup.sh) as `/usr/local/sbin/logsheet-recovery-backup` (mode `0750`), or copy the [Windows job](../deploy/backup/recovery-backup.ps1) to `D:\MyApp\scripts\recovery-backup.ps1`. Copy the [shared configuration template](../deploy/backup/logsheet-recovery.env) to `/etc/logsheet-recovery.env` on Linux or `D:\MyApp\secrets\logsheet-recovery.env` on Windows. Edit the protected installed copy. Start with the full template, then set the topology and paths shown for the chosen case. Use one literal `KEY=value` per line, whole-line comments, and single quotes around paths containing spaces. The job uses tar and PostgreSQL client tools. AWS CLI v2 is needed only for S3 upload.
+Everything the job needs is in [`deploy/backup`](../deploy/backup), and each file is named after where it is installed:
+
+| Repository file | Installed as | What it is |
+|---|---|---|
+| [`logsheet-recovery-backup.sh`](../deploy/backup/logsheet-recovery-backup.sh) | `/usr/local/sbin/logsheet-recovery-backup`, mode `0750` | The Linux job |
+| [`logsheet-recovery-backup.service`](../deploy/backup/logsheet-recovery-backup.service) | `/etc/systemd/system/logsheet-recovery-backup.service` | Runs the job once (all four cases) |
+| [`logsheet-recovery-backup.timer`](../deploy/backup/logsheet-recovery-backup.timer) | `/etc/systemd/system/logsheet-recovery-backup.timer` | Starts it nightly at 01:00 |
+| [`logsheet-recovery-backup.ps1`](../deploy/backup/logsheet-recovery-backup.ps1) | `D:\MyApp\scripts\logsheet-recovery-backup.ps1` | The Windows job, run by Task Scheduler |
+| [`logsheet-recovery.env`](../deploy/backup/logsheet-recovery.env) | `/etc/logsheet-recovery.env` (root, `0600`) or `D:\MyApp\secrets\logsheet-recovery.env` | The settings template — the only file you edit |
+| [`test-logsheet-recovery-backup.sh`](../deploy/backup/test-logsheet-recovery-backup.sh), [`.ps1`](../deploy/backup/test-logsheet-recovery-backup.ps1) | not installed | Regression tests of the two jobs ([below](#test-the-job)) |
+
+Copy the settings template to its installed path. Edit the protected installed copy. Start with the full template, then set the topology and paths shown for the chosen case. Use one literal `KEY=value` per line, whole-line comments, and single quotes around paths containing spaces. The job uses tar and PostgreSQL client tools. AWS CLI v2 is needed only for S3 upload.
 
 | Setting in `logsheet-recovery.env` (Linux and Windows) | Behavior |
 |---|---|
@@ -141,7 +152,60 @@ AWS_PROFILE=logsheet-backup
 
 On Windows set the same keys in `D:\MyApp\secrets\logsheet-recovery.env`. Use host paths such as `D:\MyApp\deploy\docker-compose.yml` and `D:\MyApp\deploy\app.env`. The Docker data paths remain Linux paths inside the container.
 
-To run manually on Linux: `sudo /usr/local/sbin/logsheet-recovery-backup --config /etc/logsheet-recovery.env`. The systemd units below load that file with `EnvironmentFile`.
+<a id="install-linux"></a>
+
+### Installing on Linux (every case)
+
+From the repository root, after `/etc/logsheet-recovery.env` holds the chosen case's values:
+
+```bash
+sudo install -m 0750 deploy/backup/logsheet-recovery-backup.sh /usr/local/sbin/logsheet-recovery-backup
+sudo install -m 0644 deploy/backup/logsheet-recovery-backup.service deploy/backup/logsheet-recovery-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start logsheet-recovery-backup.service
+sudo journalctl -u logsheet-recovery-backup.service -n 40
+sudo systemctl enable --now logsheet-recovery-backup.timer
+systemctl list-timers logsheet-recovery-backup.timer
+```
+
+The first `start` is the first backup; read its journal before enabling the timer. To run it by hand later: `sudo /usr/local/sbin/logsheet-recovery-backup --config /etc/logsheet-recovery.env` (the service loads the same file with `EnvironmentFile`).
+
+- The service refuses to run when `/backup` is not a mount (`AssertPathIsMountPoint`), so a missing disk cannot fill the system disk. If `DEST` is elsewhere, change `RequiresMountsFor` and `AssertPathIsMountPoint` in the installed unit.
+- It is ordered after `docker.service`, so in cases 3–4 a run made up at boot waits for the daemon; on a host without Docker that line has no effect.
+- `TimeoutStartSec=6h`: raise it if a measured run needs longer.
+- The timer's clock is the host's local time. `Persistent=true` runs a missed night after the machine comes back, which in cases 1–2 stops the application, possibly during a shift. If the outage window is fixed, remove that line and tell the shift lead when a night was missed.
+
+<a id="install-windows"></a>
+
+### Installing on Windows (every case)
+
+Copy `logsheet-recovery-backup.ps1` to `D:\MyApp\scripts\` and the edited settings to `D:\MyApp\secrets\logsheet-recovery.env`. Register the task once: **Create Task**, the backup account, **Run whether user is logged on or not**.
+
+| Tab | Setting |
+|---|---|
+| Triggers | Daily at the agreed time, for example 01:00. |
+| Actions | Program `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`. Arguments `-NoProfile -NonInteractive -File "D:\MyApp\scripts\logsheet-recovery-backup.ps1" -ConfigFile "D:\MyApp\secrets\logsheet-recovery.env"`. Start in `D:\MyApp\scripts`. |
+| Settings | **Do not start a new instance**. Allow longer than a measured run. Catch-up after a missed run only if a daytime outage is acceptable. |
+
+Run the task once under that account. `LastTaskResult` is `0`, the directory name has no `.partial`, and the application answers again. On failure, read History and Microsoft-Windows-TaskScheduler/Operational.
+
+A site that installed the job before 2026-12-16 has it as `recovery-backup.ps1`: the file was renamed, not changed in behaviour. Rename the installed copy and the task's `-File` argument together, or leave both as they are.
+
+<a id="test-the-job"></a>
+
+### Testing the job
+
+The two test scripts run the real job against stand-ins for the service, the database, Docker and S3 — nothing outside a temporary directory is touched — and check a whole set: the archives, `SHA256SUMS`, the outer `SET-ID.tar` and its checksum object, expiry of an old set, and the failures that must keep the local set. Run them after changing a job, from the repository:
+
+```bash
+bash deploy/backup/test-logsheet-recovery-backup.sh
+```
+
+```powershell
+powershell -NoProfile -File deploy\backup\test-logsheet-recovery-backup.ps1
+```
+
+The Bash test needs GNU tar and coreutils; the PowerShell test needs Windows PowerShell 5.1 and the `tar.exe` that ships with Windows.
 
 <a id="linux"></a>
 <a id="case-native-native"></a>
@@ -177,52 +241,7 @@ JPG and PNG pictures shown on templates, forms, assets and classes) live:
 every topology below, or the set holds `reference_documents` rows without their files. With
 `APP_STORAGE_TYPE=s3` they are in the bucket instead: set `GUIDE_S3_URI` ([§6a](#s3-attachments)).
 
-From the repository root, run `sudo install -m 0750 deploy/backup/recovery-backup.sh /usr/local/sbin/logsheet-recovery-backup`. The environment file selects this topology.
-
-`/etc/systemd/system/logsheet-recovery-backup.service`:
-
-```ini
-[Unit]
-Description=Back up LogSheet database and application files
-Wants=network-online.target
-After=network-online.target
-RequiresMountsFor=/backup
-AssertPathIsMountPoint=/backup
-
-[Service]
-Type=oneshot
-UMask=0077
-EnvironmentFile=/etc/logsheet-recovery.env
-ExecStart=/usr/local/sbin/logsheet-recovery-backup
-TimeoutStartSec=6h
-```
-
-`AssertPathIsMountPoint` refuses to run when `/backup` is not a mount. A missing disk then cannot fill the system disk. Raise `TimeoutStartSec` if a measured run needs longer than six hours.
-
-`/etc/systemd/system/logsheet-recovery-backup.timer`:
-
-```ini
-[Unit]
-Description=Daily LogSheet recovery set
-
-[Timer]
-OnCalendar=*-*-* 01:00:00
-Persistent=true
-Unit=logsheet-recovery-backup.service
-
-[Install]
-WantedBy=timers.target
-```
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl start logsheet-recovery-backup.service
-sudo journalctl -u logsheet-recovery-backup.service -n 40
-sudo systemctl enable --now logsheet-recovery-backup.timer
-systemctl list-timers logsheet-recovery-backup.timer
-```
-
-The clock is the host's local time. `Persistent=true` runs a missed night job after the machine comes back, which can stop the application during a shift. If the outage window is fixed, remove that line and tell the shift lead when a night was missed.
+Install and start the job as in [§2 — Installing on Linux](#install-linux). The environment file selects this topology.
 
 <a id="windows"></a>
 
@@ -240,15 +259,7 @@ PGPASSFILE=D:\MyApp\secrets\pgpass.conf
 PG_BIN='C:\Program Files\PostgreSQL\18\bin'
 ```
 
-Register it once: **Create Task**, the backup account, **Run whether user is logged on or not**.
-
-| Tab | Setting |
-|---|---|
-| Triggers | Daily at the agreed time, for example 01:00. |
-| Actions | Program `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`. Arguments `-NoProfile -NonInteractive -File "D:\MyApp\scripts\recovery-backup.ps1" -ConfigFile "D:\MyApp\secrets\logsheet-recovery.env"`. Start in `D:\MyApp\scripts`. |
-| Settings | **Do not start a new instance**. Allow longer than a measured run. Catch-up after a missed run only if a daytime outage is acceptable. |
-
-Run the task once under that account. `LastTaskResult` is `0`, the directory name has no `.partial`, and the application answers again. On failure, read History and Microsoft-Windows-TaskScheduler/Operational.
+Register the task as in [§2 — Installing on Windows](#install-windows).
 
 <a id="case-native-docker"></a>
 
@@ -274,48 +285,7 @@ PGUSER=logsheet_backup
 PGPASSFILE=/etc/logsheet-backup.pgpass
 ```
 
-From the repository root, run `sudo install -m 0750 deploy/backup/recovery-backup.sh /usr/local/sbin/logsheet-recovery-backup`. The environment file selects this topology.
-
-`/etc/systemd/system/logsheet-recovery-backup.service`:
-
-```ini
-[Unit]
-Description=Back up LogSheet database and application files
-Wants=network-online.target
-After=network-online.target
-RequiresMountsFor=/backup
-AssertPathIsMountPoint=/backup
-
-[Service]
-Type=oneshot
-UMask=0077
-EnvironmentFile=/etc/logsheet-recovery.env
-ExecStart=/usr/local/sbin/logsheet-recovery-backup
-TimeoutStartSec=6h
-```
-
-`/etc/systemd/system/logsheet-recovery-backup.timer`:
-
-```ini
-[Unit]
-Description=Daily LogSheet recovery set
-
-[Timer]
-OnCalendar=*-*-* 01:00:00
-Persistent=true
-Unit=logsheet-recovery-backup.service
-
-[Install]
-WantedBy=timers.target
-```
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl start logsheet-recovery-backup.service
-sudo journalctl -u logsheet-recovery-backup.service -n 40
-sudo systemctl enable --now logsheet-recovery-backup.timer
-systemctl list-timers logsheet-recovery-backup.timer
-```
+Install and start the job as in [§2 — Installing on Linux](#install-linux). The environment file selects this topology.
 
 Windows: set these path and topology values in the same recovery environment file.
 
@@ -331,7 +301,7 @@ PGPASSFILE=D:\MyApp\secrets\pgpass.conf
 PG_BIN='C:\Program Files\PostgreSQL\18\bin'
 ```
 
-Register the task with the same settings as [case 1](#case-native-native).
+Register the task as in [§2 — Installing on Windows](#install-windows).
 
 <a id="case-docker-native"></a>
 
@@ -358,50 +328,9 @@ PGUSER=logsheet_backup
 PGPASSFILE=/etc/logsheet-backup.pgpass
 ```
 
-From the repository root, run `sudo install -m 0750 deploy/backup/recovery-backup.sh /usr/local/sbin/logsheet-recovery-backup`. The environment file selects this topology.
-
 The job opens binary tar streams from the existing container. It uses neither an auxiliary image nor a container restart.
 
-`/etc/systemd/system/logsheet-recovery-backup.service`:
-
-```ini
-[Unit]
-Description=Back up LogSheet database and application files
-Wants=network-online.target
-After=network-online.target
-RequiresMountsFor=/backup
-AssertPathIsMountPoint=/backup
-
-[Service]
-Type=oneshot
-UMask=0077
-EnvironmentFile=/etc/logsheet-recovery.env
-ExecStart=/usr/local/sbin/logsheet-recovery-backup
-TimeoutStartSec=6h
-```
-
-`/etc/systemd/system/logsheet-recovery-backup.timer`:
-
-```ini
-[Unit]
-Description=Daily LogSheet recovery set
-
-[Timer]
-OnCalendar=*-*-* 01:00:00
-Persistent=true
-Unit=logsheet-recovery-backup.service
-
-[Install]
-WantedBy=timers.target
-```
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl start logsheet-recovery-backup.service
-sudo journalctl -u logsheet-recovery-backup.service -n 40
-sudo systemctl enable --now logsheet-recovery-backup.timer
-systemctl list-timers logsheet-recovery-backup.timer
-```
+Install and start the job as in [§2 — Installing on Linux](#install-linux). The environment file selects this topology.
 
 The host job account writes the destination directly.
 
@@ -419,7 +348,7 @@ PGPASSFILE=D:\MyApp\secrets\pgpass.conf
 PG_BIN='C:\Program Files\PostgreSQL\18\bin'
 ```
 
-Schedule it with the same task settings as [case 1](#case-native-native). If Docker runs in a Linux VM, run the Linux files of this case inside that VM. For Docker Desktop the Windows job account reads the container through the Docker CLI.
+Register the task as in [§2 — Installing on Windows](#install-windows). If Docker runs in a Linux VM, run the Linux files of this case inside that VM. For Docker Desktop the Windows job account reads the container through the Docker CLI.
 
 <a id="case-docker-docker"></a>
 
@@ -444,48 +373,7 @@ PGUSER=logsheet_backup
 PGPASSFILE=/etc/logsheet-backup.pgpass
 ```
 
-From the repository root, run `sudo install -m 0750 deploy/backup/recovery-backup.sh /usr/local/sbin/logsheet-recovery-backup`. The environment file selects this topology.
-
-`/etc/systemd/system/logsheet-recovery-backup.service`:
-
-```ini
-[Unit]
-Description=Back up LogSheet database and application files
-Wants=network-online.target
-After=network-online.target
-RequiresMountsFor=/backup
-AssertPathIsMountPoint=/backup
-
-[Service]
-Type=oneshot
-UMask=0077
-EnvironmentFile=/etc/logsheet-recovery.env
-ExecStart=/usr/local/sbin/logsheet-recovery-backup
-TimeoutStartSec=6h
-```
-
-`/etc/systemd/system/logsheet-recovery-backup.timer`:
-
-```ini
-[Unit]
-Description=Daily LogSheet recovery set
-
-[Timer]
-OnCalendar=*-*-* 01:00:00
-Persistent=true
-Unit=logsheet-recovery-backup.service
-
-[Install]
-WantedBy=timers.target
-```
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl start logsheet-recovery-backup.service
-sudo journalctl -u logsheet-recovery-backup.service -n 40
-sudo systemctl enable --now logsheet-recovery-backup.timer
-systemctl list-timers logsheet-recovery-backup.timer
-```
+Install and start the job as in [§2 — Installing on Linux](#install-linux). The environment file selects this topology.
 
 Windows: set these path and topology values in the same recovery environment file.
 
@@ -501,7 +389,7 @@ PGPASSFILE=D:\MyApp\secrets\pgpass.conf
 PG_BIN='C:\Program Files\PostgreSQL\18\bin'
 ```
 
-Schedule it with the same task settings as [case 1](#case-native-native).
+Register the task as in [§2 — Installing on Windows](#install-windows).
 
 If the DBA supplies the dump separately, coordinate its snapshot with the same file-preservation window. Verify the paired set in an isolated restore.
 
@@ -713,9 +601,17 @@ With attachments in S3, the production prefix may survive an incident that took 
 
 ## 8. The older Docker job
 
-[deploy/backup/logsheet-backup.sh](../deploy/backup/logsheet-backup.sh) is the previous job. `DO_DB=1` dumps through the Compose database service. `DO_FILES=1` rsyncs the attachments volume. It does not archive imports or template guides, and it does not write `SHA256SUMS`. Two timers on two hosts do not share one recovery point.
+Before the recovery sets, a Docker site ran `logsheet-backup.sh` with `logsheet-backup.service` and `logsheet-backup.timer`: `DO_DB=1` dumped through the Compose database service and `DO_FILES=1` rsynced the attachments volume, without imports, template guides or `SHA256SUMS`. **It was removed from the repository on 2026-12-16**; the job of §2 replaces it in every case.
 
-After a drill of case 3 or case 4 succeeds, disable that older timer so the two jobs do not compete for storage I/O.
+On a host that still has it, retire it once a drill of the new job has succeeded, so two jobs do not compete for storage I/O and two timers do not hold two different recovery points:
+
+```bash
+sudo systemctl disable --now logsheet-backup.timer
+sudo rm /etc/systemd/system/logsheet-backup.service /etc/systemd/system/logsheet-backup.timer /usr/local/bin/logsheet-backup.sh
+sudo systemctl daemon-reload
+```
+
+Keep the runs it wrote until their retention has passed. One of them restores as a dump plus an `attachments/` directory: the README's «Situation 2» covers it, and imports and reference documents are not in it.
 
 <a id="retention"></a>
 

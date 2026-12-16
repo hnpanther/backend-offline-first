@@ -18,7 +18,7 @@ For a first installation follow the [Linux runbook](#docker-on-linux--the-comple
 | `postgres/postgres.env.example` | the **database** host | Copy to `postgres.env`, `chmod 600` |
 | `postgres/initdb/` | the **database** host | One-time cluster initialisation — see below |
 | `postgres/image/` | the **build** machine — **optional** | The derived PostgreSQL image (`Dockerfile` + `logsheet-entrypoint.sh`): the official image plus a non-root `USER`, a `HEALTHCHECK`, Debian's newer security updates and a major-version guard. **Prefer the official image**; build this only when an audit requires it — see the derived-image section below |
-| `backup/` | either Docker host | Existing DB/attachment job and systemd timer; coverage and recovery procedure in [backup.md](../docs/backup.md) |
+| `backup/` | the application host | The recovery-set job — `logsheet-recovery-backup.sh` with its systemd `.service` and `.timer`, `logsheet-recovery-backup.ps1` for Windows, the settings template `logsheet-recovery.env` and the two tests; each file is named after where it is installed. Procedure for all four cases, restore and drills in [backup.md](../docs/backup.md) |
 
 ## Two hosts, two projects
 
@@ -389,9 +389,9 @@ to the container that read it, so the page cache of PostgreSQL's data files live
 12 GB limit, not in the RAM left outside it — the host's `free` can show gigabytes available
 while the database is evicting its own cache. That is why `effective_cache_size` is ~75% of the
 limit rather than of the host, and why caching more means raising the limit. The same limit also
-covers `/dev/shm` and the nightly `pg_dump`, which
-[the backup script](backup/logsheet-backup.sh) runs inside this container with
-`docker compose exec`.
+covers `/dev/shm` and the nightly `pg_dump`: [the backup job](../docs/backup.md#install-linux)
+([`backup/logsheet-recovery-backup.sh`](backup/logsheet-recovery-backup.sh)) connects to the
+published port from the host, but the server process that answers it runs in this container.
 
 Two settings that can only be chosen **before the first start**, because they are properties of
 `initdb`:

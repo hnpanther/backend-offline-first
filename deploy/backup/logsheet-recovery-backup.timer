@@ -1,0 +1,17 @@
+# /etc/systemd/system/logsheet-recovery-backup.timer — docs/backup.md §2.
+#
+# A timer, not cron: it records the last run's status, logs to the journal, and Type=oneshot on
+# the service keeps two runs from overlapping. The clock is the host's local time.
+
+[Unit]
+Description=Daily LogSheet recovery set
+
+[Timer]
+OnCalendar=*-*-* 01:00:00
+# Runs a missed night once the machine is back. In cases 1–2 that stops the application, possibly
+# during a shift: with a fixed outage window remove this line and report a missed night instead.
+Persistent=true
+Unit=logsheet-recovery-backup.service
+
+[Install]
+WantedBy=timers.target

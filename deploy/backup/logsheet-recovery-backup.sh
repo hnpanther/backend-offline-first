@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 if (( $# )); then
-  [[ $# == 2 && $1 == --config && -f $2 ]] || { echo 'Usage: recovery-backup.sh [--config FILE]' >&2; exit 2; }
+  [[ $# == 2 && $1 == --config && -f $2 ]] || { echo 'Usage: logsheet-recovery-backup [--config FILE]' >&2; exit 2; }
   while IFS= read -r line || [[ -n $line ]]; do
     line=${line%$'\r'}
     [[ $line =~ ^[[:space:]]*(#|$) ]] && continue

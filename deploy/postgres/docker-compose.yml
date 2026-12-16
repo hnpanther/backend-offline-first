@@ -212,7 +212,8 @@ services:
         limits:
           # 12 GB of the host's ~15 GiB. This is the ceiling for EVERYTHING PostgreSQL uses:
           # shared_buffers, every backend's work_mem, /dev/shm (shm_size above), the nightly
-          # pg_dump (deploy/backup runs it with `docker compose exec`, so inside this container)
+          # pg_dump (deploy/backup/logsheet-recovery-backup.sh connects from the host to the
+          # published port; the backend process that serves the dump runs in this container)
           # — and the page cache of its data files. cgroups charge a cached file page to the
           # container that read it, so RAM left outside this limit is NOT cache for the database,
           # whatever the host's `free` says. To cache more, raise this, not the host's spare RAM.

@@ -8630,7 +8630,8 @@ it: [deployment.md «Files in an S3 bucket»](deployment.md#attachments-in-an-s3
 [schema.md](schema.md) (`import_jobs.file_path`, `reference_documents.mime_type`). Tests:
 `BlobStoreContractTest` (both backends), `BlobStoreConfigTest`, `StorageNamespacesS3IntegrationTest`,
 `AttachmentSweepS3IntegrationTest` (an object in each other namespace survives the sweep),
-`ImportFileStorageServiceTest`, `StorageUnavailableResponsesTest`, and both recovery-backup tests.
+`ImportFileStorageServiceTest`, `StorageUnavailableResponsesTest`, and both recovery-backup tests
+(`deploy/backup/test-logsheet-recovery-backup.sh` and `.ps1`, so named since 2026-12-16).
 **Not done:** the 50 MB bounded-heap measurement (the write path holds no file in memory by
 construction), and the copy-and-verify of a live installation, which is a deployment step.
 

@@ -795,6 +795,11 @@ threads plus the pools, with room), `pids_limit: 256` on the database (`max_conn
 
 `logsheet-backup.sh` writes a `pg_dump` and a hard-linked copy of the attachments to a local
 disk, mode 600. It holds everything this system knows, including personal data in lookup lists.
+(2026-12-16: that job is gone from the repository; its successor,
+`deploy/backup/logsheet-recovery-backup.sh`, can copy each set off the host with `S3_ENABLED=1` —
+[backup.md §2](backup.md#prepare) — so the «second machine» half is now a setting. The sets are
+still not encrypted by the job: the bucket's own encryption is the only protection at rest, so
+D-08 stays open.)
 **Fix:** copy each run to a second machine, and encrypt the dump at rest (`age` or `gpg` with a
 key that is not on the server). Restore from one at least once.
 
