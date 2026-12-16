@@ -22,7 +22,7 @@ PostgreSQL keeps the readings, forms, and the keys that name each file. The appl
 
 The job runs on the **application host**. Native cases 1–2 retain their service maintenance window. Docker cases 3–4 keep the existing application container serving requests throughout the backup. PostgreSQL stays up. The database may be on the same machine or on another machine.
 
-[Which case](#topology) · [Prepare](#prepare) · [Case 1](#case-native-native) · [Case 2](#case-native-docker) · [Case 3](#case-docker-native) · [Case 4](#case-docker-docker) · [Attachments in S3](#s3-attachments) · [Restore](#restore) · [Older Docker job](#legacy) · [Retention](#retention)
+[Which case](#topology) · [Prepare](#prepare) · [Case 1](#case-native-native) · [Case 2](#case-native-docker) · [Case 3](#case-docker-native) · [Case 4](#case-docker-docker) · [Attachments in S3](#s3-attachments) · [Restore](#restore) · [Older Docker job](#legacy) · [Retention](#retention) · [Debug a run](#debug)
 
 <a id="topology"></a>
 
@@ -624,3 +624,36 @@ Local retention defaults to seven days. Remote expiry follows `S3_ENABLED` unles
 Drill once a month and before an upgrade. Restore into an empty target, read as the application role, open a file, and start the application. The time that takes is the recovery time. A nightly job can lose up to a day of work. That gap is the recovery point. Two failed nights make it longer.
 
 Point-in-time recovery is a separate design: a base backup, continuous WAL shipping, and file snapshots from the same time. The DBA has to test a restore to a chosen time. The sets in this document are the nightly full copies.
+
+<a id="debug"></a>
+
+## 10. Debug a run
+
+The timer and `systemctl start` stay the way a site runs the job. This section is for finding why one run stopped. A hand run that reaches the end is a real backup: it writes a set under `DEST`.
+
+`status=1/FAILURE` on the unit only means the script exited 1. The script uses `set -euo pipefail`, so the first failing command stops it, and many of those commands print nothing of their own. Read the journal first. When the journal has no line from the script, run it in the foreground under `bash -x`. The `+` prefix is the trace, not an error. The last `+` line is the command that failed.
+
+```bash
+sudo journalctl -u logsheet-recovery-backup.service -n 80 --no-pager
+sudo bash -x /usr/local/sbin/logsheet-recovery-backup --config /etc/logsheet-recovery.env
+echo $?
+```
+
+Run it as root, the same account as the service, so the Docker socket and the mode-`0600` password file are readable. Pass `--config`. The unit does not: it injects `/etc/logsheet-recovery.env` with `EnvironmentFile`, and the script reads that file only when `--config` is present. Without it, a shell that has none of the variables stops on the first missing one.
+
+`$?` is `0` when the run finished, `1` when a command failed or the script refused a value, and `2` when the arguments or a configuration line are wrong. Success prints one line, `Local set:`, and the directory it names has no `.partial` suffix. Inside it: `db.dump`, `attachments.tar`, `imports.tar`, `template-guides.tar`, `logs.tar`, `source.txt`, `SHA256SUMS`.
+
+A run that stops early leaves the directory it had started, still named `….partial`, and `.backup.lock` beside it. The lock is not a copy. The script does not delete a partial. What is inside it says how far the run got:
+
+| Inside the `.partial` directory | The run stopped |
+|---|---|
+| Empty | Before `psql` wrote `source.txt` |
+| Only `source.txt` | The database answered. The next step failed: both `APP_CONTAINER` and `APP_UNIT` are set, the container is not running, a source path is not a mount destination inside the container, or `pg_dump` failed |
+| `source.txt` and `db.dump` | The dump was written. `docker exec tar`, or a host `tar`, failed |
+| Every payload, name still ending in `.partial` | `pg_restore --list`, `tar -tf`, or `sha256sum --check` failed, so the directory was not renamed |
+
+On a Docker application the four source paths are checked with `grep -Fxq` against `docker inspect` mount destinations, and a miss exits 1 with no message. `bash -x` shows the path that missed. The value has to be the path inside the container (the right-hand side of the compose mount: `/data/attachments`, `/data/imports`, `/data/template-guides`, `/logs`), not the host directory the files sit on (`/srv/logsheet/attachments` and the rest). `LOG_DIR` in the shipped container is `/logs`.
+
+A trace that ends in `+ continue` has finished. That `continue` is the retention loop skipping a directory that is not an expired completed set: a `.partial` has no `SHA256SUMS`, and the set just written is not old enough. Scroll up for `Local set:`.
+
+If the hand run prints `Local set:` and the unit still exits 1, the two are not reading the file the same way. The `--config` parser drops a trailing carriage return; systemd's `EnvironmentFile` keeps it, so a Windows line ending makes a path or a host miss under the service only. `file /etc/logsheet-recovery.env` should report the file without `CRLF`. After a successful hand run, delete the leftover `.partial` directories by hand. They are not sets, and the next run will not remove them.
