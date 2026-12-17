@@ -104,6 +104,22 @@ class LogSheetServiceTest {
         lenient().when(logSheetAccessService.canView(any())).thenReturn(true);
     }
 
+    /**
+     * The web writers read only the entries a save names (roadmap §8c). These cases stub the
+     * sheet's entries once, as before; the named read answers from that same list.
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void theNamedEntryReadAnswersFromTheSheetsEntries() {
+        lenient().when(logSheetEntryRepository.findByLogSheetIdAndIdInOrderByIdAsc(anyLong(), anyCollection()))
+                .thenAnswer(inv -> {
+                    java.util.Collection<?> ids = inv.getArgument(1);
+                    return logSheetEntryRepository.findByLogSheetId(inv.getArgument(0)).stream()
+                            .filter(e -> ids.contains(e.getId()))
+                            .sorted(java.util.Comparator.comparing(LogSheetEntry::getId))
+                            .toList();
+                });
+    }
+
     @org.junit.jupiter.api.BeforeEach
     void perItemTransactionsRunTheirCallback() {
         lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());

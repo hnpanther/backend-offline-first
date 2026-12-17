@@ -15,6 +15,41 @@ import java.util.Map;
 /** Thymeleaf helper for field-definition validation display and edit forms. */
 @Component("fieldValidation")
 public class FieldValidationViewHelper {
+    /** Roadmap §64: the formula block's eight operand rows, used ones first. */
+    public List<Map<String, String>> calcRows(Map<String, Object> validation) {
+        return com.hnp.backendofflinefirst.web.CalculatedFieldForm.rows(validation);
+    }
+    public String calcOp(Map<String, Object> validation) {
+        return com.hnp.backendofflinefirst.web.CalculatedFieldForm.op(validation);
+    }
+    public int calcScale(Map<String, Object> validation) {
+        return com.hnp.backendofflinefirst.web.CalculatedFieldForm.scale(validation);
+    }
+    public com.hnp.backendofflinefirst.domain.CalculationSpec.Op[] calcOps() {
+        return com.hnp.backendofflinefirst.domain.CalculationSpec.Op.values();
+    }
+    /** A stored calculated value as a reader shows it: the number, or «— (reason)». */
+    public String calcDisplay(Object value) {
+        return com.hnp.backendofflinefirst.domain.CalculatedValues.display(value);
+    }
+
+    /** The formula in symbols with field keys, for a fill page's hint: «Ampere × 1.5». */
+    public String calcFormula(Map<String, Object> validation) {
+        if (validation == null) return "";
+        try {
+            return com.hnp.backendofflinefirst.domain.CalculationSpec
+                    .parse(validation.get(com.hnp.backendofflinefirst.domain.CalculationSpec.VALIDATION_KEY))
+                    .sentenceFa(null, java.util.Map.of());
+        } catch (IllegalArgumentException e) {
+            return "";
+        }
+    }
+
+    /** «جمع(…)»-style sentence of a calculated field's formula; empty for any other field. */
+    public String calcSentence(com.hnp.backendofflinefirst.entity.FieldDefinition field,
+                               java.util.Collection<com.hnp.backendofflinefirst.entity.FieldDefinition> siblings) {
+        return com.hnp.backendofflinefirst.web.CalculatedFieldForm.sentence(field, siblings);
+    }
     public String lookupParentList(Map<String, Object> validation) {
         return FieldValidationSupport.lookupParentList(validation);
     }

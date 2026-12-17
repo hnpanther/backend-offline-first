@@ -540,6 +540,48 @@ public class AttachmentService {
         return value.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
+    /**
+     * The files that belong to the live round, out of {@code rows} of one sheet.
+     *
+     * <p>Two kinds of row are not the round's. A void's evidence (V15) is marked as such. The
+     * second is not marked: a photo its uploader sent while still holding the round, whose
+     * reading then reached the server only as <b>kept</b> work — refused after the deadline, or
+     * superseded — and so names it from a {@code log_sheet_void_submissions} row and nowhere in
+     * the round. It is a live row of the sheet, but no reading of the round chose it. Once the
+     * round is extended for that operator their re-send names it and it is the round's again;
+     * if the round is handed to somebody else instead, it must never surface as theirs — not in
+     * the bundle, not in the integration record, and above all not adopted into their reading by
+     * the web fill page (see {@link #adoptIntoFieldReference}). Its bytes stay: the void names it,
+     * so it is protected from reclaiming like any reference.
+     */
+    @Transactional(readOnly = true)
+    public List<Attachment> liveRoundFiles(LogSheet sheet, List<Attachment> rows,
+                                           java.util.Collection<LogSheetEntry> entries) {
+        Set<String> kept = keptWorkIds(sheet.getId());
+        if (kept.isEmpty()) {
+            return rows.stream().filter(Attachment::isLive).toList();
+        }
+        Set<String> named = new java.util.HashSet<>();
+        entries.forEach(e -> collectIds(e.getFormData(), null, named));
+        collectIds(sheet.getSheetFormData(), null, named);
+        return rows.stream()
+                .filter(Attachment::isLive)
+                .filter(a -> !kept.contains(storedId(a.getId())) || named.contains(storedId(a.getId())))
+                .toList();
+    }
+
+    /** Every attachment id the kept (refused) work on one sheet names, canonicalised. */
+    private Set<String> keptWorkIds(Long sheetId) {
+        Set<String> out = new LinkedHashSet<>();
+        voidSubmissionRepository.findByLogSheetId(sheetId).forEach(sub -> {
+            if (sub.getPayload() != null) {
+                sub.getPayload().forEach(row -> collectIds(row, null, out));
+            }
+            collectIds(sub.getSheetFormData(), null, out);
+        });
+        return out;
+    }
+
     /** Every attachment id anywhere in one form-data-shaped map, canonicalised. */
     private static void collectIds(Map<String, Object> data, String fieldKey, Set<String> into) {
         if (data == null) return;
@@ -1146,8 +1188,14 @@ public class AttachmentService {
         forField.sort(Comparator
                 .comparing(Attachment::getUploadedAt, Comparator.nullsFirst(Long::compareTo))
                 .thenComparing(Attachment::getId));
+        // Never a file only kept work names (see liveRoundFiles): adopting it would write a
+        // refused reading's photo — after a handover, the departed operator's — into this one.
+        Set<String> keptOnly = forField.isEmpty() ? Set.of() : keptWorkIds(sheet.getId());
         for (Attachment row : forField) {
             if (row.getId().equals(removedId) || ids.contains(row.getId())) {
+                continue;
+            }
+            if (keptOnly.contains(storedId(row.getId()))) {
                 continue;
             }
             ids.add(row.getId());

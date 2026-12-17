@@ -199,6 +199,11 @@ class FieldDataTypeEditIntegrationTest extends AbstractPostgresIntegrationTest {
                             .param("dataType", dataType)
                             .param("order", "0")
                             .param("lookupList", list)
+                            // A calculated field is refused without its formula (roadmap §64):
+                            // the number field created first in this loop, times a constant.
+                            .param("calcOp", "multiply")
+                            .param("calcOperand", "k_number_" + t, "#const")
+                            .param("calcConstant", "", "2")
                             .with(csrf()))
                     .andExpect(flash().attribute("successMessage",
                             FaMessages.fieldDefinitionCreated()));

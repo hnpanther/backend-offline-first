@@ -72,6 +72,7 @@ class WebFillEntryDialogIntegrationTest extends AbstractPostgresIntegrationTest 
     @Autowired AssetHierarchyService hierarchyService;
     @Autowired LogSheetGenerationService generationService;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+    @Autowired jakarta.persistence.EntityManagerFactory entityManagerFactory;
 
     MockMvc mockMvc;
 
@@ -350,6 +351,62 @@ class WebFillEntryDialogIntegrationTest extends AbstractPostgresIntegrationTest 
 
         assertThat(entry(f.firstEntryId()).getFormData() == null
                 || !entry(f.firstEntryId()).getFormData().containsKey("temp")).isTrue();
+    }
+
+    // ── cost: one asset's save must not grow with the round (roadmap §8c) ───────────────────
+
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {FILL, COMPLETE})
+    void oneAssetsSaveCostsTheSameOnATwoAssetRoundAndAFortyAssetRound() throws Exception {
+        // It read every entry of the sheet three times and every attachment once, so filling a
+        // 300-asset round was 300 saves of 900 rows each. Each extra asset here also carries a
+        // photo, so a save that still read the whole sheet's media would count it too.
+        Fixture small = seed(2, 2);
+        Fixture large = seed(40, 2);
+        photoOnEveryAsset(large.sheetId());
+        photoOnEveryAsset(small.sheetId());
+        save(small.sheetId(), small.firstEntryId(), "reading_1", "1");
+        save(large.sheetId(), large.firstEntryId(), "reading_1", "1");
+
+        long smallRows = rowsReadBy(small.sheetId(), small.secondEntryId());
+        long largeRows = rowsReadBy(large.sheetId(), large.secondEntryId());
+
+        assertThat(largeRows)
+                .as("entity rows one save loads: %d on 2 assets, %d on 40", smallRows, largeRows)
+                .isEqualTo(smallRows);
+        assertThat(entry(large.secondEntryId()).getFormData()).containsEntry("reading_1", "7");
+        assertThat(entry(large.firstEntryId()).getFormData())
+                .as("the asset saved earlier is untouched")
+                .containsEntry("reading_1", "1");
+    }
+
+    private long rowsReadBy(Long sheetId, Long entryId) throws Exception {
+        var statistics = entityManagerFactory.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        boolean previous = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        try {
+            save(sheetId, entryId, "reading_1", "7");
+            return statistics.getEntityLoadCount();
+        } finally {
+            statistics.setStatisticsEnabled(previous);
+        }
+    }
+
+    private void photoOnEveryAsset(Long sheetId) {
+        for (LogSheetEntry e : logSheetEntryRepository.findByLogSheetId(sheetId)) {
+            Attachment a = new Attachment();
+            a.setId(UUID.randomUUID().toString());
+            a.setLogSheetId(sheetId);
+            a.setAssetId(e.getAssetId());
+            a.setFieldKey("photo");
+            a.setKind(AttachmentKind.IMAGE);
+            a.setMimeType("image/jpeg");
+            a.setSizeBytes(10L);
+            a.setStorageKey("t/" + a.getId() + ".jpg");
+            a.setUploadedAt(System.currentTimeMillis());
+            attachmentRepository.save(a);
+        }
     }
 
     private void save(Long sheetId, Long entryId, String key, String value) throws Exception {

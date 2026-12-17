@@ -454,7 +454,9 @@ public class FormSubmissionService {
                               Long actorUserId, ActionSource source, long now, long observedAt) {
         List<FieldDefinition> defs = formFieldService.resolveForSubmission(submission);
         Map<String, Object> previous = submission.getFormData();
-        Map<String, Object> storable = formFieldService.storable(submission, new HashMap<>(incoming));
+        // Calculated fields first, so the signature below hashes the server's values (roadmap §64).
+        Map<String, Object> storable = com.hnp.backendofflinefirst.domain.CalculatedValues.stamp(
+                formFieldService.storable(submission, new HashMap<>(incoming)), defs);
         Map<String, Object> stamped = SignatureValues.stamp(
                 assetAnswerService.stamp(
                         lookupAnswerService.stamp(storable, previous, defs),

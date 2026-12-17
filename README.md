@@ -282,6 +282,13 @@ This project implements a periodic industrial inspection ("round") system where:
   tablet that predates the setting gets the correctable `VALIDATION_ERROR`). The range can be set
   **per asset** on the asset's parameter screen — an 8-lamp and a 32-lamp panel of one class — and
   is frozen with each round. Bands, severity and alarms are untouched by it.
+- ✅ **A calculated field** «محاسباتی (فرمول)» (roadmap §64, 2026-12-17, no migration) on a class
+  parameter, a round question and a form field: one operation (جمع، تفریق، ضرب، تقسیم، کمینه،
+  بیشینه) over number fields of the same owner **and constants** — `p_out − p_in`, `A × 0.38 ×
+  1.73`. The **server** computes and stores it on every write (`{type:"calculated", value, state}`,
+  `BigDecimal`, a missing input never read as zero); the tablet shows a live preview by the same
+  arithmetic, offline. Its warning and danger bands judge the result. Never required, never a line
+  column, not an asset's own parameter, and no alarm rule yet ([docs/forms.md](docs/forms.md)).
 - ✅ **Reference data — lookup lists** (roadmap §31 Phase 2, the module; `V22`). «اطلاعات مرجع»
   in the panel: lists such as personnel or contractors that **declare their own columns**
   (each searchable, shown in pickers, and — for the next phase — allowed on a tablet or kept on

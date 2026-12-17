@@ -1020,6 +1020,33 @@ verdict — `VALID`, `STALE` («امضا پیش از تغییر … گرفته �
 `signatureStates`. Deleting the drawing removes the signature; the attachment sweep and the
 reference scans recognise the value, so the drawing is never collected as an orphan.
 
+### `calculation` and the calculated value (roadmap §64, 2026-12-17, no migration)
+
+A field of `data_type` `calculated` keeps its formula in `validation.calculation` — beside the
+`warning` / `danger` bands, which judge the result:
+
+```json
+{"calculation": {"v": 1, "op": "subtract", "scale": 2,
+                 "operands": [{"field": "p_out"}, {"field": "p_in"}]},
+ "warning": {"max": 1}, "danger": {"max": 2}}
+```
+
+`op` ∈ `sum` `subtract` `multiply` `divide` `min` `max`; `scale` 0–6; `operands` 2–8 (exactly 2
+for `subtract` and `divide`), each `{"field": key}`, `{"const": "1.5"}` or a bare key, at least
+one a field. The same shape is used by `field_definitions`, `log_sheet_fields` and
+`form_fields`, and is frozen with the rest of the definition into every snapshot. Its answer in
+`form_data` / `sheet_form_data` is stamped by the server only (`CalculatedValues.stamp`):
+
+```json
+{"type": "calculated", "value": "0.85", "state": "OK", "formulaHash": "sha256:…"}
+{"type": "calculated", "state": "UNAVAILABLE", "reason": "MISSING_OPERAND", "formulaHash": "sha256:…"}
+```
+
+The key is absent while no field operand is answered. The value is deterministic in its operands
+and the frozen formula, so revisions, void submissions, reopen and exports carry it with no new
+column and an unchanged re-save writes no revision. It is excluded from a signature's hash. See
+[forms.md](forms.md) «A calculated field».
+
 ### `deleted` — switched off, not removed
 
 `deleted` is the **disable switch**, written by `POST /asset-classes/{classId}/fields/{fieldId}/state`

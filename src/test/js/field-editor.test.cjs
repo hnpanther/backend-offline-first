@@ -255,3 +255,67 @@ test('one bound alone, or equal bounds, is not an inverted limit', () => {
     inputs.entryMin.fire('input');
     assert.equal(inputs.entryMax.validity, '');
 });
+
+// =============================================================================================
+// A calculated field (roadmap §64): the formula block, the bands, and nothing typed
+// =============================================================================================
+
+/** A form with the number block (bands + the number-only parts) and the formula block. */
+function calculatedForm(dataType, operands = ['', '#const']) {
+    const typeSelect = el('data-type-select', {tag: 'select', value: dataType});
+    const numberOnly = el('number-only-block');
+    const numberBlock = el('number-validation-block d-none').append(numberOnly);
+    const rows = operands.map(value => {
+        const operand = el('calc-operand', {tag: 'select', value});
+        const constant = el('calc-constant', {tag: 'input', value: ''});
+        return {row: el('calc-operand-row').append(operand, constant), operand, constant};
+    });
+    const calcBlock = el('calculation-block d-none').append(...rows.map(r => r.row));
+    const gateBlock = el('state-condition-block d-none').append(
+        el('gate-enabled-toggle', {tag: 'input', checked: false}),
+        el('gate-row d-none').append(el('gate-field-select', {tag: 'select', value: ''}),
+            el('gate-op-select', {tag: 'select', value: 'in'}),
+            el('gate-operand-cell').append(el('gate-operand-input', {tag: 'textarea', value: ''}))));
+    const root = el(null, {tag: 'form'}).append(typeSelect, numberBlock, calcBlock, gateBlock);
+    const document = {
+        querySelectorAll: selector => root.querySelectorAll(selector),
+        createElement: tag => el(null, {tag, textContent: '', value: ''})
+    };
+    vm.runInNewContext(source, {document, window: {}});
+    return {typeSelect, numberBlock, numberOnly, calcBlock, gateBlock, rows};
+}
+
+test('a calculated field shows its formula and its bands, and hides what nobody types', () => {
+    const f = calculatedForm('calculated');
+    assert.equal(f.calcBlock.hidden(), false);
+    assert.equal(f.numberBlock.hidden(), false, 'the warning and danger bands judge the computed value');
+    assert.equal(f.numberOnly.hidden(), true, 'no entry limit and no rate limit on a computed value');
+    assert.equal(f.gateBlock.hidden(), true, 'no state condition either');
+});
+
+test('a number field hides the formula block and shows its entry limit', () => {
+    const f = calculatedForm('number');
+    assert.equal(f.calcBlock.hidden(), true);
+    assert.equal(f.numberOnly.hidden(), false);
+});
+
+test('retyping a calculated field to number brings the entry limit back', () => {
+    const f = calculatedForm('calculated');
+    f.typeSelect.value = 'number';
+    f.typeSelect.fire('change');
+    assert.equal(f.calcBlock.hidden(), true);
+    assert.equal(f.numberOnly.hidden(), false);
+});
+
+test('the constant box shows only beside «عدد ثابت»', () => {
+    const f = calculatedForm('calculated', ['', '#const']);
+    assert.equal(f.rows[0].constant.hidden(), true);
+    assert.equal(f.rows[1].constant.hidden(), false);
+    f.rows[1].operand.value = 'p_out';
+    f.rows[1].operand.fire('change');
+    assert.equal(f.rows[1].constant.hidden(), true);
+    f.rows[0].operand.value = '#const';
+    f.rows[0].operand.fire('change');
+    assert.equal(f.rows[0].constant.hidden(), false);
+});
+

@@ -221,7 +221,65 @@ tables, [schema.md](schema.md) «Requests to other systems (V71)».
 A type is considered on five surfaces: a class parameter, an asset's own parameters, a
 log-sheet question, a form field, and a form line column. `asset` and `lines` are not class
 parameters and not an asset's own parameters. `lines` is a form field. `asset` is a form
-field, a line column, and a log-sheet question.
+field, a line column, and a log-sheet question. `calculated` is a class parameter, a log-sheet
+question and a form field — never an asset's own parameter and never a line column.
+
+## A calculated field (2026-12-17, no migration)
+
+«محاسباتی (فرمول)» is a value the **server** computes from other number fields of the same owner
+and constants. It is offered on a class parameter, a template's or a custom sheet's question and a
+form field. Nobody types it.
+
+**What it computes.** One operation — جمع `sum`, تفریق `subtract`, ضرب `multiply`, تقسیم
+`divide`, کمینه `min`, بیشینه `max` — over two to eight operands (`subtract` and `divide` exactly
+two), each either a **number field of the same owner** or **a constant** («عدد ثابت», e.g. `1.5`,
+`0.998`). At least one operand is a field. The result has 0–6 decimals («تعداد اعشار», default 2).
+Examples: a differential pressure `p_out − p_in`; power `A × 0.38 × 1.73`; the sum of three
+questions plus a fixed 10. It is stored in `validation.calculation`:
+
+```json
+{"calculation": {"v": 1, "op": "multiply", "scale": 1,
+                 "operands": [{"field": "p_out"}, {"const": "1.5"}]}}
+```
+
+**What is stored.** On every write path — the tablet's sync and progress push, the panel's asset
+dialog, the round's questions and a form filing — the server discards whatever the client sent
+under the key and stamps:
+
+```json
+{"type": "calculated", "value": "0.85", "state": "OK", "formulaHash": "sha256:…"}
+{"type": "calculated", "state": "UNAVAILABLE", "reason": "MISSING_OPERAND", "formulaHash": "sha256:…"}
+```
+
+`reason` is `MISSING_OPERAND` (an operand field unanswered — **never read as zero**),
+`INVALID_OPERAND`, `DIVIDE_BY_ZERO` or `OVERFLOW` (more than 15 integer digits). When none of its
+field operands is answered the key is absent, so an untouched asset stays untouched. The value is
+a decimal string computed with `BigDecimal` (division at 12 decimals, one final `HALF_UP`), never
+a float. The same unchanged answers write the same bytes, so a re-save is not a revision.
+
+**Bands.** «حد هشدار» and «حد خطر» judge the computed number as they judge a typed one: the
+severity, the breach reports, the exception list and the integration API all see it. An
+unavailable value is never a breach. An asset may override the bands of a class calculated
+parameter. **Alarm rules cannot name it yet** (roadmap §64).
+
+**What it is not.** Never required (the editor refuses it — required-ness belongs to the
+operands). Not part of a signature's hash. Not an operand of another formula. An operand must be an
+active `number` field of the same owner; a field a formula reads cannot be renamed, retyped,
+disabled or deleted while the formula reads it — the page names the formula.
+
+**On the tablet.** The fill form shows a read-only box with a live preview computed by the same
+arithmetic (`utils/calculation.ts`, run against the same `calculation-vectors.json` as the
+server), the reason when it is unavailable («ورودی ناقص», «ورودی نامعتبر», «تقسیم بر صفر»,
+«عدد بیش از حد بزرگ») and the formula. Nothing is sent for it; after sync the stored value is
+shown. It does not count toward «x / y پر شده» and never blocks a submit. An older build that
+does not know the type draws a text box; the server discards what it sends.
+
+**On the panel.** The fill page shows the stored value read-only with the formula; the detail
+pages, prints and Excel files show the value or «— (reason)». A kept (refused) submission is
+stored as the device sent it, so its review page recomputes each calculated field from the operands
+it carried rather than show the device's text; and anything under a calculated key that the server
+did not stamp is shown as «—», never as a number (`CalculatedValues.display`).
+
 
 ## Read-only instruction text (V62)
 

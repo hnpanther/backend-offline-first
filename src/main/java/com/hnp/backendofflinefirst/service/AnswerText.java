@@ -30,6 +30,9 @@ public final class AnswerText {
             int count = AttachmentReferences.idsOf(value).size();
             return SignatureValues.isSignatureValue(value) ? "امضا" : count + " پیوست";
         }
+        if (com.hnp.backendofflinefirst.domain.CalculatedValues.isStamp(value)) {
+            return com.hnp.backendofflinefirst.domain.CalculatedValues.display(value);
+        }
         String lookup = LookupValues.displayOfValue(value);
         if (lookup != null) {
             return lookup;

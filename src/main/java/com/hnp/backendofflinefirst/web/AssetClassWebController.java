@@ -432,6 +432,11 @@ public class AssetClassWebController {
                            // the marker has its own name (#171), and absent means off.
                            @RequestParam(name = "lookupAcceptsUnlistedCode", required = false) Boolean lookupAcceptsCodeChecked,
                            @RequestParam(name = "_lookupAcceptsUnlistedCode", required = false) String lookupAcceptsCodeMarker,
+                           // Roadmap §64: a calculated field's formula — see CalculatedFieldForm.
+                           @RequestParam(required = false) String calcOp,
+                           @RequestParam(required = false) String calcScale,
+                           @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
+                           @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
                            RedirectAttributes ra) {
         long now = System.currentTimeMillis();
         form.setClassId(classId);
@@ -463,12 +468,13 @@ public class AssetClassWebController {
         form.setSynced(false);
         form.setCreatedAt(now);
         form.setUpdatedAt(now);
-        form.setValidation(FieldValidationSupport.build(
+        form.setValidation(CalculatedFieldForm.apply(FieldValidationSupport.build(
                 form.getDataType(), selectOptions, warningMin, warningMax, dangerMin, dangerMax,
                 warningOptions, dangerOptions, scanSources,
                 FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
                 new FieldValidationSupport.GateSpec(conditionField, conditionOp, conditionOperand),
-                behaviour));
+                behaviour), form.getDataType(), form.isRequired(), calcOp, calcScale, calcOperands, calcConstants,
+                key, CalculatedFieldGuard.ofDefinitions(gateCandidates(classId))));
         fieldDefinitionRepository.save(form);
         ra.addFlashAttribute("successMessage", FaMessages.fieldDefinitionCreated());
         return "redirect:/asset-classes/" + classId + "/fields";
@@ -518,6 +524,10 @@ public class AssetClassWebController {
                               // the marker has its own name (#171), and absent means off.
                               @RequestParam(name = "lookupAcceptsUnlistedCode", required = false) Boolean lookupAcceptsCodeChecked,
                               @RequestParam(name = "_lookupAcceptsUnlistedCode", required = false) String lookupAcceptsCodeMarker,
+                              @RequestParam(required = false) String calcOp,
+                              @RequestParam(required = false) String calcScale,
+                              @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
+                              @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
                               RedirectAttributes ra) {
         var field = fieldDefinitionRepository.findByIdAndClassId(fieldId, classId);
         if (field.isEmpty()) {
@@ -548,12 +558,15 @@ public class AssetClassWebController {
         // attached for the whole request under Open Session In View, so mutating it first
         // would leave a partially-updated entity dirty in the persistence context if this
         // throws. Same precaution as the uniqueness check above.
-        Map<String, Object> validation = FieldValidationSupport.build(
+        Map<String, Object> validation = CalculatedFieldForm.apply(FieldValidationSupport.build(
                 form.getDataType(), selectOptions, warningMin, warningMax, dangerMin, dangerMax,
                 warningOptions, dangerOptions, scanSources,
                 FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
                 new FieldValidationSupport.GateSpec(conditionField, conditionOp, conditionOperand),
-                behaviour);
+                behaviour), form.getDataType(), form.isRequired(), calcOp, calcScale, calcOperands, calcConstants,
+                key, CalculatedFieldGuard.ofDefinitions(gateCandidates(classId)));
+        // An operand cannot change type or name under a formula that reads it (roadmap §64).
+        CalculatedFieldGuard.assertNotAnOperand(CalculatedFieldGuard.Field.of(e), key, form.getDataType(), formulaOwners(classId));
         final String helpText;
         try {
             helpText = com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText());
@@ -607,6 +620,9 @@ public class AssetClassWebController {
             return "redirect:/asset-classes/" + classId + "/fields";
         }
         FieldDefinition e = field.get();
+        if (disabled) {
+            CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.Field.of(e), formulaOwners(classId));
+        }
         if (e.isDeleted() != disabled) {
             e.setDeleted(disabled);
             e.setVersion(e.getVersion() == null ? 1 : e.getVersion() + 1);
@@ -650,6 +666,7 @@ public class AssetClassWebController {
             return "redirect:/asset-classes/" + classId + "/fields";
         }
         FieldDefinition e = field.get();
+        CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.Field.of(e), formulaOwners(classId));
         if (e.getKey() != null && fieldDefinitionRepository.isFieldKeyReferenced(
                 classAndSubClassIds(classId), e.getKey())) {
             ra.addFlashAttribute("errorMessage", FaMessages.fieldDefinitionInUseUseDisable());
@@ -679,6 +696,15 @@ public class AssetClassWebController {
      * Shadowed parent rows are left out for the same reason the page leaves them out: the
      * sub-class's own row is the one that exists.
      */
+    /** Every field whose formula may name a field of this class: its own and its sub-classes'. */
+    private List<CalculatedFieldGuard.Field> formulaOwners(Long classId) {
+        List<FieldDefinition> out = new java.util.ArrayList<>();
+        for (Long id : classAndSubClassIds(classId)) {
+            out.addAll(fieldDefinitionRepository.findByClassId(id));
+        }
+        return CalculatedFieldGuard.ofDefinitions(out);
+    }
+
     private List<FieldDefinition> gateCandidates(Long classId) {
         List<FieldDefinition> own = fieldDefinitionRepository.findByClassId(classId).stream()
                 .filter(fd -> !fd.isDeleted() && fd.getKey() != null)

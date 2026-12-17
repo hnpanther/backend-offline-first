@@ -165,6 +165,7 @@
                                 <div class="form-text">برای نوع «انتخابی» یا «چند انتخابی» — هر خط یک گزینه.</div>
                             </div>
                             <div th:replace="~{fragments/field-validation-blocks :: numericRanges(null)}"></div>
+                            <div th:replace="~{fragments/field-validation-blocks :: calculation(null, ${fields})}"></div>
                             <div th:replace="~{fragments/field-validation-blocks :: lookupList(null)}"></div>
                             <th:block th:if="${formFieldBehaviour == true}"><div th:replace="~{fragments/form-field-behaviour :: controls(null)}"></div></th:block>
                             <div th:replace="~{fragments/field-validation-blocks :: optionSeverities(null)}"></div>
@@ -223,6 +224,7 @@
                                 <div class="form-text">هر خط یک گزینه.</div>
                             </div>
                             <div th:replace="~{fragments/field-validation-blocks :: numericRanges(${editField.validation})}"></div>
+                            <div th:replace="~{fragments/field-validation-blocks :: calculation(${editField.validation}, ${fields})}"></div>
                             <div th:replace="~{fragments/field-validation-blocks :: lookupList(${editField.validation})}"></div>
                             <th:block th:if="${formFieldBehaviour == true}"><div th:replace="~{fragments/form-field-behaviour :: controls(${editField.validation})}"></div></th:block>
                             <div th:replace="~{fragments/field-validation-blocks :: optionSeverities(${editField.validation})}"></div>

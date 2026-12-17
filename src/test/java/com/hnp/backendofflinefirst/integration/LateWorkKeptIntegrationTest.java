@@ -110,6 +110,7 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired LogSheetAssignmentService assignmentService;
     @Autowired JwtService jwtService;
     @Autowired UnitSupervisorRepository unitSupervisorRepository;
+    @Autowired com.hnp.backendofflinefirst.repository.AttachmentRepository attachmentRepository;
 
     MockMvc mockMvc;
 
@@ -755,6 +756,190 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
 
     record Fixture(Long sheetId, Long asset1, Long asset2, Long unitId, Long operatorId, String token) {}
 
+    // =====================================================================================
+    // Late work with a photograph: expired → kept → extended → delivered, and what the tablet
+    // then reads back. The photo is the part the earlier tests never carried.
+    // =====================================================================================
+
+    @Test
+    void aLateRoundsPhotoSurvivesTheRefusalAndIsOnTheRoundAfterTheExtension() throws Exception {
+        Fixture f = seed();
+        pastDeadline(f);
+        long walkedAt = System.currentTimeMillis();
+        String photoId = UUID.randomUUID().toString();
+        byte[] bytes = png(96);
+
+        // The operator still holds the expired round, so the photo is the round's own file.
+        upload(f, f.token(), photoId, f.asset1(), bytes).andExpect(status().isOk());
+        JsonNode refused = submit(f, f.token(), "late-photo", walkedAt,
+                entry(f.asset1(), Map.of("temp", 51, "photo", List.of(photoId))));
+        assertThat(refused.get("outcome").asText()).isEqualTo("EXPIRED");
+        assertThat(refused.get("kept").asBoolean()).isTrue();
+
+        // Refused but kept: the kept row names the photo and the file is still there.
+        assertThat(voidRepository.findByLogSheetId(f.sheetId())).singleElement()
+                .satisfies(v -> assertThat(objectMapper.writeValueAsString(v.getPayload())).contains(photoId));
+        assertThat(attachmentRepository.findById(photoId)).get()
+                .satisfies(a -> assertThat(a.isLive()).as("the holder's own file stays the round's").isTrue());
+        // Not applied: the round still holds nothing for the asset.
+        assertThat(entryFor(f, f.asset1()).getFormData()).doesNotContainKey("photo");
+
+        assignmentService.extend(f.sheetId(), supervisorOf(f), System.currentTimeMillis() + 3_600_000L,
+                ActionSource.WEB);
+        // The tablet re-sends the same upload (idempotent) and the same completion under a new key.
+        upload(f, f.token(), photoId, f.asset1(), bytes).andExpect(status().isOk());
+        JsonNode delivered = submit(f, f.token(), "late-photo-after-extend", walkedAt,
+                entry(f.asset1(), Map.of("temp", 51, "photo", List.of(photoId))));
+        assertThat(delivered.get("outcome").asText()).isEqualTo("SUBMITTED");
+
+        assertThat(entryFor(f, f.asset1()).getFormData())
+                .containsEntry("temp", 51)
+                .containsEntry("photo", Map.of("type", "attachment", "ids", List.of(photoId)));
+        assertThat(attachmentRepository.findAll().stream().filter(a -> a.getId().equals(photoId)))
+                .as("one file, never a second copy").hasSize(1);
+        assertBundleCarries(f, photoId, 51);
+        assertThat(download(f, photoId)).isEqualTo(bytes);
+    }
+
+    @Test
+    void lateProgressWithAPhotoIsAppliedWithItsPhotoAfterTheExtension() throws Exception {
+        Fixture f = seed();
+        pastDeadline(f);
+        String photoId = UUID.randomUUID().toString();
+        byte[] bytes = png(80);
+        upload(f, f.token(), photoId, f.asset1(), bytes).andExpect(status().isOk());
+
+        JsonNode kept = progress(f, f.token(), entry(f.asset1(), Map.of("temp", 61, "photo", List.of(photoId))));
+        assertThat(kept.get("outcome").asText()).isEqualTo("EXPIRED");
+        assertThat(kept.get("kept").asBoolean()).isTrue();
+        assertThat(entryFor(f, f.asset1()).getFormData()).doesNotContainKey("temp");
+
+        assignmentService.extend(f.sheetId(), supervisorOf(f), System.currentTimeMillis() + 3_600_000L,
+                ActionSource.WEB);
+        JsonNode saved = progress(f, f.token(), entry(f.asset1(), Map.of("temp", 61, "photo", List.of(photoId))));
+
+        assertThat(saved.get("outcome").asText()).isEqualTo("SAVED");
+        assertThat(entryFor(f, f.asset1()).getFormData())
+                .containsEntry("temp", 61)
+                .containsEntry("photo", Map.of("type", "attachment", "ids", List.of(photoId)));
+        assertThat(entryFor(f, f.asset2()).getFormData())
+                .as("the asset the push did not name is left alone").doesNotContainKey("temp");
+        assertBundleCarries(f, photoId, 61);
+        assertThat(download(f, photoId)).isEqualTo(bytes);
+    }
+
+    @Test
+    void aRoundHandedToSomebodyElseAfterExpiryNeverShowsTheFirstOperatorsLatePhotoOrReadings() throws Exception {
+        // The counterweight: «never wrongly replaced». The first operator's late work is kept for
+        // review, but the round's new holder starts from what the round holds — their bundle must
+        // not carry the departed operator's photo, and their own reading is not overwritten.
+        Fixture f = seed();
+        pastDeadline(f);
+        long walkedAt = System.currentTimeMillis();
+        String photoId = UUID.randomUUID().toString();
+        upload(f, f.token(), photoId, f.asset1(), png(70)).andExpect(status().isOk());
+        submit(f, f.token(), "late-handover", walkedAt,
+                entry(f.asset1(), Map.of("temp", 71, "photo", List.of(photoId))));
+
+        Long supervisor = supervisorOf(f);
+        assignmentService.extend(f.sheetId(), supervisor, System.currentTimeMillis() + 3_600_000L, ActionSource.WEB);
+        User second = createOperator(f.unitId(), "late-op2-" + System.nanoTime(), "op12345");
+        assignmentService.reassign(f.sheetId(), second.getId(), supervisor, ActionSource.WEB);
+        String secondToken = loginToken(second.getUsername(), "op12345");
+
+        JsonNode saved = progress(f, secondToken, entry(f.asset1(), Map.of("temp", 72)));
+        assertThat(saved.get("outcome").asText()).isEqualTo("SAVED");
+        // The first operator's re-send is now refused for them — it must not replace the new value.
+        JsonNode stale = progress(f, f.token(), entry(f.asset1(), Map.of("temp", 71, "photo", List.of(photoId))));
+        assertThat(stale.get("outcome").asText()).isNotEqualTo("SAVED");
+
+        assertThat(entryFor(f, f.asset1()).getFormData())
+                .containsEntry("temp", 72)
+                .doesNotContainKey("photo");
+        JsonNode bundle = bundle(f, secondToken);
+        assertThat(bundle.get("attachments").toString()).doesNotContain(photoId);
+
+        // The web fill page reads a field's files back after every upload and adopts any the
+        // reading does not name. A supervisor adding a photo there must not pull the departed
+        // operator's kept photo into the new holder's reading with it.
+        String added = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .multipart("/log-sheets/{id}/attachments", f.sheetId())
+                        .file(new org.springframework.mock.web.MockMultipartFile("file", "s.png", "image/png", png(66)))
+                        .param("assetId", String.valueOf(f.asset1()))
+                        .param("fieldKey", "photo")
+                        .with(user(TestPrincipals.of(userRepository.findByUsername("admin").orElseThrow(),
+                                Set.of("ADMIN"), List.of("POST:/log-sheets/{id}/complete",
+                                        "CAP:LOGSHEET_COMPLETE_WEB_ANY"))))
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String addedId = objectMapper.readTree(added).get("id").asText();
+        assertThat(entryFor(f, f.asset1()).getFormData())
+                .containsEntry("temp", 72)
+                .containsEntry("photo", Map.of("type", "attachment", "ids", List.of(addedId)));
+
+        // Delivered by the new holder: the integration record lists their file and not the kept one.
+        JsonNode done = submit(f, secondToken, "b-done", System.currentTimeMillis(), entry(f.asset1(),
+                Map.of("temp", 72, "photo", Map.of("type", "attachment", "ids", List.of(addedId)))));
+        assertThat(done.get("outcome").asText()).isEqualTo("SUBMITTED");
+        String record = objectMapper.writeValueAsString(
+                integrationLogSheetService.findDetail(f.sheetId()).orElseThrow());
+        assertThat(record).contains(addedId).doesNotContain(photoId);
+        // Still kept for the supervisor: the void names it and the file exists.
+        assertThat(attachmentRepository.findById(photoId)).isPresent();
+        assertThat(objectMapper.writeValueAsString(voidRepository.findByLogSheetId(f.sheetId())))
+                .contains(photoId);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions upload(Fixture f, String token, String id,
+                                                                    Long assetId, byte[] bytes) throws Exception {
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .multipart("/api/attachments")
+                .file(new org.springframework.mock.web.MockMultipartFile("file", "p.png", "image/png", bytes))
+                .param("id", id)
+                .param("logSheetId", String.valueOf(f.sheetId()))
+                .param("assetId", String.valueOf(assetId))
+                .param("fieldKey", "photo")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
+    }
+
+    @Autowired com.hnp.backendofflinefirst.service.IntegrationLogSheetService integrationLogSheetService;
+
+    private JsonNode bundle(Fixture f, String token) throws Exception {
+        MvcResult r = mockMvc.perform(get("/api/log-sheets/{id}/bundle", f.sheetId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk()).andReturn();
+        return objectMapper.readTree(r.getResponse().getContentAsString());
+    }
+
+    /** What the tablet reads back after the extension: the value, and the photo as a live file. */
+    private void assertBundleCarries(Fixture f, String photoId, int temp) throws Exception {
+        JsonNode bundle = bundle(f, f.token());
+        JsonNode asset = null;
+        for (JsonNode e : bundle.get("entries")) {
+            if (e.get("assetId").asLong() == f.asset1()) asset = e;
+        }
+        assertThat(asset).isNotNull();
+        assertThat(asset.at("/formData/temp").asInt()).isEqualTo(temp);
+        assertThat(asset.at("/formData/photo/ids/0").asText()).isEqualTo(photoId);
+        assertThat(bundle.get("attachments").toString()).contains(photoId);
+    }
+
+    private byte[] download(Fixture f, String id) throws Exception {
+        return mockMvc.perform(get("/api/attachments/{id}", id)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+    }
+
+    /** A byte array that the magic-byte sniffer reads as a PNG of the requested length. */
+    private static byte[] png(int length) {
+        byte[] out = new byte[length];
+        byte[] magic = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+        System.arraycopy(magic, 0, out, 0, magic.length);
+        for (int i = magic.length; i < length; i++) out[i] = (byte) (i * 31);
+        return out;
+    }
+
     private void pastDeadline(Fixture f) {
         LogSheet sheet = logSheetRepository.findById(f.sheetId()).orElseThrow();
         sheet.setDueAt(System.currentTimeMillis() - 600_000L);
@@ -945,6 +1130,16 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
         def.setCreatedAt(now);
         def.setUpdatedAt(now);
         fieldDefinitionRepository.saveAndFlush(def);
+        FieldDefinition photo = new FieldDefinition();
+        photo.setClassId(assetClass.getId());
+        photo.setKey("photo");
+        photo.setLabel("Photo");
+        photo.setDataType("image");
+        photo.setRequired(false);
+        photo.setOrder(2);
+        photo.setCreatedAt(now);
+        photo.setUpdatedAt(now);
+        fieldDefinitionRepository.saveAndFlush(photo);
 
         for (int i = 1; i <= 2; i++) {
             SubFunction subFunction = new SubFunction();

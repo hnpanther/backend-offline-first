@@ -301,7 +301,10 @@ public final class SignatureValues {
         Map<String, String> typeByKey = new TreeMap<>();
         if (defs != null) {
             for (FieldDefinition fd : defs) {
-                if (fd != null && fd.getKey() != null && !isSignatureField(fd.getDataType())) {
+                // A calculated value is a function of answers this hash already covers (roadmap §64
+                // D6); leaving it out keeps every signature taken before the field existed VALID.
+                if (fd != null && fd.getKey() != null && !isSignatureField(fd.getDataType())
+                        && !CalculationSpec.isCalculated(fd.getDataType())) {
                     typeByKey.put(fd.getKey(), fd.getDataType() == null ? "" : fd.getDataType().trim().toLowerCase());
                 }
             }

@@ -323,6 +323,11 @@ public class AssetFieldOverrideService {
                 throw new IllegalArgumentException(
                         "Field '" + key + "' names an unknown type '" + declared + "'.");
             }
+            // A formula reads the fields of its owner, and this editor has no formula control:
+            // a calculated parameter is defined on the class, where its operands are (roadmap §64).
+            if (com.hnp.backendofflinefirst.domain.CalculationSpec.isCalculated(declared)) {
+                throw new IllegalArgumentException("A calculated field belongs to the class, not to one asset.");
+            }
             // A lookup parameter needs the list it draws from. The class editor resolves the code
             // through LookupListService; an asset-added one must do the same or the tablet would
             // show a picker with no list (and requiredLookups would never name one).
@@ -349,7 +354,9 @@ public class AssetFieldOverrideService {
                 ? String.valueOf(out.get("dataType"))
                 : (classField != null ? classField.getDataType() : null);
         boolean hasBand = out.keySet().stream().anyMatch(RANGE_KEYS::contains);
-        if (hasBand && dataType != null && !"number".equals(dataType)) {
+        // A class's calculated field takes a per-asset band like a number (roadmap §64 phase 5).
+        if (hasBand && dataType != null && !"number".equals(dataType)
+                && !(classField != null && com.hnp.backendofflinefirst.domain.CalculationSpec.isCalculated(dataType))) {
             throw new IllegalArgumentException(
                     "Field '" + key + "' is " + dataType + "; warning and danger ranges apply to numbers only.");
         }

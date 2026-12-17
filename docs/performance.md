@@ -1147,6 +1147,24 @@ uploads) at 40 rounds a day, which is about one submit every 36 minutes; more th
 
 ---
 
+# 4o. Fixed: one asset's save on the web fill page read the whole round (roadmap §8c, 2026-12-17)
+
+`POST /log-sheets/{id}/entries/{entryId}/draft` — the dialog's save — loaded every entry of the
+round twice (the ownership check and the write) and every attachment of the round once, to save and
+re-render **one** asset. Filling a round asset by asset was therefore O(n²) in rows read. Now the
+ownership check is `findByIdAndLogSheetId`, the write reads only the entries the request names, and
+the card's files come from `AttachmentService.findForEntry`.
+
+| Round | Entry rows read by one save, before | after |
+|---|---|---|
+| 2 assets | 10 | 10 |
+| 40 assets | 124 | 10 |
+
+Counted by Hibernate's statistics in
+`WebFillEntryDialogIntegrationTest.oneAssetsSaveCostsTheSameOnATwoAssetRoundAndAFortyAssetRound`,
+which fails if the 40-asset save reads more than the 2-asset one. What the save writes, the
+revision it records and the HTML it returns are unchanged.
+
 # 5. Standing limits recorded elsewhere
 
 | Subject | Where |

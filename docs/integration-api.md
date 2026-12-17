@@ -602,6 +602,7 @@ content is described by `attachments` instead.
 | `signature` | object | `{ "signedBy": { "username", "fullName", "personnelCode" }, "signedAt": "…Z", "scope": "FORM", "state": "VALID" }`. The drawing is an image in `attachments`. `scope` says what the signature vouches for — `FORM` (the other answers of the same form), `ROUND` (a round-level question: the round's answers **and every asset's readings**), `NONE` (who and when only). `state` is judged when you read it: `VALID`, `STALE` (an answer it covers changed after signing — the signature predates the change), `NOT_BOUND` (scope `NONE`), `UNVERIFIED`. Branch on `state`, never on the absence of a warning |
 | `lookup` | object | A choice from a reference list (personnel, contractors): `{ "code": "1001", "label": "علی رضایی", "state": "ACTIVE" }`. **Group and join by `code`** — it never changes and is never reused; `label` is the name **as it read when the answer was given**, and stays so after the item is renamed. `state` is the server's verdict at entry: `ACTIVE`, `INACTIVE` (the item had been retired — the answer was accepted, typically from a tablet that filled the round offline before the retirement) or `UNKNOWN` (no item had that code — typed by hand; `label` is then whatever the operator gave, unverified). Neither of the last two is an error; treat them as answers worth a second look. New values may appear |
 | `lookupmulti` | array of objects | The same object per choice, in the order chosen |
+| `calculated` | object | A value the **server** computed from other number parameters of the same asset, round or filing, and constants (since 2026-12-17): `{ "type": "calculated", "value": "0.85", "state": "OK", "formulaHash": "sha256:…" }`. `value` is a **decimal string** with exactly the field's decimals — parse it as a decimal, never as a float. When it could not be computed: `{ "type": "calculated", "state": "UNAVAILABLE", "reason": "MISSING_OPERAND", … }`, `reason` one of `MISSING_OPERAND` (an input unanswered — not zero), `INVALID_OPERAND`, `DIVIDE_BY_ZERO`, `OVERFLOW`. `severity` is judged on `value` like a `number`; an unavailable value is `OK`. The formula is in `fields[].validation.calculation`; `formulaHash` changes when it does |
 
 **Be tolerant of an unknown `dataType`.** The plant can add field types; render an unrecognised one
 as text rather than failing. The server does the same.
@@ -655,7 +656,10 @@ switches it on.
 — `contentPath` included — `null`. Reported rather than dropped, because silently omitting it would
 tell you the operator never took a photograph. Media of a **voided sync** (evidence kept when a
 round's submission was discarded) is not on this surface at all, as it is not to any reader of the
-live round.
+live round. Nor is a photo the operator sent with a reading that was **refused and kept** — a late
+completion, say — until the round is extended and their re-sent reading names it: no reading of
+the round chose it (since 2026-12-17). The list's `attachmentCount` still counts such a file, so a
+summary may count one more file than the detail shows for a round in that state.
 
 ### 9.2 Your key's access to files
 

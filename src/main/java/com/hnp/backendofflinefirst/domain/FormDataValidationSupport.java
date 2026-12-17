@@ -314,6 +314,11 @@ public final class FormDataValidationSupport {
         String key = field.getKey();
         String display = fieldDisplayName(field);
         String dataType = field.getDataType() != null ? field.getDataType() : "text";
+        if (CalculationSpec.isCalculated(dataType)) {
+            // Whatever a client sent here is discarded and the server's value stamped in its place
+            // (CalculatedValues) — never refused, so an older app's round is still delivered.
+            return;
+        }
 
         boolean lines = LineGroups.isLines(dataType);
         if (!lines && field.isRequired() && isBlank(value, dataType)) {
@@ -352,6 +357,9 @@ public final class FormDataValidationSupport {
             case LookupValues.TYPE_SINGLE -> validateLookup(display, value, false, issues);
             case LookupValues.TYPE_MULTI -> validateLookup(display, value, true, issues);
             case AssetValues.TYPE -> validateAsset(display, value, issues);
+            case CalculationSpec.DATA_TYPE -> {
+                // Discarded and recomputed by the server (CalculatedValues), never judged.
+            }
             case LineGroups.TYPE -> {
                 boolean enforceMinimum = complete
                         && (field.isRequired() || LineGroups.minRows(field.getValidation()) > 0);

@@ -20,8 +20,14 @@ document.querySelectorAll('.data-type-select').forEach(sel => {
         const showSelect = sel.value === 'select' || sel.value === 'multiselect';
         form?.querySelector('.select-options-block')
             ?.classList.toggle('d-none', !showSelect);
+        // A calculated field (roadmap §64) is judged on the same bands as a number, but nothing
+        // is typed into it: no entry limit and no rate limit, so those parts stay hidden.
         form?.querySelector('.number-validation-block')
-            ?.classList.toggle('d-none', sel.value !== 'number');
+            ?.classList.toggle('d-none', sel.value !== 'number' && sel.value !== 'calculated');
+        form?.querySelectorAll('.number-only-block')
+            .forEach(part => part.classList.toggle('d-none', sel.value === 'calculated'));
+        form?.querySelector('.calculation-block')
+            ?.classList.toggle('d-none', sel.value !== 'calculated');
         // The severity table belongs to the same two types as the vocabulary itself.
         form?.querySelector('.option-severity-block')
             ?.classList.toggle('d-none', !showSelect);
@@ -267,4 +273,18 @@ document.querySelectorAll('.lookup-parent-block').forEach(block => {
     };
     list.addEventListener('change', update);
     update();
+});
+
+/*
+ * A calculated field's operand rows (roadmap §64): the number box beside an operand is for a
+ * constant only, so it shows only when «عدد ثابت» is chosen. A hidden box still posts; the server
+ * reads a row's constant only when that row's operand is the constant marker.
+ */
+document.querySelectorAll('.calc-operand-row').forEach(row => {
+    const operand = row.querySelector('.calc-operand');
+    const constant = row.querySelector('.calc-constant');
+    if (!operand || !constant) return;
+    const sync = () => constant.classList.toggle('d-none', operand.value !== '#const');
+    operand.addEventListener('change', sync);
+    sync();
 });

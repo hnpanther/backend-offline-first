@@ -357,6 +357,11 @@ public class LogSheetTemplateWebController {
                            @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
                            @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
                            @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
+                           // Roadmap §64: a calculated question's formula — see CalculatedFieldForm.
+                           @RequestParam(required = false) String calcOp,
+                           @RequestParam(required = false) String calcScale,
+                           @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
+                           @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
                            RedirectAttributes ra) {
         LogSheetTemplate template = logSheetTemplateService.requireVisible(id);
         logSheetTemplateService.assertCanManageUnit(template.getOperationalUnitId());
@@ -394,6 +399,9 @@ public class LogSheetTemplateWebController {
                 lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)),
                 form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
                 includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked));
+        field.setValidation(CalculatedFieldForm.apply(field.getValidation(), form.getDataType(), form.isRequired(),
+                calcOp, calcScale, calcOperands, calcConstants, key,
+                CalculatedFieldGuard.ofQuestions(logSheetFieldService.editorRowsForTemplate(id))));
         try {
             field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText()));
         } catch (IllegalArgumentException ex) {
@@ -457,6 +465,10 @@ public class LogSheetTemplateWebController {
                               @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
                               @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
                               @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
+                              @RequestParam(required = false) String calcOp,
+                              @RequestParam(required = false) String calcScale,
+                              @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
+                              @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
                               RedirectAttributes ra) {
         LogSheetTemplate template = logSheetTemplateService.requireVisible(id);
         logSheetTemplateService.assertCanManageUnit(template.getOperationalUnitId());
@@ -490,6 +502,11 @@ public class LogSheetTemplateWebController {
                 lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)),
                 form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
                 includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked);
+        List<CalculatedFieldGuard.Field> siblingQuestions = CalculatedFieldGuard.ofQuestions(logSheetFieldService.editorRowsForTemplate(id));
+        validation = CalculatedFieldForm.apply(validation, form.getDataType(), form.isRequired(),
+                calcOp, calcScale, calcOperands, calcConstants, key, siblingQuestions);
+        CalculatedFieldGuard.assertNotAnOperand(CalculatedFieldGuard.Field.of(field), key, form.getDataType(),
+                siblingQuestions);
         final String helpText;
         try {
             helpText = com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText());
@@ -534,6 +551,11 @@ public class LogSheetTemplateWebController {
             return "redirect:/log-sheet-templates/" + id + "/fields";
         }
         LogSheetField field = existing.get();
+        if (disabled) {
+            // Roadmap §64: not while a calculated question reads it.
+            CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.Field.of(field),
+                    CalculatedFieldGuard.ofQuestions(logSheetFieldService.editorRowsForTemplate(id)));
+        }
         if (field.isDeleted() != disabled) {
             field.setDeleted(disabled);
             // Bumped like any other edit — this IS an edit of the definition.
@@ -571,6 +593,8 @@ public class LogSheetTemplateWebController {
             ra.addFlashAttribute("errorMessage", FaMessages.logSheetFieldInUseUseDisable());
             return "redirect:/log-sheet-templates/" + id + "/fields";
         }
+        CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.Field.of(field),
+                CalculatedFieldGuard.ofQuestions(logSheetFieldService.editorRowsForTemplate(id)));
         logSheetFieldRepository.delete(field);
         ra.addFlashAttribute("successMessage", FaMessages.logSheetFieldDeleted());
         return "redirect:/log-sheet-templates/" + id + "/fields";

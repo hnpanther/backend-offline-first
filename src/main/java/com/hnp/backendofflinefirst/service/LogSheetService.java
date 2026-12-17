@@ -1545,7 +1545,9 @@ public class LogSheetService {
         // such a signature is actually being stamped. Every caller applies a request's entries
         // before this, so they are the readings that arrived with it.
         Map<String, Object> stamped = lookupAnswerService.stamp(
-                sheetFieldService.storable(questions, submitted), stored, questions);
+                com.hnp.backendofflinefirst.domain.CalculatedValues.stamp(
+                        sheetFieldService.storable(questions, submitted), questions),
+                stored, questions);
         stamped = assetAnswerService.stamp(stamped, stored, questions);
         Map<String, Object> next = emptyToNull(SignatureValues.stamp(
                 stamped, stored, questions, actorUserId, now,
@@ -1663,7 +1665,7 @@ public class LogSheetService {
         if (entryValues == null || entryValues.isEmpty()) {
             return entryValues;
         }
-        List<LogSheetEntry> entries = logSheetEntryRepository.findByLogSheetId(sheet.getId());
+        List<LogSheetEntry> entries = entriesNamedIn(sheet, entryValues);
         List<FieldDefinition> fieldDefs = resolveFieldDefinitions(sheet, entries);
         if (sheet.getEntrySchema() == null && fieldDefs.stream().noneMatch(d -> LocationValues.isLocationField(d.getDataType()))) {
             // Nothing to do for the overwhelming majority of sheets.
@@ -1759,7 +1761,7 @@ public class LogSheetService {
     private void applyWebEntryValues(LogSheet sheet, Map<String, Map<String, Object>> entryValues) {
         if (entryValues == null || entryValues.isEmpty()) return;
         long now = System.currentTimeMillis();
-        List<LogSheetEntry> entries = logSheetEntryRepository.findByLogSheetId(sheet.getId());
+        List<LogSheetEntry> entries = entriesNamedIn(sheet, entryValues);
         List<FieldDefinition> fieldDefs = resolveFieldDefinitions(sheet, entries);
         // The shape of what is being written, before any of it is: a number that is not one, an
         // option outside the list, a value outside its entry limit (roadmap §40). Never what is
@@ -1821,6 +1823,28 @@ public class LogSheetService {
         }
     }
 
+    /**
+     * The entries of this sheet that a web save names, and no others (roadmap §8c).
+     *
+     * <p>Both web writers skip every entry the request does not name, so reading the whole sheet
+     * only to skip it made the per-asset dialog cost O(n) rows per save and O(n²) to fill a round.
+     * Reading the named ids, scoped to the sheet, gives the same result: an id that is not on this
+     * sheet, or not a number, was skipped before and is not returned now. A completion names every
+     * entry, so it still reads them all.
+     */
+    private List<LogSheetEntry> entriesNamedIn(LogSheet sheet, Map<String, Map<String, Object>> entryValues) {
+        Set<Long> ids = new java.util.LinkedHashSet<>();
+        for (String key : entryValues.keySet()) {
+            try {
+                ids.add(Long.valueOf(key));
+            } catch (NumberFormatException ignored) {
+                // Not an entry id: nothing was ever written under it.
+            }
+        }
+        if (ids.isEmpty()) return List.of();
+        return logSheetEntryRepository.findByLogSheetIdAndIdInOrderByIdAsc(sheet.getId(), ids);
+    }
+
     private List<FieldDefinition> resolveFieldDefinitions(LogSheet sheet, List<LogSheetEntry> entries) {
         if (sheet.getFieldDefinitionsSnapshot() != null) {
             return fieldDefinitionsService.resolveForEntries(sheet, List.of());
@@ -1862,9 +1886,13 @@ public class LogSheetService {
      */
     private static Map<String, Object> storableFormData(Map<String, Object> formData,
                                                         List<FieldDefinition> entryDefs) {
-        return FormDataValidationSupport.answeredOnly(
-                FormDataValidationSupport.retainKnownKeys(
-                        formData, entryDefs == null ? List.of() : entryDefs));
+        // Calculated fields last: the server's value replaces whatever the client sent, computed
+        // from the operands that survived the two filters (roadmap §64 D3–D4).
+        return com.hnp.backendofflinefirst.domain.CalculatedValues.stamp(
+                FormDataValidationSupport.answeredOnly(
+                        FormDataValidationSupport.retainKnownKeys(
+                                formData, entryDefs == null ? List.of() : entryDefs)),
+                entryDefs);
     }
 
     private List<Map<String, Object>> entriesToPayload(List<LogSheetEntryDto> entries) {

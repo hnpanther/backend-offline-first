@@ -17,6 +17,18 @@ import java.util.Optional;
 public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Long> {
     List<LogSheetEntry> findByLogSheetId(Long logSheetId);
 
+    /**
+     * One entry, only if it is on this sheet — the ownership check of the per-asset web save,
+     * without reading the sheet's other entries (roadmap §8c).
+     */
+    Optional<LogSheetEntry> findByIdAndLogSheetId(Long id, Long logSheetId);
+
+    /**
+     * The entries of one sheet a web save names. An id from another sheet is simply not returned,
+     * which is what makes a body naming a foreign entry write nothing (roadmap §8c).
+     */
+    List<LogSheetEntry> findByLogSheetIdAndIdInOrderByIdAsc(Long logSheetId, Collection<Long> ids);
+
     /** One asset's entry on one round, unlocked — a read that decides nothing it then writes. */
     Optional<LogSheetEntry> findFirstByLogSheetIdAndAssetId(Long logSheetId, Long assetId);
 

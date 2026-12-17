@@ -511,7 +511,15 @@ and its three states, and AGENTS.md gotcha #122 for how the defect concealed its
 `WebFillClearedFieldsIntegrationTest` — twelve cases, five of which fail if the marker handling is
 removed.
 
-## 8c. Each dialog save reads the whole sheet three times
+## 8c. Each dialog save reads the whole sheet three times — **built 2026-12-17**
+
+**Built.** The ownership check is `LogSheetEntryRepository.findByIdAndLogSheetId`, the write reads
+only the entries the request names (`LogSheetService.entriesNamedIn` →
+`findByLogSheetIdAndIdInOrderByIdAsc`), and the re-rendered card asks
+`AttachmentService.findForEntry` for that one asset's files. One asset's save on a 40-asset round
+now reads the same rows as on a 2-asset round — 10 against 124 with the old code
+(`WebFillEntryDialogIntegrationTest.oneAssetsSaveCostsTheSameOnATwoAssetRoundAndAFortyAssetRound`,
+[performance.md](performance.md)). No behaviour changed. The account below is what it was.
 
 One `POST /log-sheets/{id}/entries/{entryId}/draft` calls `findByLogSheetId` **twice** — the
 ownership check and the loop inside `applyWebEntryValues` — and `findForLogSheet` once, which
@@ -7930,7 +7938,7 @@ Do not add an index, a rollup or a projection because of this rate. The bars tha
 
 <a id="form-calculated-fields"></a>
 
-# 55. A calculated field on a form — **not built**
+# 55. A calculated field on a form — **built 2026-12-17, as §64 phases 3–5 (with constants)**
 
 The [implementation plan](#calculated-field-delivery) specifies publication, arithmetic, offline preview and server stamping.
 
@@ -8801,7 +8809,34 @@ Any one of:
 
 # 64. Read-only instructions and calculated fields — the delivery plan for forms **and rounds**
 
-**Instructions are built (V62 for a form, V63 for a class, an asset's own parameters, a template and a custom sheet).** A read-only text is a layout item, published for a form in `form_schema_versions.layout` and frozen onto a filing, and frozen onto a round in `log_sheets.layout_snapshot`. A tablet that does not send `X-Client-Features: layout-v1` cannot start a new filing or a new round that carries one. Behaviour is in [forms.md](forms.md), [log-sheets.md](log-sheets.md) and [schema.md](schema.md). **Not built:** calculated fields (phases 3–5). The plan below is unchanged for what is still open.
+**Instructions are built (V62 for a form, V63 for a class, an asset's own parameters, a template and a custom sheet).** A read-only text is a layout item, published for a form in `form_schema_versions.layout` and frozen onto a filing, and frozen onto a round in `log_sheets.layout_snapshot`. A tablet that does not send `X-Client-Features: layout-v1` cannot start a new filing or a new round that carries one. Behaviour is in [forms.md](forms.md), [log-sheets.md](log-sheets.md) and [schema.md](schema.md).
+
+**Calculated fields are built (2026-12-17, no migration)** — phases 3–5 at once, on a class
+parameter, a round question (template and custom sheet) and a form field. What was built differs
+from the plan below in four places, each deliberate:
+
+- **D2 amended — a constant is an operand.** `operands` holds `{"field": key}`, `{"const": "1.5"}`
+  or a bare key (read as a field). At least one operand is a field; a constant obeys the same
+  15-digit / 6-decimal limit as an answer. Without constants the field could not convert a unit or
+  apply a coefficient (kW = A × 0.38 × 1.73), which is most of what it is for.
+- **Not on a line column, not on one asset alone.** `LineGroups.COLUMN_TYPES` does not offer it,
+  and an asset's own parameters refuse it («فیلد محاسباتی به کلاس تعلق دارد…»): a formula on one
+  machine is a per-asset schema nobody reviews. Bands on a class calculated field may be
+  overridden per asset as for a number.
+- **D7 widened.** Not only an asset's removal: **renaming, retyping, disabling or deleting** a
+  field a formula reads is refused on every editor (`CalculatedFieldGuard`), naming the formula.
+- **D8 not built for this type.** The fleet runs the current app (2026-12-14), and the cost of an
+  older build is only a text box whose value the server discards (D4) — never a stored wrong
+  number. `X-Client-Features` stays `layout-v1`.
+
+**Alarms do not read it yet.** Its warning and danger bands colour the reading, count in the
+breach reports and the exception list, and travel in the integration API, but
+`AlarmRuleService.ALARMABLE_TYPES` is still `number`/`select`/`multiselect`, so no alarm rule can
+name a calculated parameter. Doing so needs `AlarmReadingHistory.valueText` and the rule editor to
+read the stamp; that is the next step if the plant wants an alarm on a differential.
+
+The behaviour is in [forms.md](forms.md) «A calculated field», [log-sheets.md](log-sheets.md),
+[schema.md](schema.md) and AGENTS.md #305. The plan below is kept as the reasoning.
 
 This is the plan §61 B asks for. It builds on §58 C (instruction blocks on a form) and §58 D (the
 closed formula of §55), **extends both to log-sheet rounds**, and **amends one decision of §58 D**

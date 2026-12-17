@@ -219,7 +219,9 @@ public class AssetEntryWebController {
         // The same vocabulary the class's field form offers — including lookup / lookupmulti.
         // An asset-added lookup carries its list code on the override (resolved through
         // LookupListService on save); without that picker the tablet would show an empty list.
-        model.addAttribute("dataTypeLabels", FieldDataTypes.labels());
+        // Not «calculated»: its formula is a class's (AssetFieldOverrideService refuses one here).
+        model.addAttribute("dataTypeLabels", FieldDataTypes.labelsWithout(
+                com.hnp.backendofflinefirst.domain.CalculationSpec.DATA_TYPE));
         model.addAttribute("lookupLists", lookupListService.findAllForPicker());
         // The state-gate operators, one list shared with the class field editor. The gate's
         // candidate parameters are the rows themselves, so they need no attribute of their own.

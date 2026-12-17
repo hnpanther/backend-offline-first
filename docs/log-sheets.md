@@ -1802,6 +1802,28 @@ is not counted. The cap counts rows, so content already kept is still answered `
 it. Regression: `LateWorkKeptIntegrationTest` (§2–§3), `AttachmentApiIntegrationTest`
 (`aVoidCannotDeliverMoreEvidenceThanTheFieldAllows`).
 
+## A photo whose reading was kept, not stored (2026-12-17)
+
+An operator who still holds the round uploads a photo as an ordinary live attachment of the round;
+the reading that names it can then be refused and **kept** — completed after the deadline
+(`EXPIRED`), or superseded. The file is a live row of the sheet, but only a
+`log_sheet_void_submissions` row names it. `AttachmentService.liveRoundFiles` therefore leaves it
+out of the **bundle** and the **integration detail**, and `adoptIntoFieldReference` never writes it
+into a reading from the web fill page, until a reading of the round names it. The two cases:
+
+- **The deadline is extended for the same operator** (`extend` → `IN_PROGRESS`). The tablet
+  re-queues the round (`resolveReopenedSheetUpdates`) and re-sends it; the stored reading names the
+  photo, and from then on it is the round's like any other. Checked live on 2026-12-17: an
+  offline-filled reading with a photo, completed after the deadline, kept as void #2, extended by
+  the supervisor, re-sent automatically on the next inbox pull — the round `SUBMITTED` with the
+  reading and its one photo, and the operator's dialog showing both.
+- **The round is handed to somebody else.** The photo never appears as theirs, and is never adopted
+  into their reading. Its bytes stay: the void names it, so it is protected from reclaiming, and
+  the supervisor sees it on the void's page.
+
+The integration summary's `attachmentCount` and the per-field ceiling still count such a file.
+Regression: `LateWorkKeptIntegrationTest` (the three tests on a kept-only photo).
+
 ---
 
 # 7. Endpoints

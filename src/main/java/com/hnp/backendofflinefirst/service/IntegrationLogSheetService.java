@@ -70,6 +70,7 @@ public class IntegrationLogSheetService {
     private final LogSheetRepository logSheetRepository;
     private final LogSheetEntryRepository logSheetEntryRepository;
     private final AttachmentRepository attachmentRepository;
+    private final AttachmentService attachmentService;
     private final OperationalUnitRepository operationalUnitRepository;
     private final UserRepository userRepository;
     private final AssetEntryRepository assetEntryRepository;
@@ -211,9 +212,10 @@ public class IntegrationLogSheetService {
 
     private IntegrationLogSheetDetail toDetail(LogSheet sheet) {
         List<LogSheetEntry> entries = logSheetEntryRepository.findByLogSheetId(sheet.getId());
-        // The record of the round as it stands: a void's evidence (V15) is not part of it.
-        List<Attachment> attachments = attachmentRepository.findByLogSheetIdOrderByUploadedAtAsc(sheet.getId())
-                .stream().filter(Attachment::isLive).toList();
+        // The record of the round as it stands: a void's evidence (V15), or a photo only kept
+        // (refused) work names, is not part of it.
+        List<Attachment> attachments = attachmentService.liveRoundFiles(sheet,
+                attachmentRepository.findByLogSheetIdOrderByUploadedAtAsc(sheet.getId()), entries);
 
         Map<Long, OperationalUnit> units = unitsOf(List.of(sheet));
         // One user lookup for the sheet's own actors plus every operator who filled a row.

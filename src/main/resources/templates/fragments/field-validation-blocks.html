@@ -50,8 +50,8 @@
              Lives in this block because the block is exactly the one shown for a number. A hidden
              control still POSTs; FieldValidationSupport.build ignores all three for any other type.
              The checkbox's marker has its own name (AGENTS.md #171). */-->
-        <hr class="my-3">
-        <div>
+        <hr class="my-3 number-only-block">
+        <div class="number-only-block">
             <label class="form-label fw-semibold">
                 <i class="bi bi-input-cursor-text me-1"></i>محدودیت ورود
             </label>
@@ -96,6 +96,59 @@
     </div>
 </div>
 
+
+<!--/* Roadmap §64 — a calculated field: one operation over number fields of the same owner and
+     constant numbers. The server computes and stores the value on every save; whatever a client
+     sends under this key is discarded. Eight operand rows post as parallel lists (calcOperand,
+     calcConstant) — web/CalculatedFieldForm reads them. A hidden block still POSTs: the server
+     reads it for the calculated type only.
+
+     `candidates` are the owner's other fields; only number fields are offered. */-->
+<div th:fragment="calculation(validation, candidates)" class="col-12 calculation-block d-none">
+    <div class="border rounded p-3 bg-light">
+        <label class="form-label fw-semibold"><i class="bi bi-calculator me-1"></i>فرمول</label>
+        <div class="form-text mb-2">
+            مقدار این فیلد را سرور از فیلدهای عددی همین فرم/تجهیز و عددهای ثابت حساب می‌کند و اپراتور
+            آن را وارد نمی‌کند. اگر یکی از ورودی‌ها خالی باشد، مقدار «نامشخص» ثبت می‌شود و صفر حساب
+            نمی‌شود. با تغییر فرمول، لاگ‌شیت‌ها و فرم‌هایی که قبلاً ساخته شده‌اند با فرمول قبلی می‌مانند.
+        </div>
+        <div class="row g-2 mb-2">
+            <div class="col-md-6">
+                <label class="form-label small text-muted">عملیات</label>
+                <select name="calcOp" class="form-select form-select-sm calc-op">
+                    <option th:each="op : ${@fieldValidation.calcOps()}" th:value="${op.code()}"
+                            th:text="${op.labelFa()}"
+                            th:selected="${op.code() == @fieldValidation.calcOp(validation)}"></option>
+                </select>
+                <div class="form-text">تفریق و تقسیم دقیقاً دو ورودی دارند: اولی منهای/تقسیم بر دومی.</div>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small text-muted">تعداد رقم اعشار نتیجه (۰ تا ۶)</label>
+                <input type="number" name="calcScale" min="0" max="6" step="1"
+                       class="form-control form-control-sm" th:value="${@fieldValidation.calcScale(validation)}">
+            </div>
+        </div>
+        <div class="small text-muted mb-1">ورودی‌ها به ترتیب (ردیف خالی نادیده گرفته می‌شود)</div>
+        <div class="row g-2 mb-1 calc-operand-row" th:each="row, st : ${@fieldValidation.calcRows(validation)}">
+            <div class="col-7">
+                <select name="calcOperand" class="form-select form-select-sm calc-operand"
+                        th:attr="aria-label=${'ورودی ' + st.count}">
+                    <option value="" th:selected="${row.operand == ''}">—</option>
+                    <option value="#const" th:selected="${row.operand == '#const'}">عدد ثابت</option>
+                    <option th:each="f : ${candidates}"
+                            th:if="${f.dataType == 'number'}"
+                            th:value="${f.key}" th:text="${f.label + ' (' + f.key + ')'}"
+                            th:selected="${row.operand == f.key}"></option>
+                </select>
+            </div>
+            <div class="col-5">
+                <input type="text" name="calcConstant" inputmode="decimal" dir="ltr"
+                       class="form-control form-control-sm calc-constant" placeholder="مثلاً 1.5"
+                       th:value="${row.constant}" th:attr="aria-label=${'عدد ثابت ' + st.count}">
+            </div>
+        </div>
+    </div>
+</div>
 
 <!--/* Roadmap §31 Phase 2 — which reference list a lookup field draws from.
 

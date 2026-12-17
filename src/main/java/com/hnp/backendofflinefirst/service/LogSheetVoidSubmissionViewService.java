@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.CalculatedValues;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.Attachment;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
@@ -97,7 +98,7 @@ public class LogSheetVoidSubmissionViewService {
                     asset != null ? asset.getAssetCode() : null,
                     asset != null ? asset.getAssetName() : stringOf(item.get("assetName")),
                     asLong(item.get("updatedAt")),
-                    formDataViewHelper.rows(item.get("formData"), defs, attachmentsById)));
+                    formDataViewHelper.rows(calculatedFromSent(item.get("formData"), defs), defs, attachmentsById)));
         }
         return rows;
     }
@@ -126,7 +127,20 @@ public class LogSheetVoidSubmissionViewService {
                 attachmentService.findForLogSheet(submission.getLogSheetId()).stream()
                         .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a,
                                 LinkedHashMap::new));
-        return formDataViewHelper.rows(answers, questions, attachmentsById);
+        return formDataViewHelper.rows(CalculatedValues.stamp(answers, questions), questions, attachmentsById);
+    }
+
+    /**
+     * What was sent, with every calculated field recomputed from the operands it carried (roadmap
+     * §64). The payload is kept as the device sent it, and a device's value under a calculated
+     * key is never the value: shown raw, a reviewer would read an operator's or an old build's
+     * text as the server's arithmetic. Display only — the stored payload is not changed.
+     */
+    @SuppressWarnings("unchecked")
+    private static Object calculatedFromSent(Object formData, List<FieldDefinition> defs) {
+        return formData instanceof Map<?, ?> map
+                ? CalculatedValues.stamp((Map<String, Object>) map, defs)
+                : formData;
     }
 
     private List<FieldDefinition> resolveDefs(LogSheet sheet, AssetEntry asset) {

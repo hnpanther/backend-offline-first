@@ -974,9 +974,40 @@ public final class FieldValidationSupport {
             putEntryLimit(validation, b.entryLimit());
             putRate(validation, b.rateMaxDelta());
         }
+        // A calculated value is judged on the same two bands as a number (roadmap §64 phase 5).
+        // Nothing is typed into it, so it has no entry limit, no rate limit, no scan and no gate.
+        if (CalculationSpec.isCalculated(dataType)) {
+            assertMinNotGreaterThanMax("Warning", warningMin, warningMax);
+            assertMinNotGreaterThanMax("Danger", dangerMin, dangerMax);
+            putRange(validation, KEY_WARNING, warningMin, warningMax);
+            putRange(validation, KEY_DANGER, dangerMin, dangerMax);
+            return validation;
+        }
         putScan(validation, dataType, scanSources, scanManual);
         putGate(validation, dataType, gate);
         return validation.isEmpty() ? null : validation;
+    }
+
+    /**
+     * Adds a calculated field's formula to what {@code build} returned — every editor calls this
+     * after {@code build}, which is a rebuild and would otherwise drop the stored formula.
+     *
+     * @param validation what {@code build} returned; may be null
+     * @param spec       the formula the editor posted, already checked against the owner's fields;
+     *                   null for any other type
+     * @return the map to store, or null when there is nothing to store
+     */
+    public static Map<String, Object> withCalculation(Map<String, Object> validation, String dataType,
+                                                      CalculationSpec spec) {
+        if (!CalculationSpec.isCalculated(dataType)) {
+            return validation;
+        }
+        if (spec == null) {
+            throw new IllegalArgumentException("A calculated field needs a formula.");
+        }
+        Map<String, Object> out = validation == null ? new LinkedHashMap<>() : new LinkedHashMap<>(validation);
+        out.put(CalculationSpec.VALIDATION_KEY, spec.toMap());
+        return out;
     }
 
     private static void putRate(Map<String, Object> validation, Double maxDelta) {
@@ -1387,6 +1418,13 @@ public final class FieldValidationSupport {
         }
         if ("number".equals(dataType)) {
             return evaluateNumericValue(value, thresholds);
+        }
+        // A calculated field is judged on the number the server stamped (roadmap §64 phase 5); an
+        // unavailable value has no number and is never a breach — missing is not zero.
+        if (CalculationSpec.isCalculated(dataType)) {
+            java.math.BigDecimal stamped = CalculatedValues.numberOf(value);
+            return stamped == null ? FieldValidationSeverity.OK
+                    : evaluateNumericValue(stamped.toPlainString(), thresholds);
         }
         return FieldValidationSeverity.OK;
     }

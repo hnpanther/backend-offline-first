@@ -796,6 +796,11 @@ public class LogSheetWebController {
                                    @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
                                    @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
                                    @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
+                                   // Roadmap §64: a calculated question's formula — see CalculatedFieldForm.
+                                   @RequestParam(required = false) String calcOp,
+                                   @RequestParam(required = false) String calcScale,
+                                   @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
+                                   @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
                                    RedirectAttributes ra) {
         customLogSheetService.assertCanEditOwnQuestions(
                 logSheetAccessService.requireVisibleLogSheet(id), SecurityUtils.currentUserId());
@@ -828,6 +833,9 @@ public class LogSheetWebController {
                 lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)),
                 form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
                 includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked));
+        field.setValidation(CalculatedFieldForm.apply(field.getValidation(), form.getDataType(), form.isRequired(),
+                calcOp, calcScale, calcOperands, calcConstants, key,
+                CalculatedFieldGuard.ofQuestions(sheetFieldService.editorRowsForSheet(id))));
         try {
             field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText()));
         } catch (IllegalArgumentException ex) {
@@ -891,6 +899,11 @@ public class LogSheetWebController {
                                       @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
                                       @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
                                       @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
+                                      // Roadmap §64: a calculated question's formula — see CalculatedFieldForm.
+                                      @RequestParam(required = false) String calcOp,
+                                      @RequestParam(required = false) String calcScale,
+                                      @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
+                                      @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
                                       RedirectAttributes ra) {
         customLogSheetService.assertCanEditOwnQuestions(
                 logSheetAccessService.requireVisibleLogSheet(id), SecurityUtils.currentUserId());
@@ -923,6 +936,11 @@ public class LogSheetWebController {
                 lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)),
                 form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
                 includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked);
+        List<CalculatedFieldGuard.Field> siblingQuestions = CalculatedFieldGuard.ofQuestions(sheetFieldService.editorRowsForSheet(id));
+        validation = CalculatedFieldForm.apply(validation, form.getDataType(), form.isRequired(),
+                calcOp, calcScale, calcOperands, calcConstants, key, siblingQuestions);
+        CalculatedFieldGuard.assertNotAnOperand(CalculatedFieldGuard.Field.of(field), key, form.getDataType(),
+                siblingQuestions);
         final String helpText;
         try {
             helpText = com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText());
@@ -967,6 +985,11 @@ public class LogSheetWebController {
             return "redirect:/log-sheets/" + id + "/fields";
         }
         LogSheetField field = existing.get();
+        if (disabled) {
+            // Roadmap §64: not while a calculated question reads it.
+            CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.Field.of(field),
+                    CalculatedFieldGuard.ofQuestions(sheetFieldService.editorRowsForSheet(id)));
+        }
         if (field.isDeleted() != disabled) {
             field.setDeleted(disabled);
             field.setVersion(field.getVersion() == null ? 1 : field.getVersion() + 1);
@@ -1003,6 +1026,8 @@ public class LogSheetWebController {
             ra.addFlashAttribute("errorMessage", FaMessages.logSheetFieldInUseUseDisable());
             return "redirect:/log-sheets/" + id + "/fields";
         }
+        CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.Field.of(field),
+                CalculatedFieldGuard.ofQuestions(sheetFieldService.editorRowsForSheet(id)));
         logSheetFieldRepository.delete(field);
         ra.addFlashAttribute("successMessage", FaMessages.logSheetFieldDeleted());
         return "redirect:/log-sheets/" + id + "/fields";
@@ -1304,9 +1329,9 @@ public class LogSheetWebController {
         // The entry must belong to THIS sheet. Without this the path id decides access while the
         // entry id decides what is written, and a caller holding a sheet they may fill could
         // name an entry from one they may not.
-        LogSheetEntry entry = logSheetEntryRepository.findByLogSheetId(id).stream()
-                .filter(e -> entryId.equals(e.getId()))
-                .findFirst()
+        // One row, scoped to the sheet: reading every entry to find this one made a 300-asset round
+        // cost 300 rows per save (roadmap §8c).
+        LogSheetEntry entry = logSheetEntryRepository.findByIdAndLogSheetId(entryId, id)
                 .orElseThrow(() -> new IllegalArgumentException(FaMessages.logSheetEntryNotFound()));
 
         // Only this entry's fields, whatever else the request happens to carry.
@@ -1334,7 +1359,9 @@ public class LogSheetWebController {
         model.addAttribute("entry", saved);
         model.addAttribute("fieldDefs",
                 fieldDefinitionsService.resolveForEntry(sheet, saved));
-        model.addAttribute("attachmentsById", attachmentService.findForLogSheet(id).stream()
+        // This asset's media only — the summary renders this entry's references and nothing else,
+        // the same set the entry's editor dialog is built from (roadmap §8c).
+        model.addAttribute("attachmentsById", attachmentService.findForEntry(id, saved.getAssetId()).stream()
                 .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a, LinkedHashMap::new)));
         model.addAttribute("logSheetId", id);
         model.addAttribute("previousByKey", previousByAsset(List.of(saved), id)

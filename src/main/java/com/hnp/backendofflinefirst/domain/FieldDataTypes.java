@@ -68,6 +68,9 @@ public final class FieldDataTypes {
         // reader has to know which shape to expect, and dataType is the honest place to say so.
         LABELS.put(LookupValues.TYPE_SINGLE, "فهرست مرجع (یک انتخاب)");
         LABELS.put(LookupValues.TYPE_MULTI, "فهرست مرجع (چند انتخاب)");
+        // Roadmap §64: a value the server computes from number fields of the same owner and
+        // constants. Never typed; stored as {type, value, state, formulaHash}.
+        LABELS.put(CalculationSpec.DATA_TYPE, "محاسباتی (فرمول)");
     }
 
     /**
@@ -128,6 +131,13 @@ public final class FieldDataTypes {
      */
     public static Map<String, String> labels() {
         return LABELS_VIEW;
+    }
+
+    /** {@link #labels()} without one type, for an editor that cannot define it. */
+    public static Map<String, String> labelsWithout(String dataType) {
+        Map<String, String> labels = new LinkedHashMap<>(LABELS);
+        labels.remove(dataType);
+        return Collections.unmodifiableMap(labels);
     }
 
     /** Every type, in display order. */

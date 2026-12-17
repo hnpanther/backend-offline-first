@@ -542,10 +542,19 @@
         <div class="form-text line-note"></div>
     </div>
 
+    <!--/* Roadmap §64: a calculated field is never typed and has no name, so nothing is posted
+         for it; the server recomputes it from this save's operands. Shown is the stored value. */-->
+    <div th:if="${field.dataType == 'calculated'}" class="fill-field-wrap">
+        <div class="form-control bg-light fill-calculated" dir="ltr"
+             th:text="${current != null ? @fieldValidation.calcDisplay(current) : '—'}"></div>
+        <div class="form-text">محاسباتی — پس از ذخیره، سرور از روی همین فرم حساب می‌کند
+            (<span th:text="${@fieldValidation.calcFormula(field.validation)}"></span>).</div>
+    </div>
+
     <!-- default text -->
     <input th:if="${field.dataType != 'select' and field.dataType != 'multiselect'
                     and field.dataType != 'checkbox' and field.dataType != 'textarea'
-                    and field.dataType != 'number'
+                    and field.dataType != 'number' and field.dataType != 'calculated'
                     and field.dataType != 'lookup' and field.dataType != 'lookupmulti'
                     and field.dataType != 'asset'
                     and field.dataType != 'lines'

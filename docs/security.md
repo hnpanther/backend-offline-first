@@ -1593,6 +1593,15 @@ may still write the sheet — they learn nothing they did not send — and every
 may write it, as before. Without that, a file that did arrive, whose response was lost on a weak
 link before the round moved to somebody else, was reported to the tablet as refused.
 
+**A photo uploaded while the uploader held the round, whose reading was then kept rather than
+stored** (a late completion, a supersede) is an ordinary live row — no `void_submission_id` — that
+only a void names. Since 2026-12-17 it reaches nobody as part of the round until a reading of the
+round names it: not the bundle, not the integration detail, and never adopted into a reading by
+the web fill page (`AttachmentService.liveRoundFiles`, AGENTS.md #304). If the round is extended
+for the same operator their re-send names it; if it is handed to a colleague, the colleague never
+receives it as theirs. See [log-sheets.md](log-sheets.md) «A photo whose reading was kept, not
+stored».
+
 A sheet in the pool has no assignee, so only the capability opens it — matching what filling
 already does, since the web form refuses an unassigned sheet without the capability and a tablet
 claims before it captures.

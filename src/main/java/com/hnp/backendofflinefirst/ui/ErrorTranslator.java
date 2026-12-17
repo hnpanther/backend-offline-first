@@ -84,6 +84,28 @@ public final class ErrorTranslator {
                 .replace("Row needs a parameter:", "ردیف پارامتر لازم دارد:")
                 .replace("Unknown line group kind:", "نوع زیرقلم ناشناخته است:")
                 .replace("Unknown asset criticality:", "اهمیت تجهیز نامعتبر است:")
+                // Roadmap §64: a calculated field's formula, refused at the editor.
+                .replace("A calculated field needs a formula.", "فیلد محاسباتی فرمول لازم دارد.")
+                .replace("Unknown formula version.", "نسخهٔ فرمول ناشناخته است.")
+                .replace("A calculated field needs one of: sum, subtract, multiply, divide, min, max.",
+                        "عملیات فرمول را انتخاب کنید: جمع، تفریق، ضرب، تقسیم، کمینه یا بیشینه.")
+                .replace("Decimals must be between 0 and 6.", "تعداد رقم اعشار باید بین ۰ و ۶ باشد.")
+                .replace("A calculated field needs its operands.", "فیلد محاسباتی ورودی لازم دارد.")
+                .replace("Subtract and divide take exactly two operands.", "تفریق و تقسیم دقیقاً دو ورودی می‌گیرند.")
+                .replace("A formula takes two to eight operands.", "فرمول باید بین ۲ تا ۸ ورودی داشته باشد.")
+                .replace("A formula needs at least one field; constants alone are not a reading.",
+                        "فرمول دست‌کم یک فیلد لازم دارد؛ فقط عدد ثابت قرائت نیست.")
+                .replace("A constant must be a number of at most 15 digits and 6 decimals.",
+                        "عدد ثابت باید عددی با حداکثر ۱۵ رقم و ۶ رقم اعشار باشد.")
+                .replace("An operand is a field or a constant.", "هر ورودی فرمول یا یک فیلد است یا یک عدد ثابت.")
+                .replace("An operand names a field.", "ورودی فرمول باید یک فیلد را نام ببرد.")
+                .replace("A calculated field cannot use itself.", "فیلد محاسباتی نمی‌تواند از خودش استفاده کند.")
+                .replace("Formula field not found:", "فیلد فرمول پیدا نشد:")
+                .replace("A formula may only use number fields:", "فرمول فقط فیلد عددی می‌پذیرد:")
+                .replace("A calculated field belongs to the class, not to one asset.",
+                        "فیلد محاسباتی را در کلاس تعریف کنید؛ روی یک تجهیز تنها تعریف نمی‌شود.")
+                .replace("A calculated field cannot be required.", "فیلد محاسباتی اجباری نمی‌شود؛ سرور مقدارش را حساب می‌کند.")
+                .replace("A formula field is used by a calculated field:", "این فیلد در فرمول یک فیلد محاسباتی به کار رفته است:")
                 .replace("Rate of change limit must be greater than zero.",
                         "حد تغییر نسبت به قرائت قبلی باید بزرگ‌تر از صفر باشد.")
                 .replace("Line media needs a row and a column.", "تصویر زیرقلم به ردیف و ستون نیاز دارد.")

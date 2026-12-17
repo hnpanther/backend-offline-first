@@ -380,6 +380,11 @@ public class FormWebController {
                            @RequestParam(name = "lineMinRows", required = false) Integer lineMinRows,
                            @RequestParam(name = "lineMaxRows", required = false) Integer lineMaxRows,
                            @RequestParam(name = "lineColumnsJson", required = false) String lineColumnsJson,
+                           // Roadmap §64: a calculated field's formula — see CalculatedFieldForm.
+                           @RequestParam(required = false) String calcOp,
+                           @RequestParam(required = false) String calcScale,
+                           @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
+                           @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
                            RedirectAttributes ra) {
         if (!FieldDataTypes.isValidFormType(form.getDataType())) {
             ra.addFlashAttribute("errorMessage", FaMessages.fieldDefinitionInvalidDataType(form.getDataType()));
@@ -395,6 +400,10 @@ public class FormWebController {
                     includeDefinitionsChecked, includeDefinitionsMarker, onlineSearchAllChecked,
                     onlineSearchAllMarker, lineKind, lineAssetFieldKey,
                     lineMinRows, lineMaxRows, lineColumnsJson);
+            String key = form.getKey() == null ? null : form.getKey().trim();
+            validation = CalculatedFieldForm.apply(validation, form.getDataType(), form.isRequired(),
+                    calcOp, calcScale, calcOperands, calcConstants, key,
+                    CalculatedFieldGuard.ofFormFields(formFieldService.listForForm(id)));
             formFieldService.create(id, form.getKey(), form.getLabel(), form.getDataType(),
                     form.getUnit(), form.isRequired(), validation, form.getOrder(), form.getHelpText());
         } catch (IllegalArgumentException ex) {
@@ -449,6 +458,10 @@ public class FormWebController {
                               @RequestParam(name = "lineMinRows", required = false) Integer lineMinRows,
                               @RequestParam(name = "lineMaxRows", required = false) Integer lineMaxRows,
                               @RequestParam(name = "lineColumnsJson", required = false) String lineColumnsJson,
+                              @RequestParam(required = false) String calcOp,
+                              @RequestParam(required = false) String calcScale,
+                              @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
+                              @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
                               RedirectAttributes ra) {
         if (!FieldDataTypes.isValidFormType(form.getDataType())) {
             ra.addFlashAttribute("errorMessage", FaMessages.fieldDefinitionInvalidDataType(form.getDataType()));
@@ -464,6 +477,12 @@ public class FormWebController {
                     includeDefinitionsChecked, includeDefinitionsMarker, onlineSearchAllChecked,
                     onlineSearchAllMarker, lineKind, lineAssetFieldKey,
                     lineMinRows, lineMaxRows, lineColumnsJson);
+            String key = form.getKey() == null ? null : form.getKey().trim();
+            List<CalculatedFieldGuard.Field> siblings = CalculatedFieldGuard.ofFormFields(formFieldService.listForForm(id));
+            validation = CalculatedFieldForm.apply(validation, form.getDataType(), form.isRequired(),
+                    calcOp, calcScale, calcOperands, calcConstants, key, siblings);
+            CalculatedFieldGuard.assertNotAnOperand(CalculatedFieldGuard.byId(siblings, fieldId), key,
+                    form.getDataType(), siblings);
             formFieldService.update(id, fieldId, form.getKey(), form.getLabel(), form.getDataType(),
                     form.getUnit(), form.isRequired(), validation, form.getOrder(), form.getHelpText());
         } catch (IllegalArgumentException ex) {
@@ -480,6 +499,11 @@ public class FormWebController {
                            @PathVariable Long fieldId,
                            @RequestParam boolean disabled,
                            RedirectAttributes ra) {
+        if (disabled) {
+            // Roadmap §64: not while a calculated field of this form reads it.
+            List<CalculatedFieldGuard.Field> fields = CalculatedFieldGuard.ofFormFields(formFieldService.listForForm(id));
+            CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.byId(fields, fieldId), fields);
+        }
         formFieldService.setDeleted(id, fieldId, disabled);
         ra.addFlashAttribute("successMessage", disabled ? "فیلد غیرفعال شد." : "فیلد فعال شد.");
         return "redirect:/forms/" + id + "/fields";
@@ -490,6 +514,8 @@ public class FormWebController {
     public String deleteField(@PathVariable Long id,
                               @PathVariable Long fieldId,
                               RedirectAttributes ra) {
+        List<CalculatedFieldGuard.Field> fields = CalculatedFieldGuard.ofFormFields(formFieldService.listForForm(id));
+        CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.byId(fields, fieldId), fields);
         formFieldService.hardDelete(id, fieldId);
         ra.addFlashAttribute("successMessage", "فیلد حذف شد.");
         return "redirect:/forms/" + id + "/fields";

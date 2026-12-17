@@ -408,6 +408,11 @@ public class FormDataViewHelper {
             }
             return new FormFieldRow(label, text, unit, null, null, List.of(), band, List.of(), help);
         }
+        // Roadmap §64: the number the server computed, or «— (reason)» when it could not.
+        if (fd != null && com.hnp.backendofflinefirst.domain.CalculationSpec.isCalculated(fd.getDataType())) {
+            String text = value == null ? null : com.hnp.backendofflinefirst.domain.CalculatedValues.display(value);
+            return new FormFieldRow(label, text, unit, null, null, List.of(), band, List.of(), help);
+        }
         if (fd != null && com.hnp.backendofflinefirst.domain.LineGroups.isLines(fd.getDataType())) {
             List<LineReading> readings = lineReadings(value, fd, siblings, attachmentsById, removedIds);
             String summary = readings.isEmpty() ? "—" : readings.size() + " ردیف";
@@ -872,6 +877,9 @@ public class FormDataViewHelper {
     private static String formatValue(Object v) {
         if (v == null) return "—";
         if (v instanceof Boolean b) return b ? "بله" : "خیر";
+        if (com.hnp.backendofflinefirst.domain.CalculatedValues.isStamp(v)) {
+            return com.hnp.backendofflinefirst.domain.CalculatedValues.display(v);
+        }
         if (v instanceof java.util.Collection<?> c) {
             // A multiselect reading is a list. String.valueOf would print Java's own rendering,
             // brackets and all — "[on, IDLE]" is not something to show an operator.
