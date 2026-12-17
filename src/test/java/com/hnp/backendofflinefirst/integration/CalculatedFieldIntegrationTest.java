@@ -128,6 +128,8 @@ class CalculatedFieldIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired com.hnp.backendofflinefirst.repository.LogSheetVoidSubmissionRepository voidSubmissionRepository;
     @Autowired com.hnp.backendofflinefirst.service.LogSheetVoidSubmissionViewService voidSubmissionViewService;
     @Autowired com.hnp.backendofflinefirst.service.LogSheetAssignmentService assignmentService;
+    @Autowired com.hnp.backendofflinefirst.service.AssetFieldQueryService assetFieldQueryService;
+    @Autowired com.hnp.backendofflinefirst.service.ParameterSampleHistory parameterSampleHistory;
     @Autowired com.hnp.backendofflinefirst.repository.UnitSupervisorRepository unitSupervisorRepository;
 
     MockMvc mockMvc;
@@ -205,6 +207,26 @@ class CalculatedFieldIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(jsonPath("$[0].outcome").value("SUBMITTED"));
         assertThat(entry(f).getFormData().get("dp")).isEqualTo(stamp("2.50", f.dpHash()));
         assertThat(entry(f).getFormData().get("p_out")).isEqualTo("7.25");
+    }
+
+    @Test
+    @DisplayName("a form line never offers a calculated parameter, and a previous reading shows its number")
+    void aFormLineCannotTypeACalculatedValue() throws Exception {
+        Fixture f = seed();
+        assertThat(assetFieldQueryService.parametersOfAsset(f.assetId()))
+                .extracting(com.hnp.backendofflinefirst.service.AssetFieldQueryService.ClassParameter::key)
+                .as("a line row has no operands — the value could only be typed")
+                .contains("p_out", "p_in").doesNotContain("dp", "kw");
+
+        Map<String, Object> computed = stamp("2.50", f.dpHash());
+        Map<String, Object> unavailable = Map.of("type", "calculated", "state", "UNAVAILABLE",
+                "reason", "MISSING_OPERAND", "formulaHash", f.dpHash());
+        assertThat(parameterSampleHistory.displayValues(objectMapper.writeValueAsString(
+                Map.of("p_out", "7.25", "dp", computed))))
+                .containsEntry("dp", "2.50");
+        assertThat(parameterSampleHistory.displayValues(objectMapper.writeValueAsString(
+                Map.of("p_out", "7.25", "dp", unavailable))))
+                .doesNotContainKey("dp");
     }
 
     @Test

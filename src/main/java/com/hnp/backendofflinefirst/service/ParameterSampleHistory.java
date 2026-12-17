@@ -232,6 +232,15 @@ public class ParameterSampleHistory {
         if (node.has("ids") || node.has("latitude") || node.has("hash") || node.has("strokes")) {
             return null;
         }
+        // A calculated value (roadmap §64): its number when it was computed, nothing otherwise —
+        // «ورودی ناقص» is not a previous reading anybody needs beside the field.
+        JsonNode type = node.get("type");
+        if (type != null && "calculated".equals(type.asText())) {
+            JsonNode value = node.get("value");
+            JsonNode state = node.get("state");
+            return state != null && "OK".equals(state.asText()) && value != null && value.isValueNode()
+                    ? cap(value.asText().trim()) : null;
+        }
         JsonNode label = node.get("label");
         if (label != null && label.isTextual() && !label.asText().isBlank()) {
             return cap(label.asText().trim());

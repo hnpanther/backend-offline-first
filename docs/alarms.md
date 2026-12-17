@@ -41,7 +41,7 @@ names an asset and a parameter is designed and not built: [roadmap §56](roadmap
 
 | Kind | Covers | How many |
 |---|---|---|
-| **قاعده عمومی** — the default (`ALL_FIELDS`) | every parameter of type `number` / `select` / `multiselect` that **no specific rule lists** | at most one (`ux_alarm_rules_one_default`) |
+| **قاعده عمومی** — the default (`ALL_FIELDS`) | every parameter of type `number` / `select` / `multiselect` / `calculated` that **no specific rule lists** | at most one (`ux_alarm_rules_one_default`) |
 | **قاعده اختصاصی** — specific (`FIELDS`) | the parameters it lists — one or many, picked from a searchable list grouped by class | any number; **a parameter is listed by at most one** (`uq_alarm_rule_fields_field`) |
 | **قاعده تجهیز** — one asset (`ASSET_FIELDS`, V65) | the parameters of **one asset** it lists — one or many of that asset's own alarmable parameters, class or asset-only | any number per asset; **a pair (asset, parameter) is listed by at most one** (`uq_alarm_rule_asset_fields_asset_field`) |
 
@@ -101,7 +101,7 @@ on the main page.
 | Setting | Meaning | Range |
 |---|---|---|
 | Name | shown in the queue and the webhook; for a specific rule left blank it is derived from its parameters | ≤ 200 chars |
-| Parameters (specific only) | field definitions. A rule on a class's field applies to its sub-classes' assets too: an inherited definition keeps its id through flattening. The picker shows each one's class and searches label, key and class; one already in another rule is shown disabled with that rule's name. A parameter switched off (roadmap §23) cannot be **added**, but one switched off after it was listed may **stay** — it reads nothing, so it raises nothing, and refusing it would make the rule uneditable; the picker marks it «(غیرفعال)» | `number`, `select`, `multiselect` — the types that carry a severity |
+| Parameters (specific only) | field definitions. A rule on a class's field applies to its sub-classes' assets too: an inherited definition keeps its id through flattening. The picker shows each one's class and searches label, key and class; one already in another rule is shown disabled with that rule's name. A parameter switched off (roadmap §23) cannot be **added**, but one switched off after it was listed may **stay** — it reads nothing, so it raises nothing, and refusing it would make the rule uneditable; the picker marks it «(غیرفعال)» | `number`, `select`, `multiselect`, `calculated` — the types that carry a severity |
 | Trigger | `DANGER`, or `WARNING` (meaning warning **or worse**) | — |
 | Consecutive | how many breaching readings in a row raise it | 1–20 |
 | Clear after | how many normal readings in a row clear it | 1–20 |
@@ -217,6 +217,18 @@ Each reading is one of three things:
 | **Breaching** | at or above the trigger. For a `DANGER` rule a `WARNING` is *normal* |
 | **Normal** | read, and below the trigger |
 | **Not read** | the asset was on the round and the parameter was not answered. **Neither counts nor resets**: «we do not know» is not «it was fine» |
+
+### A calculated parameter (roadmap §64, 2026-12-17)
+
+A `calculated` class parameter is alarmable like a number. Its reading is the number the server
+stamped (`{"type":"calculated","value":"110.0","state":"OK"}`), judged on the field's own warning
+and danger bands, and the alarm's value is that number — `110.0`, never the stored object. A value
+that **could not be computed** (`state: UNAVAILABLE` — an operand unanswered, a division by zero)
+is **not read**: it neither counts nor resets, and it never clears an alarm. Read as a normal
+reading instead, one skipped operand would close an alarm on a differential nobody measured
+(`AlarmReadingHistory.isAnswered`). A calculated parameter has no rate-of-change limit, and a
+form's asset-parameter line never offers one, so its samples come only from rounds. Regression:
+`AlarmIntegrationTest.aCalculatedParameterAlarmsOnItsComputedValueAndAMissingOperandIsNotAReading`.
 
 ### A parameter whose threshold applies only in one state
 

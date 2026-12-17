@@ -62,7 +62,11 @@ import java.util.Set;
 public class AlarmRuleService {
 
     /** The types whose readings carry a severity at all — {@code FieldValidationSupport.evaluateValue}. */
-    public static final Set<String> ALARMABLE_TYPES = Set.of("number", "select", "multiselect");
+    // `calculated` (roadmap §64): the server's stamped number, judged on its own bands. A value
+    // that could not be computed is read as not answered (AlarmReadingHistory.isAnswered), so a
+    // missing operand neither raises nor clears an alarm.
+    public static final Set<String> ALARMABLE_TYPES = Set.of("number", "select", "multiselect",
+            com.hnp.backendofflinefirst.domain.CalculationSpec.DATA_TYPE);
 
     public static final String DEFAULT_RULE_NAME = "قاعده عمومی — همه پارامترها";
     static final int MAX_NAME = 200;

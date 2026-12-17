@@ -449,6 +449,66 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(reason).isEqualTo(AlarmCloseReason.EVIDENCE_WITHDRAWN.name());
     }
 
+    // ── A calculated parameter (roadmap §64) ─────────────────────────────────
+
+    @Test
+    void aCalculatedParameterAlarmsOnItsComputedValueAndAMissingOperandIsNotAReading() {
+        Long temp2 = saveField(f.classId(), "temp2", "دما ۲", "number", Map.of());
+        Map<String, Object> warning = new HashMap<>();
+        warning.put(FieldValidationSupport.KEY_MAX, 100d);
+        Map<String, Object> calc = new HashMap<>();
+        calc.put("calculation", Map.of("v", 1, "op", "sum", "scale", 1,
+                "operands", List.of(Map.of("field", "temp"), Map.of("field", "temp2"))));
+        calc.put(FieldValidationSupport.KEY_WARNING, warning);
+        Long total = saveField(f.classId(), "total", "جمع دما", "calculated", calc);
+        List<FieldDefinitionSnapshot> snapshot = fieldDefinitionsService.captureSnapshot(f.classId());
+        Long rule = rule(total, "WARNING", 2, 1, null);   // refused before: not an alarmable type
+
+        calcRound(snapshot, 1, Map.of("temp", 60, "temp2", 50));    // 110.0 — a warning
+        calcRound(snapshot, 2, Map.of("temp", 60));                 // UNAVAILABLE: not a reading
+        assertThat(live(rule, f.pumpA())).as("an unavailable value neither counts nor breaks the run").isNull();
+
+        calcRound(snapshot, 3, Map.of("temp", 70, "temp2", 40));    // 110.0 again
+        Alarm alarm = live(rule, f.pumpA());
+        assertThat(alarm).isNotNull();
+        assertThat(alarm.getFieldDefinitionId()).isEqualTo(total);
+        assertThat(alarm.getOccurrenceCount()).isEqualTo(2);
+        assertThat(alarm.getFirstReadingAt()).isEqualTo(day(1));
+        assertThat(alarm.getLastValue()).as("the computed number, not the stored object").isEqualTo("110.0");
+
+        asAdmin();
+        alarmService.acknowledge(alarm.getId(), f.supervisor().getId(), null);
+        calcRound(snapshot, 4, Map.of("temp", 10));                 // UNAVAILABLE: must not clear
+        assertThat(alarmRepository.findById(alarm.getId()).orElseThrow().getState())
+                .as("a missing operand is not a normal reading").isEqualTo(AlarmState.ACKNOWLEDGED);
+
+        calcRound(snapshot, 5, Map.of("temp", 10, "temp2", 10));    // 20.0 — normal
+        assertThat(alarmRepository.findById(alarm.getId()).orElseThrow().getState()).isEqualTo(AlarmState.CLOSED);
+    }
+
+    /** A finished round whose calculated values are stamped exactly as every write path stamps them. */
+    private void calcRound(List<FieldDefinitionSnapshot> snapshot, int dayNumber, Map<String, Object> typed) {
+        List<FieldDefinition> defs = FieldDefinitionSnapshot.toFieldDefinitions(snapshot);
+        Map<String, Object> values = com.hnp.backendofflinefirst.domain.CalculatedValues.stamp(new LinkedHashMap<>(typed), defs);
+        long completedAt = day(dayNumber);
+        LogSheet sheet = baseSheet(completedAt);
+        sheet.setFieldDefinitionsSnapshot(snapshot);
+        Long sheetId = sheetRepository.save(sheet).getId();
+        sheetIds.add(sheetId);
+        LogSheetEntry entry = new LogSheetEntry();
+        entry.setLogSheetId(sheetId);
+        entry.setAssetId(f.pumpA());
+        entry.setAssetName("پمپ آ");
+        entry.setClassId(f.classId());
+        entry.setFormData(values);
+        entry.setCreatedAt(completedAt - 1_000L);
+        entry.setUpdatedAt(completedAt - 500L);
+        EntrySeverityEvaluator.apply(entry, defs);
+        entryRepository.save(entry);
+        alarmQueue.request(sheetId, "COMPLETED");
+        processor.drain();
+    }
+
     @Test
     void aNormalReadingResetsTheRun() {
         Long rule = rule(f.tempField(), "WARNING", 3, 1, null);

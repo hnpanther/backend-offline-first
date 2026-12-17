@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service.alarm;
 
+import com.hnp.backendofflinefirst.domain.CalculatedValues;
 import com.hnp.backendofflinefirst.domain.AlarmCondition.Reading;
 import com.hnp.backendofflinefirst.domain.EntrySeverityEvaluator;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
@@ -147,6 +148,12 @@ public class AlarmReadingHistory {
         if (raw == null) {
             return false;
         }
+        // A calculated value (roadmap §64) is a reading only when it was computed. UNAVAILABLE —
+        // an operand missing, a division by zero — is nobody having read it: as a sample it would
+        // be OK, and an OK counts toward clearing, so a skipped operand would clear the alarm.
+        if (CalculatedValues.isStamp(raw)) {
+            return CalculatedValues.numberOf(raw) != null;
+        }
         if (raw instanceof CharSequence text) {
             return !text.toString().isBlank();
         }
@@ -161,7 +168,9 @@ public class AlarmReadingHistory {
 
     static String valueText(Object raw) {
         String text;
-        if (raw instanceof Collection<?> collection) {
+        if (CalculatedValues.isStamp(raw)) {
+            text = CalculatedValues.display(raw);
+        } else if (raw instanceof Collection<?> collection) {
             List<String> parts = new ArrayList<>();
             for (Object item : collection) {
                 parts.add(String.valueOf(item));

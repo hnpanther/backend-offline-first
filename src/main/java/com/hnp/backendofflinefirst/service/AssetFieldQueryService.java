@@ -467,6 +467,13 @@ public class AssetFieldQueryService {
             if (def == null || def.isDeleted() || def.getKey() == null || def.getKey().isBlank()) {
                 continue;
             }
+            // Every caller is a form's asset-parameter line, where the operator TYPES one
+            // parameter's value. A calculated parameter (roadmap §64) is computed from the same
+            // entry's operands, which a line row does not have — offered here, it could only ever
+            // be a hand-typed number stored as the server's arithmetic (and an alarm sample).
+            if (com.hnp.backendofflinefirst.domain.CalculationSpec.isCalculated(def)) {
+                continue;
+            }
             out.add(new ClassParameter(def.getKey(), def.getLabel(), def.getDataType(), def.getUnit(),
                     def.getValidation() == null ? Map.of() : def.getValidation(), def.getId()));
         }

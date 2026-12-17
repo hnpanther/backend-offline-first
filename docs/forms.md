@@ -260,7 +260,11 @@ a float. The same unchanged answers write the same bytes, so a re-save is not a 
 **Bands.** «حد هشدار» and «حد خطر» judge the computed number as they judge a typed one: the
 severity, the breach reports, the exception list and the integration API all see it. An
 unavailable value is never a breach. An asset may override the bands of a class calculated
-parameter. **Alarm rules cannot name it yet** (roadmap §64).
+parameter. **Alarm rules may name it** like a number (since 2026-12-17; the default rule covers it
+too): an alarm is raised on the computed value, and a value that could not be computed neither
+counts nor clears ([alarms.md](alarms.md) «A calculated parameter»). A form's asset-parameter line
+never offers a calculated parameter — a line row has no operands, so its value could only be
+typed. The tablet's «قرائت قبلی» and the asset card's history show the last computed number.
 
 **What it is not.** Never required (the editor refuses it — required-ness belongs to the
 operands). Not part of a signature's hash. Not an operand of another formula. An operand must be an

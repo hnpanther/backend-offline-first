@@ -8829,11 +8829,11 @@ from the plan below in four places, each deliberate:
   older build is only a text box whose value the server discards (D4) — never a stored wrong
   number. `X-Client-Features` stays `layout-v1`.
 
-**Alarms do not read it yet.** Its warning and danger bands colour the reading, count in the
-breach reports and the exception list, and travel in the integration API, but
-`AlarmRuleService.ALARMABLE_TYPES` is still `number`/`select`/`multiselect`, so no alarm rule can
-name a calculated parameter. Doing so needs `AlarmReadingHistory.valueText` and the rule editor to
-read the stamp; that is the next step if the plant wants an alarm on a differential.
+**Alarms read it (2026-12-17, the same day).** `calculated` is in `AlarmRuleService.ALARMABLE_TYPES`,
+so a specific, an asset or the default rule covers it; the alarm's value is the stamped number, and
+an `UNAVAILABLE` value is a reading nobody took — it neither counts nor clears. Building it found
+that a form's asset-parameter line offered calculated parameters, whose value an operator could
+then type by hand; `AssetFieldQueryService` no longer offers them ([alarms.md](alarms.md)).
 
 The behaviour is in [forms.md](forms.md) «A calculated field», [log-sheets.md](log-sheets.md),
 [schema.md](schema.md) and AGENTS.md #305. The plan below is kept as the reasoning.

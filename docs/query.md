@@ -47,10 +47,17 @@ SELECT e.id AS entry_id, s.id AS sheet_id, e.asset_id, s.template_name,
        e.filled_by_user_id, :'field_key'::text AS field_key,
        e.form_data->>:'field_key' AS raw_value, f->>'bindingId' AS binding_id,
        f->>'unit' AS unit, f->>'dataType' AS data_type,
-       CASE WHEN trim(e.form_data->>:'field_key') ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
-                 AND pg_input_is_valid(trim(e.form_data->>:'field_key'), 'numeric')
-            THEN trim(e.form_data->>:'field_key')::numeric END AS number_value
+       CASE WHEN trim(v.answer) ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$'
+                 AND pg_input_is_valid(trim(v.answer), 'numeric')
+            THEN trim(v.answer)::numeric END AS number_value
 FROM log_sheet_entries e JOIN log_sheets s ON s.id = e.log_sheet_id
+-- A calculated parameter (roadmap §64) stores {"type":"calculated","value":"0.85","state":"OK"}:
+-- its number is `value`; an UNAVAILABLE one has none and is no sample. Anything else is the text.
+CROSS JOIN LATERAL (
+    SELECT CASE WHEN e.form_data->:'field_key'->>'type' = 'calculated'
+                THEN e.form_data->:'field_key'->>'value'
+                ELSE e.form_data->>:'field_key' END AS answer
+) v
 LEFT JOIN LATERAL (
     SELECT fd AS f FROM jsonb_array_elements(
         (s.entry_schema->'definitions')->((s.entry_schema->'byAsset'->>e.asset_id::text)::int)
@@ -65,11 +72,11 @@ SELECT * FROM admin_asset_readings ORDER BY reading_time, entry_id;
 SELECT binding_id, unit, count(number_value) AS samples, avg(number_value) AS mean_value,
        min(number_value) AS lowest, max(number_value) AS highest
 FROM admin_asset_readings
-WHERE binding_id IS NOT NULL AND lower(data_type)='number' AND number_value IS NOT NULL
+WHERE binding_id IS NOT NULL AND lower(data_type) IN ('number','calculated') AND number_value IS NOT NULL
 GROUP BY binding_id, unit ORDER BY binding_id, unit;
 ```
 
-The mean is the arithmetic mean of comparable samples, including zero. Inspect blank, nonnumeric or unidentified values in the detail output. Before combining legacy readings, verify the key, unit and measurement point against the snapshot and overrides for that sheet. A changed unit or recreated parameter can produce several groups for one key. Export the file on the administrator's workstation through psql.
+The mean is the arithmetic mean of comparable samples, including zero. A calculated parameter (roadmap §64) is read from its stamped `value` (run 2026-12-17 against V73: `15.45`, `0.85`); one that could not be computed has no `number_value` and is not a sample, and `raw_value` still shows the whole stored object. Inspect blank, nonnumeric or unidentified values in the detail output. Before combining legacy readings, verify the key, unit and measurement point against the snapshot and overrides for that sheet. A changed unit or recreated parameter can produce several groups for one key. Export the file on the administrator's workstation through psql.
 
 ```psql
 \copy (SELECT * FROM admin_asset_readings ORDER BY reading_time, entry_id) TO 'asset-readings.csv' WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')

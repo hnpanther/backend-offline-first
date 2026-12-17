@@ -288,7 +288,8 @@ This project implements a periodic industrial inspection ("round") system where:
   1.73`. The **server** computes and stores it on every write (`{type:"calculated", value, state}`,
   `BigDecimal`, a missing input never read as zero); the tablet shows a live preview by the same
   arithmetic, offline. Its warning and danger bands judge the result. Never required, never a line
-  column, not an asset's own parameter, and no alarm rule yet ([docs/forms.md](docs/forms.md)).
+  column, not an asset's own parameter. Alarm rules cover it like a number; a value that could not
+  be computed neither raises nor clears an alarm ([docs/forms.md](docs/forms.md), [docs/alarms.md](docs/alarms.md)).
 - ✅ **Reference data — lookup lists** (roadmap §31 Phase 2, the module; `V22`). «اطلاعات مرجع»
   in the panel: lists such as personnel or contractors that **declare their own columns**
   (each searchable, shown in pickers, and — for the next phase — allowed on a tablet or kept on
