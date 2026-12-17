@@ -438,11 +438,21 @@ public class FieldValidationViewHelper {
         return writeJson(options);
     }
 
-    private static String writeJson(Object value) {
+    /**
+     * JSON for a {@code <script type="application/json">} block written with {@code th:utext}.
+     * Plain Jackson leaves {@code <}, {@code >} and {@code &} as they are, so a line-group cell
+     * holding {@code </script>} would end the block early: the rest of the stored rows would be
+     * parsed as page markup, and the editor would read a cut-off array and show the group empty.
+     * Outside a string JSON never contains these three characters, so writing them as JSON
+     * unicode escapes (backslash, u, four hex digits) changes nothing {@code JSON.parse} reads.
+     */
+    static String writeJson(Object value) {
+        String json;
         try {
-            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(value);
+            json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(value);
         } catch (java.io.IOException ex) {
             return "[]";
         }
+        return json.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026");
     }
 }

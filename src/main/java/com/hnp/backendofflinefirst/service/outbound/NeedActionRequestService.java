@@ -191,7 +191,8 @@ public class NeedActionRequestService {
      */
     @Transactional
     public NeedActionRequest resend(UUID requestId, Long actorUserId) {
-        NeedActionRequest request = requestRepository.findById(requestId)
+        // Locked before the need, the same order as the delivery and a reported status.
+        NeedActionRequest request = requestRepository.findByIdForUpdate(requestId)
                 .orElseThrow(() -> new IllegalArgumentException("درخواست پیدا نشد."));
         if (!request.getState().isResendable()) {
             throw new IllegalStateException("فقط درخواستی که ناموفق یا رد شده است دوباره فرستاده می‌شود.");
@@ -200,6 +201,12 @@ public class NeedActionRequestService {
             throw new IllegalStateException("سامانهٔ مقصد این درخواست حذف شده است و نمی‌توان آن را دوباره فرستاد.");
         }
         AssetMaintenanceNeed need = needService.requireVisibleForUpdate(request.getNeedId());
+        // The same rule as a press: a closed need sends nothing. Without it a resend — or the
+        // bulk «resend every failed request» of a target — would raise a work order for
+        // equipment already dealt with, and write its answer onto a closed need's timeline.
+        if (!need.getState().isLive()) {
+            throw new IllegalStateException("این نیاز نگهداری بسته شده است؛ درخواستی برای آن فرستاده نمی‌شود.");
+        }
         if (request.isExclusive() && request.getActionId() != null) {
             requestRepository.findOpen(request.getActionId(), request.getNeedId())
                     .filter(open -> !open.getId().equals(request.getId()))

@@ -1,8 +1,10 @@
 # PostgreSQL administrator queries
 
-These examples use PostgreSQL 16, `psql` and the schema through V72 (the bulk blocks in §4–§9 were run against a V69 database on 2026-12-13, §10–§11 against V70 the same day and §12 against V71 on 2026-12-14, each inside a transaction that was rolled back; V70 changes nothing §4–§9 read or write, and V71 only widens the need-event types §6 writes; V72 only widens the `body_shape` CHECKs of
+These examples use PostgreSQL 16, `psql` and the schema through V73 (the bulk blocks in §4–§9 were run against a V69 database on 2026-12-13, §10–§11 against V70 the same day and §12 against V71 on 2026-12-14, each inside a transaction that was rolled back; V70 changes nothing §4–§9 read or write, and V71 only widens the need-event types §6 writes; V72 only widens the `body_shape` CHECKs of
 `outbound_actions` and `need_action_requests`, which no block reads or writes — §12 never selects a
-request's body or shape). See [schema.md](schema.md) for tables, timestamps and frozen form definitions and [reports.md](reports.md) for report clocks. Direct SQL bypasses application role and unit scoping. Use a read-only reporting account, restrict results to authorized units and protect CSVs containing personnel data.
+request's body or shape; V73 only adds `idx_log_sheets_created_at`, which changes no block's result —
+the rounds-raised-from-an-alarm block still reads `idx_log_sheets_source_alarm` first, re-run on
+2026-12-17 against V73). See [schema.md](schema.md) for tables, timestamps and frozen form definitions and [reports.md](reports.md) for report clocks. Direct SQL bypasses application role and unit scoping. Use a read-only reporting account, restrict results to authorized units and protect CSVs containing personnel data.
 
 ## Set the inputs
 

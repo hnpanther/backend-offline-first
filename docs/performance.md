@@ -1068,6 +1068,85 @@ viewer's first-page time for a 50 MB scanned manual over the plant Wi-Fi.
 
 ---
 
+# 4n. Measured: five years at 40 rounds and 80 filings a day (2026-12-17)
+
+The planning rate was raised from roadmap §54's 20 rounds and 20 × 20 filings a day to **40 rounds
+and 80 field-form filings a day**. Five years of it were seeded into the measurement database by
+copying its own submitted rounds and filings, re-dated one a half-hour and one a quarter-hour apart:
+**73,391 rounds, 3,077,031 entries (about 42 assets a round), 147,103 filings, 2.36 GB**, on top of
+the 235,000 assets of §4j. The JVM, PostgreSQL (in Docker, `shared_buffers` 2 GB,
+`max_parallel_workers_per_gather` 2) and the load client shared one 8-core machine, so every
+figure is pessimistic for a plant server with the database to itself. Every request in every run
+answered 200.
+
+## Two things this found, both fixed
+
+| What | Before | After | Change |
+|---|---|---|---|
+| The tablet inbox of an operator with 24,000 rounds behind them and **none open** | 21 s | 57 ms | `findAssignedTo` filtered the open statuses in Java after reading every round the user was ever given; the statuses are now in the query (AGENTS.md #302). The same method serves `LookupGrantService` (twice a reference-list request) and «کارتابل من» |
+| The dashboard, compliance and the overview's twelve-month trend, 50 users at once | dashboard 3.9 s, overview 30 days 23 s (p50) | 0.9 s, 7.9 s | `log_sheets.created_at` had no index, and the trend asks once per month, so one overview read the 87 MB table thirteen times. V73 adds `idx_log_sheets_created_at`; the trend's total database time in the same run fell from 1,451 s to 120 s |
+
+An expression index on the readings' window, `COALESCE(completed_at, submitted_at)`, was tried at
+the same time and dropped: the queries write `(:from IS NULL OR … >= :from)`, a generic plan cannot
+use the index, and in the run it was chosen once (by a hand-typed `EXPLAIN`).
+
+## Alone
+
+| Request | Time |
+|---|---|
+| Tablet: inbox / card history / asset search / filings page (`/changes`) | 57 / 59 / 58 / 38 ms |
+| Tablet: round bundle, 51 assets with cards | 235 ms |
+| Panel: dashboard / alarm queue / log-sheet list / list by completion over a year / filings list | 205 / 118 / 154 / 134 / 90 ms |
+| Panel: log-sheet detail, 51 assets | 351 ms |
+| Reports: overview 30 / 365 days, compliance, exceptions, workforce (365 days) | 573 / 674 / 157 / 292 / 84 ms |
+| Reports: data quality, asset parameters 90 days | 1.4 s / 361 ms |
+| Excel: overview 365 days, every filing | 700 / 393 ms |
+
+## Many users at once
+
+Two kinds of run. **A realistic mix**: each user waits 5–20 s between requests (an operator spends
+minutes on a round; this is still busier than a plant), and about 3% of requests are a report or
+an Excel file. **A stress mix**: 0.5–2 s between requests and 16% reports, which is a room of
+supervisors all refreshing reports at once.
+
+| Users | Mix | Requests/s | p50 | p95 | Slowest |
+|---|---|---|---|---|---|
+| 100 | realistic | 8.3 | 109 ms | 1.6 s | 2.8 s |
+| 200 | realistic | 16.3 | 124 ms | 3.0 s | 5.9 s |
+| 50 | stress, before V73 | 8.5 | 3.4 s | 15.5 s | 36 s |
+| 50 | stress, with V73 | 10.8 | 2.4 s | 10.4 s | 26 s |
+| 100 | stress, with V73 | 8.5 | 8.5 s | 31 s | 47 s |
+
+At 200 realistic users the tablet's own requests stayed at p50 36–150 ms (inbox, history, search,
+filings page, bundle) with a p95 of 0.6–5 s; the p95 is the moment a few heavy pages ran together.
+
+**The stress mix saturates the database's CPU at about 10 requests a second, and it is the reports
+that do it.** Each one holds one of the ten pool connections for seconds while it aggregates a
+year of entries (about 600,000 at this rate), so light requests queue behind them. Fifty users
+asking for the *same* report at the same moment (p50): overview 30 days 7.9 s, overview 365 days
+36 s, exceptions 27 s, data quality 34 s (ten at once), asset parameters 18 s; the tablet's
+requests in the same test stayed at 0.3–0.4 s, the bundle 2.5 s.
+
+**Not changed, and the conditions that would change it.** A 365-day report reads every reading
+of the year, and no index avoids that (reports.md, «Report performance at scale»). If reports are
+opened by more than a handful of people at once, or one takes more than a few seconds on the plant
+server, the remedy is the one reports.md names: a daily rollup of the entry aggregates (per unit,
+per day, per severity and source), so a year is 365 rows rather than 600,000. A smaller step first
+is to give reports their own small connection pool, so that a burst of them cannot starve the
+tablets; neither is built.
+
+**The older tablets' full form history** (`GET /api/form-submissions`) had no ceiling: it wrote
+every filing of the caller in batches of 50 inside one transaction. For an operator with 108,000
+filings it took 136 s, holding a connection throughout — about 1.3 ms a filing, so 20 s for
+15,000. The current PWA reads only the paged `/changes` (38 ms), and with every tablet on such a
+build the route was **removed the same day**: it answers 410 `CLIENT_UPGRADE_REQUIRED` and reads
+nothing (forms.md, «Concurrent edits and incremental form history»).
+
+**Not measured:** a plant server with PostgreSQL on its own host; writes under load (submits,
+uploads) at 40 rounds a day, which is about one submit every 36 minutes; more than one instance.
+
+---
+
 # 5. Standing limits recorded elsewhere
 
 | Subject | Where |
@@ -1295,3 +1374,17 @@ Two changes, each compatible with an older peer:
 Not measured end to end on a tablet: the operator's own sign-in needs their device enrolment and
 password, which this review did not use. The SQL was replayed page by page against the test plant.
 
+
+### The asset delete's field-data check (2026-12-17, §62 S-12)
+
+Deleting an asset now first asks four `EXISTS` questions (`AssetFieldRecords.existFor`): form
+readings, alarms, condition events and maintenance needs. Alarms and condition events have an
+index led by `asset_id`. The two others do not, for every row: `form_parameter_readings`' asset
+indexes are partial (`WHERE active`) and `asset_maintenance_needs` has one only for live needs,
+while a retired reading or a closed need cascades just the same, so the check must see them. An
+`EXISTS` stops at the first row, so an asset that has any finishes at once; one that has none
+reads the table. That is an administrator's rare delete, never a page or a sync, and at the
+§54 planning rate `form_parameter_readings` is a few hundred thousand rows after years — a
+sequential scan of well under a second. **Not indexed on purpose**; a plain `(asset_id)` index on
+`form_parameter_readings` is the change if deletes become routine or the table passes tens of
+millions of rows.

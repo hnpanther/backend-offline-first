@@ -26,6 +26,7 @@ class MasterDataDeleteIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired LocationRepository locationRepository;
     @Autowired SubFunctionRepository subFunctionRepository;
     @Autowired AssetEntryRepository assetEntryRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Test
     void bulkDeleteRemovesIndependentLocations() {
@@ -85,6 +86,43 @@ class MasterDataDeleteIntegrationTest extends AbstractPostgresIntegrationTest {
 
         assertThat(result.getSuccessCount()).isEqualTo(1);
         assertThat(assetEntryRepository.findById(asset.getId())).isEmpty();
+    }
+
+    /**
+     * Roadmap §62, the server inventory: an asset that never appeared on a log sheet but has a
+     * record from field data — here a condition event, ON DELETE CASCADE like its form readings
+     * and alarms — is kept, not deleted with its history.
+     */
+    @Test
+    void anAssetWithARecordFromFieldDataIsNotDeletedWithIt() {
+        long t0 = System.currentTimeMillis();
+        Location loc = saveLocation("LOC-AST-FLD", "Field hall", t0);
+        SubFunction sf = new SubFunction();
+        sf.setCode("SF-AST-FLD");
+        sf.setName("Scope");
+        sf.setTag("TAG-SF-AST-FLD");
+        sf.setCreatedAt(t0);
+        sf.setUpdatedAt(t0);
+        hierarchyService.applySubFunctionParent(sf, AssetHierarchyService.SCOPE_LOCATION, loc.getId());
+        sf = hierarchyService.saveSubFunction(sf);
+        AssetEntry asset = new AssetEntry();
+        asset.setAssetCode("AST-FLD-DEL");
+        asset.setNfcTagId("NFC-FLD-DEL");
+        asset.setAssetName("Pump");
+        asset.setSubFunctionId(sf.getId());
+        asset.setCreatedAt(t0);
+        asset.setUpdatedAt(t0);
+        asset = assetEntryRepository.save(asset);
+        jdbc.update("INSERT INTO asset_condition_events (asset_id, event_type, occurred_at) VALUES (?, ?, ?)",
+                asset.getId(), "SUGGESTED", t0);
+
+        BulkDeleteResult result = deleteService.deleteAssetEntries(List.of(asset.getId()));
+
+        assertThat(result.getErrorCount()).isEqualTo(1);
+        assertThat(result.getErrors().getFirst().message()).contains("غیرفعال");
+        assertThat(assetEntryRepository.findById(asset.getId())).isPresent();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM asset_condition_events WHERE asset_id = ?",
+                Integer.class, asset.getId())).isEqualTo(1);
     }
 
     @Test

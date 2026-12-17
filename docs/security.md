@@ -1620,14 +1620,15 @@ they get re-investigated every time.
 
 **`/api/auth/login` is not a password-flood vector.** It is `permitAll`, so it invites the
 question. `AppAuthenticationProvider` extends `AbstractUserDetailsAuthenticationProvider`, **not**
-`DaoAuthenticationProvider` — which matters because it is `DaoAuthenticationProvider` that runs a
-dummy BCrypt comparison for an unknown username to level the timing. Here an unknown username
-fails at user lookup and costs no hash at all. A *known* username costs one BCrypt per attempt,
-and `LoginAttemptService` caps that at `max-attempts` (5) before a `lock-minutes` (15) lockout
-that is checked *before* any password or LDAP verification. The counter map is in memory and keyed
-by username, and only usernames that resolve to a real user ever reach it, so guessed names create
-nothing. The one residual is timing: a known username takes a BCrypt longer to fail than an
-unknown one, which is a username-enumeration oracle on a network where that matters.
+`DaoAuthenticationProvider`, so it levels the timing itself: an unknown or deactivated username is
+compared against a dummy BCrypt hash (`retrieveUser`, issue B-06), and every username — real or
+invented — costs one BCrypt per attempt. `LoginAttemptService` caps that at `max-attempts` (5) per
+username and address, and `max-attempts-per-username` (50) across addresses, before a
+`lock-minutes` (15) lockout that is checked *before* any password or LDAP verification. An
+invented username counts and locks exactly like a real one, so neither the time nor the «locked»
+message separates them; the map is in memory and bounded by `max-tracked` (10,000), oldest
+evicted first, which can only shorten a lock. Measured live on 2026-12-17: a wrong password for a
+real account and for an invented one both took about 100 ms, and both locked at the sixth attempt.
 
 **CSRF is disabled on exactly the two chains that should have it disabled.** `/integration/**`
 (`@Order(0)`) and `/api/**` (`@Order(1)`) both authenticate from a header and hold no session, so
@@ -2110,7 +2111,8 @@ receiver's contract is [outbound-requests.md](outbound-requests.md); the tables 
 Pointing this server's requests at another system is the same decision as pointing its alarm
 events somewhere, so one administrator authority covers targets and buttons alike; pressing belongs
 to whoever moves needs. A resend from the need's page reuses the press permission (§4) and first
-checks that the request belongs to that need.
+checks that the request belongs to that need. A resend — from the need's page, the list, or
+«ارسال دوبارهٔ همهٔ ناموفق‌ها» — is refused once the need is closed, exactly as a press is.
 
 **Scope.** A press, a resend and a preview all go through `MaintenanceNeedService`'s unit scope:
 the need must be visible to the person (its unit, or plant-wide), and a press row-locks it so a
@@ -2317,6 +2319,40 @@ to chance.
 | **Session revocation** | Deactivating or deleting a user closes their live sessions immediately — mobile (`api_sessions`, reason `USER_DEACTIVATED` / `USER_DELETED`) and browser. A **role change deliberately does not**; the users page warns instead. See §8. |
 | **Files in an S3 bucket** | Off by default (`APP_STORAGE_TYPE=filesystem`). When on ([deployment.md](deployment.md#attachments-in-an-s3-bucket)), access is unchanged: every download and delete passes the same `AttachmentService` (or `ReferenceDocumentService`) checks first, and the bucket is never exposed to a client — no presigned URL, no redirect, the bytes stream through the application. The access and secret key come from the service's environment (`APP_STORAGE_S3_ACCESS_KEY` / `_SECRET_KEY`), never from a committed file; `StorageProperties` has no `toString` that includes them, startup logs the bucket and prefix only, and a refused key is reported by name of the setting, never by value. Give the key only `Get`/`Put`/`Delete`/`List` on the bucket (or the folder) the installation uses. A key is checked before it reaches the store: blank, a leading `/`, a backslash or an empty, `.` or `..` segment is refused, so a stored key can never name an object outside its namespace's folder (`<prefix>attachments/`, `<prefix>reference-documents/`, `<prefix>imports/`; roadmap §63) (`aKeyWithABackslashOrAnEmptySegmentIsRefused`, `aKeyThatWouldLeaveTheRootIsRefused`). Use `https://` with the plant CA in the JVM truststore for a store on another host; the bundled client fetches nothing from the internet. |
 | **Bootstrap admin** | `admin` / `admin123`, created only when no ADMIN user exists, and flagged `must_change_password` (V50, issue R-12). At every start `ShippedAdminPasswordProbe` flags any active local administrator — an active LOCAL or HYBRID account whose roles grant `POST:/users/{id}/change-password` (asked by permission, never by role name, so a copy of ADMIN under another name is found too) — whose password still matches the shipped one, which covers installations that ran before V50. A flagged account's panel session sees only `/account/password` (`PasswordChangeRequiredInterceptor`, marked in the session at sign-in, so pages cost no extra query). Its tablet login is refused with 403 and code `PASSWORD_CHANGE_REQUIRED`, and the PWA shows the server's message. The new password must differ from the current one, and any password change clears the flag. `/account/password` is open to every signed-in local user, with no permission code: it changes only the caller's own password, after the current one is typed again. An Active Directory account is told to change its password in the domain. The switch `app.security.shipped-admin-password.force-change` (default on) exists for the test profile, whose integration tests sign in as the bootstrap account; `ShippedPasswordChangeIntegrationTest` covers the rule with it on. |
+
+---
+
+## Penetration pass, 2026-12-17
+
+A live, black-box pass against a running instance on the five-year performance database, signed in
+as each role in turn (an operator and a supervisor of one unit, an administrator), plus an anonymous
+caller. It was not a formal third-party penetration test: TLS, the nginx configuration, the host,
+the APK and dependency CVEs were outside it (deployment.md and the PWA's `docker/DEPLOY.md` cover
+the proxy; `dependency-check-maven` needs an NVD key, roadmap §18). The scripts are throwaway; what
+they checked, and what to re-run after a change to the same area, is this table.
+
+| Area | Checked | Result |
+|---|---|---|
+| Unauthenticated surface | `/actuator/**`, `/v3/api-docs`, Swagger, `/h2-console`, `/.env`, `application.properties`, encoded `../`, `/WEB-INF/`, every admin page, `/api/**`, `/integration/**` | All closed (302 to `/login`, or 401). `/api/health` answers `status`, the application's own `version` and the server time — no framework, database or JVM version |
+| Headers | `X-Content-Type-Options`, framing, `Server` / `X-Powered-By`, CSP, `Referrer-Policy` | `nosniff`, `DENY`, no server banner, `script-src 'self'` with no `unsafe-inline`/`unsafe-eval`, `same-origin` |
+| Errors | malformed JSON, wrong content type, a 6 MB anonymous body, a firewall-refused path | Persian message or 413; no stack trace, SQL or class name. A path the firewall refuses (`%2F`, `..`) gets Tomcat's own 400 page, which carries no version |
+| Login | the message and the time for an unknown username and a wrong password; lockout; a forged `X-Forwarded-For` | One message, ~100 ms both; both lock at the sixth attempt (an invented name too, so «locked» says nothing about existence). From a trusted proxy address the rightmost untrusted hop is used, so behind nginx a forged header is ignored |
+| Tokens | payload changed with the signature kept, `alg: none`, HS256 with an empty key, garbage, a token in the query string | All 401. The token carries `jti`, `sub`, `uid`, `iat`, `exp` only |
+| Panel session and CSRF | session id at login, cookie flags, a login and a POST without `_csrf` | New id at login; `HttpOnly; SameSite=Lax`; both refused by the CSRF filter |
+| CORS | a preflight from a foreign origin | `Access-Control-Allow-Origin: *` without credentials — the shipped default, harmless for a bearer-token API and set per site (deployment.md) |
+| Another unit's data, as an operator | a unit-2 round's bundle, entries, history, assets; its attachment (read and delete); a unit-2 filing; unit-2 operators; claim / assign / reassign / release; an NFC serial; a batch submit, a progress push and an upload into the round | All refused (403, or an empty batch result). The NFC lookup is plant-wide by design (§F3). **`release` answered 409 «cannot be released» before checking access**, which told an outsider whether another unit's round was closed or unassigned — **fixed**: access is checked first (`anOutsiderLearnsNothingAboutTheStateOfARoundItCannotRelease`) |
+| Another unit's data, as a supervisor | a unit-2 round, its attachment, a unit-2 filing, approve; every admin page | All refused |
+| Injection and output | `' OR '1'='1`, `pg_sleep`, a cast of `version()`, `<script>` and `"><img onerror>` in every list's search; SQL in `sort`; negative and huge `page`/`size`; a 99,999,999-day report | No SQL error, no delay, every echo escaped (`&lt;img`), the sort ignored when unknown, a page capped at 250 rows |
+| Paths | `../` in an attachment id and a document id; `../` in an uploaded file name | 400 «Attachment id must be a UUID», or refused by the firewall |
+| Mass assignment | a form draft naming `status`, `reportedByUserId`, `id`, `approvedAt` | The DTO has none of them, so they are dropped. **A draft with no `formDefinitionId`, or one naming no form, answered 500**: the refusal inside `FormDefinitionService.require` marked the draft's transaction rollback-only, and the commit after the `VALIDATION_ERROR` result failed — **fixed** (`noRollbackFor`); both are now the form path's ordinary `VALIDATION_ERROR` with a Persian message (`aDraftWithoutAFormOrWithAnUnknownOneIsAValidationResultNotAServerError`) |
+| Uploads | HTML and an executable named `.png`, an SVG with `onload`, a PNG with a script appended, 30 MB, a non-UUID id | Refused by the sniffed type, the size or the id; the polyglot is stored and served as `image/png`, `nosniff`, `inline` with the id as its file name |
+| SSRF (webhooks and «ارتباط با سامانه‌های دیگر») | `169.254.169.254` written five ways (IPv4-mapped IPv6, hex, decimal, with a user part), `localhost`, `[::1]`, `0.0.0.0`, private ranges, `file:`, `gopher:`, `ftp:` | All refused with a Persian reason; only a host in `app.alarm.webhook.allowed-hosts` was accepted |
+| Integration API | no key, a random key, an 8 KB key, SQL in the key, a panel or tablet token; the status write without a key | 401 (400 from Tomcat for the 8 KB header). A tablet token opens no panel page |
+| Exhausting the pool, signed in | the older tablets' full form history, `GET /api/form-submissions`, for a user with 108,000 filings | **Had no ceiling and held one connection for its whole length** (136 s; about 20 s for 15,000 filings), so a few parallel calls could occupy the ten-connection pool. Every tablet reads the paged `/changes`, so the route was **removed** the same day: 410 `CLIENT_UPGRADE_REQUIRED`, nothing read (forms.md; `theFullHistoryArrayIsGoneAndTheDeltaIsServedOverAuthenticatedHttp`) |
+| Open redirect | a same-host `Referer` whose path is `//evil.example/x` on a refused POST | **Answered `Location: //evil.example/x`** — **fixed**: the path goes through `WebRedirectSupport.safeReturn` (AGENTS.md #303, `aSameHostRefererWhosePathNamesAnotherSiteIsNotFollowed`) |
+
+**Open, each for a stated reason.** No request rate limit beyond the login lockout and the PWA
+nginx's limit on the four anonymous endpoints (roadmap §2). Port 8081 reached directly and the shipped defaults are deployment steps (roadmap §17, deployment.md).
 
 ---
 

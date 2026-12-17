@@ -2189,7 +2189,9 @@ composite id** entity, which reads and always finds nothing. The measured versio
 
 **What was checked and found sound** is worth recording too, because it is the part a later
 review should not pay for twice: there is no `th:utext` anywhere in the 51 templates, so the
-panel has no unescaped-output surface; no repository query is built by string concatenation (the
+panel has no unescaped-output surface *(no longer true since the line groups: four JSON blocks are
+printed with `th:utext`, and one of them let a cell holding `</script>` break the page until
+2026-12-17 — AGENTS.md #300, §62 S-14; they now go through an escaping writer)*; no repository query is built by string concatenation (the
 one `+` in `AssetStatusChangeRequestRepository` joins two compile-time constants); the Excel
 export writes string cells through POI, so a cell opening with `=` is text and not a formula;
 `passwordHash`, `password` and `secretHash` are all in `AuditEntitySupport.MASKED_FIELDS`, which
@@ -2198,7 +2200,10 @@ covers every secret column the schema has; attachment keys are confined to the s
 from the upload; every `Optional.get()` in `src/main/java` is preceded by its own emptiness
 check; there is not one empty `catch` block; and `LoginAttemptService` keys its map on the
 username **of a user that exists** (`AppAuthenticationProvider:88`, `:98`), so an unauthenticated
-caller cannot grow it — the one shape that would have made §2 urgent today.
+caller cannot grow it — the one shape that would have made §2 urgent today. *(Changed by issue
+B-06: an invented username now counts and locks like a real one, so it cannot be told apart; the
+map is bounded by `app.auth.login-attempt.max-tracked` instead — security.md, «Three things a
+re-audit does not need to re-derive».)*
 
 ## Priority for a production deployment
 
@@ -7869,6 +7874,12 @@ In `FormSubmissionService`, authenticate and check ownership, then check the ope
 
 # 54. Report cost at 20 log sheets a day and 400 form filings a day — **not a problem for the reports that exist; recorded 2026-11-30**
 
+*Re-measured on 2026-12-17 at a revised rate of **40 rounds and 80 filings a day**, five years of it
+seeded: the measurement found an inbox query and a missing `created_at` index that grow with history
+(both fixed, V73), and that what is left under many users at once is the 365-day entry aggregates —
+[performance.md §4n](performance.md#4n-measured-five-years-at-40-rounds-and-80-filings-a-day-2026-12-17).
+The arithmetic below is the earlier rate's.*
+
 Asked as a planning rate: 20 log sheets registered a day, and about 20 field forms averaging 20 filings a day each. **Nothing here is built.** The rates are an assumption, not a count taken from the operational database. Assets per sheet were not stated. The published measurement assumes 50.
 
 ## The arithmetic
@@ -8435,7 +8446,7 @@ system to keep alive at 3 a.m.
 
 <a id="sync-review-priority"></a>
 
-# 62. The next priority — one review of sync, offline work and data loss, for log sheets **and forms** — **decided 2026-12-08, started 2026-12-12 (first pass done; matrix and live test open)**
+# 62. The next priority — one review of sync, offline work and data loss, for log sheets **and forms** — **decided 2026-12-08, started 2026-12-12 (second pass 2026-12-17: inventory, a test per invariant and every known data-loss finding closed; the live matrix on the APK and a real tablet open)**
 
 **Decided by the owner on 2026-12-08: this review comes before any other item in this file**,
 §63–§65 included. It is a review with fixes, not a feature. Nothing else is to be started until its
@@ -8581,11 +8592,11 @@ above; nothing here has been run on the APK or a real tablet yet.
 | The server committed but the answer was lost | the resend is answered `DUPLICATE` (or `SUPERSEDED`, kept once) and stored once | `LateWorkKeptIntegrationTest` (`aReplayOfADeliveredRoundIsStillDuplicate`, `aReplayOfASupersededRoundIsAnsweredSupersededAndKeptOnce`); PWA `attachmentIdTaken.test.ts` for a file | pass (tests) |
 | The same delivery twice at once | one winner, the other told so | `LogSheetOwnershipSubmitRaceIntegrationTest`, `FormSubmissionIntegrationTest.simultaneousEditsOfTheSameDisplayedVersionHaveExactlyOneWinner` | pass (tests) |
 | Tab or app killed mid-entry | every saved answer is on the device when it reopens | PWA `logSheetWriteRace.test.ts`, `editorRecovery.test.ts` | pass; live (reload, round and filing) |
-| Storage full | no capture that cannot be stored; a write that fails keeps the form open | photo/audio/video refused below the threshold (`storageQuota.test.ts`, `AttachmentFieldInput`); persistent storage requested at start | **partial** — a failed IndexedDB write shows the browser's own message (often English) and nothing names quota; low, open |
+| Storage full | no capture that cannot be stored; a write that fails keeps the form open | photo/audio/video refused below the threshold (`storageQuota.test.ts`, `AttachmentFieldInput`); persistent storage requested at start | pass since 2026-12-17 (S-09, `storageError.test.ts`); before that a failed IndexedDB write showed the browser's own message |
 | Tablet clock wrong | the server's measured clock decides deadlines; a completion in the server's future is stored as the receipt time with the claim kept (B-17); a clock set back cannot stretch the offline lock | `LateWorkKeptIntegrationTest` (two tests), PWA `serverClock.test.ts`, `serverClockDecisions.test.ts`, the offline-lock tests | pass (tests) |
 | Two tablets on one round | the later submit is a void that keeps its readings, answers (V14) and photos (V15) for review | `LogSheetOwnershipSubmitRaceIntegrationTest.aSubmitVoidedBecauseSomebodyElseCompletedTheRoundKeepsItsAnswers`, `LogSheetExpiryFinalizeIntegrationTest.aSheetTakenOverBySomebodyElseIsNotCompletedByTheOldAssignee` | pass (tests) |
 | Round reassigned while the tablet was offline | late progress goes to the new holder; the old holder's draft is archived on the tablet, never overwritten | `LateWorkKeptIntegrationTest.lateProgressStillOpenRoundAfterReassignmentGoesToTheNewHolderNotTheOld`, PWA `reassignRoundTrip.test.ts`, `liveReassignRoundTrip.test.ts` | pass (tests) |
-| Sign-out, or another operator signs in, with unsent work | nothing is deleted; each operator's work is sent only under their own session | `useAuth.signOut` deletes nothing; sync and upload filter by owner (PWA `docs/sync.md`, *Attachment upload*); `attachmentHandover.test.ts` | pass by design — but a manual sign-out does not say how much is unsent (open, low); work of an operator who never signs in again is roadmap §42 |
+| Sign-out, or another operator signs in, with unsent work | nothing is deleted; each operator's work is sent only under their own session | `useAuth.signOut` deletes nothing; sync and upload filter by owner (PWA `docs/sync.md`, *Attachment upload*); `attachmentHandover.test.ts` | pass by design; since 2026-12-17 a manual sign-out says how much is unsent (S-10, `SignOutDialog.test.ts`); work of an operator who never signs in again is roadmap §42 |
 | App update with unsent work | a database from a newer build is reset only when nothing is unsent | PWA `dbVersionGuard.test.ts` | pass (tests) |
 | Device revoked and wiped | the one deliberate deletion: ordered on a page showing the tablet's last undelivered count, confirmed with the device's key | `DeviceWipeIntegrationTest`, PWA wipe tests | pass (tests); by design |
 | Definition changed while a draft is open | the round answers from its frozen copy; a filing keeps the schema version its first draft froze | `LogSheetCustomQuestionsIntegrationTest.aFrozenRoundKeepsAnsweringFromItsOwnCopyEvenIfTheRowIsSwitchedOff`, `FormSubmissionIntegrationTest.firstDraftFreezesSchemaAndLaterDefinitionEditDoesNotChangeIt` | pass (tests) |
@@ -8594,7 +8605,60 @@ above; nothing here has been run on the APK or a real tablet yet.
 (2–5 are covered by tests that exist but are not yet cited one by one); injecting the matrix's
 faults live rather than reading them from tests; the two low gaps the matrix found (quota wording,
 an unsent count at sign-out); the live test on the APK and a real tablet, and a live re-run of
-S-04.
+S-04. *(Updated in the second pass below.)*
+
+## Progress — 2026-12-17, the second pass
+
+**Inventory, the server half — done.** The PWA's `docs/sync.md` now has *What the server deletes*:
+every table and file store the backend itself deletes from, and the condition. Log sheets are
+never deleted; a round's file is deleted by its owner's request (allowed on a submitted round and on
+a file an answer names, by design and pinned by `everyOtherStatusStillAllowsDeletion` and
+`aReferenceLeftDanglingByADeleteDoesNotWedgeTheField`), reclaimed after 7 days when nothing names
+it, and swept from the store after 24 h when no row names it; a filing's file and the filing itself
+only while it is a draft, by its author, against the version shown; users are `RESTRICT` everywhere.
+It found one deletion with no guard, **S-12** below.
+
+**Fixed:**
+
+| Id | Invariant | What | Fix | Test |
+|---|---|---|---|---|
+| S-08 | 5 | a delivered round read «بازگشایی شده — قابل ادامه» in History until the page was reopened: an inbox pull read before the delivery and merged `IN_PROGRESS` back after it | a delivery-order sequence: every reader marks before it asks, every delivery records itself, a merge skips a round delivered after its mark (PWA `services/sync/deliveryOrder.ts`) | `deliveryOrder.test.ts` (4; two fail without it) |
+| S-09 | 4 | a full device showed the browser's English `QuotaExceededError` | `errorMessageFa` words it in Persian and says not to clear the app's data | `storageError.test.ts` (5) |
+| S-10 | 6 | a manual sign-out did not say what was unsent | «خروج با کارهای ارسال‌نشده» with the counts; signing out deletes nothing | `SignOutDialog.test.ts` (3) |
+| S-11 | — | a form's final submit, which the operator cannot undo, had no confirmation | «ارسال نهایی فرم» after the form passes its checks; the submit checks again | the form page's existing tests; live 2026-12-17 (cancel leaves the draft, confirm queues it) |
+| S-12 | 1 | deleting an asset cascaded to its form readings, alarms, condition events and maintenance needs | `AssetFieldRecords.existFor` joins `MasterDataDeleteService`'s guard; the panel says to deactivate instead | `MasterDataDeleteIntegrationTest.anAssetWithARecordFromFieldDataIsNotDeletedWithIt`, `MasterDataDeleteServiceTest.anAssetWithFormReadingsOrAlarmsIsKept` |
+| S-13 | 3 | a state a receiver reported through the integration API could be overwritten by the delivery recording its answer to the POST; a request could be resent for a closed need | the request row is locked by every writer, request before need (AGENTS.md #301); a resend is refused once the need is closed | `OutboundActionIntegrationTest.aClosedNeedSendsNothingOnAResend` |
+| S-14 | 5 | a line-group cell holding `</script>` ended the panel's JSON block, so the group showed empty and could be saved back empty | `FieldValidationViewHelper.writeJson` escapes `<`, `>`, `&` (AGENTS.md #300) | `FieldValidationViewHelperJsonTest`; live 2026-12-17 |
+| S-15 | 6 | found live: an offline round submit's message said «ارسال شد» | worded as waiting on the device, as S-05 did for forms | live 2026-12-17 |
+| S-16 | — | found live: four screens formatted times in the device's zone, the rest in `Asia/Tehran`, so one submit showed two times on a tablet with no zone set | all in `Asia/Tehran` | live 2026-12-17 (browser in another zone) |
+
+**Not a finding:** the device-check page's «the browser did not keep the storage» warning, on every
+Android tablet. Android's WebView never grants `navigator.storage.persist()`, and the app's data is in
+its private storage; the APK now shows it as information. A browser tab keeps the warning (PWA
+issue P-09).
+
+**A named test per invariant:**
+
+| Invariant | Tests |
+|---|---|
+| 1. The only copy is never deleted first | PWA `cleanupRetention.test.ts`, `retentionRoundTrip.test.ts`, `dbVersionGuard.test.ts` («refuses — and deletes nothing — when an unsynced log sheet is present»), `formDraftDiscard.test.ts`; backend `MasterDataDeleteIntegrationTest.anAssetWithARecordFromFieldDataIsNotDeletedWithIt` |
+| 2. An acknowledged write survives | PWA `restoreRoundTrip.test.ts` («survives the next bundle from the server»), `reopenedLogSheet.test.ts`, `approvedLogSheet.test.ts`, `deliveryOrder.test.ts` |
+| 3. A retry never duplicates or overwrites newer work | backend `LateWorkKeptIntegrationTest.aReplayOfADeliveredRoundIsStillDuplicate`, `FormSubmissionIntegrationTest.simultaneousEditsOfTheSameDisplayedVersionHaveExactlyOneWinner`, `LogSheetOwnershipSubmitRaceIntegrationTest`; PWA `attachmentIdTaken.test.ts` |
+| 4. A refusal is visible and correctable | PWA `submitBatchFailures.test.ts` («keeps the rounds pending and flashes nothing for a dead link»), `formSync.test.ts` («never discards the local row on VALIDATION_ERROR»), `storageError.test.ts` |
+| 5. No server merge takes an unsynced edit away | PWA `localEditMarker.test.ts` («keeps the operator's clear through a periodic bundle refresh»), `liveBundleMerge.test.ts` («an edit made on the tablet survives that same correction»), `sheetFormDelivery.test.ts` («does not put the server's previous answers back»), `serverCorrectionWins.test.ts`, `deliveryOrder.test.ts` |
+| 6. A server-only action says so and recovers | PWA `useServerReachabilityRecovery.test.ts`, `SignOutDialog.test.ts` |
+
+**Live run, 2026-12-17 — browser.** Same proxy and test database as 2026-12-12. A four-asset round
+filled with the server down survived a reload and was delivered in about 5 s, `SUBMITTED` with the
+values typed, and History read «ارسال شده» at once. A filing with a line row holding `</script>`, a
+photo and a signature survived a reload with no false «changed after signing» (**S-04 re-run: pass**),
+went through the new confirmation, was counted by the sign-out dialog, and arrived with both files and
+its maintenance need; reopened in the panel, its row showed exactly as typed (S-14). Deleting an
+asset named only by two needs was refused and kept them (S-12). It found S-15 and S-16, fixed and
+re-checked. Details: PWA `docs/issue.md`, *Verification on 2026-12-17*.
+
+**Still open before §62 is done:** the matrix on the **APK and a real Android tablet** — the browser
+is the only delivery run live so far. No data-loss finding known today is open.
 
 ## What would make it more urgent
 

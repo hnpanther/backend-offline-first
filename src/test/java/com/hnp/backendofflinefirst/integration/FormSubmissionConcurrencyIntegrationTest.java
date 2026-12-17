@@ -202,7 +202,9 @@ class FormSubmissionConcurrencyIntegrationTest extends AbstractPostgresIntegrati
     }
 
     @Test
-    void historyEndpointsKeepTheLegacyArrayAndReturnTheDeltaOverAuthenticatedHttp() throws Exception {
+    void theFullHistoryArrayIsGoneAndTheDeltaIsServedOverAuthenticatedHttp() throws Exception {
+        // GET /api/form-submissions (the unbounded array older tablets read) was removed on
+        // 2026-12-17; every tablet reads /changes, which the same authority still grants.
         long start = submissions.historyHead(1L);
         var first = save("original", 0L);
         var other = draft("second", 0L);
@@ -221,11 +223,9 @@ class FormSubmissionConcurrencyIntegrationTest extends AbstractPostgresIntegrati
             var path = "/api/form-submissions";
             var legacy = HttpRequest.newBuilder(root.resolve(path)).header("Authorization", "Bearer " + token).build();
             var response = http.send(legacy, HttpResponse.BodyHandlers.ofString());
-            assertThat(response.statusCode()).isEqualTo(200);
-            var json = mapper.readTree(response.body());
-            assertThat(json.isArray()).isTrue();
-            assertThat(json.get(0).get("id").asLong()).isEqualTo(second.getSubmissionId());
-            assertThat(json.get(1).get("id").asLong()).isEqualTo(first.getSubmissionId());
+            assertThat(response.statusCode()).isEqualTo(410);
+            assertThat(mapper.readTree(response.body()).get("code").asText()).isEqualTo("CLIENT_UPGRADE_REQUIRED");
+            assertThat(response.body()).doesNotContain("\"id\"");
             var delta = HttpRequest.newBuilder(root.resolve(path + "/changes?size=1&after=" + start))
                     .header("Authorization", "Bearer " + token).build();
             var page = http.send(delta, HttpResponse.BodyHandlers.ofString());

@@ -13,6 +13,9 @@ import java.util.List;
 
 public interface AssetMaintenanceNeedRepository extends JpaRepository<AssetMaintenanceNeed, Long> {
 
+    /** Whether anything of this kind was recorded for the asset — `MasterDataDeleteService` keeps such an asset. */
+    boolean existsByAssetId(Long assetId);
+
     List<AssetMaintenanceNeed> findByFormSubmissionId(Long formSubmissionId);
 
     /** The needs raised from one alarm (V67), newest first; {@code ux_maintenance_needs_alarm_type} serves it. */

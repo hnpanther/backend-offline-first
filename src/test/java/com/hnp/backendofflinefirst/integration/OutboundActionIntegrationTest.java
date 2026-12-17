@@ -498,6 +498,29 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("a failed request of a need closed since is not resent — neither from its page nor by «resend every failed»")
+    void aClosedNeedSendsNothingOnAResend() {
+        OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.STANDARD, true, Filters.none(), List.of(), null,
+                AnswerMapping.defaults());
+        NeedActionRequest request = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        jdbc.update("UPDATE need_action_requests SET state = 'FAILED' WHERE id = ?", request.getId());
+        jdbc.update("UPDATE asset_maintenance_needs SET state = 'DONE', close_reason = 'DONE', close_note = 'x', closed_at = 1 WHERE id = ?",
+                need.getId());
+
+        assertThatThrownBy(() -> requestService.resend(request.getId(), requester.getId()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("بسته");
+        assertThat(requestService.resendFailed(targetId, requester.getId())).isZero();
+
+        delivery.drain();
+        assertThat(RECEIVED).isEmpty();
+        assertThat(requestRepository.findById(request.getId()).orElseThrow().getState())
+                .isEqualTo(NeedActionRequestState.FAILED);
+        assertThat(eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(need.getId()))
+                .extracting(AssetMaintenanceNeedEvent::getEventType)
+                .doesNotContain(MaintenanceNeedEventType.ACTION_RESENT);
+    }
+
+    @Test
     @DisplayName("a success condition that does not hold is REJECTED; a number may come from the Location header")
     void theSuccessConditionAndTheLocationHeader() {
         OutboundAction strict = action("شرط‌دار", OutboundBodyShape.STANDARD, false, Filters.none(), List.of(), null,

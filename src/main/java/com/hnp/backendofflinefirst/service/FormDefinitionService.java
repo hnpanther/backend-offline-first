@@ -36,8 +36,21 @@ public class FormDefinitionService {
     private final OperationalUnitRepository unitRepository;
     private final com.hnp.backendofflinefirst.repository.InstructionBlockRepository instructionBlocks;
 
-    @Transactional(readOnly = true)
+    /**
+     * The form, or {@link IllegalArgumentException} when the id is missing or names nothing.
+     *
+     * <p>{@code noRollbackFor}: the draft and submit paths call this inside their own transaction
+     * and turn the refusal into a {@code VALIDATION_ERROR} result. Without it the refusal marked
+     * that transaction rollback-only on its way out, the caller's commit then failed, and the
+     * tablet got 500 «خطای نامشخص» for a form id that was simply wrong (penetration pass,
+     * 2026-12-17). Nothing is written before this check, so there is nothing to roll back.
+     */
+    @Transactional(readOnly = true, noRollbackFor = IllegalArgumentException.class)
     public FormDefinition require(Long id) {
+        if (id == null) {
+            // findById(null) is refused by Spring Data with an exception the API maps to 500.
+            throw new IllegalArgumentException("formDefinitionId is required.");
+        }
         return formRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Form definition not found: " + id));
     }

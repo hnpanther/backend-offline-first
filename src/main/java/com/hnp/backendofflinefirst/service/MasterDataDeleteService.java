@@ -38,6 +38,7 @@ public class MasterDataDeleteService {
     private final AssetStatusHistoryRepository assetStatusHistoryRepository;
     private final AssetActivationHistoryRepository assetActivationHistoryRepository;
     private final AssetStatusChangeRequestRepository assetStatusChangeRequestRepository;
+    private final AssetFieldRecords assetFieldRecords;
     private final ReferenceDocumentLinkCleaner referenceDocumentLinkCleaner;
     private final TransactionTemplate transactionTemplate;
 
@@ -51,6 +52,7 @@ public class MasterDataDeleteService {
                                    AssetStatusHistoryRepository assetStatusHistoryRepository,
                                    AssetActivationHistoryRepository assetActivationHistoryRepository,
                                    AssetStatusChangeRequestRepository assetStatusChangeRequestRepository,
+                                   AssetFieldRecords assetFieldRecords,
                                    ReferenceDocumentLinkCleaner referenceDocumentLinkCleaner,
                                    PlatformTransactionManager transactionManager) {
         this.locationRepository = locationRepository;
@@ -63,6 +65,7 @@ public class MasterDataDeleteService {
         this.assetStatusHistoryRepository = assetStatusHistoryRepository;
         this.assetActivationHistoryRepository = assetActivationHistoryRepository;
         this.assetStatusChangeRequestRepository = assetStatusChangeRequestRepository;
+        this.assetFieldRecords = assetFieldRecords;
         this.referenceDocumentLinkCleaner = referenceDocumentLinkCleaner;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -217,6 +220,14 @@ public class MasterDataDeleteService {
                 || assetActivationHistoryRepository.existsByAssetIdAndChangeTypeNot(id, AssetActivationChangeType.CREATED)
                 || assetStatusChangeRequestRepository.existsByAssetId(id)) {
             throw new IllegalStateException("This asset entry has recorded history and cannot be deleted.");
+        }
+        // The log-sheet check above misses an asset that was only ever read through a form
+        // (V40, V56): its form readings, its alarms with their events, and its condition history
+        // are ON DELETE CASCADE from the asset too, and a maintenance need is RESTRICT (a raw
+        // constraint error otherwise). The filings themselves would survive, naming an asset
+        // that no longer exists. Roadmap §62, server inventory.
+        if (assetFieldRecords.existFor(id)) {
+            throw new IllegalStateException("This asset entry has form readings or alarms and cannot be deleted.");
         }
     }
 

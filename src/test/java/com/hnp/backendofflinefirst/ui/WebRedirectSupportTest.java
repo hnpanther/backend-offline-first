@@ -28,6 +28,18 @@ class WebRedirectSupportTest {
         assertThat(WebRedirectSupport.backUrl(request)).isEqualTo("/log-sheets/42?tab=1");
     }
 
+    @Test
+    void aSameHostRefererWhosePathNamesAnotherSiteIsNotFollowed() {
+        // Found by the 2026-12-17 penetration pass: the path //evil.example/x came back verbatim
+        // as Location, which a browser reads as a protocol-relative URL to another site.
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/log-sheets/42/takeover");
+        request.setServerName("localhost");
+        request.setServerPort(8081);
+        request.addHeader("Referer", "http://localhost:8081//evil.example/x");
+
+        assertThat(WebRedirectSupport.backUrl(request)).isEqualTo("/log-sheets/42");
+    }
+
     // --- Issue B-11: returnTo may only point inside this application ------------------------
 
     @Test

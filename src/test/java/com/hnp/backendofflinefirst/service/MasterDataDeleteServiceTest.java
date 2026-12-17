@@ -35,6 +35,7 @@ import static org.mockito.Mockito.when;
 class MasterDataDeleteServiceTest {
 
     @Mock LocationRepository locationRepository;
+    @Mock AssetFieldRecords assetFieldRecords;
     @Mock PlantSystemRepository plantSystemRepository;
     @Mock MainFunctionRepository mainFunctionRepository;
     @Mock SubFunctionRepository subFunctionRepository;
@@ -76,6 +77,7 @@ class MasterDataDeleteServiceTest {
                 assetStatusHistoryRepository,
                 assetActivationHistoryRepository,
                 assetStatusChangeRequestRepository,
+                assetFieldRecords,
                 referenceDocumentLinkCleaner,
                 txManager);
     }
@@ -216,6 +218,21 @@ class MasterDataDeleteServiceTest {
         verify(assetEntryRepository, never()).deleteById(11L);
         verify(assetEntryRepository, never()).deleteById(12L);
         verify(assetEntryRepository, never()).deleteById(13L);
+    }
+
+    /**
+     * An asset read only through forms has no log-sheet entry, so the check above passes it — and
+     * its form readings, alarms and condition history are ON DELETE CASCADE from it (roadmap §62).
+     */
+    @Test
+    void anAssetWithFormReadingsOrAlarmsIsKept() {
+        when(assetFieldRecords.existFor(15L)).thenReturn(true);
+
+        BulkDeleteResult result = service.deleteAssetEntries(List.of(15L));
+
+        assertThat(result.getErrorCount()).isEqualTo(1);
+        assertThat(result.getErrors().get(0).message()).contains("فرم").contains("غیرفعال");
+        verify(assetEntryRepository, never()).deleteById(15L);
     }
 
     @Test

@@ -14,6 +14,9 @@ import java.util.Optional;
 
 public interface AlarmRepository extends JpaRepository<Alarm, Long> {
 
+    /** Whether anything of this kind was recorded for the asset — `MasterDataDeleteService` keeps such an asset. */
+    boolean existsByAssetId(Long assetId);
+
     /**
      * The live alarm for one parameter of one asset, if any. The partial unique index
      * {@code ux_alarms_one_live_per_asset_and_field} (V18) allows at most one — whichever rule

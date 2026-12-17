@@ -73,7 +73,12 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
     List<LogSheet> findOpenInUnitsAssignedToOthers(@Param("unitIds") Collection<Long> unitIds,
                                                    @Param("statuses") Collection<LogSheetStatus> statuses,
                                                    @Param("excludedAssigneeId") Long excludedAssigneeId);
-    List<LogSheet> findByAssigneeUserId(Long assigneeUserId);
+    /**
+     * The user's open assigned rounds. A delivered round keeps its assignee, so the statuses must
+     * be in the query: filtering in Java read every round the user was ever given, snapshots and
+     * all (21 s for 24,000 rounds — performance.md, «The inbox and an operator's history»).
+     */
+    List<LogSheet> findByAssigneeUserIdAndStatusIn(Long assigneeUserId, Collection<LogSheetStatus> statuses);
     List<LogSheet> findByStatusInAndDueAtLessThanEqual(Collection<LogSheetStatus> statuses, Long threshold);
     List<LogSheet> findAllByOrderByIdDesc();
     List<LogSheet> findByOperationalUnitIdInOrderByIdDesc(Collection<Long> unitIds);

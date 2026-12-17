@@ -742,6 +742,14 @@ Measured on a synthetic year at the stated target load — **10 log sheets/day �
 
 **Verdict: yes, comfortably.** The whole overview page is well under a second at one year.
 
+**Five years at 40 rounds and 80 filings a day** (2026-12-17, 73,000 rounds and 3.08 million
+entries — [performance.md §4n](performance.md#4n-measured-five-years-at-40-rounds-and-80-filings-a-day-2026-12-17)):
+alone, the overview takes 0.57 s for 30 days and 0.67 s for 365, compliance 0.16 s, exceptions
+0.29 s, data quality 1.4 s. The twelve-month trend asks once per month and windows on
+`log_sheets.created_at`, which had no index until V73; with it, the 30-day overview under 50 users
+at once went from 23 s to 7.9 s. The entry aggregates of a 365-day report are what is left: under
+many users at once they are the database's whole load, and the daily rollup below is their fix.
+
 How each family behaves as data grows:
 
 - **Anything reading `log_sheets` stays cheap indefinitely.** That table grows ~3,650 rows/year;

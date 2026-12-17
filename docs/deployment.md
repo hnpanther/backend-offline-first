@@ -981,8 +981,11 @@ in the bucket.
 
 Upgrade the backend before distributing the PWA/APK that uses the changes feed.
 Flyway backfills submit receipts and per-reporter positions from existing records. Include
-that work in the normal database upgrade window. Existing APKs retain the legacy history
-response while devices are updated. Conflict detection on draft saves uses the version
+that work in the normal database upgrade window. The legacy full-history response that kept
+older APKs working during that rollout was removed on 2026-12-17 (410 `CLIENT_UPGRADE_REQUIRED`;
+forms.md): before installing a backend from that date, check «نشست‌های اپ موبایل» for a session
+with no app version or an older one, and update that tablet first — it loses no data either way,
+only its form history stops refreshing. Conflict detection on draft saves uses the version
 sent by the updated panel or PWA. See [forms.md](forms.md) for rolling-upgrade behavior.
 
 ## Round delivery and draft cancellation upgrade (V44)

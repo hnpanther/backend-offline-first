@@ -195,6 +195,21 @@ class LogSheetAssignmentServiceTest {
     }
 
     @Test
+    void anOutsiderLearnsNothingAboutTheStateOfARoundItCannotRelease() {
+        // Found by the 2026-12-17 penetration pass: a closed round answered 409 to anyone.
+        LogSheet closed = sheet(LogSheetStatus.SUBMITTED);
+        closed.setAssignmentType(AssignmentType.SELF_CLAIMED);
+        closed.setAssigneeUserId(100L);
+        stubSheet(closed);
+        when(scopeService.isSupervisorOf(555L, 10L)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.release(1L, 555L, ActionSource.MOBILE))
+                .isInstanceOf(AccessDeniedException.class);
+        verify(logSheetRepository, never()).releaseIfStillOpen(
+                any(), any(), anyCollection(), any(), any(), anyLong());
+    }
+
+    @Test
     void supervisorCanReleaseSelfClaimedOperatorWork() {
         LogSheet open = sheet(LogSheetStatus.IN_PROGRESS);
         open.setAssignmentType(AssignmentType.SELF_CLAIMED);

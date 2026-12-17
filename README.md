@@ -2356,7 +2356,8 @@ All endpoints below require an authenticated session (Spring Security) and are p
 | `GET` | `/api/forms/{id}` | One fillable form, with its fields |
 | `POST` | `/api/forms/drafts` | Create or update a draft. The field snapshot freezes on the first save |
 | `POST` | `/api/forms/submit` | Final submit (`DRAFT` → `SUBMITTED`) |
-| `GET` | `/api/form-submissions` | The caller's own filings |
+| `GET` | `/api/form-submissions/changes?after=&through=&since=&size=` | The caller's own filings, one page of their history at a time (what the tablet reads) |
+| `GET` | `/api/form-submissions` | **Removed 2026-12-17** — answers 410 `CLIENT_UPGRADE_REQUIRED`; it was the unbounded array of tablets older than the changes feed |
 | `GET` | `/api/form-submissions/{id}` | One filing the caller may see |
 
 ### Mobile bootstrap (not a full catalog)

@@ -84,6 +84,13 @@ public class LogSheetAssignmentService {
     @Transactional
     public LogSheet release(Long sheetId, Long actorUserId, ActionSource source) {
         LogSheet sheet = require(sheetId);
+        // Access before state: only the assignee or the unit's supervisor may release at all (the
+        // per-type rules below narrow it further), and answering 409 first would tell a caller
+        // from another unit whether that unit's round is closed or unassigned.
+        if (!actorUserId.equals(sheet.getAssigneeUserId())
+                && !scopeService.isSupervisorOf(actorUserId, sheet.getOperationalUnitId())) {
+            throw new AccessDeniedException("Only the assignee or the unit supervisor can release this sheet.");
+        }
         if (sheet.getStatus() == null || sheet.getStatus().isTerminal()) {
             throw new IllegalStateException("This log sheet cannot be released.");
         }

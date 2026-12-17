@@ -102,7 +102,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V71 | `V71__outbound_actions_to_other_systems.sql` | **«ارتباط با سامانه‌های دیگر» — a maintenance need's request to another system** (roadmap §66 phases 2, 2b and 3). `outbound_targets` (a registered system: URL behind the SSRF guard, a generated signing secret, a credential `NONE`/`API_KEY_HEADER`/`BEARER`/`BASIC` whose secret is AES-GCM under `APP_OUTBOUND_SECRETS_KEY`) with up to five `outbound_target_headers`; `outbound_actions` (the buttons an administrator names — «صدور درخواست کار», «درخواست کالا» — each with filters, up to five questions, a `STANDARD` or `MAPPED` body and how to read the answer, all JSON validated by one class; `subject` is `MAINTENANCE_NEED` only, a column so another subject can be added later); `need_action_requests` (one press: the body built at the press and sent verbatim on every attempt, its own outbox, `ux_need_action_requests_open` for one open request of an exclusive button per need). The need's event CHECK gains seven `ACTION_*` types; `unit_supervisors.is_primary` («سرپرست اصلی», at most one per unit); `api_keys.need_status_write`, the first thing an integration key may write. Four permissions, all derived ([security.md](security.md) §4). [§ Requests to other systems](#requests-to-other-systems-v71) below. |
 | V72 | `V72__outbound_body_shape_both.sql` | **A button may send the standard envelope and mapped keys together** («استاندارد + نگاشت‌شده», 2026-12-14). Widens `ck_outbound_actions_body_shape` and `ck_need_action_requests_body_shape` to `STANDARD`, `MAPPED`, `BOTH`; nothing else. `BOTH` is the envelope at the top level, unchanged, with the mapped keys beside it — a row may not start with one of the envelope's keys. Every existing row stays valid. [§ Requests to other systems](#requests-to-other-systems-v71) below; receiver's view in [outbound-requests.md](outbound-requests.md) §3.2. |
 
-**The next new change is `V73__*.sql`.** Which of V4–V72 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+| V73 | `V73__log_sheets_created_at_index.sql` | **An index on `log_sheets.created_at`** (2026-12-17). The dashboard, the compliance report and the overview's twelve-month trend (one query per month) window rounds by `created_at`, and nothing indexed it, so each read the whole table, snapshots included. Measured on five years at 40 rounds a day, 50 users at once: the dashboard 3.9 s → 0.9 s, the 30-day overview 23 s → 7.9 s ([performance.md](performance.md#4n-measured-five-years-at-40-rounds-and-80-filings-a-day-2026-12-17)). Nothing else. |
+
+**The next new change is `V74__*.sql`.** Which of V4–V73 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -1194,6 +1196,10 @@ exactly that pair: "assets of class C under these sub-functions."
 > delete an asset that has **any** status change, **any** activation toggle (the `CREATED` row
 > every asset is born with does not count) or **any** status request — besides the RESTRICT keys
 > from rounds, fixed template lists, attachments and revisions. Such an asset is deactivated.
+> Since 2026-12-17 (§62, PWA issue S-12) the same refusal covers the four other cascades from
+> field data: `form_parameter_readings`, `alarms`, `asset_condition_events` and
+> `asset_maintenance_needs` (`AssetFieldRecords.existFor`) — before, an asset named only by a form
+> filing's readings or an alarm could be deleted and took them with it.
 
 
 ```sql
@@ -1850,6 +1856,15 @@ and `cancelled_at` distinguish a deadline that passed from a decision somebody m
 
 **`idx_log_sheets_unit_status` is composite** because that is the supervisor dashboard's exact
 query: this unit's sheets in this state.
+
+**`idx_log_sheets_created_at` (V73)** serves every report that windows rounds by when they were
+raised: the landing dashboard, compliance, and the overview's twelve-month trend, which asks once
+per month. Without it each of those read the whole table, and the table is wide — the frozen
+snapshots are stored in the row — so at 73,000 rounds a scan was 87 MB. The window that reports
+use for *readings*, `COALESCE(completed_at, submitted_at)`, was tried as an expression index too
+and left out: the queries write `(:from IS NULL OR … >= :from)`, so a generic plan cannot use it,
+and under load it was never chosen (performance.md, «Five years at 40 rounds and 80 filings a
+day»).
 
 **`idx_log_sheets_status_finalized_at` is an expression index**, added by V3 for the third-party
 integration API:
@@ -2990,7 +3005,7 @@ One row per **condition** — (`asset_id`, `field_definition_id`) since V18 — 
 | Column | Notes |
 |---|---|
 | `alarm_rule_id` | FK **RESTRICT** — a rule that raised anything is switched off, not deleted |
-| `asset_id` | FK `asset_entries`, CASCADE (unreachable in practice: an asset with readings cannot be deleted) |
+| `asset_id` | FK `asset_entries`, CASCADE (unreachable: an asset with an alarm cannot be deleted — `AssetFieldRecords`, 2026-12-17; before that a form-line alarm on an asset no round named could be) |
 | `field_definition_id` | **NOT NULL** (V18) — with `asset_id`, the alarm's identity. No FK: it is a frozen reference |
 | `field_key`, `field_label`, `field_unit`, `asset_name` | frozen when raised — renaming a parameter later must not change what an old alarm was about |
 | `operational_unit_id` | the unit responsible for the round that raised it; **fixed** thereafter. FK SET NULL |
@@ -4994,6 +5009,7 @@ CREATE TABLE log_sheets (
 CREATE INDEX idx_log_sheets_assignee_user_id ON log_sheets USING btree (assignee_user_id);
 CREATE INDEX idx_log_sheets_awaiting_approval ON log_sheets USING btree (operational_unit_id, completed_at) WHERE ((status)::text = 'SUBMITTED'::text);
 CREATE INDEX idx_log_sheets_category_id ON log_sheets USING btree (category_id) WHERE (category_id IS NOT NULL);
+CREATE INDEX idx_log_sheets_created_at ON log_sheets USING btree (created_at);
 CREATE INDEX idx_log_sheets_due_at ON log_sheets USING btree (due_at);
 CREATE INDEX idx_log_sheets_operational_unit_id ON log_sheets USING btree (operational_unit_id);
 CREATE INDEX idx_log_sheets_source_alarm ON log_sheets USING btree (source_alarm_id, id) WHERE (source_alarm_id IS NOT NULL);

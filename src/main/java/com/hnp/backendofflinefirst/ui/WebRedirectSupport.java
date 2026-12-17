@@ -54,7 +54,12 @@ public final class WebRedirectSupport {
                 if (isSameHost(request, uri)) {
                     String path = uri.getRawPath();
                     if (path != null && !path.isBlank()) {
-                        return path + (uri.getRawQuery() != null ? "?" + uri.getRawQuery() : "");
+                        // Same host is not enough: a Referer of http://host//evil.example/x has
+                        // the path //evil.example/x, which a browser reads as another site.
+                        String back = safeReturn(path + (uri.getRawQuery() != null ? "?" + uri.getRawQuery() : ""), null);
+                        if (back != null) {
+                            return back;
+                        }
                     }
                 }
             } catch (IllegalArgumentException ignored) {

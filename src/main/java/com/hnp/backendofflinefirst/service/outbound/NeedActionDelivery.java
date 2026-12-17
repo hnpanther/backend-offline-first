@@ -313,7 +313,9 @@ public class NeedActionDelivery {
     }
 
     private void record(UUID requestId, Outcome outcome, int maxAttempts) {
-        NeedActionRequest row = requestRepository.findById(requestId).orElse(null);
+        // Locked: the receiver may report a status through the integration API while its answer
+        // to this POST is being recorded. Whoever commits second sees the first one's state.
+        NeedActionRequest row = requestRepository.findByIdForUpdate(requestId).orElse(null);
         if (row == null || row.getState() != NeedActionRequestState.QUEUED) {
             return;
         }

@@ -544,8 +544,15 @@ A terminal row that aged out locally is skipped on import, including after a lat
 
 Each IndexedDB page merge and its per-user checkpoint commit together. Interruptions resume
 from the last committed page. A different signed-in user cannot apply an in-flight page.
-The legacy history route still serves its newest-first array to older tablets. The server
-reads and writes it in batches of 50. New PWA installations require the updated backend.
+**The full-history array is gone (2026-12-17).** `GET /api/form-submissions` used to stream
+every filing of the caller, newest first, for tablets older than the changes feed (PWA
+`dc03b07`). It had no ceiling and held one connection for its whole length — 136 s for an
+operator with 108,000 filings — so a signed-in user could occupy the pool with a few parallel
+calls (security.md, «Penetration pass, 2026-12-17»). Once every tablet ran a build that reads
+`/changes`, the route was removed: it answers **410** with code `CLIENT_UPGRADE_REQUIRED` and a
+Persian message, and reads nothing. A tablet still on an old build loses nothing by it: that
+build pulled the array best-effort, caught the failure, and never deleted a local filing because
+the array did not name it, so only its «سوابق فرم‌ها» stops refreshing until it is updated.
 The catalog loads linked units, active fields, latest schema versions and referenced lookup
 lists in batches. Only new or changed field definitions need a new schema version.
 

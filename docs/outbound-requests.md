@@ -218,7 +218,12 @@ do the work afterwards.
 | … until the attempts run out (`alarm.webhook.max_attempts`, 10 by default) | `FAILED` | by a person, «ارسال دوباره» |
 
 A resend — of a `FAILED` or `REJECTED` request — sends the **same id and the same bytes** again,
-so deduplicating on `X-Event-Id` is what keeps you from creating two work orders.
+so deduplicating on `X-Event-Id` is what keeps you from creating two work orders. Nothing is
+resent once the plant has closed the maintenance need.
+
+A state you report through the integration API (§6) while the plant is still recording your answer
+to the POST is never lost: both writes lock the request, so whichever comes second sees the first.
+If your report arrives first, your answer to the POST is not recorded over it.
 
 ### 5.1 Where the number, a link and a message are read from
 

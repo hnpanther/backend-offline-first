@@ -674,6 +674,10 @@ public final class ErrorTranslator {
         if (english.startsWith("This log sheet category is used by log sheets.")) {
             return "لاگ‌شیت‌هایی با این دسته ثبت شده‌اند و حذف آن تاریخچه را بی‌دسته می‌کند؛ به‌جای حذف، آن را غیرفعال کنید.";
         }
+        if (english.startsWith("This asset entry has form readings or alarms and cannot be deleted.")) {
+            return "برای این دارایی مقدار فرم، هشدار، سابقهٔ وضعیت یا نیاز نگهداری ثبت شده است "
+                    + "و حذف آن این سوابق را پاک می‌کند؛ به‌جای حذف، دارایی را غیرفعال کنید.";
+        }
         if (english.startsWith("This asset entry has recorded history and cannot be deleted.")) {
             return "برای این دارایی تاریخچه ثبت شده است (تغییر وضعیت، فعال/غیرفعال‌سازی یا درخواست تغییر وضعیت) "
                     + "و حذف آن این تاریخچه را پاک می‌کند؛ به‌جای حذف، دارایی را غیرفعال کنید.";
@@ -966,6 +970,9 @@ public final class ErrorTranslator {
                     "برای «فرم‌های انتخاب‌شده» دست‌کم یک فرم را علامت بزنید؛ "
                             + "اگر کلید نباید هیچ فرمی را بخواند «بدون دسترسی به فرم‌ها» را برگزینید.";
             case "Form definition not found." -> "فرم پیدا نشد.";
+            case "formDefinitionId is required." -> "فرم مشخص نشده است.";
+            case "The full form history is no longer served; update the app, which reads the changes feed." ->
+                    "این نسخهٔ برنامه قدیمی است؛ برای دیدن سوابق فرم‌ها برنامه را به‌روز کنید.";
             case "This API key is already active." -> "این کلید هم‌اکنون فعال است.";
             case "This API key is already disabled." -> "این کلید هم‌اکنون غیرفعال است.";
             case "Web session not found." -> "نشست وب موردنظر یافت نشد؛ احتمالاً همین حالا بسته شده است.";
@@ -1060,6 +1067,8 @@ public final class ErrorTranslator {
             case "Only the unit supervisor can release an assigned sheet." ->
                     "کار انتساب‌شده را فقط سرپرست واحد می‌تواند برگرداند.";
             case "This log sheet has no assignee to release." -> "این لاگ‌شیت مسئولی برای برگرداندن ندارد.";
+            case "Only the assignee or the unit supervisor can release this sheet." ->
+                    "این لاگ‌شیت را فقط مسئول آن یا سرپرست واحد می‌تواند برگرداند.";
             case "Only unassigned pending sheets can be assigned." -> "فقط لاگ‌شیت در انتظار قابل انتساب است.";
             case "Only supervisor-assigned in-progress sheets can be reassigned." ->
                     "فقط کاری که سرپرست انتساب داده قابل بازانتساب است.";

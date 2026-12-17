@@ -2,6 +2,8 @@ package com.hnp.backendofflinefirst.controller;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.ClientFeatures;
+import com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException;
+import com.hnp.backendofflinefirst.dto.ApiErrorResponse;
 import com.hnp.backendofflinefirst.dto.FormDefinitionDto;
 import com.hnp.backendofflinefirst.dto.FormDraftRequest;
 import com.hnp.backendofflinefirst.dto.FormHistoryPage;
@@ -19,8 +21,9 @@ import com.hnp.backendofflinefirst.service.FormCatalogService;
 import com.hnp.backendofflinefirst.service.FormHistoryService;
 import com.hnp.backendofflinefirst.service.FormSubmissionService;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
-import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,7 +35,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.io.IOException;
 import java.util.List;
 
 /**
@@ -158,12 +160,23 @@ public class FormApiController {
         return localise(result);
     }
 
+    /**
+     * The full-history array this path used to stream served tablets older than the changes feed
+     * (PWA dc03b07). It had no ceiling and held one connection for its whole length, and every
+     * tablet now reads {@code /changes}, so it was removed on 2026-12-17. It answers 410 with
+     * {@code CLIENT_UPGRADE_REQUIRED} rather than falling through to the unmapped-path redirect,
+     * and touches nothing. The authority {@code GET:/api/form-submissions} stays: {@code /changes}
+     * is granted by it.
+     */
     @GetMapping("/form-submissions")
     @PreAuthorize("hasAuthority('GET:/api/form-submissions')")
-    public void listOwn(HttpServletResponse response) throws IOException {
-        response.setContentType("application/json");
-        history.writeLegacyHistory(SecurityUtils.currentUserId(), response.getOutputStream());
+    public ResponseEntity<ApiErrorResponse> fullHistoryRemoved() {
+        return ResponseEntity.status(HttpStatus.GONE).body(new ApiErrorResponse(
+                ErrorTranslator.toFa(FULL_HISTORY_REMOVED), ClientUpgradeRequiredException.CODE));
     }
+
+    static final String FULL_HISTORY_REMOVED =
+            "The full form history is no longer served; update the app, which reads the changes feed.";
 
     @GetMapping("/form-submissions/changes")
     @PreAuthorize("hasAuthority('GET:/api/form-submissions')")

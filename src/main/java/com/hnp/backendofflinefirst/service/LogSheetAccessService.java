@@ -205,10 +205,8 @@ public class LogSheetAccessService {
 
     /** Sheets currently assigned to the user and still open (their inbox). */
     public List<LogSheet> findAssignedTo(Long userId) {
-        return logSheetRepository.findByAssigneeUserId(userId).stream()
-                .filter(s -> s.getStatus() == LogSheetStatus.ASSIGNED
-                        || s.getStatus() == LogSheetStatus.IN_PROGRESS)
-                .toList();
+        return logSheetRepository.findByAssigneeUserIdAndStatusIn(
+                userId, List.of(LogSheetStatus.ASSIGNED, LogSheetStatus.IN_PROGRESS));
     }
 
     /** Pending, unassigned sheets in the user's accessible units (the pick-up pool). */

@@ -18,6 +18,17 @@ public interface NeedActionRequestRepository extends JpaRepository<NeedActionReq
 
     List<NeedActionRequest> findByNeedIdOrderByRequestedAtDesc(Long needId);
 
+    /**
+     * Row-locked read for anything that moves a request's state: the delivery recording the
+     * receiver's answer, the receiver reporting a later status through the integration API, and a
+     * resend. Without it the delivery could read QUEUED, the receiver commit COMPLETED, and the
+     * delivery then save ACCEPTED over it. Taken before any need row, so the order is always
+     * request then need.
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM NeedActionRequest r WHERE r.id = :id")
+    Optional<NeedActionRequest> findByIdForUpdate(@Param("id") UUID id);
+
     /** The open request an exclusive action already has on this need — what a second press is told about. */
     @Query("""
             SELECT r FROM NeedActionRequest r

@@ -11,6 +11,9 @@ import java.util.List;
 
 public interface FormParameterReadingRepository extends JpaRepository<FormParameterReading, Long> {
 
+    /** Whether anything of this kind was recorded for the asset — `MasterDataDeleteService` keeps such an asset. */
+    boolean existsByAssetId(Long assetId);
+
     List<FormParameterReading> findByFormSubmissionId(Long formSubmissionId);
 
     void deleteByFormSubmissionId(Long formSubmissionId);

@@ -86,7 +86,9 @@ public class NeedRequestStatusService {
         String url = clean(report.url(), NeedActionDelivery.MAX_TEXT, "url");
         String message = clean(report.message(), NeedActionDelivery.MAX_TEXT, "message");
 
-        NeedActionRequest request = requestRepository.findById(id)
+        // Locked, so a report racing the delivery's own recording of the POST's answer can
+        // neither be overwritten by it nor overwrite it (NeedActionRequestRepository.findByIdForUpdate).
+        NeedActionRequest request = requestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IntegrationNotFoundException("No need request with this id."));
         NeedActionRequestState current = request.getState();
         if (current == wanted) {

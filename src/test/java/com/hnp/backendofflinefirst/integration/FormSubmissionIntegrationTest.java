@@ -295,6 +295,31 @@ class FormSubmissionIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    void aDraftWithoutAFormOrWithAnUnknownOneIsAValidationResultNotAServerError() {
+        // Found by the 2026-12-17 penetration pass: both answered 500, because the refusal inside
+        // FormDefinitionService.require marked the draft's transaction rollback-only and the
+        // commit after the VALIDATION_ERROR result then failed.
+        FormDraftRequest noForm = new FormDraftRequest();
+        noForm.setReporterUnitId(unitA.getId());
+        noForm.setLocalId("no-form");
+        noForm.setFormData(Map.of("note", "x"));
+        FormSubmitResult missing = formSubmissionService.upsertDraft(adminUserId, noForm, ActionSource.MOBILE);
+        assertThat(missing.getOutcome()).isEqualTo(FormSubmissionService.OUTCOME_VALIDATION_ERROR);
+        assertThat(missing.getMessage()).contains("formDefinitionId is required");
+
+        FormDraftRequest unknown = new FormDraftRequest();
+        unknown.setFormDefinitionId(Long.MAX_VALUE);
+        unknown.setReporterUnitId(unitA.getId());
+        unknown.setLocalId("unknown-form");
+        unknown.setFormData(Map.of("note", "x"));
+        FormSubmitResult notFound = formSubmissionService.upsertDraft(adminUserId, unknown, ActionSource.MOBILE);
+        assertThat(notFound.getOutcome()).isEqualTo(FormSubmissionService.OUTCOME_VALIDATION_ERROR);
+
+        assertThat(submissionRepository.findAll())
+                .noneMatch(s -> "no-form".equals(s.getLocalId()) || "unknown-form".equals(s.getLocalId()));
+    }
+
+    @Test
     void filingUnitNotLinkedIsRefused() {
         OperationalUnit outsider = saveUnit("UNIT-X", "خارج");
         FormDraftRequest draft = new FormDraftRequest();
