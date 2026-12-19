@@ -1,7 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.AssetValues;
-import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import com.hnp.backendofflinefirst.domain.LookupValues;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedEventType;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping;
@@ -97,8 +96,8 @@ public class MaintenanceNeedService {
         if (submission == null || submission.getId() == null) {
             return;
         }
-        boolean accepted = submission.getStatus() == FormSubmissionStatus.SUBMITTED
-                || submission.getStatus() == FormSubmissionStatus.APPROVED;
+        // SUBMITTED or APPROVED — or APPROVED alone for a form that requires approval (V74).
+        boolean accepted = com.hnp.backendofflinefirst.domain.FormApprovalPolicy.accepted(submission);
         List<AssetMaintenanceNeed> existing = needRepository.findByFormSubmissionId(submission.getId());
         Map<String, Wanted> wanted = accepted ? wanted(submission) : Map.of();
         if (existing.isEmpty() && wanted.isEmpty()) {

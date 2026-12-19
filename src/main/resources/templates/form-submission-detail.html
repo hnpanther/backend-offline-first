@@ -23,8 +23,11 @@
                 </div>
                 <div class="log-detail-title-line">
                     <h1 id="formSubmissionTitle" class="page-title" th:text="${form.title}">عنوان فرم</h1>
-                    <span th:class="'badge log-detail-status ' + ${@formSubmissionView.statusBadgeClass(submission.status)}"
-                          th:text="${@formSubmissionView.statusLabel(submission.status)}">وضعیت</span>
+                    <span th:class="'badge log-detail-status ' + ${@formSubmissionView.statusBadgeClassOf(submission.status, submission.approvalPolicy)}"
+                          th:text="${@formSubmissionView.statusLabelOf(submission.status, submission.approvalPolicy)}" data-filing-status>وضعیت</span>
+                    <!--/* th:if runs before th:with, so the label is computed twice rather than named. */-->
+                    <span th:if="${@formSubmissionView.policyLabel(submission.approvalPolicy) != null}" class="badge bg-light text-dark border"
+                          th:text="${@formSubmissionView.policyLabel(submission.approvalPolicy)}" data-approval-policy>سیاست</span>
                 </div>
                 <div class="log-detail-scope" th:if="${!#strings.isEmpty(form.description)}">
                     <i class="bi bi-info-circle" aria-hidden="true"></i>
@@ -111,6 +114,76 @@
                     <strong th:text="${@dateUtils.format(submission.approvedAt)}">—</strong>
                     <small class="text-muted d-block" th:if="${approverLabel != null}" th:text="${approverLabel}"></small>
                 </div>
+            </div>
+        </div>
+    </section>
+
+    <!--/* V74: the number a verifier looks this filing up by, its verdict now, and what was recorded. */-->
+    <section id="verification" class="card log-detail-section-card mb-3" th:if="${verification != null}" data-verification>
+        <header class="log-detail-section-header">
+            <div>
+                <span class="log-detail-section-icon"><i class="bi bi-upc-scan" aria-hidden="true"></i></span>
+                <div>
+                    <h2>شمارهٔ استعلام</h2>
+                    <p>آنچه اپراتور با وارد یا اسکن کردن این شماره روی تبلت می‌بیند — اکنون، با ساعت سرور</p>
+                </div>
+            </div>
+        </header>
+        <div class="card-body">
+            <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+                <strong class="fs-4" dir="ltr" th:text="${verification.number()}" data-verification-number>—</strong>
+                <span th:class="'badge ' + ${@formSubmissionView.verdictBadgeClass(verification.verdict())}"
+                      th:text="${@formSubmissionView.verdictLabel(verification.verdict())}" data-verification-verdict>—</span>
+                <span class="small text-muted">
+                    اعتبار:
+                    <span th:text="${verification.validFrom() != null ? @dateUtils.format(verification.validFrom()) : 'از زمان تأیید'}">—</span>
+                    تا
+                    <span th:text="${verification.validUntil() != null ? @dateUtils.format(verification.validUntil()) : 'بدون انقضا'}">—</span>
+                </span>
+                <span class="small text-muted" th:text="'استعلام‌ها: ' + ${verification.checksTotal()}">استعلام‌ها</span>
+            </div>
+            <div class="alert alert-secondary small mb-3" th:if="${verification.closedAt() != null}" data-verification-closed>
+                این فرم با ثبت «<span th:text="${verification.closedByStage()} ?: '—'">پایان کار</span>» در
+                <span th:text="${@dateUtils.format(verification.closedAt())}">—</span> بسته شد؛ استعلام آن «بسته شده» پاسخ می‌دهد
+                و ثبت تازه‌ای نمی‌پذیرد.
+            </div>
+            <div class="alert alert-warning small mb-3" th:if="${!verification.profileActive()}">
+                استعلام با شماره برای این فرم خاموش است؛ این شماره اکنون روی تبلت «یافت نشد» پاسخ می‌دهد.
+            </div>
+            <h3 class="h6">ثبت‌های استعلام‌کننده
+                <small class="text-muted" th:text="'(' + ${verification.usesTotal()} + ')'"></small></h3>
+            <p class="small text-muted mb-0" th:if="${#lists.isEmpty(verification.uses())}">هنوز چیزی ثبت نشده است.</p>
+            <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(verification.uses())}">
+                <table class="table log-detail-table mb-0 enterprise-data-table"
+                       data-enterprise-table-key="form-submission-verification-uses" data-verification-uses>
+                    <thead><tr><th>شناسه</th><th>ثبت</th><th>زمان (سرور)</th><th>ثبت‌کننده</th><th>مقادیر</th><th>توضیح</th></tr></thead>
+                    <tbody>
+                    <tr th:each="u : ${verification.uses()}">
+                        <td th:text="${u.id()}">—</td>
+                        <td th:text="${u.actionLabel()}">—</td>
+                        <td th:text="${@dateUtils.format(u.usedAt())}">—</td>
+                        <td th:text="${u.usedByName()}">—</td>
+                        <td data-verification-use-values>
+                            <span th:if="${#lists.isEmpty(u.values())}">—</span>
+                            <div class="small" th:each="v : ${u.values()}">
+                                <span class="text-muted" th:text="${v.label()} + ':'">فیلد</span>
+                                <span th:text="${v.value()}">مقدار</span>
+                            </div>
+                            <div class="d-flex flex-wrap gap-1 mt-1" th:if="${!#lists.isEmpty(u.photoIds())}">
+                                <a th:each="pid : ${u.photoIds()}" target="_blank" rel="noopener"
+                                   th:href="@{/form-submissions/{id}/verification-files/{f}(id=${submission.id},f=${pid})}">
+                                    <img th:src="@{/form-submissions/{id}/verification-files/{f}(id=${submission.id},f=${pid})}"
+                                         alt="عکس ثبت" class="rounded border" width="72" height="72" loading="lazy"
+                                         style="object-fit: cover">
+                                </a>
+                            </div>
+                        </td>
+                        <td th:text="${u.note()} ?: '—'">—</td>
+                    </tr>
+                    </tbody>
+                </table>
+                <p class="small text-muted mt-1" th:if="${verification.usesTotal() > #lists.size(verification.uses())}">
+                    فقط ۵۰ ثبت آخر نمایش داده می‌شود.</p>
             </div>
         </div>
     </section>
@@ -238,22 +311,25 @@
             <button th:if="${canReopen and @formSubmissionView.canReopen(submission.status)}"
                     sec:authorize="hasAuthority('POST:/form-submissions/{id}/reopen')"
                     type="button" class="btn btn-outline-warning" data-bs-toggle="modal" data-bs-target="#reopenModal">
-                <i class="bi bi-arrow-repeat me-1"></i>باز کردن مجدد
+                <i class="bi bi-arrow-repeat me-1"></i><span th:text="${approvalRequired} ? 'بازگرداندن برای اصلاح' : 'باز کردن مجدد'">باز کردن مجدد</span>
             </button>
-            <button th:if="${@formSubmissionView.canApprove(submission.status)}"
+            <button th:if="${canApprove and !selfApprovalBlocked}"
                     sec:authorize="hasAuthority('POST:/form-submissions/{id}/approve')"
                     type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#approveModal">
                 <i class="bi bi-check2-circle me-1"></i>تأیید
             </button>
+            <span th:if="${canApprove and selfApprovalBlocked}" class="small text-muted align-self-center" data-self-approval-blocked>
+                این فرم را شما ثبت یا ویرایش کرده‌اید؛ سرپرست دیگری از همین واحد باید آن را تأیید کند.
+            </span>
             <button th:if="${@formSubmissionView.canUnapprove(submission.status)}"
                     sec:authorize="hasAuthority('POST:/form-submissions/{id}/unapprove')"
                     type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#unapproveModal">
                 <i class="bi bi-arrow-counterclockwise me-1"></i>لغو تأیید
             </button>
-            <button th:if="${@formSubmissionView.canVoid(submission.status)}"
+            <button th:if="${canVoid}"
                     sec:authorize="hasAuthority('POST:/form-submissions/{id}/void')"
                     type="button" class="btn btn-outline-dark" data-bs-toggle="modal" data-bs-target="#voidModal">
-                <i class="bi bi-slash-circle me-1"></i>ابطال
+                <i class="bi bi-slash-circle me-1"></i><span th:text="${revokesApproved} ? 'ابطال مجوز' : 'ابطال'">ابطال</span>
             </button>
             <button th:if="${@formSubmissionView.canUnvoid(submission.status)}"
                     sec:authorize="hasAuthority('POST:/form-submissions/{id}/unvoid')"
@@ -348,6 +424,10 @@
                 </div>
                 <div class="modal-body">
                     <p class="text-muted small">پاسخ‌ها تغییر نمی‌کنند؛ فقط وضعیت به تأییدشده می‌رود.</p>
+                    <p class="small" th:if="${approvalRequired}">
+                        با تأیید، این ثبت پذیرفته می‌شود: نیاز نگهداری و قرائت‌های آن ساخته می‌شود
+                        <th:block th:if="${verification != null}">و شمارهٔ <strong dir="ltr" th:text="${verification.number()}"></strong> در بازهٔ اعتبارش روی تبلت «معتبر» پاسخ می‌دهد</th:block>.
+                    </p>
                     <label for="approveComment" class="form-label">توضیح (اختیاری)</label>
                     <textarea id="approveComment" name="comment" class="form-control" rows="3" maxlength="2000"></textarea>
                 </div>
@@ -390,9 +470,11 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
                 </div>
                 <div class="modal-body">
-                    <p class="text-muted small">ارسال تأییدشده را نمی‌توان ابطال کرد؛ ابتدا تأیید را لغو کنید.</p>
-                    <label for="voidComment" class="form-label">توضیح (اختیاری)</label>
-                    <textarea id="voidComment" name="comment" class="form-control" rows="3" maxlength="2000"></textarea>
+                    <p class="text-muted small" th:if="${!approvalRequired}">ارسال تأییدشده را نمی‌توان ابطال کرد؛ ابتدا تأیید را لغو کنید.</p>
+                    <p class="small" th:if="${revokesApproved}">ابطال، این ثبت تأییدشده را فوراً بی‌اعتبار می‌کند؛ استعلام شماره «ابطال شده» پاسخ می‌دهد.</p>
+                    <label for="voidComment" class="form-label" th:text="${approvalRequired} ? 'دلیل ابطال (اجباری)' : 'توضیح (اختیاری)'">توضیح (اختیاری)</label>
+                    <textarea id="voidComment" name="comment" class="form-control" rows="3" maxlength="2000"
+                              th:required="${approvalRequired}"></textarea>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
@@ -437,8 +519,10 @@
                         وضعیت به پیش‌نویس برمی‌گردد تا بتوانید در پنل ویرایش کنید.
                         پاسخ‌های ثبت‌شدهٔ فعلی در تاریخچه نگه داشته می‌شوند.
                     </p>
-                    <label for="reopenComment" class="form-label">دلیل باز کردن مجدد (اختیاری)</label>
-                    <textarea id="reopenComment" name="comment" class="form-control" rows="3" maxlength="2000"></textarea>
+                    <label for="reopenComment" class="form-label"
+                           th:text="${approvalRequired} ? 'دلیل بازگرداندن برای اصلاح (اجباری)' : 'دلیل باز کردن مجدد (اختیاری)'">دلیل باز کردن مجدد (اختیاری)</label>
+                    <textarea id="reopenComment" name="comment" class="form-control" rows="3" maxlength="2000"
+                              th:required="${approvalRequired}"></textarea>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>

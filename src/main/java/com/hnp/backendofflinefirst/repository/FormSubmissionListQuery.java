@@ -40,7 +40,7 @@ public class FormSubmissionListQuery {
     private static final String SELECT = """
             SELECT new com.hnp.backendofflinefirst.repository.FormSubmissionListRow(
                 s.id, s.formDefinitionId, s.status, s.reportedByName,
-                s.reporterUnitId, s.subjectUnitId, s.submittedAt, s.updatedAt)
+                s.reporterUnitId, s.subjectUnitId, s.submittedAt, s.updatedAt, s.approvalPolicy)
             FROM FormSubmission s
             """;
     private static final String COUNT = "SELECT count(s) FROM FormSubmission s ";
@@ -55,6 +55,14 @@ public class FormSubmissionListQuery {
      */
     public Page<FormSubmissionListRow> page(Collection<Long> unitIds, Long formId,
                                             FormSubmissionStatus status, Pageable pageable) {
+        return pageFiltered(unitIds, formId, com.hnp.backendofflinefirst.domain.FormSubmissionListFilter.of(status), pageable);
+    }
+
+    /** As above, with the V74 approval constraint of {@code FormSubmissionListFilter}. */
+    public Page<FormSubmissionListRow> pageFiltered(Collection<Long> unitIds, Long formId,
+                                            com.hnp.backendofflinefirst.domain.FormSubmissionListFilter filter,
+                                            Pageable pageable) {
+        FormSubmissionStatus status = filter.status();
         if (unitIds != null && unitIds.isEmpty()) {
             return Page.empty(pageable);
         }
@@ -71,6 +79,12 @@ public class FormSubmissionListQuery {
         if (status != null) {
             predicates.add("s.status = :status");
             parameters.put("status", status);
+        }
+        if (Boolean.TRUE.equals(filter.approvalRequired())) {
+            // idx_form_submissions_awaiting_approval (V74)
+            predicates.add("s.approvalPolicy = 'REQUIRED'");
+        } else if (Boolean.FALSE.equals(filter.approvalRequired())) {
+            predicates.add("(s.approvalPolicy IS NULL OR s.approvalPolicy <> 'REQUIRED')");
         }
         String where = predicates.isEmpty() ? "" : " WHERE " + String.join(" AND ", predicates);
 

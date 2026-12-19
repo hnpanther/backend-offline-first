@@ -21,13 +21,13 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §64, §65, §69 — a path towards services and Kafka, recorded as **not a priority**) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not. **§63 is built (2026-12-12)**: every file through one store.)
-- **A proposal that was weighed and declined** (§14, §33) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §64, §65, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not. **§63 is built (2026-12-12)**: every file through one store.)
+- **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
   what is unbuilt is the *change*. They are here so that somebody meeting the behaviour in the
   field can tell "known and decided against for now" from "nobody has noticed this yet".
-- **Built since** (§6, §11, §26, §27, §28, §32, §34, §35, §40, §41, and §31's first phase) — kept only as a pointer to where the answer now lives, and deleted
+- **Built since** (§6, §11, §26, §27, §28, §32, §34, §35, §40, §41, §60 — a form's approval policy and looking an approved filing up by number (V74), and §31's first phase) — kept only as a pointer to where the answer now lives, and deleted
   the next time this file is tidied.
 
 Each section records the **facts about the current system** that the decision depends on. Those
@@ -7681,7 +7681,7 @@ Provide three independent controls. Before publication, preview the form with th
 |---|---|---|
 | Form capture | Online and offline, or site server required | Online-only applies to every field, attachment, signature, draft save and final submission. |
 | Field capture | Inherit from form, or site server required | Applies to all types including numbers, text, multiselect, lookups and photos. A child can tighten the form policy. Restricted lookups always use live search. |
-| After submission | Final on submit, or reviewer approval required | Determines eligibility for official reports independently of connectivity, filing rights and visibility. |
+| After submission | Final on submit, or reviewer approval required | Determines eligibility for official reports independently of connectivity, filing rights and visibility. **Built as the form's approval policy (V74, §60)**: `NONE` / `OPTIONAL` / `REQUIRED`, frozen onto each filing; maintenance needs and alarm samples follow it. The two connectivity settings above are not built. |
 
 **Pilot.** In a motor defect form allow offline selection of permitted equipment and affected parameters, notes and a leak photo. Search personnel online for the responsible specialist. If the specialist is optional and blank, allow the operator to queue the report offline. If required, retain the rest of the draft and name the blocking field beside the final-submit button. An entirely server-only form uses the form-level setting.
 
@@ -8242,7 +8242,92 @@ Ship in three increments: (1) inventory, manual specifications, custody and audi
 - Retry link/import after a rollback and after a lost response. Verify unique active bindings, no duplicate timeline entries, correct ordering for equal timestamps, and unchanged legacy login/approval/revoke/wipe behavior.
 
 
-# 60. Verify an issued form by number (proposed)
+# 60. Verify an issued form by number — **built (V74, 2026-12-19), with a form's approval policy; six decisions changed against the proposal**
+
+**Built.** A form may require approval (`NONE` / `OPTIONAL` / `REQUIRED`, frozen onto each filing
+at submit), and a `REQUIRED` form may be looked up by number on the tablet: the filing's id or a
+number the filer types, an optional validity window, the readers it accepts (typed, QR, barcode,
+NFC), a whitelist of what is shown, «واحدهای استعلام‌کننده», and «ثبت استفاده» recorded at server
+time under the filing's lock. The behaviour is in [forms.md](forms.md#approval-policy-v74), the
+access rules in [security.md](security.md) «Approval and number lookup on forms (V74)», the tables
+in [schema.md](schema.md), the panel and tablet in the README. `FormVerificationIntegrationTest`
+walks the permit scenario end to end.
+
+**What was decided differently from the proposal above (kept so it is not re-argued):**
+
+1. **No separate issuance table.** The proposal minted the number into an `issuances` table at
+   approval. The number is on the filing itself (`verification_number`/`_key`), because the
+   operator's question — «may this work start» — is answered by the filing's own status, which the
+   approval workflow already moves atomically. A second table would be a second state to keep in
+   step with void, unapprove and reopen, which is exactly where the proposal's own race list lived.
+2. **The number is chosen by the form, not minted at approval.** «شناسه» (the filing id) needs
+   nothing; a typed number is what a plant with a paper permit book needs. Both are known at
+   submit, so the printed number exists before approval and a pending permit can be found and
+   answered «در انتظار تأیید». Unique per form for ever, voided included.
+3. **One window from two of the form's own datetime fields**, stamped at submit, judged on the
+   server clock at lookup. No scheduler: nothing goes stale because a job did not run.
+4. **No work context in the request.** The proposal sent the unit, work and asset to be matched.
+   The operator compares what is shown to the work in front of them; the server answers only for
+   the number. Matching a context needs a context vocabulary every permit type shares, which does
+   not exist yet (below).
+5. **Revoke is void.** «ابطال مجوز» voids an approved filing directly under `REQUIRED`; there is
+   no `SUSPENDED` state. Unvoid returns it to pending, never to approved.
+6. **Amendment is reopen.** A correction goes through the existing reopen → resubmit → approve,
+   keeping the number; there is no «new linked revision with a new number».
+
+**Not built, each for a stated reason:**
+
+- **An opaque QR token beside the number.** Today a QR carries the number itself, so a photo of a
+  permit is enough to look it up — but only someone in scope sees anything, and seeing grants
+  nothing. A random token becomes worth it if permits leave the plant on paper.
+- **Matching a work context** (asset, area, task type) and refusing a permit used elsewhere. Needs
+  a field mapping per form and a shared vocabulary; build it with the second permit type.
+- **Several numbering series per site** (e.g. one book per contractor): one series per form today.
+- **Recording a use offline.** Deliberately refused: «may this start now» is a question only the
+  server can answer. If a plant needs a log of uses while the network is down, it is a form of its
+  own, filed offline, not this.
+- **A report of lookups and uses** across forms: the data is in `form_verification_checks` and
+  `form_verification_uses`; the panel shows them per filing only.
+- **The rate limit across instances**: in-JVM, so per instance under §19.
+
+## Stages after a lookup — **built (V75, 2026-12-19)**
+
+*Asked on 2026-12-19: after the lookup the operator may need to fill fields — «شروع کار» with the
+time, a later scan «پایان کار» with its own — and perhaps a photograph; online only.* Built as the
+form's **stages**, each with up to eight fields of a closed set of types, `once`, `requires` (an
+earlier stage), and `closes`, which ends the permit with the verdict `CLOSED`. The behaviour is in
+[forms.md](forms.md#recording-a-use--a-stage-with-its-own-fields-v75), the tables in
+[schema.md](schema.md) (V75), access in [security.md](security.md), the traps in AGENTS.md
+#310–#311. Decided, and not to be re-argued:
+
+1. **The values are the use's, never the filing's.** A stage does not write into the approved
+   filing's `form_data`: the approver approved those answers, and a later edit of them by whoever
+   scans the permit would make «approved» mean nothing. A stage's answers live on the use with a
+   frozen copy of its fields.
+2. **A closed set of field types**, not the form's own field editor: a stage at the work is a few
+   facts a person enters standing up. Reference lists, assets, line groups and calculated fields
+   stay on the form.
+3. **Photographs go up before the use, owned by the lookup**, and a use claims them; nothing is
+   queued on the device, because a stage is online by definition.
+4. **A closing stage ends the permit**, judged before the window, so closing at 10:00 never reads
+   as «expired» at 14:00.
+
+**Not built, each for a stated reason:**
+
+- **A signature at a stage** (the operator signs «پایان کار»): needs §32's signature field, whose
+  hash rule (the server's only) applies here unchanged.
+- **Uses in the integration API and the Excel export**: the uses and their values are in
+  `form_verification_uses`; `query.md` §13 reads them. Publish them when an integrator asks, as
+  `/integration/v1/form-submissions/{id}/uses` with the key's form grant.
+- **A rule on a stage's value** («LEL above 10 % refuses the use» or raises an alarm): today a
+  value is recorded, not judged. It would reuse the form's alarm rules on a parameter, which needs
+  a stage field to name a parameter.
+- **A stage that reopens or extends the permit** (a renewal at shift change): a new window is an
+  approval decision; today it is a new permit.
+- **A per-stage list of who may record it** (only HSE may record «تست گاز»): every stage has the
+  lookup's scope. Add a role list per stage when a plant asks.
+
+## The proposal as written on its own date, for reference
 
 **First use case.** An HSE manager files a work permit against a site, unit, task, applicant and optionally equipment. A designated approver issues it. A field operator enters its printed number or scans its QR and sees whether it is currently valid for that work. The existence of a draft, submitted form or historical approval alone cannot authorize work. The site's permit owner defines the approval and operational conditions before rollout.
 
@@ -10320,3 +10405,120 @@ backup, and a container runtime — which the single Windows host with WinSW doe
 - **Phase 4:** an organisational Kafka with a team behind it, or three or more consumers.
 - **Phase 5:** a second team, a second plant on the same installation, or one part that must ship
   on its own schedule.
+
+---
+
+# 70. Soft delete for log sheets and form filings — **declined (2026-12-19): voiding is the deletion this system needs**
+
+*Asked 2026-12-18: «we have two important entities, forms and log sheets. For deleting them, is a
+soft delete right, or is voiding enough?»*
+
+**Voiding is enough, and a soft delete would make the system worse.** A round or a filing is a
+record that something was observed, by someone, at a time. The question an auditor, a report or an
+integrator asks of a wrong one is «what happened to it», not «pretend it never existed».
+
+- **What exists already is the soft delete, under a better name.** A form filing has `VOIDED`
+  (with a reason when the form requires approval, and `UNVOID`); a log sheet has its void and
+  cancellation paths with the device's voided submission kept (V14–V15). Each keeps who, when and
+  why in an action log, and is reversible where reversal makes sense.
+- **A `deleted_at` column is a predicate every query must remember.** There are hundreds of
+  queries over these two tables — lists, the inbox, reports, the asset card, alarms, needs, the
+  integration API, the Excel files. One forgotten `AND deleted_at IS NULL` is a deleted round in a
+  KPI or a deleted permit answering «معتبر». A status is already filtered everywhere, because every
+  query already branches on it.
+- **An integration pull must see the removal.** `window=UPDATED` delivers a `VOIDED` filing, so
+  the receiving system can retract it. A row that silently stops matching is never retracted.
+- **Every foreign key into these rows is `RESTRICT`** (attachments, revisions, alarms, needs, uses,
+  checks). A hard delete would have to cascade through all of them — the opposite of §3b's rule
+  that deleting never removes work.
+
+**What really deletes, and stays as it is:** a never-submitted draft discarded by its author; the
+wipe of a revoked device (V28); deactivating a person (never deleting their work).
+
+**What would make a delete necessary, and what to build then:** a legal duty to erase personal data
+(build *anonymisation* of the person fields on the filing and its revisions, keeping the record),
+or a retention period after which old field data must go (build a dated purge that exports first
+and runs per table in the order of its foreign keys, with `query.md` blocks). Neither is a soft
+delete.
+
+---
+
+# 71. Updating the APK in place, without uninstalling — **not built; the steps recorded 2026-12-19**
+
+*Asked 2026-12-18: «the PWA updates itself, but the APK has to be uninstalled and installed again.
+Can a new APK install over the old one and keep the user's data?»*
+
+**Yes — Android installs an update in place, keeping the app's data (IndexedDB included), when
+three things hold:** the same `applicationId` (`com.hnp.mfdcs`, unchanged), **the same signing
+certificate**, and a `versionCode` not lower than the installed one. The fleet uninstalls today
+only because of the second: builds are signed with each machine's *debug* key, so two builds from
+two machines are two different apps to Android. The PWA's `docs/apk.md` («Migrating to a signed
+release build» and §10) has the reasoning and the procedure; this entry is the decision and the
+order.
+
+1. **One release keystore, created once**, 4096-bit RSA, valid 30 years, kept outside the
+   repository in two backed-up places with its password in the organisation's password manager.
+   Losing it means no tablet can ever be updated in place again.
+2. **Gradle signs `release` from a gitignored `keystore.properties`**; `scripts/build-apk.mjs`
+   already refuses an unsigned release.
+3. **`versionCode` increases with every build** — today it is the constant `1`. Derive it from the
+   build (a date-based number such as `yyMMddHH` fits in an int until 2099), and keep `versionName`
+   human. The panel already records the build each tablet reports (V52), which makes a stale tablet
+   visible.
+4. **One last uninstall round**, because switching from the debug key is itself a signature change.
+   Do it while every tablet has synced (the device page shows each tablet's undelivered count).
+5. **From then on an update is «install over»** from a USB stick, a file share or an MDM. The web
+   assets are inside the APK, so a web change still needs a new APK — but no longer a wipe.
+
+**Risk to watch:** an update must never ship a Dexie schema step that cannot read the previous
+version's data; that is already the PWA's rule for the browser delivery, which has always updated
+in place.
+
+---
+
+# 72. A device clock set wrongly or on purpose — what can be detected, and where — **partly built; the rest recorded 2026-12-19**
+
+*Asked 2026-12-18: «how can tampering with the device clock be detected; what are the options?» and
+2026-12-19: «is your answer also effective for the PWA?»*
+
+**What runs today, on both deliveries.** Three layers, none of which trusts the device clock alone:
+
+| Layer | What it catches | Where |
+|---|---|---|
+| The measured server clock | the app keeps `server − device` from every contact and dates work by `serverNow()`, so a wrong clock with a known offset does no harm | PWA `serverClock.ts` |
+| The floor | `serverNow()` never answers earlier than the server time last seen, so a clock **set back** after the last sync cannot date work before it — across restarts, because the floor is persisted | the same |
+| The server's check (B-17) | a completion or observation time in the server's future is refused or replaced by the server's time | backend, every write path |
+
+**What they cannot catch:** a clock set back by *less* than the time since the last sync, after the
+app was restarted. Example: synced at 08:00, offline, at 11:00 the operator sets the clock to 09:30
+and fills the 09:00 round «on time». Nothing in a browser can tell 09:30 from 11:00 after a
+restart: `performance.now()` is monotonic only while the page lives, and the web platform has no
+boot counter, no time-since-boot and no «time changed» event.
+
+**The complete answer needs the APK**, through a small native plugin:
+
+- `SystemClock.elapsedRealtime()` (time since boot, cannot be set by the user) and
+  `Settings.Global.BOOT_COUNT`, stored with each server-time sample. While the boot count is
+  unchanged, `server time then + elapsed since` is the true time without any network: a wall
+  clock that disagrees by more than a tolerance has been changed.
+- `Settings.Global.AUTO_TIME` (whether automatic time is on) and the `ACTION_TIME_CHANGED`
+  broadcast, recorded as events.
+- Each reading then carries `clockState` — `TRUSTED` (agrees with the elapsed estimate), `ESTIMATED`
+  (rebooted since the last sync: the floor only) or `CONTRADICTED` — and the elapsed-based time
+  beside the device time. The server keeps both, uses the estimate when it is trusted, and the
+  reports and the panel flag `CONTRADICTED` rounds for review instead of refusing them, because a
+  refused round is lost work and the evidence is circumstantial.
+
+**For the browser PWA, partly.** Two cheap additions work there too and are worth building with the
+APK plugin: (1) while the page is open, compare `Date.now()` with `performance.timeOrigin +
+performance.now()` every few seconds and record a jump of more than a minute as a clock change
+(caught only if the app was open when it happened); (2) mark every reading made since a restart
+without a server contact as `ESTIMATED`. Neither closes the gap above; only the native counters do.
+So the answer to «is it effective for the PWA» is: **the floor and the server's check are, and
+protect against the clock set back past the last sync or forward into the future; detecting a
+small change made after a restart is not possible in a browser.** Where that matters, the plant
+runs the APK.
+
+**Not built:** the native plugin, `clockState` on the wire (an additive field each way), and the
+review flag. The wire change is additive, so an older tablet keeps working.
+

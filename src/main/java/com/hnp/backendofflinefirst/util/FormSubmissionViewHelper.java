@@ -1,6 +1,8 @@
 package com.hnp.backendofflinefirst.util;
 
+import com.hnp.backendofflinefirst.domain.FormApprovalPolicy;
 import com.hnp.backendofflinefirst.domain.FormSubmissionActionType;
+import com.hnp.backendofflinefirst.domain.VerificationVerdict;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import org.springframework.stereotype.Component;
 
@@ -68,5 +70,45 @@ public class FormSubmissionViewHelper {
 
     public boolean isDraft(FormSubmissionStatus status) {
         return status == FormSubmissionStatus.DRAFT;
+    }
+
+    /**
+     * The status as a filing's page and list say it (V74): a filing submitted to a form that
+     * requires approval is «در انتظار تأیید», not «ثبت نهایی» — it is not yet a fact.
+     */
+    public String statusLabelOf(FormSubmissionStatus status, String approvalPolicy) {
+        return awaiting(status, approvalPolicy) ? "در انتظار تأیید" : statusLabel(status);
+    }
+
+    public String statusBadgeClassOf(FormSubmissionStatus status, String approvalPolicy) {
+        return awaiting(status, approvalPolicy) ? "bg-warning text-dark" : statusBadgeClass(status);
+    }
+
+    /** The policy a filing was submitted under, in words; null for the ordinary optional approval. */
+    public String policyLabel(String approvalPolicy) {
+        FormApprovalPolicy policy = FormApprovalPolicy.of(approvalPolicy);
+        return policy == FormApprovalPolicy.OPTIONAL ? null : policy.labelFa();
+    }
+
+    /** A verdict in words, for the filing's number on its page. */
+    public String verdictLabel(VerificationVerdict verdict) {
+        return verdict == null ? "—" : verdict.labelFa();
+    }
+
+    public String verdictBadgeClass(VerificationVerdict verdict) {
+        if (verdict == null) {
+            return "bg-secondary";
+        }
+        return switch (verdict) {
+            case VALID -> "bg-success";
+            case NOT_YET_VALID, PENDING_APPROVAL, UNDER_REVISION -> "bg-warning text-dark";
+            case EXPIRED, REVOKED -> "bg-danger";
+            default -> "bg-secondary";
+        };
+    }
+
+    private static boolean awaiting(FormSubmissionStatus status, String approvalPolicy) {
+        return status == FormSubmissionStatus.SUBMITTED
+                && FormApprovalPolicy.of(approvalPolicy) == FormApprovalPolicy.REQUIRED;
     }
 }

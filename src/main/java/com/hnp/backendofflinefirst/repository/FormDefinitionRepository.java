@@ -31,6 +31,13 @@ public interface FormDefinitionRepository extends JpaRepository<FormDefinition, 
 
     List<FormDefinition> findByActiveTrueOrderByTitleAsc();
 
+    /**
+     * Forms looked up by number (V74), active or not: a form switched off for new filings still has
+     * permits in force. Few rows — a plant has a handful of permit forms.
+     */
+    @Query("SELECT f FROM FormDefinition f WHERE f.verificationProfile IS NOT NULL ORDER BY f.title")
+    List<FormDefinition> findWithVerificationProfile();
+
     @Query("""
             SELECT f FROM FormDefinition f WHERE f.active = TRUE AND EXISTS
             (SELECT u FROM FormDefinitionUnit u WHERE u.formDefinitionId = f.id)

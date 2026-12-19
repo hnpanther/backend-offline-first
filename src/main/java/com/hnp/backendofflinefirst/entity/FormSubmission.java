@@ -120,4 +120,34 @@ public class FormSubmission {
     /** Device clock at the action (offline); may differ from {@link #syncedAt}. */
     @Column(name = "device_time_at")
     private Long deviceTimeAt;
+
+    /**
+     * The form's approval policy frozen at final submit (V74). Null on a draft and on every filing
+     * submitted before V74, which reads as {@code OPTIONAL}.
+     */
+    @Column(name = "approval_policy", length = 16)
+    private String approvalPolicy;
+
+    /** The number a verifier looks this filing up by, as written (V74); null when it has none. */
+    @Column(name = "verification_number", length = 64)
+    private String verificationNumber;
+
+    /** {@link #verificationNumber} folded by {@code VerificationNumbers.key}; unique per form. */
+    @Column(name = "verification_key", length = 64)
+    private String verificationKey;
+
+    /** Start of the validity window, inclusive (epoch ms), read from the answers at final submit. */
+    @Column(name = "verification_valid_from")
+    private Long verificationValidFrom;
+
+    /** End of the validity window, exclusive (epoch ms). */
+    @Column(name = "verification_valid_until")
+    private Long verificationValidUntil;
+
+    /** When a closing stage closed this filing (V75); later lookups answer «بسته شده». */
+    @Column(name = "verification_closed_at")
+    private Long verificationClosedAt;
+
+    @Column(name = "verification_closed_by_use_id")
+    private Long verificationClosedByUseId;
 }

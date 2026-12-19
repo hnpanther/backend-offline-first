@@ -2283,6 +2283,11 @@ error advice, zone and page limits as the log-sheet half. What is different, fro
   kind for the page (filings, forms, units, people, attachment counts). `assetId` is a
   `jsonb_path_exists(form_data, 'lax $.** ? (@.assetId == $ids[*])')` over the filings already in
   the window — not indexed; [performance.md](performance.md) has its cost.
+- **Four additive summary fields since V74**: `approvalPolicy` (`FormApprovalPolicy.ofSubmission`,
+  so a filing older than the column says `OPTIONAL`), `verificationNumber`, `validFrom` and
+  `validUntil`. A `SUBMITTED` filing of a `REQUIRED` form is **published, not hidden**: hiding it
+  until approval would let a `window=SUBMITTED` pull pass it for ever (the §12 trap), so the API
+  says what it is and the caller waits for `APPROVED`.
 - **The detail** publishes the frozen `field_definitions_snapshot` (with a `lines` field's
   columns), one value per field in that order through the log-sheet `Value` record, a `lines` value
   as its stored rows with every attachment its cells name, a signature judged by

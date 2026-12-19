@@ -62,6 +62,7 @@
             <select name="status" class="form-select">
                 <option value="">همه</option>
                 <option value="DRAFT" th:selected="${status == 'DRAFT'}">پیش‌نویس</option>
+                <option value="AWAITING_APPROVAL" th:selected="${status == 'AWAITING_APPROVAL'}">در انتظار تأیید</option>
                 <option value="SUBMITTED" th:selected="${status == 'SUBMITTED'}">ثبت نهایی</option>
                 <option value="APPROVED" th:selected="${status == 'APPROVED'}">تأییدشده</option>
                 <option value="VOIDED" th:selected="${status == 'VOIDED'}">ابطال‌شده</option>
@@ -93,8 +94,8 @@
                         <td class="enterprise-technical-cell" dir="auto"><code th:text="${s.id}"></code></td>
                         <td th:text="${formTitles[s.formDefinitionId] ?: '—'}">فرم</td>
                         <td>
-                            <span th:class="'badge ' + ${@formSubmissionView.statusBadgeClass(s.status)}"
-                                  th:text="${@formSubmissionView.statusLabel(s.status)}">وضعیت</span>
+                            <span th:class="'badge ' + ${@formSubmissionView.statusBadgeClassOf(s.status, s.approvalPolicy)}"
+                                  th:text="${@formSubmissionView.statusLabelOf(s.status, s.approvalPolicy)}">وضعیت</span>
                         </td>
                         <td th:text="${s.reportedByName} ?: '—'">—</td>
                         <td th:text="${unitLabels[s.reporterUnitId] ?: '—'}">—</td>

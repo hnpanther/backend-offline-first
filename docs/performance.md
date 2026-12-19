@@ -1165,6 +1165,36 @@ Counted by Hibernate's statistics in
 which fails if the 40-asset save reads more than the 2-asset one. What the save writes, the
 revision it records and the HTML it returns are unchanged.
 
+# 4p. Measured: looking a form up by number (V74, 2026-12-19)
+
+On the five-year database of §4n (`logsheet_perf`), through the API on 8091, one operator, 25
+lookups in a row of one approved permit:
+
+| Request | p50 | p95 | max |
+|---|---|---|---|
+| `POST /api/form-verifications` (`VALID`, contents and uses) | 78 ms | 89 ms | 111 ms |
+| `GET /api/form-verifications/profiles` | 33 ms | 49 ms | 52 ms |
+| `GET /api/bootstrap`, for comparison, same server | 106 ms | 124 ms | 181 ms |
+
+The SQL that finds the filing is 0.03 ms (`ux_form_submissions_verification_key`, two buffers);
+the rest is the request itself, the unit-scope read, the audit row written on every lookup and
+the answer's people, units and uses. «در انتظار تأیید» reads
+`idx_form_submissions_awaiting_approval` as an index-only scan. V74 itself ran in 2.0 s on that
+database. A lookup's cost does not grow with the number of filings; the audit table grows by one
+row a lookup and is read only by filing id (`idx_form_verification_checks_submission`). Nothing
+here needs attention at the planning rate (§54): at a few hundred lookups a day both tables stay
+small for many years.
+
+**Stages (V75), measured the same day** on 8091 / `logsheet_perf` after V75 applied in 1.0 s: a
+lookup of a permit with three stages and three recorded uses p50 78 ms (unchanged — the stages are
+read from the profile already loaded, the recorded stages by one `SELECT DISTINCT` on
+`idx_form_verification_uses_submission`, and a use's photographs by one query for all the uses
+shown). The filing page with three uses, their values and one photograph p50 98 ms, p95 127 ms
+(the first render after the start, 717 ms, is template compilation). The sweep's search for
+unclaimed photographs is an index scan of `idx_attachments_verification_unclaimed` (0.1 ms, ten
+buffers), so it does not read the attachments of rounds and filings. A photograph is compressed on
+the tablet before upload, as every attachment is.
+
 # 5. Standing limits recorded elsewhere
 
 | Subject | Where |

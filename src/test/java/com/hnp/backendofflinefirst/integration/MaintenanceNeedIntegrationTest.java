@@ -190,6 +190,37 @@ class MaintenanceNeedIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("a form that requires approval raises its needs only once approved, and withdraws them on unapprove or revoke")
+    void aFormThatRequiresApprovalRaisesNeedsOnlyWhenApproved() {
+        formDefinitionService.saveReviewSettings(form.getId(), "REQUIRED", false, null, null, null, null,
+                List.of(), List.of(), null, null, List.of(), formFieldService.activeDefinitions(form.getId()));
+        Long filing = submit(pump, List.of("روانکاری"), "زیاد", "نشتی روغن");
+        assertThat(submissionRepository.findById(filing).orElseThrow().getApprovalPolicy()).isEqualTo("REQUIRED");
+        assertThat(needRepository.findByFormSubmissionId(filing)).as("pending approval raises nothing").isEmpty();
+
+        // A second person who may review any unit approves it; the filer (ADMIN_ID) may not.
+        var principal = new com.hnp.backendofflinefirst.security.AppUserDetails(supervisorB, Set.of("SUPERVISOR"),
+                Set.of(Capabilities.SUPERVISE_ANY_UNIT, Capabilities.SCOPE_PLANT_WIDE));
+        var previous = SecurityContextHolder.getContext();
+        SecurityContextHolder.setContext(new org.springframework.security.core.context.SecurityContextImpl(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null,
+                        principal.getAuthorities())));
+        try {
+            formSubmissionService.approve(filing, supervisorB.getId(), ActionSource.WEB, null);
+        } finally {
+            SecurityContextHolder.setContext(previous);
+        }
+        assertThat(needRepository.findByFormSubmissionId(filing)).singleElement()
+                .satisfies(need -> assertThat(need.getState()).isEqualTo(MaintenanceNeedState.OPEN));
+
+        formSubmissionService.unapprove(filing, ADMIN_ID, ActionSource.WEB, "بررسی دوباره");
+        assertThat(needRepository.findByFormSubmissionId(filing)).singleElement().satisfies(need -> {
+            assertThat(need.getState()).isEqualTo(MaintenanceNeedState.CANCELLED);
+            assertThat(need.getCloseReason()).isEqualTo(AssetMaintenanceNeed.CLOSE_SOURCE_WITHDRAWN);
+        });
+    }
+
+    @Test
     void anUnknownPriorityWordIsMediumAndASyncIsIdempotent() {
         Long filing = submit(pump, List.of("روانکاری"), null, null);
         var submission = submissionRepository.findById(filing).orElseThrow();

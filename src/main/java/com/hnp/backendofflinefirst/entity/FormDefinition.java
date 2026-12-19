@@ -54,4 +54,20 @@ public class FormDefinition {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "maintenance_need_mapping", columnDefinition = "jsonb")
     private Map<String, Object> maintenanceNeedMapping;
+
+    /**
+     * {@code NONE} / {@code OPTIONAL} / {@code REQUIRED} (V74); read through
+     * {@link com.hnp.backendofflinefirst.domain.FormApprovalPolicy}. Frozen onto each filing at
+     * final submit.
+     */
+    @Column(name = "approval_policy", nullable = false, length = 16)
+    private String approvalPolicy = "OPTIONAL";
+
+    /**
+     * How an approved filing is looked up by number (V74); null when it is not. Parsed and
+     * validated by {@link com.hnp.backendofflinefirst.domain.FormVerificationProfile}.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "verification_profile", columnDefinition = "jsonb")
+    private Map<String, Object> verificationProfile;
 }

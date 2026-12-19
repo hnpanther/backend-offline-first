@@ -20,4 +20,6 @@ public class FormSubmissionListRow {
     Long subjectUnitId;
     Long submittedAt;
     Long updatedAt;
+    /** The policy frozen at final submit (V74); null on a draft and before V74. */
+    String approvalPolicy;
 }

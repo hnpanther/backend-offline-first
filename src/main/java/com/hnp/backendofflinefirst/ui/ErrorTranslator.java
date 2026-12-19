@@ -366,6 +366,64 @@ public final class ErrorTranslator {
         if (english.startsWith("Form submission not found:")) {
             return "ارسال فرم پیدا نشد.";
         }
+        // V74: the approval policy and the number a verifier looks a filing up by.
+        if (english.startsWith("Form submission validation: a form number is required")) {
+            int colon = english.indexOf("): ");
+            return "شمارهٔ فرم لازم است (فقط حرف و رقم، حداکثر ۶۴ نویسه)"
+                    + (colon > 0 ? ": " + english.substring(colon + 3) : ".");
+        }
+        if (english.startsWith("Form submission validation: this form number is already used")) {
+            return "این شماره قبلاً برای ثبت دیگری از همین فرم به کار رفته است؛ شمارهٔ دیگری وارد کنید.";
+        }
+        if (english.startsWith("Form submission validation: the end of validity must be after its start.")) {
+            return "پایان اعتبار باید بعد از شروع آن باشد.";
+        }
+        if (english.startsWith("Form submission validation: the start of validity is required")) {
+            return "تاریخ و ساعت شروع اعتبار لازم است" + english.substring(english.indexOf("required") + 8);
+        }
+        if (english.startsWith("Form submission validation: the end of validity is required")) {
+            return "تاریخ و ساعت پایان اعتبار لازم است" + english.substring(english.indexOf("required") + 8);
+        }
+        if (english.startsWith("Form submission validation:") && english.endsWith("is not in this filing's form version.")) {
+            return "فیلد شماره یا اعتبار در نسخهٔ این فرم نیست؛ با مسئول سامانه تماس بگیرید.";
+        }
+        switch (english) {
+            case "This form is not approved: its filings are final when submitted." -> {
+                return "این فرم تأیید ندارد؛ ارسال آن نهایی است.";
+            }
+            case "A filing that requires approval cannot be approved by the person who filed or last edited it." -> {
+                return "فرمی را که نیازمند تأیید است، ثبت‌کننده یا آخرین ویرایش‌کنندهٔ آن نمی‌تواند تأیید کند.";
+            }
+            case "A reason is required to void or return a filing that requires approval." -> {
+                return "برای ابطال یا بازگرداندن فرمی که نیازمند تأیید است، دلیل را بنویسید.";
+            }
+            case "Unknown verification method." -> {
+                return "روش استعلام نامعتبر است.";
+            }
+            case "The form number is not valid." -> {
+                return "شمارهٔ واردشده معتبر نیست؛ فقط حرف و رقم وارد کنید.";
+            }
+            case "Too many lookups in the last minute. Wait a moment and try again." -> {
+                return "تعداد استعلام‌ها در یک دقیقهٔ اخیر زیاد است؛ کمی صبر کنید و دوباره تلاش کنید.";
+            }
+            case "The note is too long." -> {
+                return "توضیح طولانی است (حداکثر ۱۰۰۰ نویسه).";
+            }
+            case "Recording a use is not enabled for this form." -> {
+                return "ثبت استفاده برای این فرم فعال نیست.";
+            }
+            case "Choose one of the actions this form records." -> {
+                return "یکی از موارد ثبتِ تعریف‌شده برای این فرم را انتخاب کنید.";
+            }
+            case "The lookup does not belong to this filing." -> {
+                return "این استعلام مربوط به همین فرم نیست؛ دوباره استعلام کنید.";
+            }
+            case "clientActionId was already used for another filing." -> {
+                return "شناسهٔ این ثبت قبلاً برای فرم دیگری به کار رفته است.";
+            }
+            default -> {
+            }
+        }
         if (english.startsWith("Form submission validation failed:")) {
             return "اعتبارسنجی فرم ناموفق: "
                     + translateSheetFormDetail(english.substring("Form submission validation failed:".length()).trim());

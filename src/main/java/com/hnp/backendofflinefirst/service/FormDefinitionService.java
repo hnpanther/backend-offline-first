@@ -149,6 +149,51 @@ public class FormDefinitionService {
         return formRepository.save(form);
     }
 
+    /**
+     * The form's approval policy and, optionally, how its approved filings are looked up by number
+     * (V74). Saving reuses {@code POST:/forms/{id}}, as the maintenance-need mapping does.
+     *
+     * <p>Three rules beyond the profile's own: a looked-up form must require approval; the
+     * numbering cannot switch to id numbers once a filer typed one (a new id could equal it); and a
+     * verifier unit must exist. Filings already submitted keep the policy, number and window they
+     * were submitted with.
+     */
+    @Transactional
+    public FormDefinition saveReviewSettings(Long id, String policyRaw, boolean verificationEnabled,
+                                             String numberMode, String numberField, String validFromField,
+                                             String validUntilField, List<String> methods, List<String> displayFields,
+                                             List<com.hnp.backendofflinefirst.domain.VerificationStage> stages,
+                                             String afterExpiry, List<Long> verifierUnitIds,
+                                             List<com.hnp.backendofflinefirst.entity.FieldDefinition> liveFields) {
+        FormDefinition form = require(id);
+        com.hnp.backendofflinefirst.domain.FormApprovalPolicy policy =
+                com.hnp.backendofflinefirst.domain.FormApprovalPolicy.parseChoice(policyRaw);
+        com.hnp.backendofflinefirst.domain.FormVerificationProfile profile = null;
+        if (verificationEnabled) {
+            if (policy != com.hnp.backendofflinefirst.domain.FormApprovalPolicy.REQUIRED) {
+                throw new IllegalArgumentException("برای استعلام با شماره، سیاست تأیید فرم باید «نیازمند تأیید» باشد: "
+                        + "شماره‌ای که پیش از تأیید معتبر باشد، مجوزی است که کسی صادر نکرده.");
+            }
+            profile = com.hnp.backendofflinefirst.domain.FormVerificationProfile.build(numberMode, numberField,
+                    validFromField, validUntilField, methods, displayFields, stages, afterExpiry,
+                    verifierUnitIds, liveFields);
+            if (profile.numberMode() == com.hnp.backendofflinefirst.domain.FormVerificationProfile.NumberMode.FILING_ID
+                    && submissionRepository.hasTypedVerificationNumbers(id)) {
+                throw new IllegalArgumentException("ثبت‌هایی از این فرم شمارهٔ دستی دارند؛ شماره‌گذاری را نمی‌توان به "
+                        + "«شناسهٔ ثبت» برگرداند، چون شناسهٔ یک ثبت تازه ممکن است با شماره‌ای که قبلاً وارد شده یکی شود.");
+            }
+            for (Long unitId : profile.verifierUnitIds()) {
+                if (!unitRepository.existsById(unitId)) {
+                    throw new IllegalArgumentException("واحد عملیاتی انتخاب‌شده وجود ندارد: " + unitId);
+                }
+            }
+        }
+        form.setApprovalPolicy(policy.name());
+        form.setVerificationProfile(profile == null ? null : profile.toStored());
+        form.setUpdatedAt(System.currentTimeMillis());
+        return formRepository.save(form);
+    }
+
     @Transactional
     public void delete(Long id) {
         FormDefinition form = require(id);

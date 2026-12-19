@@ -2,7 +2,6 @@ package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.AssetValues;
 import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
-import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.FormParameterReading;
@@ -26,7 +25,9 @@ import java.util.Map;
  *
  * <p>{@code SUBMITTED} and {@code APPROVED} count. A draft does not. Void and reopen mark the
  * samples inactive and ask the same alarm queue to re-judge those pairs. Approve and unapprove
- * leave the samples as they are, because the filing is still an accepted reading.
+ * leave the samples as they are, because the filing is still an accepted reading — except on a
+ * form that requires approval (V74), where only {@code APPROVED} counts: approving writes the
+ * samples and withdrawing the approval deactivates them ({@code FormApprovalPolicy.accepted}).
  */
 @Service
 @RequiredArgsConstructor
@@ -44,8 +45,8 @@ public class FormParameterReadingService {
         if (submission == null || submission.getId() == null) {
             return;
         }
-        boolean counts = submission.getStatus() == FormSubmissionStatus.SUBMITTED
-                || submission.getStatus() == FormSubmissionStatus.APPROVED;
+        // SUBMITTED or APPROVED — or APPROVED alone for a form that requires approval (V74).
+        boolean counts = com.hnp.backendofflinefirst.domain.FormApprovalPolicy.accepted(submission);
         if (counts) {
             replace(submission);
         } else {

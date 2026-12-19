@@ -61,6 +61,7 @@ public class FormWebController {
     private final AssetAccessService assetAccessService;
     private final InstructionBlockService instructionBlockService;
     private final ListExportSupport exportSupport;
+    private final com.hnp.backendofflinefirst.repository.OperationalUnitRepository unitRepository;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/forms')")
@@ -293,6 +294,7 @@ public class FormWebController {
         model.addAttribute("dataTypes", FieldDataTypes.formLabelsIncluding(currentType));
         model.addAttribute("lookupLists", lookupListService.findAllForPicker());
         addMaintenanceNeedMapping(model, form);
+        addReviewSettings(model, form);
         return "log-sheet-questions";
     }
 
@@ -318,6 +320,113 @@ public class FormWebController {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
         }
         return "redirect:/forms/" + id + "/fields";
+    }
+
+    /**
+     * The approval policy and the lookup-by-number profile (V74). Saving reuses
+     * {@code POST:/forms/{id}}: it edits the form definition (security.md §4).
+     */
+    @PostMapping("/{id}/review-settings")
+    @PreAuthorize("hasAuthority('POST:/forms/{id}')")
+    public String saveReviewSettings(@PathVariable Long id,
+                                     @RequestParam(required = false) String approvalPolicy,
+                                     @RequestParam(required = false) String verificationEnabled,
+                                     @RequestParam(required = false) String numberMode,
+                                     @RequestParam(required = false) String numberField,
+                                     @RequestParam(required = false) String validFromField,
+                                     @RequestParam(required = false) String validUntilField,
+                                     @RequestParam(required = false) List<String> methods,
+                                     @RequestParam(required = false) List<String> displayFields,
+                                     @RequestParam(required = false) String afterExpiry,
+                                     @RequestParam(required = false) List<Long> verifierUnitIds,
+                                     @org.springframework.web.bind.annotation.ModelAttribute("stageEditor")
+                                     com.hnp.backendofflinefirst.domain.VerificationStage.Editor stageEditor,
+                                     RedirectAttributes ra) {
+        try {
+            FormDefinition saved = formDefinitionService.saveReviewSettings(id, approvalPolicy,
+                    "on".equals(verificationEnabled) || "true".equals(verificationEnabled),
+                    numberMode, numberField, validFromField, validUntilField, methods, displayFields,
+                    com.hnp.backendofflinefirst.domain.VerificationStage.build(stageEditor.getStages()),
+                    afterExpiry, verifierUnitIds, formFieldService.activeDefinitions(id));
+            ra.addFlashAttribute("successMessage", saved.getVerificationProfile() == null
+                    ? "سیاست تأیید فرم ذخیره شد."
+                    : "سیاست تأیید و تنظیم استعلام با شماره ذخیره شد.");
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        }
+        return "redirect:/forms/" + id + "/fields";
+    }
+
+    private void addReviewSettings(Model model, FormDefinition form) {
+        List<com.hnp.backendofflinefirst.entity.FieldDefinition> live = formFieldService.activeDefinitions(form.getId());
+        var profile = com.hnp.backendofflinefirst.domain.FormVerificationProfile.parse(form.getVerificationProfile());
+        model.addAttribute("reviewSettingsEditor", true);
+        model.addAttribute("reviewFormId", form.getId());
+        model.addAttribute("reviewPolicy", com.hnp.backendofflinefirst.domain.FormApprovalPolicy.of(form.getApprovalPolicy()).name());
+        model.addAttribute("reviewPolicies", com.hnp.backendofflinefirst.domain.FormApprovalPolicy.values());
+        model.addAttribute("verificationProfile", profile);
+        model.addAttribute("verificationNumberFields", ofTypes(live,
+                com.hnp.backendofflinefirst.domain.FormVerificationProfile.NUMBER_FIELD_TYPES));
+        model.addAttribute("verificationDateFields", ofTypes(live,
+                java.util.Set.of(com.hnp.backendofflinefirst.domain.DateTimeValues.TYPE_VALUE)));
+        List<com.hnp.backendofflinefirst.entity.FieldDefinition> displayable = ofTypes(live,
+                com.hnp.backendofflinefirst.domain.FormVerificationProfile.DISPLAY_FIELD_TYPES);
+        model.addAttribute("verificationDisplayableFields", displayable);
+        // A new profile shows every displayable answer and records «استفاده شد»; the administrator narrows.
+        java.util.Set<String> shown = new java.util.HashSet<>();
+        if (profile != null) {
+            profile.displayFields().forEach(k -> shown.add(k.toLowerCase(java.util.Locale.ROOT)));
+        } else {
+            displayable.forEach(f -> shown.add(f.getKey().toLowerCase(java.util.Locale.ROOT)));
+        }
+        model.addAttribute("verificationShownKeys", shown);
+        model.addAttribute("verificationStageSlots", stageSlots(profile));
+        model.addAttribute("verificationStageTypes", com.hnp.backendofflinefirst.domain.VerificationStage.FIELD_TYPES);
+        model.addAttribute("verificationMethods", com.hnp.backendofflinefirst.domain.VerificationMethod.values());
+        model.addAttribute("verificationUnits", unitRepository.findAllByOrderByIdDesc().stream()
+                .sorted(java.util.Comparator.comparing(u -> u.getCode() == null ? "" : u.getCode()))
+                .toList());
+    }
+
+    /** A stage slot of the editor: its stage (null for an empty slot) and its field rows. */
+    public record StageSlot(int index, com.hnp.backendofflinefirst.domain.VerificationStage stage,
+                            List<FieldSlot> fields) {
+        public boolean filled() {
+            return stage != null;
+        }
+    }
+
+    /** A field row: its field (null for an empty row). */
+    public record FieldSlot(int index, com.hnp.backendofflinefirst.domain.VerificationStage.StageField field) {
+        public String optionsText() {
+            return field == null ? "" : String.join("\n", field.options());
+        }
+    }
+
+    /**
+     * The stages as editable slots: each defined stage with its fields and three empty rows, and
+     * two empty stages after them — all within the ceilings. No script: an empty slot is how a stage
+     * or a field is added, and emptying a title is how one is removed.
+     */
+    static List<StageSlot> stageSlots(com.hnp.backendofflinefirst.domain.FormVerificationProfile profile) {
+        List<com.hnp.backendofflinefirst.domain.VerificationStage> stages = profile == null
+                ? List.of(com.hnp.backendofflinefirst.domain.VerificationStage.simple("استفاده شد"))
+                : profile.stages();
+        int max = com.hnp.backendofflinefirst.domain.VerificationStage.MAX_STAGES;
+        int maxFields = com.hnp.backendofflinefirst.domain.VerificationStage.MAX_FIELDS;
+        List<StageSlot> slots = new java.util.ArrayList<>();
+        int total = Math.min(max, stages.size() + 2);
+        for (int i = 0; i < total; i++) {
+            var stage = i < stages.size() ? stages.get(i) : null;
+            List<FieldSlot> rows = new java.util.ArrayList<>();
+            int defined = stage == null ? 0 : stage.fields().size();
+            int rowCount = Math.min(maxFields, defined + 3);
+            for (int j = 0; j < rowCount; j++) {
+                rows.add(new FieldSlot(j, j < defined ? stage.fields().get(j) : null));
+            }
+            slots.add(new StageSlot(i, stage, rows));
+        }
+        return slots;
     }
 
     private void addMaintenanceNeedMapping(Model model, FormDefinition form) {

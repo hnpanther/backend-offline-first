@@ -120,6 +120,21 @@ public class Attachment {
     @Column(name = "void_submission_id")
     private Long voidSubmissionId;
 
+    /**
+     * Set for a photograph taken at a stage recorded after a lookup (V75): the lookup that offered
+     * the stage owns it, and {@link #verificationUseId} is set once a use names it. Such a row has
+     * neither a log sheet nor a filing, so nothing that reads a round's or a filing's files sees it.
+     */
+    @Column(name = "verification_check_id")
+    private Long verificationCheckId;
+
+    @Column(name = "verification_use_id")
+    private Long verificationUseId;
+
+    /** The stage's label, as it was when the photograph was taken. */
+    @Column(name = "verification_stage", length = 100)
+    private String verificationStage;
+
     /** Whether this row belongs to the live round, as opposed to a void's evidence. */
     @com.fasterxml.jackson.annotation.JsonIgnore
     @jakarta.persistence.Transient

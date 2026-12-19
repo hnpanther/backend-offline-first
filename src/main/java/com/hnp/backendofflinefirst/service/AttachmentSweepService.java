@@ -219,6 +219,13 @@ public class AttachmentSweepService {
                 if (current.getCancelRequested().get()) break;
                 attachmentService.reviewExpiredAttachment(candidate.getLogSheetId(), candidate.getId(), cutoff);
             }
+            // Stage photographs a verifier took and never recorded a use for (V75): owned by a
+            // lookup, claimed by nothing, older than the grace period.
+            long unclaimedCutoff = System.currentTimeMillis() - java.time.Duration.ofHours(Math.max(1, graceHours)).toMillis();
+            while (!current.getCancelRequested().get()
+                    && attachmentService.purgeUnclaimedVerificationFiles(unclaimedCutoff, LOOKUP_BATCH) == LOOKUP_BATCH) {
+                // the next page
+            }
             scan(counters, true, current);
             counters.missingRows = countRowsWithMissingFiles();
 

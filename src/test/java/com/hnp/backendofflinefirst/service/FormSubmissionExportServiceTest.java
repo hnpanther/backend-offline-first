@@ -114,7 +114,7 @@ class FormSubmissionExportServiceTest {
         assertThat(readings.stream().filter(row -> row.size() > 5 && row.get(5).isEmpty() && "دما".equals(row.get(6))))
                 .hasSize(2);
 
-        when(submissions.pageVisible(anyLong(), eq(null), any(), any())).thenReturn(new PageImpl<>(List.of()));
+        when(submissions.pageVisibleFiltered(anyLong(), eq(null), any(com.hnp.backendofflinefirst.domain.FormSubmissionListFilter.class), any())).thenReturn(new PageImpl<>(List.of()));
         MockHttpServletResponse response = new MockHttpServletResponse();
         service.export(1L, null, null, response);
         assertThat(read(response.getContentAsByteArray()).keySet()).containsExactly("ارسال‌ها");
@@ -137,13 +137,13 @@ class FormSubmissionExportServiceTest {
         List<FormSubmission> entities = new ArrayList<>();
         byId.forEach((id, data) -> {
             rows.add(new FormSubmissionListRow(id, FORM, FormSubmissionStatus.SUBMITTED, "گزارشگر", 3L, 3L,
-                    1_700_000_000_000L, 1_700_000_100_000L));
+                    1_700_000_000_000L, 1_700_000_100_000L, null));
             FormSubmission filing = new FormSubmission();
             filing.setId(id);
             filing.setFormData(new LinkedHashMap<>(data));
             entities.add(filing);
         });
-        when(submissions.pageVisible(anyLong(), eq(FORM), any(), any())).thenReturn(new PageImpl<>(rows));
+        when(submissions.pageVisibleFiltered(anyLong(), eq(FORM), any(com.hnp.backendofflinefirst.domain.FormSubmissionListFilter.class), any())).thenReturn(new PageImpl<>(rows));
         when(repository.findAllById(any())).thenReturn(entities);
     }
 

@@ -104,7 +104,11 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 
 | V73 | `V73__log_sheets_created_at_index.sql` | **An index on `log_sheets.created_at`** (2026-12-17). The dashboard, the compliance report and the overview's twelve-month trend (one query per month) window rounds by `created_at`, and nothing indexed it, so each read the whole table, snapshots included. Measured on five years at 40 rounds a day, 50 users at once: the dashboard 3.9 s → 0.9 s, the 30-day overview 23 s → 7.9 s ([performance.md](performance.md#4n-measured-five-years-at-40-rounds-and-80-filings-a-day-2026-12-17)). Nothing else. |
 
-**The next new change is `V74__*.sql`.** Which of V4–V73 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+| V74 | `V74__form_approval_policy_and_verification.sql` | **A form's approval policy and looking an approved filing up by number** (2026-12-19, roadmap §60). `form_definitions.approval_policy` (`NONE`/`OPTIONAL`/`REQUIRED`, default `OPTIONAL` — every earlier form) and `verification_profile` (jsonb, only with `REQUIRED`: `ck_form_definitions_verification_requires_approval`). On `form_submissions`: the policy frozen at final submit, `verification_number` (as written) and `verification_key` (folded, unique per form for ever: `ux_form_submissions_verification_key`), the validity window in epoch ms with its CHECKs, and the partial `idx_form_submissions_awaiting_approval`. Two tables: `form_verification_checks`, the audit of every lookup (never the typed text), and `form_verification_uses`, «استفاده شد» recorded at server time, idempotent by (person, `client_action_id`). Two permissions derived from `GET:/api/forms`. Behaviour in [forms.md](forms.md#approval-policy-v74). |
+
+| V75 | `V75__form_verification_stages.sql` | **Stages recorded after a lookup, with their own fields and photographs** (2026-12-19, roadmap §60). `form_verification_uses.stage_values` (the use's answers by field key) and `stage_fields` (a copy of the stage's fields then). `form_submissions.verification_closed_at` / `verification_closed_by_use_id` (→ the use, RESTRICT; `ck_form_submissions_verification_closed` keeps the two together), set by a closing stage. `CLOSED` added to `ck_form_verification_checks_verdict`. A third attachment owner: `attachments.verification_check_id` (the lookup a stage photograph was taken on, RESTRICT), `verification_use_id` (the use that claimed it, RESTRICT) and `verification_stage`; `ck_attachments_one_owner` becomes exactly one of log sheet, filing and lookup, `ck_attachments_verification_shape` keeps the three together, and two partial indexes serve a use's photographs and the sweep of unclaimed ones. The profile's `useActions` becomes `stages` (jsonb, no migration of rows: a V74 profile is read as stages without fields). Behaviour in [forms.md](forms.md#recording-a-use--a-stage-with-its-own-fields-v75). |
+
+**The next new change is `V76__*.sql`.** Which of V4–V75 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -2371,8 +2375,16 @@ CREATE TABLE attachments (
                               ON DELETE CASCADE,                -- V15: evidence for one void
     CONSTRAINT uk_attachments_storage_key UNIQUE (storage_key),
     CONSTRAINT ck_attachments_kind CHECK (kind IN ('IMAGE','AUDIO','VIDEO')),
+    verification_check_id BIGINT REFERENCES form_verification_checks(id)
+                              ON DELETE RESTRICT,               -- V75: a stage photograph's lookup
+    verification_use_id   BIGINT REFERENCES form_verification_uses(id)
+                              ON DELETE RESTRICT,               -- V75: the use that claimed it
+    verification_stage    VARCHAR(100),                         -- V75
     CONSTRAINT ck_attachments_one_owner
-        CHECK ((log_sheet_id IS NOT NULL) <> (form_submission_id IS NOT NULL)),     -- V29
+        CHECK (num_nonnulls(log_sheet_id, form_submission_id, verification_check_id) = 1), -- V75
+    CONSTRAINT ck_attachments_verification_shape                                    -- V75
+        CHECK (verification_check_id IS NOT NULL
+               OR (verification_use_id IS NULL AND verification_stage IS NULL)),
     CONSTRAINT ck_attachments_void_needs_log_sheet
         CHECK (void_submission_id IS NULL OR log_sheet_id IS NOT NULL)              -- V29
 );
@@ -2384,10 +2396,20 @@ CREATE INDEX idx_attachments_form_submission_id ON attachments (form_submission_
     WHERE form_submission_id IS NOT NULL;                       -- V29
 CREATE INDEX idx_attachments_form_field ON attachments (form_submission_id, field_key)
     WHERE form_submission_id IS NOT NULL;                       -- V29
+CREATE INDEX idx_attachments_verification_use ON attachments (verification_use_id)
+    WHERE verification_use_id IS NOT NULL;                      -- V75
+CREATE INDEX idx_attachments_verification_unclaimed ON attachments (verification_check_id, uploaded_at)
+    WHERE verification_check_id IS NOT NULL AND verification_use_id IS NULL;   -- V75
 ```
 
 **V29 — form submissions as a second owner.** Exactly one of `log_sheet_id` / `form_submission_id`
 is set. Void evidence remains log-sheet-owned.
+
+**V75 — a lookup as a third owner.** A photograph taken in a stage after a lookup belongs to the
+lookup (`verification_check_id`), with `log_sheet_id` and `form_submission_id` both empty, so every
+reader that finds a filing's or a round's attachments by those columns never sees it. A use claims
+it by setting `verification_use_id`; an unclaimed one is the uploader's to delete and the sweep's
+to remove after the grace period. The `field_key` is the stage field's key (`f1`, …).
 
 ### `form_definitions` (V29)
 
@@ -2429,6 +2451,53 @@ CREATE TABLE form_submission_revisions (    -- V31, twin of log_sheet_revisions;
     attachment_snapshot   -- JSONB, optional (V33)
 );
 ```
+
+**Approval and number lookup (V74).** `form_definitions` gained `approval_policy` (VARCHAR(16),
+NOT NULL, default `OPTIONAL`) and `verification_profile` (JSONB, null = no lookup; allowed only
+with `REQUIRED`). The profile is a closed object written only by `FormVerificationProfile.toStored`:
+`numberMode` (`FILING_ID`/`FIELD`), `numberField`, `validFromField`, `validUntilField`, `methods`
+(`TYPED`/`QR`/`BARCODE`/`NFC`), `displayFields`, `stages` (V75; at most 8, each `{label, once,
+requires, closes, fields:[{key, label, type, required, options}]}` — V74 wrote `useActions`, a list of
+labels, which is still read as stages without fields), `afterExpiry` (`SHOW`/`HIDE`) and
+`verifierUnitIds`. A stored profile that no longer
+makes sense (no number field, no method) parses as no profile, so the lookup answers «یافت نشد»
+rather than guessing.
+
+`form_submissions` gained, all null on a draft and before V74:
+
+| Column | Written | Meaning |
+|---|---|---|
+| `approval_policy` | at final submit | the form's policy then; null reads as `OPTIONAL` |
+| `verification_number` | at final submit (after the first save for `FILING_ID`) | the number as written, ≤ 64 characters, never cut |
+| `verification_key` | with the number | `VerificationNumbers.key` of it; `ck_form_submissions_verification_pair` keeps the two together |
+| `verification_valid_from` / `_until` | at final submit | epoch ms; `ck_form_submissions_verification_window` keeps from < until |
+| `verification_closed_at` / `_by_use_id` | by a closing stage's use (V75) | server time and the use; `ck_form_submissions_verification_closed` keeps the two together. Every later lookup answers `CLOSED` |
+
+`ux_form_submissions_verification_key (form_definition_id, verification_key) WHERE
+verification_key IS NOT NULL` is **not** restricted by status: a voided filing keeps its number
+for ever. `idx_form_submissions_awaiting_approval (subject_unit_id, submitted_at, id) WHERE status
+= 'SUBMITTED' AND approval_policy = 'REQUIRED'` serves «در انتظار تأیید».
+
+```sql
+CREATE TABLE form_verification_checks (     -- V74: one row per lookup
+    id, checked_at, user_id → users RESTRICT,
+    method TYPED|QR|BARCODE|NFC,
+    verdict VALID|NOT_YET_VALID|EXPIRED|PENDING_APPROVAL|UNDER_REVISION|REVOKED|CLOSED (V75)|NOT_FOUND|OUT_OF_SCOPE|AMBIGUOUS,
+    form_definition_id, form_submission_id   -- both nullable, RESTRICT; never the typed text
+);
+CREATE TABLE form_verification_uses (       -- V74: «استفاده شد»
+    id, form_submission_id RESTRICT, check_id → form_verification_checks RESTRICT (nullable),
+    used_by_user_id RESTRICT, used_by_name, used_at,   -- server time
+    action_label VARCHAR(100), note VARCHAR(1000),   -- the stage's label (V75)
+    client_action_id VARCHAR(100), UNIQUE (used_by_user_id, client_action_id),
+    stage_values JSONB,   -- V75: {key: value}, normalised by VerificationStage.normalise
+    stage_fields JSONB    -- V75: [{key, label, type}] as the stage stood, so a later edit never relabels it
+);
+```
+
+The audit records the verdict as judged (`OUT_OF_SCOPE`, `EXPIRED` under `afterExpiry=HIDE`), not
+the one answered. Both tables grow by lookups: at a few hundred checks a day they stay small for
+many years; nothing prunes them.
 
 **Ownership for VIEW / review (V30 / V31).** `subject_unit_id` remains the unit-scope axis — the
 same role `log_sheets.operational_unit_id` plays — so existing list SQL and approve/void/reopen
@@ -4330,25 +4399,28 @@ CREATE INDEX idx_asset_status_history_active ON asset_status_history USING btree
 CREATE INDEX idx_asset_status_history_asset ON asset_status_history USING btree (asset_id, changed_at DESC);
 
 CREATE TABLE attachments (
-    id                 character varying(36) NOT NULL,
-    log_sheet_id       bigint,
-    asset_id           bigint,
-    field_key          character varying(255) NOT NULL,
-    kind               character varying(10) NOT NULL,
-    mime_type          character varying(100) NOT NULL,
-    size_bytes         bigint NOT NULL,
-    sha256             character varying(64),
-    width              integer,
-    height             integer,
-    duration_ms        bigint,
-    storage_key        character varying(255) NOT NULL,
-    uploaded_at        bigint NOT NULL,
-    created_by_user_id bigint,
-    void_submission_id bigint,
-    form_submission_id bigint,
-    line_row_id        character varying(64),
-    line_column_key    character varying(100),
-    reclaimed_at       bigint,
+    id                    character varying(36) NOT NULL,
+    log_sheet_id          bigint,
+    asset_id              bigint,
+    field_key             character varying(255) NOT NULL,
+    kind                  character varying(10) NOT NULL,
+    mime_type             character varying(100) NOT NULL,
+    size_bytes            bigint NOT NULL,
+    sha256                character varying(64),
+    width                 integer,
+    height                integer,
+    duration_ms           bigint,
+    storage_key           character varying(255) NOT NULL,
+    uploaded_at           bigint NOT NULL,
+    created_by_user_id    bigint,
+    void_submission_id    bigint,
+    form_submission_id    bigint,
+    line_row_id           character varying(64),
+    line_column_key       character varying(100),
+    reclaimed_at          bigint,
+    verification_check_id bigint,
+    verification_use_id   bigint,
+    verification_stage    character varying(100),
     CONSTRAINT attachments_pkey PRIMARY KEY (id),
     CONSTRAINT uk_attachments_storage_key UNIQUE (storage_key),
     CONSTRAINT attachments_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE CASCADE,
@@ -4356,8 +4428,11 @@ CREATE TABLE attachments (
     CONSTRAINT fk_attachments_asset FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE RESTRICT,
     CONSTRAINT fk_attachments_log_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
     CONSTRAINT fk_attachments_user FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_attachments_verification_check FOREIGN KEY (verification_check_id) REFERENCES form_verification_checks(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_attachments_verification_use FOREIGN KEY (verification_use_id) REFERENCES form_verification_uses(id) ON DELETE RESTRICT,
     CONSTRAINT ck_attachments_kind CHECK (((kind)::text = ANY ((ARRAY['IMAGE'::character varying, 'AUDIO'::character varying, 'VIDEO'::character varying])::text[]))),
-    CONSTRAINT ck_attachments_one_owner CHECK (((log_sheet_id IS NOT NULL) <> (form_submission_id IS NOT NULL))),
+    CONSTRAINT ck_attachments_one_owner CHECK ((num_nonnulls(log_sheet_id, form_submission_id, verification_check_id) = 1)),
+    CONSTRAINT ck_attachments_verification_shape CHECK ((((verification_check_id IS NULL) AND (verification_use_id IS NULL) AND (verification_stage IS NULL)) OR ((verification_check_id IS NOT NULL) AND (verification_stage IS NOT NULL)))),
     CONSTRAINT ck_attachments_void_needs_log_sheet CHECK (((void_submission_id IS NULL) OR (log_sheet_id IS NOT NULL)))
 );
 CREATE INDEX idx_attachments_asset_field ON attachments USING btree (log_sheet_id, asset_id, field_key);
@@ -4367,6 +4442,8 @@ CREATE INDEX idx_attachments_form_submission_id ON attachments USING btree (form
 CREATE INDEX idx_attachments_log_sheet_id ON attachments USING btree (log_sheet_id);
 CREATE INDEX idx_attachments_reclaimed ON attachments USING btree (reclaimed_at, id) WHERE (reclaimed_at IS NOT NULL);
 CREATE INDEX idx_attachments_sheet_field ON attachments USING btree (log_sheet_id, field_key) WHERE (asset_id IS NULL);
+CREATE INDEX idx_attachments_verification_unclaimed ON attachments USING btree (verification_check_id, uploaded_at) WHERE ((verification_check_id IS NOT NULL) AND (verification_use_id IS NULL));
+CREATE INDEX idx_attachments_verification_use ON attachments USING btree (verification_use_id) WHERE (verification_use_id IS NOT NULL);
 COMMENT ON COLUMN attachments.asset_id IS 'The asset this media belongs to, or NULL when it answers the ROUND''s own question — a question asked once per sheet rather than once per asset (V9/V10).';
 COMMENT ON COLUMN attachments.void_submission_id IS 'Set when the file is evidence for one voided submission rather than part of the live round; NULL otherwise.';
 
@@ -4500,9 +4577,13 @@ CREATE TABLE form_definitions (
     updated_at               bigint NOT NULL,
     created_by_user_id       bigint,
     maintenance_need_mapping jsonb,
+    approval_policy          character varying(16) DEFAULT 'OPTIONAL'::character varying NOT NULL,
+    verification_profile     jsonb,
     CONSTRAINT form_definitions_pkey PRIMARY KEY (id),
     CONSTRAINT form_definitions_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
-    CONSTRAINT ck_form_definitions_maintenance_need_mapping CHECK (((maintenance_need_mapping IS NULL) OR (jsonb_typeof(maintenance_need_mapping) = 'object'::text)))
+    CONSTRAINT ck_form_definitions_approval_policy CHECK (((approval_policy)::text = ANY ((ARRAY['NONE'::character varying, 'OPTIONAL'::character varying, 'REQUIRED'::character varying])::text[]))),
+    CONSTRAINT ck_form_definitions_maintenance_need_mapping CHECK (((maintenance_need_mapping IS NULL) OR (jsonb_typeof(maintenance_need_mapping) = 'object'::text))),
+    CONSTRAINT ck_form_definitions_verification_requires_approval CHECK (((verification_profile IS NULL) OR ((approval_policy)::text = 'REQUIRED'::text)))
 );
 CREATE INDEX idx_form_definitions_active ON form_definitions USING btree (active);
 CREATE UNIQUE INDEX ux_form_definitions_code_lower ON form_definitions USING btree (lower((code)::text));
@@ -4620,39 +4701,52 @@ CREATE INDEX idx_fsr_submission ON form_submission_revisions USING btree (form_s
 COMMENT ON COLUMN form_submission_revisions.attachment_snapshot IS 'Metadata for attachment ids named in form_data at revision time — survives deletion.';
 
 CREATE TABLE form_submissions (
-    id                         bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-    form_definition_id         bigint NOT NULL,
-    status                     character varying(20) NOT NULL,
-    reporter_unit_id           bigint NOT NULL,
-    subject_unit_id            bigint NOT NULL,
-    form_data                  jsonb,
-    field_definitions_snapshot jsonb,
-    reported_by_user_id        bigint,
-    reported_by_name           character varying(255),
-    source                     character varying(20) NOT NULL,
-    local_id                   character varying(255),
-    client_action_id           character varying(255),
-    draft_client_action_id     character varying(255),
-    created_at                 bigint NOT NULL,
-    updated_at                 bigint NOT NULL,
-    submitted_at               bigint,
-    synced_at                  bigint,
-    device_time_at             bigint,
-    approved_at                bigint,
-    approved_by_user_id        bigint,
-    last_saved_by_user_id      bigint,
-    last_saved_by_name         character varying(255),
-    history_position           bigint DEFAULT 0 NOT NULL,
-    layout_snapshot            jsonb,
+    id                            bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    form_definition_id            bigint NOT NULL,
+    status                        character varying(20) NOT NULL,
+    reporter_unit_id              bigint NOT NULL,
+    subject_unit_id               bigint NOT NULL,
+    form_data                     jsonb,
+    field_definitions_snapshot    jsonb,
+    reported_by_user_id           bigint,
+    reported_by_name              character varying(255),
+    source                        character varying(20) NOT NULL,
+    local_id                      character varying(255),
+    client_action_id              character varying(255),
+    draft_client_action_id        character varying(255),
+    created_at                    bigint NOT NULL,
+    updated_at                    bigint NOT NULL,
+    submitted_at                  bigint,
+    synced_at                     bigint,
+    device_time_at                bigint,
+    approved_at                   bigint,
+    approved_by_user_id           bigint,
+    last_saved_by_user_id         bigint,
+    last_saved_by_name            character varying(255),
+    history_position              bigint DEFAULT 0 NOT NULL,
+    layout_snapshot               jsonb,
+    approval_policy               character varying(16),
+    verification_number           character varying(64),
+    verification_key              character varying(64),
+    verification_valid_from       bigint,
+    verification_valid_until      bigint,
+    verification_closed_at        bigint,
+    verification_closed_by_use_id bigint,
     CONSTRAINT form_submissions_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_form_submissions_verification_closed_by FOREIGN KEY (verification_closed_by_use_id) REFERENCES form_verification_uses(id) ON DELETE RESTRICT,
     CONSTRAINT form_submissions_approved_by_user_id_fkey FOREIGN KEY (approved_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT form_submissions_form_definition_id_fkey FOREIGN KEY (form_definition_id) REFERENCES form_definitions(id) ON DELETE RESTRICT,
     CONSTRAINT form_submissions_last_saved_by_user_id_fkey FOREIGN KEY (last_saved_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT form_submissions_reported_by_user_id_fkey FOREIGN KEY (reported_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT form_submissions_reporter_unit_id_fkey FOREIGN KEY (reporter_unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
     CONSTRAINT form_submissions_subject_unit_id_fkey FOREIGN KEY (subject_unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
-    CONSTRAINT ck_form_submissions_status CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'APPROVED'::character varying, 'VOIDED'::character varying])::text[])))
+    CONSTRAINT ck_form_submissions_approval_policy CHECK (((approval_policy IS NULL) OR ((approval_policy)::text = ANY ((ARRAY['NONE'::character varying, 'OPTIONAL'::character varying, 'REQUIRED'::character varying])::text[])))),
+    CONSTRAINT ck_form_submissions_status CHECK (((status)::text = ANY ((ARRAY['DRAFT'::character varying, 'SUBMITTED'::character varying, 'APPROVED'::character varying, 'VOIDED'::character varying])::text[]))),
+    CONSTRAINT ck_form_submissions_verification_closed CHECK (((verification_closed_at IS NULL) = (verification_closed_by_use_id IS NULL))),
+    CONSTRAINT ck_form_submissions_verification_pair CHECK (((verification_number IS NULL) = (verification_key IS NULL))),
+    CONSTRAINT ck_form_submissions_verification_window CHECK (((verification_valid_from IS NULL) OR (verification_valid_until IS NULL) OR (verification_valid_from < verification_valid_until)))
 );
+CREATE INDEX idx_form_submissions_awaiting_approval ON form_submissions USING btree (subject_unit_id, submitted_at, id) WHERE (((status)::text = 'SUBMITTED'::text) AND ((approval_policy)::text = 'REQUIRED'::text));
 CREATE INDEX idx_form_submissions_form_status ON form_submissions USING btree (form_definition_id, status);
 CREATE INDEX idx_form_submissions_form_submitted ON form_submissions USING btree (form_definition_id, submitted_at, id) WHERE (submitted_at IS NOT NULL);
 CREATE INDEX idx_form_submissions_form_updated ON form_submissions USING btree (form_definition_id, updated_at DESC, id DESC);
@@ -4665,7 +4759,46 @@ CREATE INDEX idx_form_submissions_updated ON form_submissions USING btree (updat
 CREATE UNIQUE INDEX ux_form_history_position ON form_submissions USING btree (reported_by_user_id, history_position);
 CREATE UNIQUE INDEX ux_form_submissions_client_action_id ON form_submissions USING btree (client_action_id) WHERE (client_action_id IS NOT NULL);
 CREATE UNIQUE INDEX ux_form_submissions_local_id_user ON form_submissions USING btree (reported_by_user_id, local_id) WHERE ((local_id IS NOT NULL) AND (reported_by_user_id IS NOT NULL));
+CREATE UNIQUE INDEX ux_form_submissions_verification_key ON form_submissions USING btree (form_definition_id, verification_key) WHERE (verification_key IS NOT NULL);
 CREATE TRIGGER trg_form_history_position BEFORE INSERT OR UPDATE ON form_submissions FOR EACH ROW EXECUTE FUNCTION stamp_form_history_position();
+
+CREATE TABLE form_verification_checks (
+    id                 bigint DEFAULT nextval('form_verification_checks_id_seq'::regclass) NOT NULL,
+    checked_at         bigint NOT NULL,
+    user_id            bigint NOT NULL,
+    method             character varying(16) NOT NULL,
+    verdict            character varying(20) NOT NULL,
+    form_definition_id bigint,
+    form_submission_id bigint,
+    CONSTRAINT form_verification_checks_pkey PRIMARY KEY (id),
+    CONSTRAINT fk_form_verification_checks_form FOREIGN KEY (form_definition_id) REFERENCES form_definitions(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_form_verification_checks_submission FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_form_verification_checks_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_form_verification_checks_method CHECK (((method)::text = ANY ((ARRAY['TYPED'::character varying, 'QR'::character varying, 'BARCODE'::character varying, 'NFC'::character varying])::text[]))),
+    CONSTRAINT ck_form_verification_checks_verdict CHECK (((verdict)::text = ANY ((ARRAY['VALID'::character varying, 'NOT_YET_VALID'::character varying, 'EXPIRED'::character varying, 'PENDING_APPROVAL'::character varying, 'UNDER_REVISION'::character varying, 'REVOKED'::character varying, 'CLOSED'::character varying, 'NOT_FOUND'::character varying, 'OUT_OF_SCOPE'::character varying, 'AMBIGUOUS'::character varying])::text[])))
+);
+CREATE INDEX idx_form_verification_checks_submission ON form_verification_checks USING btree (form_submission_id, checked_at) WHERE (form_submission_id IS NOT NULL);
+CREATE INDEX idx_form_verification_checks_user ON form_verification_checks USING btree (user_id, checked_at);
+
+CREATE TABLE form_verification_uses (
+    id                 bigint DEFAULT nextval('form_verification_uses_id_seq'::regclass) NOT NULL,
+    form_submission_id bigint NOT NULL,
+    check_id           bigint,
+    used_by_user_id    bigint NOT NULL,
+    used_by_name       character varying(255) NOT NULL,
+    used_at            bigint NOT NULL,
+    action_label       character varying(100) NOT NULL,
+    note               character varying(1000),
+    client_action_id   character varying(100) NOT NULL,
+    stage_values       jsonb,
+    stage_fields       jsonb,
+    CONSTRAINT form_verification_uses_pkey PRIMARY KEY (id),
+    CONSTRAINT uq_form_verification_uses_client_action UNIQUE (used_by_user_id, client_action_id),
+    CONSTRAINT fk_form_verification_uses_check FOREIGN KEY (check_id) REFERENCES form_verification_checks(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_form_verification_uses_submission FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_form_verification_uses_user FOREIGN KEY (used_by_user_id) REFERENCES users(id) ON DELETE RESTRICT
+);
+CREATE INDEX idx_form_verification_uses_submission ON form_verification_uses USING btree (form_submission_id, used_at, id);
 
 CREATE TABLE import_job_errors (
     id         bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,

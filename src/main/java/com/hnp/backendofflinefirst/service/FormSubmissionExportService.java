@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.FormApprovalPolicy;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
@@ -71,9 +72,16 @@ public class FormSubmissionExportService {
     @Transactional(readOnly = true)
     public void export(Long userId, Long formId, FormSubmissionStatus status, HttpServletResponse response)
             throws IOException {
+        exportFiltered(userId, formId, com.hnp.backendofflinefirst.domain.FormSubmissionListFilter.of(status), response);
+    }
+
+    /** The list's own filter (V74), so the file holds exactly the rows the screen shows. */
+    @Transactional(readOnly = true)
+    public void exportFiltered(Long userId, Long formId, com.hnp.backendofflinefirst.domain.FormSubmissionListFilter filter,
+                       HttpServletResponse response) throws IOException {
         int max = appSettingsService.getExcelExportMaxRows();
         List<FormSubmissionListRow> listed = formSubmissionService
-                .pageVisible(userId, formId, status, PageRequest.of(0, Math.max(1, max) + 1)).getContent();
+                .pageVisibleFiltered(userId, formId, filter, PageRequest.of(0, Math.max(1, max) + 1)).getContent();
 
         Map<Long, String> titles = formTitles(listed);
         Set<Long> unitIds = new HashSet<>();
@@ -95,7 +103,8 @@ public class FormSubmissionExportService {
             List<Object> cells = new ArrayList<>(headers.size());
             cells.add(row.getId());
             cells.add(titles.get(row.getFormDefinitionId()));
-            cells.add(statusLabel(row.getStatus()));
+            cells.add(FormApprovalPolicy.of(row.getApprovalPolicy()) == FormApprovalPolicy.REQUIRED
+                    && row.getStatus() == FormSubmissionStatus.SUBMITTED ? "در انتظار تأیید" : statusLabel(row.getStatus()));
             cells.add(row.getReportedByName());
             cells.add(row.getReporterUnitId() == null ? "" : units.get(row.getReporterUnitId()));
             cells.add(row.getSubjectUnitId() == null ? "" : units.get(row.getSubjectUnitId()));

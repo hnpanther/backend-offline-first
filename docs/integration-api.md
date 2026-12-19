@@ -1094,12 +1094,19 @@ Each item:
   "approvedAt":  "2026-12-03T09:02:51Z",
   "updatedAt":   "2026-12-03T09:02:51Z",
   "observedAt":  "2026-12-03T06:35:00Z",
-  "attachmentCount": 2
+  "attachmentCount": 2,
+  "approvalPolicy": "REQUIRED",
+  "verificationNumber": "HW-1403/0012",
+  "validFrom":  "2026-12-03T07:00:00Z",
+  "validUntil": "2026-12-03T15:00:00Z"
 }
 ```
 
 | Field | Meaning |
 |---|---|
+| `approvalPolicy` | `NONE`, `OPTIONAL` or `REQUIRED` — the form's policy **as frozen when this filing was submitted** (since V74; `OPTIONAL` for older filings). **A `SUBMITTED` filing with `REQUIRED` is waiting for a supervisor's approval and is not yet accepted**: treat only `APPROVED` as accepted for such a form. It is published while waiting so that a window cannot pass it by before it is approved (§12) — pull again with `window=UPDATED`, the approval moves `updatedAt` |
+| `verificationNumber` | the number the filing is looked up by on a tablet (V74), as the filer wrote it — or the filing's id, for a form numbered by id. Unique within its form for ever. `null` when the form is not looked up |
+| `validFrom`, `validUntil` | the filing's validity window (V74), from inclusive, until exclusive; `null` when the form has none. Validity is judged by the server at the moment of a lookup; the API publishes the window, not a verdict |
 | `submittedAt`, `approvedAt`, `updatedAt` | server time. `approvedAt` and `approvedBy` are null unless `APPROVED` |
 | `observedAt` | the time the device recorded for the observation — replaced by the server's time when the device sent none or one in the server's future. Readings taken on the form are dated by it |
 | `lastSavedBy` | who last changed the answers; differs from `reportedBy` when a supervisor corrected a reopened filing |

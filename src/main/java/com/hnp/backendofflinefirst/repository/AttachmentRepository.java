@@ -73,4 +73,17 @@ public interface AttachmentRepository extends JpaRepository<Attachment, String> 
      */
     @Query("SELECT a.storageKey FROM Attachment a ORDER BY a.storageKey")
     Page<String> findAllStorageKeys(Pageable pageable);
+
+    /** A stage's photographs that a use claimed (V75), oldest first. */
+    List<Attachment> findByVerificationUseIdInOrderByUploadedAtAsc(java.util.Collection<Long> useIds);
+
+    /** What one lookup holds, unclaimed, for one stage field: the per-field ceiling (V75). */
+    long countByVerificationCheckIdAndVerificationStageAndFieldKeyAndVerificationUseIdIsNull(
+            Long checkId, String stage, String fieldKey);
+
+    /** Stage photographs never claimed by a use, uploaded before the cutoff (the nightly sweep). */
+    @Query("SELECT a.id FROM Attachment a WHERE a.verificationCheckId IS NOT NULL AND a.verificationUseId IS NULL"
+            + " AND a.uploadedAt < :cutoff ORDER BY a.uploadedAt")
+    List<String> unclaimedVerificationFiles(@org.springframework.data.repository.query.Param("cutoff") long cutoff,
+                                            Pageable page);
 }

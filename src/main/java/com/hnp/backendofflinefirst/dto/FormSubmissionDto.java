@@ -32,6 +32,20 @@ public class FormSubmissionDto {
     private Long approvedByUserId;
     private Long syncedAt;
     private Long deviceTimeAt;
+    /**
+     * The policy frozen at final submit (V74): {@code NONE}, {@code OPTIONAL} or {@code REQUIRED}.
+     * Absent on a draft and on a filing submitted before V74 (read as {@code OPTIONAL}). A
+     * {@code SUBMITTED} filing with {@code REQUIRED} is «در انتظار تأیید». Additive.
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String approvalPolicy;
+    /** The number this filing is looked up by (V74); absent when it has none. Additive. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String verificationNumber;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Long verificationValidFrom;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Long verificationValidUntil;
 
     public static FormSubmissionDto from(FormSubmission s) {
         return FormSubmissionDto.builder()
@@ -55,6 +69,10 @@ public class FormSubmissionDto {
                 .approvedByUserId(s.getApprovedByUserId())
                 .syncedAt(s.getSyncedAt())
                 .deviceTimeAt(s.getDeviceTimeAt())
+                .approvalPolicy(s.getApprovalPolicy())
+                .verificationNumber(s.getVerificationNumber())
+                .verificationValidFrom(s.getVerificationValidFrom())
+                .verificationValidUntil(s.getVerificationValidUntil())
                 .build();
     }
 }

@@ -68,6 +68,15 @@ public class ApiExceptionHandler {
                 .body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage()), AttachmentIdTakenException.CODE));
     }
 
+    /** The per-person lookup rate of a form number (V74); the tablet waits and retries. */
+    @ExceptionHandler(com.hnp.backendofflinefirst.service.FormVerificationService.TooManyLookupsException.class)
+    public ResponseEntity<ApiErrorResponse> tooManyLookups(
+            com.hnp.backendofflinefirst.service.FormVerificationService.TooManyLookupsException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage()),
+                        com.hnp.backendofflinefirst.service.FormVerificationService.TooManyLookupsException.CODE));
+    }
+
     @ExceptionHandler(ClientUpgradeRequiredException.class)
     public ResponseEntity<ApiErrorResponse> clientUpgrade(ClientUpgradeRequiredException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT)

@@ -507,6 +507,196 @@ form, `GET:/form-submissions` with one ([security.md](security.md) §4).
   persistence context between chunks — a large file does not keep every filing's jsonb in memory
   as entities.
 
+## Approval policy (V74)
+
+Each form says whether its filings need a supervisor's approval. It is set on the form's fields
+page, in the card «تأیید و استعلام فرم», and stored in `form_definitions.approval_policy`:
+
+| Policy | Persian | What a final submit means |
+|---|---|---|
+| `NONE` | بدون تأیید | Accepted at once. «تأیید» is refused for its filings; void and reopen work as before. |
+| `OPTIONAL` | تأیید اختیاری | Accepted at once, and a supervisor *may* approve. This is every form before V74 and the default. |
+| `REQUIRED` | نیازمند تأیید | Delivered but **not accepted** until a supervisor approves it. The list and the filing page say «در انتظار تأیید». |
+
+**The policy is frozen onto the filing at final submit** (`form_submissions.approval_policy`).
+Changing the form later does not re-judge a filing already delivered, the same rule as a round's
+frozen schema. A filing submitted before V74 has no stored policy and reads as `OPTIONAL`.
+
+**«Accepted» is one predicate, `FormApprovalPolicy.accepted`**: `APPROVED`, or `SUBMITTED` when
+the frozen policy is not `REQUIRED`. Everything a filing *causes* reads it: maintenance needs
+raised from the form (V58) and form-line alarm samples (V40, `FormParameterReadingService`). So a
+`REQUIRED` filing raises no need and feeds no alarm until it is approved, approving it raises
+them, and «لغو تأیید» or a void withdraws them in the same transaction (AGENTS.md #307).
+
+**Rules under `REQUIRED`**, all in `FormSubmissionService.review` and nowhere else:
+
+- **Four eyes.** The approver may be neither the person who filed it nor its last editor, even
+  when that person supervises the unit. The page hides «تأیید» and says why.
+- **A reason is required** to void it («ابطال») or return it for correction («بازگرداندن برای
+  اصلاح»). It is the only thing the filer is told.
+- **An approved filing may be voided directly** («ابطال مجوز»): revoking a permit in force must
+  not need an administrator's «لغو تأیید» first. The void clears the approval. Restoring a voided
+  filing («بازگردانی») returns it to «در انتظار تأیید», never to approved.
+- Reopening an approved filing still needs «لغو تأیید» first, as for every form.
+
+On the panel list «همهٔ ارسال‌های فرم», the status filter has «در انتظار تأیید»
+(`status=AWAITING_APPROVAL`), and «ثبت نهایی» then lists only accepted ones, so no row appears
+under two statuses. The Excel file follows the same filter (`FormSubmissionListFilter`). The
+index `idx_form_submissions_awaiting_approval` serves that filter.
+
+The tablet receives `approvalPolicy` with the catalogue and shows «این فرم پس از ارسال باید توسط
+سرپرست واحد تأیید شود» before the operator sends it. Its history labels such a filing «در انتظار
+تأیید» until the server answers `APPROVED`.
+
+## Looking up an approved filing by number (V74, roadmap §60)
+
+The scenario: an HSE officer files a hot-work permit in a unit; a supervisor of that unit who did
+not file it approves it; a safety operator at the work types or scans the permit's number on a
+tablet, sees whether it is valid **now** and what it allows, and records «شروع کار». The same card
+on the fields page («تأیید و استعلام فرم») switches it on for a form. **It requires the
+`REQUIRED` policy**, enforced by `ck_form_definitions_verification_requires_approval` as well as
+the form: a lookup that could answer «معتبر» for a filing nobody approved would be worse than none.
+
+### The number
+
+| `numberMode` | The number is | Notes |
+|---|---|---|
+| `FILING_ID` | the filing's id («شناسه»), stamped after the first save | Nothing to type at filing time. Refused once the form already has typed numbers, because an old typed number could then mean another filing. |
+| `FIELD` | the answer to one **text** field chosen on the card | Typed by the filer. Required at final submit. |
+
+One function, `VerificationNumbers.key`, folds a number the same way at submit and at lookup:
+Persian and Arabic-Indic digits become ASCII, letters are upper-cased, ي/ك become ی/ک, and
+spaces, zero-width characters and `- _ / . :` are removed, so «HW-۱۴۰۳/۰۰۱۲» and «hw 1403 0012»
+are one number. What is left must be 1–64 letters or digits; anything else is **refused, never
+stripped** («HW#12» is not «HW12»). The number as written is kept for display
+(`verification_number`), the folded one for matching (`verification_key`).
+
+**A number is unique within its form for ever**, voided filings included
+(`ux_form_submissions_verification_key`). A printed permit that was revoked must never come to
+mean a new one. Two forms may use the same number; a lookup that matches both answers
+«چند فرم با این شماره» and offers the forms. Final submit checks the number **before anything is
+changed** and takes an advisory lock on (form, number), so two filings racing for one number get
+one success and one «این شماره قبلاً برای ثبت دیگری از همین فرم به کار رفته است» (AGENTS.md #308).
+A reopened filing keeps its number while it is corrected; the next submit recomputes it.
+
+### The validity window
+
+Optional: two **datetime** fields chosen on the card, «شروع اعتبار» and «پایان اعتبار». When
+configured they are required at final submit and the end must be after the start. They are
+stamped onto the filing (`verification_valid_from` / `_until`, epoch ms) at submit. The window is
+**half-open**: valid from the start inclusive until the end exclusive, judged on the **server's
+clock at the moment of the lookup**. No scheduler marks anything expired, so nothing depends on a
+job having run.
+
+### What a lookup answers
+
+`POST /api/form-verifications` with `{number, method, formId?}`. `method` is how the number was
+read: `TYPED`, `QR`, `BARCODE` or `NFC` (the NDEF text of the tag, never its UID). A method the
+form does not accept is answered as an unknown number. The method is what the tablet claims; it
+steers the audit, it is not proof.
+
+| Verdict | Persian | Shown |
+|---|---|---|
+| `VALID` | معتبر | the form, number, unit, filer, approver, window, the display fields, the latest uses, and the filing id a use needs |
+| `NOT_YET_VALID` | هنوز معتبر نشده | as `VALID` but no filing id: nothing can be recorded yet |
+| `EXPIRED` | منقضی شده | number, form and end of validity; no contents. With «پس از انقضا: در جست‌وجو نیاید» (`afterExpiry=HIDE`) it answers as an unknown number instead |
+| `PENDING_APPROVAL` | در انتظار تأیید | number and form only |
+| `UNDER_REVISION` | در حال اصلاح | number and form only (a reopened draft) |
+| `REVOKED` | ابطال شده | number and form only |
+| `CLOSED` | بسته شده | as `VALID` with «بسته شده در», but no filing id and no stages: a closing stage ended the work (V75). Checked after approval and before the window, so a closed permit never reads as expired |
+| `NOT_FOUND` | یافت نشد | nothing — also the answer for a number the caller may not see |
+| `AMBIGUOUS` | چند فرم با این شماره | the candidate forms; ask again with `formId` |
+
+**Who may see a filing by number**: whoever holds the permission (granted with `GET:/api/forms`),
+and plant-wide scope, **or** access to the filing's unit, **or** to one of the form's units,
+**or** to one of the card's «واحدهای استعلام‌کننده» (an HSE unit that checks every unit's
+permits). Anyone else is told «یافت نشد», exactly as for a number that does not exist, and the
+check is audited as `OUT_OF_SCOPE`. Switching the lookup off answers «یافت نشد» for every number
+of the form at once.
+
+The display fields are a whitelist chosen on the card from text, number, choice, checkbox,
+datetime, reference-list, asset and calculated fields. Pictures, voice notes, signatures and line
+groups are never shown. The display follows the **current** card; the number and the window are
+those stamped at submit.
+
+**Every lookup is audited** in `form_verification_checks`: who, when, the method, the verdict and
+the filing it matched. **The text that was typed or scanned is never stored**, nor logged. Each
+person may make 30 lookups a minute (`app.form-verification.max-lookups-per-minute`); beyond that
+the answer is `429 VERIFICATION_RATE_LIMITED`. The answers are `Cache-Control: no-store`.
+
+### Recording a use — a stage with its own fields (V75)
+
+What is recorded against an approved filing is one of the form's **stages**, defined on the card
+under «مرحله‌های ثبت پس از استعلام». The scenario they were built for: a hot-work permit is
+approved; at the work the safety operator scans it and records «شروع کار» with the start time and
+a photograph of the site; later scans record «تست گاز مجدد» with an LEL reading, as often as
+needed; the last scan records «پایان کار» with the end time and «محل تمیز و ایمن شد», which
+**closes** the permit.
+
+| A stage has | Meaning |
+|---|---|
+| a label | Its identity: a use names its stage by label, and a stage's uses are found by it. Unique within the form, at most 100 characters. Up to 8 stages; a profile saved by V74 (`useActions`) reads as stages with no fields. |
+| «فقط یک بار» (`once`) | Refused once the filing has a use of this stage — by label, so a use recorded before V75 counts. |
+| «پس از» (`requires`) | Offered only after a use of that stage. **Only an earlier stage** may be named, so the rules can never form a loop. |
+| «بستن فرم» (`closes`) | Implies `once`. Its use sets `form_submissions.verification_closed_at` / `_by_use_id`; every lookup after it answers `CLOSED` and nothing more is recorded. Voiding still works; a closed permit is not reopened by a stage. |
+| fields | Up to 8, from a closed set: «تاریخ و ساعت» (`datetime`), «متن کوتاه» (500 characters), «متن بلند» (2,000), «عدد», «بله / خیر», «انتخاب از فهرست» (up to 30 options), «عکس» (up to 3 per field). Each may be required. A field's key (`f1`, `f2`, …) is kept when the card is saved again, so a use recorded earlier still names its field. |
+
+`POST /api/form-verifications/uses` takes `{submissionId, checkId, action, note, clientActionId,
+values}`: `action` is the stage's label, `values` its answers by key — a date and time as
+`{type:"datetime", epochMs}` or epoch ms, a number (Persian digits accepted), a boolean, an option
+exactly as listed, a photograph field as the ids of uploaded photographs. A required field left
+empty, an option not listed, a number that does not parse, a key the stage does not have
+(«فیلدهای این مرحله تغییر کرده است؛ دوباره استعلام کنید» — the card changed since the lookup) are
+refused with the field's label. The note stays, at most 1,000 characters.
+
+The server **locks the filing** (the lock void and unapprove take), judges it again at that moment,
+**judges the stage's rules under the same lock** — so two tablets pressing «پایان کار» at once give
+one use and one «قبلاً ثبت شده است» — and records the use only if the filing is still `VALID`, at
+**server time**. A date and time *entered* in a stage is the person's declaration («the work
+started at 08:10»), stored as given; the use's own time is the server's. The values are stored on
+the use (`stage_values`) with a copy of the stage's fields as they were (`stage_fields`), so a card
+edited later never relabels an old use. **The approved filing's own answers are never changed by a
+stage.** The same (person, `clientActionId`) returns the use already recorded. The answer carries
+the stages as the filing now stands, so the tablet offers the next step without a second lookup.
+
+**Photographs** are uploaded *before* the use, one request each, to `POST
+/api/form-verifications/files` (multipart `id`, `checkId`, `stage`, `fieldKey`, `file`, optional
+`width`/`height`), while the filing is `VALID` and within 30 minutes of the person's own lookup.
+They are stored in `attachments` owned by the lookup (`verification_check_id`, with
+`form_submission_id` empty, so no filing reader — the filing page's attachments, the integration
+API, a reopen — ever sees them) and are **claimed** by the use that names them
+(`verification_use_id`). A use may claim only photographs this person took on one of their own
+lookups of this filing within that half hour, for that stage and field, not claimed yet; any other
+id is refused with «عکس «…» برای این استعلام بارگذاری نشده است؛ دوباره عکس بگیرید». At most 9
+unclaimed photographs per lookup and field. The uploader may delete an unclaimed photograph (a
+retake); a claimed one is evidence and is never deleted by hand. The nightly attachment sweep
+removes unclaimed ones older than the grace period.
+
+The panel's filing page shows the number, the verdict now, the window, «بسته شده در» with the
+closing stage, the number of lookups and the latest 50 uses with who, when, each stage's values
+and its photographs (`GET /form-submissions/{id}/verification-files/{fileId}`, with the filing
+page's own authority and scope; a photograph of another filing is not served through this one).
+
+### On the tablet
+
+«استعلام فرم / مجوز» in the menu (`/verify`, for whoever holds the lookup permission). **Online
+only**: it says so when the server cannot be reached and stores nothing. The form selector lists
+**only the forms this person may look numbers up in** (`GET /api/form-verifications/profiles`
+applies the same scope as a lookup) and defaults to «همهٔ فرم‌های من», or to the one form when
+there is only one; the number box offers the scan buttons of the methods the forms accept, and a
+scan looks up at once. «ثبت» is offered only for a `VALID` answer received less than five minutes
+ago while the server can be reached; an older answer says «پیش از هر اقدام دوباره استعلام کنید»
+with a button that does it, and an answer held while the connection dropped says so at once. The
+device clock is used only to measure that age, never to judge validity.
+
+The stage selector lists the stages the server says may be recorded now; each one held back is
+listed beneath with its reason («پیش از «پایان کار» باید «شروع کار» ثبت شود»), and a closing
+stage is marked «(بستن فرم)». A date-and-time field starts at «now» with an «اکنون» button; a
+photograph field opens the camera, compresses the picture and uploads it at once, with a
+thumbnail that can be removed. Required fields are named before anything is sent. A fresh lookup
+of the same filing keeps what was entered and the photographs, so an answer that went stale or a
+connection that dropped does not cost them; nothing of a stage is stored on the device.
+
 ## Filing-unit enforcement
 
 FormAccessService checks the form's eligible filing units and the actor's current unit scope

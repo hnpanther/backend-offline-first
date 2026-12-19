@@ -23,6 +23,15 @@ package com.hnp.backendofflinefirst.dto.integration;
  * @param observedAt      device time of the observation, or the server's when that was missing
  *                        or in the future; null only on a filing older than the column
  * @param attachmentCount live photos, voice notes and signatures on it
+ * @param approvalPolicy  NONE, OPTIONAL or REQUIRED, as frozen when the filing was submitted
+ *                        (V74; OPTIONAL for a filing older than the column). A SUBMITTED filing
+ *                        with REQUIRED is waiting for approval: it is published so that no window
+ *                        passes it by, but it is not yet accepted — wait for APPROVED
+ * @param verificationNumber the number the filing is looked up by on a tablet (V74), as the
+ *                        filer wrote it, or the filing's id for a form numbered by id; null when
+ *                        the form is not looked up
+ * @param validFrom       start of the filing's validity window (V74), inclusive; null when none
+ * @param validUntil      end of the validity window, exclusive; null when none
  */
 public record IntegrationFormSubmissionSummary(
         Long id,
@@ -37,5 +46,9 @@ public record IntegrationFormSubmissionSummary(
         String approvedAt,
         String updatedAt,
         String observedAt,
-        int attachmentCount) {
+        int attachmentCount,
+        String approvalPolicy,
+        String verificationNumber,
+        String validFrom,
+        String validUntil) {
 }

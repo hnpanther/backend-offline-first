@@ -660,7 +660,10 @@ but two (thirty-five was the count once V23 added `lookup_downloads.user_id`; V2
 `form_submissions.last_saved_by_user_id` to both the restrictive foreign keys and the activity check; V58 adds six more —
 `asset_maintenance_needs.raised_by_user_id`, `started_by_user_id` and `closed_by_user_id`,
 `asset_maintenance_need_events.actor_user_id`, `asset_conditions.reviewed_by_user_id` and
-`asset_condition_events.actor_user_id` — to both as well. An earlier
+`asset_condition_events.actor_user_id` — to both as well, and V74 two more:
+`form_verification_checks.user_id` (a number looked up) and `form_verification_uses.used_by_user_id`
+(a use recorded); a stage photograph (V75) is an attachment, already named through
+`attachments.created_by_user_id`. An earlier
 revision of this sentence said twenty-seven, which had stopped being true several migrations
 before). Account metadata has different retention. The database removes API sessions and the
 V37 per-reporter history counter when their user is deleted. The counter stores only the last
@@ -1103,6 +1106,62 @@ the revoke page, its flash message and the devices list each describe the switch
   `openDatabase()` deletes that one on a version error whenever it holds no unsynced work
   (AGENTS.md #175).
 
+## Approval and number lookup on forms (V74)
+
+**Approving.** The gate is unchanged: `assertCanReview`, a supervisor of the filing's unit or
+`CAP:SUPERVISE_ANY_UNIT`, holding `POST:/form-submissions/{id}/approve`. A form whose policy is
+`REQUIRED` adds the **four-eyes rule** in `FormVerificationService.assertMayApprove`: the approver
+may be neither the filer (`reported_by_user_id`) nor the last editor (`last_saved_by_user_id`),
+whatever their role — an administrator who filed a permit does not approve it either. `NONE`
+refuses approval outright. Voiding or returning a `REQUIRED` filing needs a reason, and an
+approved one may be voided directly by whoever may void (forms.md «Approval policy»).
+
+**Looking up a number** is two new permissions, category `operational`, granted by V74 to every
+role that holds `GET:/api/forms` (the roles that already see forms on the tablet):
+
+| Permission | Endpoint | Notes |
+|---|---|---|
+| `POST:/api/form-verifications` («استعلام فرم تأییدشده با شماره») | `POST /api/form-verifications`; also `GET /api/form-verifications/profiles` (reused: the form list the lookup page draws from) | Scope in the service, below. Rate-limited per person. `no-store` |
+| `POST:/api/form-verifications/uses` («ثبت استفاده از فرم تأییدشده») | `POST /api/form-verifications/uses`; also `POST /api/form-verifications/files` (reused since V75: a stage photograph is part of recording a stage) | The same scope, re-judged under the filing's row lock. A photograph is accepted only on the caller's own lookup, within 30 minutes of it, while the filing is `VALID`, for a photo field of the named stage |
+
+**Scope of a lookup** (`FormVerificationService.inScope`): plant-wide scope; or the filing's unit
+is accessible; or one of the form's units is; or one of the profile's «واحدهای استعلام‌کننده» is.
+The last two are deliberate widenings, chosen by an administrator per form, because the person who
+checks a permit (an HSE officer, a gate guard) is usually not of the unit that issued it. They
+widen only this answer, the whitelisted display fields of an approved filing, never the filing
+page, its attachments or its history. A number outside the scope is answered as `NOT_FOUND`,
+identical to one that does not exist, so the endpoint cannot be used to discover which numbers
+exist; the attempt is audited as `OUT_OF_SCOPE`.
+
+**What is stored and logged.** `form_verification_checks` records who, when, the method, the
+verdict and the matched filing, **never the typed or scanned text** (a QR payload may be a URL or
+a token a person did not mean to keep). The service logs no number. A use records the person,
+the server time, the action from the form's closed list and an optional note of at most 1,000
+characters. The 30-a-minute limit is in-JVM and per person, like the login limiter; with more than
+one instance (roadmap §19) it would become per instance.
+
+**Stage photographs (V75)** are attachments owned by a lookup, with no filing or round on the
+row, so no reader of a filing's or a round's attachments — the filing page's list, the bundle, the
+integration API's `contentPath`, a reopen — ever returns one. `AttachmentService.requireAttachmentReadable`
+lets the uploader read their own, and anyone else read one only once a use has claimed it **and**
+its filing is visible to them; deleting is the uploader's, and only while unclaimed. The panel
+shows them on the filing page through `GET /form-submissions/{id}/verification-files/{fileId}`,
+which reuses `GET:/form-submissions/{id}` with the page's own `requireVisible` and serves only a
+photograph claimed by a use of **that** filing. A stage's values are the person's answers, at most
+2,000 characters a field, never logged.
+
+**Configuring it** is the form's own authority: `POST /forms/{id}/review-settings` reuses
+`POST:/forms/{id}` (editing the form). The stages are bound from `stages[i]…` fields and checked by
+`VerificationStage.build`: a closed list of field types, at most 8 stages and 8 fields, a `requires`
+that names only an earlier stage. The verifier units must exist; the number field must be a
+live text field, the window two live datetime fields, the display fields from a closed list of
+types.
+
+Regression: `FormVerificationIntegrationTest` (four eyes, reasons, unique number, the window and
+its bounds, every verdict, scope by unit / form unit / verifier unit, method refusal, `AMBIGUOUS`,
+uses under lock and idempotent, rate limit, API and panel), `MaintenanceNeedIntegrationTest`
+(needs only once approved), `FormVerificationRulesTest` (number folding, profile parsing).
+
 # 4. Adding an endpoint (mandatory)
 
 Permissions are **not** auto-discovered from controllers. For every **new** authority string:
@@ -1164,6 +1223,14 @@ The requests to other systems (V71) seed four permissions (§7b) and reuse them 
 | `GET:/outbound-requests`, `/outbound-requests/export` | `GET:/outbound-actions` | The delivery log of what that page configures, like «ارسال‌های وب‌هوک» |
 | `POST:/outbound-requests/retry-failed` | `POST:/outbound-requests/{id}/retry` | The same decision for many rows, each through the need's scope |
 | `POST:/maintenance-needs/{id}/requests/{requestId}/resend` | `POST:/maintenance-needs/{id}/actions/{actionId}` | Sending the same request again is pressing again; refused unless the request belongs to that need |
+
+The form approval and number lookup (V74) seed two permissions (§3, «Approval and number lookup
+on forms») and reuse them, or the form's own, for the rest:
+
+| Endpoint | Reuses | Why that one |
+|---|---|---|
+| `GET:/api/form-verifications/profiles` | `POST:/api/form-verifications` | The list of forms the lookup page offers; nothing a lookup could not already tell |
+| `POST:/forms/{id}/review-settings` | `POST:/forms/{id}` | Choosing the approval policy and the lookup card is editing the form |
 
 The alarm rules for one asset (V65) reuse the rules page's authorities. Each also applies the
 exception form's unit scope in `AlarmRuleService.requireAsset`: a unit-scoped administrator is told

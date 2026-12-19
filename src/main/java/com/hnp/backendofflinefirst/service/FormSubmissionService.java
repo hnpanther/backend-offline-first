@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.service;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.ClientFeatures;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
+import com.hnp.backendofflinefirst.domain.FormApprovalPolicy;
 import com.hnp.backendofflinefirst.domain.FormLayout;
 import com.hnp.backendofflinefirst.domain.FormDataValidationSupport;
 import com.hnp.backendofflinefirst.domain.FormMediaReferences;
@@ -76,6 +77,7 @@ public class FormSubmissionService {
     private final MaintenanceNeedService maintenanceNeeds;
     private final UserRepository userRepository;
     private final InstructionBlockService instructionBlocks;
+    private final FormVerificationService verification;
 
     @Value("${app.sync.batch-max-items:500}")
     private int batchMaxItems;
@@ -97,11 +99,19 @@ public class FormSubmissionService {
     @Transactional(readOnly = true)
     public Page<FormSubmissionListRow> pageVisible(Long userId, Long formId, FormSubmissionStatus status,
                                                    Pageable pageable) {
+        return pageVisibleFiltered(userId, formId, com.hnp.backendofflinefirst.domain.FormSubmissionListFilter.of(status), pageable);
+    }
+
+    /** With «در انتظار تأیید» (V74) as a filter of its own. */
+    @Transactional(readOnly = true)
+    public Page<FormSubmissionListRow> pageVisibleFiltered(Long userId, Long formId,
+                                                   com.hnp.backendofflinefirst.domain.FormSubmissionListFilter filter,
+                                                   Pageable pageable) {
         boolean unrestricted = !SecurityUtils.isUnitScopedOnly();
-        return formSubmissionListQuery.page(
+        return formSubmissionListQuery.pageFiltered(
                 unrestricted ? null : formAccessService.visibleUnitFilter(userId),
                 formId,
-                status,
+                filter,
                 pageable);
     }
 
@@ -257,10 +267,17 @@ public class FormSubmissionService {
         FormSubmission submission = formAccessService.requireVisibleForUpdate(actor, id);
         formAccessService.assertCanReview(actor, submission);
         checkBase(submission, expectedUpdatedAt);
+        boolean required = FormApprovalPolicy.ofSubmission(submission) == FormApprovalPolicy.REQUIRED;
+        if (required && reason == null
+                && (action == FormSubmissionActionType.VOID || action == FormSubmissionActionType.REOPEN)) {
+            // Rejecting or returning a filing that waits for approval says why: its filer has to act on it.
+            throw new IllegalArgumentException("A reason is required to void or return a filing that requires approval.");
+        }
         long now = nextUpdate(submission);
         switch (action) {
             case APPROVE -> {
                 requireStatus(submission, FormSubmissionStatus.SUBMITTED, "Only submitted form submissions can be approved.");
+                verification.assertMayApprove(submission, actor);
                 submission.setApprovedAt(now);
                 submission.setApprovedByUserId(actor);
                 submission.setStatus(FormSubmissionStatus.APPROVED);
@@ -272,7 +289,15 @@ public class FormSubmissionService {
                 submission.setStatus(FormSubmissionStatus.SUBMITTED);
             }
             case VOID -> {
-                requireStatus(submission, FormSubmissionStatus.SUBMITTED, "Only submitted form submissions can be voided.");
+                // An approved filing that required approval is a permit in force: its unit's
+                // supervisor revokes it here, without first asking an administrator to withdraw
+                // the approval. Restoring it later returns it to «awaiting approval», never to approved.
+                boolean revokingApproved = required && submission.getStatus() == FormSubmissionStatus.APPROVED;
+                if (!revokingApproved) {
+                    requireStatus(submission, FormSubmissionStatus.SUBMITTED, "Only submitted form submissions can be voided.");
+                }
+                submission.setApprovedAt(null);
+                submission.setApprovedByUserId(null);
                 submission.setStatus(FormSubmissionStatus.VOIDED);
             }
             case UNVOID -> {
@@ -294,10 +319,13 @@ public class FormSubmissionService {
         submission.setUpdatedAt(now);
         FormSubmission saved = submissionRepository.save(submission);
         actionLogger.record(id, action, source, actor, reason);
-        if (action == FormSubmissionActionType.UNVOID) {
+        if (action == FormSubmissionActionType.UNVOID && !required) {
             formParameterReadings.restore(saved.getId());
             syncMaintenanceNeeds(saved);
-        } else if (action == FormSubmissionActionType.VOID || action == FormSubmissionActionType.REOPEN) {
+        } else if (action == FormSubmissionActionType.VOID || action == FormSubmissionActionType.REOPEN
+                || (required && action != FormSubmissionActionType.REOPEN)) {
+            // Under REQUIRED, approval is what makes a filing accepted (FormApprovalPolicy.accepted),
+            // so approving raises its needs and samples and every other move re-judges them.
             syncFormSamples(saved);
         }
         return saved;
@@ -426,6 +454,9 @@ public class FormSubmissionService {
             throw new IllegalArgumentException(full);
         }
         if (request.isRequireUploadedMedia()) assertMediaDelivered(submission, incoming);
+        // The policy, the number and the validity window (V74), read and checked before anything
+        // is written: a taken number refuses the submit and leaves the draft as it was.
+        FormVerificationService.SubmitStamp stamp = verification.prepareSubmit(submission, form, incoming);
 
         long now = nextUpdate(submission);
         long observedAt = observationTime(request.getDeviceTimeAt() != null
@@ -440,7 +471,9 @@ public class FormSubmissionService {
         submission.setUpdatedAt(now);
         submission.setSyncedAt(now);
         submission.setDeviceTimeAt(observedAt);
+        verification.applySubmit(submission, stamp);
         FormSubmission saved = submissionRepository.save(submission);
+        verification.applyIdNumber(saved, stamp);
         actionLogger.record(saved.getId(), FormSubmissionActionType.SUBMIT, source, userId, null, clientActionId);
         syncFormSamples(saved);
         return saved;

@@ -16,7 +16,7 @@ the same commit.
 |---|---|
 | [README.md](README.md) | Feature overview, installation and operator workflows. |
 | [docs/query.md](docs/query.md) | Tested PostgreSQL administrator queries, CSV exports, attribution and transactional bulk maintenance. |
-| [docs/forms.md](docs/forms.md) | Published form versions, filing units, offline recovery and edit conflicts; plant-wide asset search and the maintenance needs a form raises. |
+| [docs/forms.md](docs/forms.md) | Published form versions, filing units, offline recovery and edit conflicts; plant-wide asset search and the maintenance needs a form raises; the approval policy and looking an approved filing up by number (V74), and the stages recorded after a lookup (V75). |
 | [docs/roadmap.md](docs/roadmap.md) | Design proposals, implementation status and acceptance criteria. |
 | [docs/issue.md](docs/issue.md) | Investigation findings and remediation status. |
 | [docs/integration-api.md](docs/integration-api.md) | External read-only API contract, authentication and response examples — and its one write, a request's later status (§18). |
@@ -282,6 +282,30 @@ This project implements a periodic industrial inspection ("round") system where:
   tablet that predates the setting gets the correctable `VALIDATION_ERROR`). The range can be set
   **per asset** on the asset's parameter screen — an 8-lamp and a 32-lamp panel of one class — and
   is frozen with each round. Bands, severity and alarms are untouched by it.
+- ✅ **A form that must be approved, and an approved filing looked up by number** (`V74`, roadmap §60;
+  [docs/forms.md](docs/forms.md#approval-policy-v74), [docs/security.md](docs/security.md)). Each form
+  says «بدون تأیید», «تأیید اختیاری» (every earlier form) or «نیازمند تأیید». Under «نیازمند تأیید» a
+  filing is «در انتظار تأیید» until a supervisor who neither filed nor last edited it approves it;
+  until then it raises no maintenance need and feeds no alarm. Voiding or returning it needs a
+  reason, and an approved permit can be revoked directly («ابطال مجوز»). Such a form may also be
+  **looked up by number**: the filing's id, or a number the filer types (unique within the form
+  for ever, Persian digits and separators folded), an optional validity window from two datetime
+  fields, and the readers it accepts — typed, QR, barcode, NFC. On the tablet «استعلام فرم / مجوز»
+  answers, online only and by the server's clock, «معتبر», «هنوز معتبر نشده», «منقضی شده» (or «یافت
+  نشد» when the form hides expired numbers), «در انتظار تأیید», «در حال اصلاح» or «ابطال شده», shows
+  the fields the administrator whitelisted, and records a use («شروع کار», «پایان کار», …) at
+  server time, re-judged under a lock and once per press. Every lookup is audited without the typed
+  text; a number the operator may not see answers «یافت نشد».
+- ✅ **Stages recorded after a lookup, with their own fields and photographs** (`V75`, roadmap §60;
+  [docs/forms.md](docs/forms.md#recording-a-use--a-stage-with-its-own-fields-v75)). On the form's card,
+  «مرحله‌های ثبت پس از استعلام» defines up to eight stages — for a hot-work permit «شروع کار» (the
+  start time, a photograph of the site, the site's condition), «تست گاز مجدد» (LEL %, as often as
+  needed) and «پایان کار» (the end time, «محل تمیز و ایمن شد») — each with up to eight fields
+  (date and time, short or long text, number, yes/no, a choice, photographs), «فقط یک بار», «پس از»
+  an earlier stage and «بستن فرم». The tablet offers only the stages the server allows now, with the
+  reason for each one held back; photographs are uploaded at once; a closing stage ends the permit
+  («بسته شده»). The approved filing's own answers are never changed; the panel's filing page shows
+  every use with its values and photographs.
 - ✅ **A calculated field** «محاسباتی (فرمول)» (roadmap §64, 2026-12-17, no migration) on a class
   parameter, a round question and a form field: one operation (جمع، تفریق، ضرب، تقسیم، کمینه،
   بیشینه) over number fields of the same owner **and constants** — `p_out − p_in`, `A × 0.38 ×
@@ -2700,6 +2724,9 @@ in the «محدوده دسترسی» column and in the Excel file's last column.
 `GET /integration/v1/form-submissions/{id}` returns the filing with its frozen fields, every
 answer (lines as their rows, attachments as metadata), its review history and its revision count.
 A draft — including a filing reopened for correction — is never published, and its id answers 404.
+Since V74 each filing also carries `approvalPolicy` (frozen at submit), `verificationNumber`,
+`validFrom` and `validUntil`: a `SUBMITTED` filing of a form that requires approval is published
+but **not yet accepted** — wait for `APPROVED`.
 The full contract is [docs/integration-api.md §17](docs/integration-api.md#17-form-filings--get-form-submissions).
 
 ### Limits and what is not built

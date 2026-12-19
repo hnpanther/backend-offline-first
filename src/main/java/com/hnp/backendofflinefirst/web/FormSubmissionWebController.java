@@ -2,6 +2,8 @@ package com.hnp.backendofflinefirst.web;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
+import com.hnp.backendofflinefirst.domain.FormApprovalPolicy;
+import com.hnp.backendofflinefirst.domain.FormSubmissionListFilter;
 import com.hnp.backendofflinefirst.domain.FormLayout;
 import com.hnp.backendofflinefirst.domain.FormSubmissionActionType;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
@@ -103,6 +105,7 @@ public class FormSubmissionWebController {
     private final InstructionBlockService instructionBlockService;
     private final com.hnp.backendofflinefirst.service.alarm.LogSheetRelatedAlarms relatedAlarms;
     private final com.hnp.backendofflinefirst.service.MaintenanceNeedService maintenanceNeedService;
+    private final com.hnp.backendofflinefirst.service.FormVerificationService formVerificationService;
 
     private static final String FORM_PRESENT_MARKER = "fd_present";
     private static final String FORM_FIELD_PREFIX = "fd_";
@@ -143,7 +146,7 @@ public class FormSubmissionWebController {
     @PreAuthorize("hasAuthority('GET:/form-submissions/all')")
     public void exportAll(@RequestParam(required = false) String status,
                           jakarta.servlet.http.HttpServletResponse response) throws IOException {
-        submissionExportService.export(SecurityUtils.currentUserId(), null, parseStatus(status), response);
+        submissionExportService.exportFiltered(SecurityUtils.currentUserId(), null, FormSubmissionListFilter.parse(status), response);
     }
 
     @GetMapping(value = "/export", params = "formId")
@@ -152,13 +155,13 @@ public class FormSubmissionWebController {
                            @RequestParam(required = false) String status,
                            jakarta.servlet.http.HttpServletResponse response) throws IOException {
         formDefinitionService.require(formId);
-        submissionExportService.export(SecurityUtils.currentUserId(), formId, parseStatus(status), response);
+        submissionExportService.exportFiltered(SecurityUtils.currentUserId(), formId, FormSubmissionListFilter.parse(status), response);
     }
 
     private String renderList(Long formId, String status, int page, Integer size, Model model) {
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
-        FormSubmissionStatus parsed = parseStatus(status);
-        var result = formSubmissionService.pageVisible(
+        FormSubmissionListFilter parsed = FormSubmissionListFilter.parse(status);
+        var result = formSubmissionService.pageVisibleFiltered(
                 SecurityUtils.currentUserId(), formId, parsed,
                 WebListSupport.pageable(page, pageSize));
         List<FormSubmissionListRow> rows = result.getContent();
@@ -360,6 +363,19 @@ public class FormSubmissionWebController {
         model.addAttribute("canEditDraft", mayEdit);
         model.addAttribute("canReopen", submission.getStatus() == FormSubmissionStatus.SUBMITTED
                 && SecurityUtils.hasPermission("POST:/form-submissions/{id}/reopen"));
+        // V74: what approval means for this filing, and its number if it is looked up by one.
+        FormApprovalPolicy policy = FormApprovalPolicy.ofSubmission(submission);
+        boolean required = policy == FormApprovalPolicy.REQUIRED;
+        model.addAttribute("approvalRequired", required);
+        model.addAttribute("canApprove", submission.getStatus() == FormSubmissionStatus.SUBMITTED
+                && policy != FormApprovalPolicy.NONE);
+        model.addAttribute("selfApprovalBlocked", required && submission.getStatus() == FormSubmissionStatus.SUBMITTED
+                && (java.util.Objects.equals(me, submission.getReportedByUserId())
+                || java.util.Objects.equals(me, submission.getLastSavedByUserId())));
+        model.addAttribute("canVoid", submission.getStatus() == FormSubmissionStatus.SUBMITTED
+                || (required && submission.getStatus() == FormSubmissionStatus.APPROVED));
+        model.addAttribute("revokesApproved", required && submission.getStatus() == FormSubmissionStatus.APPROVED);
+        model.addAttribute("verification", formVerificationService.panelView(submission));
         // The form's reference documents (V60), as the fill page shows them: today's list, read
         // through this filing's own route so whoever may see the filing may open them.
         model.addAttribute("referenceDocuments", referenceDocumentService.forForm(form.getId()));
@@ -530,6 +546,24 @@ public class FormSubmissionWebController {
                 .body(result.content());
     }
 
+    /**
+     * A photograph a verifier took at a stage after looking this filing up (V75). Reuses the filing
+     * page's own authority: it is shown on that page, to whoever may see the filing.
+     */
+    @GetMapping("/{id}/verification-files/{fileId}")
+    @PreAuthorize("hasAuthority('GET:/form-submissions/{id}')")
+    public ResponseEntity<Resource> verificationFile(@PathVariable Long id,
+                                                     @PathVariable String fileId) throws IOException {
+        formAccessService.requireVisible(SecurityUtils.currentUserId(), id);
+        AttachmentService.DownloadedAttachment result = formVerificationService.openStageFile(id, fileId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(result.attachment().getMimeType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
+                        .filename(result.attachment().getId()).build().toString())
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePrivate())
+                .body(result.content());
+    }
+
     @PostMapping("/{id}/attachments")
     @PreAuthorize("hasAuthority('POST:/form-submissions/draft')")
     @ResponseBody
@@ -653,17 +687,6 @@ public class FormSubmissionWebController {
         }
         String raw = values[0];
         return raw == null || raw.isBlank() ? null : raw;
-    }
-
-    private static FormSubmissionStatus parseStatus(String status) {
-        if (status == null || status.isBlank()) {
-            return null;
-        }
-        try {
-            return FormSubmissionStatus.valueOf(status.trim().toUpperCase());
-        } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException("Unknown form submission status: " + status);
-        }
     }
 
     private static String blankToNull(String value) {

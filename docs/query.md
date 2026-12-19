@@ -1,6 +1,6 @@
 # PostgreSQL administrator queries
 
-These examples use PostgreSQL 16, `psql` and the schema through V73 (the bulk blocks in §4–§9 were run against a V69 database on 2026-12-13, §10–§11 against V70 the same day and §12 against V71 on 2026-12-14, each inside a transaction that was rolled back; V70 changes nothing §4–§9 read or write, and V71 only widens the need-event types §6 writes; V72 only widens the `body_shape` CHECKs of
+These examples use PostgreSQL 16, `psql` and the schema through V75 (§13 was run against V74 and again against V75 on 2026-12-19; V74 and V75 change no earlier block, none of which reads a form filing or a stage photograph; the bulk blocks in §4–§9 were run against a V69 database on 2026-12-13, §10–§11 against V70 the same day and §12 against V71 on 2026-12-14, each inside a transaction that was rolled back; V70 changes nothing §4–§9 read or write, and V71 only widens the need-event types §6 writes; V72 only widens the `body_shape` CHECKs of
 `outbound_actions` and `need_action_requests`, which no block reads or writes — §12 never selects a
 request's body or shape; V73 only adds `idx_log_sheets_created_at`, which changes no block's result —
 the rounds-raised-from-an-alarm block still reads `idx_log_sheets_source_alarm` first, re-run on
@@ -554,3 +554,91 @@ Closing needs with §6 does not withdraw their requests: a work order already ac
 is the CMMS's to cancel, and the request keeps its state. To list what is still open there for the
 needs §6 closed, read `need_action_requests` where `state IN ('QUEUED','SENT','ACCEPTED')` joined to
 the closed needs.
+
+## 13. Forms waiting for approval, and one number's lookups and uses (read only)
+
+What «در انتظار تأیید» lists (V74), per form and unit, and for one looked-up number what the
+tablet would answer now, how often it was looked up and the uses recorded on it with each stage's
+values and photographs (V75) — for an
+investigation («who checked this permit, and when did the work start?») when the panel cannot be
+used. `verdict_now` repeats `FormVerificationService.verdictOf` and must stay equal to it. The
+window is half-open (from inclusive, until exclusive) and judged on the database clock here, the
+server's in the application. The typed or scanned text of a lookup is never stored, so a lookup is
+known only by the filing it matched; a lookup of an unknown number has `form_submission_id` null.
+
+Set `form_code` and `number` first (`\set form_code 'HW-01'`, `\set number 'HW-1403/0012'`). The
+`regexp_replace` folds separators and case only; for a number typed with Persian digits, set
+`number` with ASCII digits.
+
+```sql
+BEGIN;
+-- What is waiting for approval, per form and unit, oldest first.
+SELECT d.code AS form_code, s.subject_unit_id AS unit_id, count(*) AS awaiting,
+       to_timestamp(min(s.submitted_at) / 1000.0) AS oldest_submitted
+  FROM form_submissions s JOIN form_definitions d ON d.id = s.form_definition_id
+ WHERE s.status = 'SUBMITTED' AND s.approval_policy = 'REQUIRED'
+ GROUP BY d.code, s.subject_unit_id
+ ORDER BY oldest_submitted;
+
+-- One number: the filing, its verdict now as FormVerificationService.verdictOf judges it, its
+-- lookups and its uses. The number is folded as VerificationNumbers.key folds it — for a number
+-- with no Persian or Arabic digit, letters and digits only, upper-cased.
+WITH input AS (SELECT :'form_code'::text AS form_code,
+                      upper(regexp_replace(:'number', '[\s\-_/.:]', '', 'g')) AS number_key),
+     filing AS (
+  SELECT s.* FROM form_submissions s JOIN form_definitions d ON d.id = s.form_definition_id, input i
+   WHERE lower(d.code) = lower(i.form_code) AND s.verification_key = i.number_key)
+SELECT f.id, f.verification_number, f.status, f.approval_policy,
+       CASE WHEN f.status = 'VOIDED' THEN 'REVOKED'
+            WHEN f.status = 'DRAFT' THEN 'UNDER_REVISION'
+            WHEN f.status <> 'APPROVED' THEN 'PENDING_APPROVAL'
+            WHEN f.verification_closed_at IS NOT NULL THEN 'CLOSED'          -- V75: a closing stage
+            WHEN f.verification_valid_from IS NOT NULL
+                 AND extract(epoch FROM now()) * 1000 < f.verification_valid_from THEN 'NOT_YET_VALID'
+            WHEN f.verification_valid_until IS NOT NULL
+                 AND extract(epoch FROM now()) * 1000 >= f.verification_valid_until THEN 'EXPIRED'
+            ELSE 'VALID' END AS verdict_now,
+       to_timestamp(f.verification_valid_from / 1000.0) AS valid_from,
+       to_timestamp(f.verification_valid_until / 1000.0) AS valid_until,
+       to_timestamp(f.verification_closed_at / 1000.0) AS closed_at,
+       (SELECT count(*) FROM form_verification_checks c WHERE c.form_submission_id = f.id) AS lookups,
+       (SELECT string_agg(c.verdict || '×' || c.n, ', ' ORDER BY c.verdict)
+          FROM (SELECT verdict, count(*) n FROM form_verification_checks
+                 WHERE form_submission_id = f.id GROUP BY verdict) c) AS lookups_by_verdict
+  FROM filing f;
+
+-- Its uses: the stage, its values by field label (as the stage stood when it was recorded, from
+-- stage_fields — never today's card) and how many photographs it claimed.
+SELECT u.used_at, to_timestamp(u.used_at / 1000.0) AS used_at_time, u.used_by_name, u.action_label, u.note,
+       (SELECT string_agg(fl->>'label' || ': ' || coalesce(u.stage_values->>(fl->>'key'), '—'), ' | ' ORDER BY ord)
+          FROM jsonb_array_elements(u.stage_fields) WITH ORDINALITY AS t(fl, ord)
+         WHERE fl->>'type' <> 'image') AS stage_values,
+       (SELECT count(*) FROM attachments a WHERE a.verification_use_id = u.id) AS photos
+  FROM form_verification_uses u
+  JOIN form_submissions s ON s.id = u.form_submission_id
+  JOIN form_definitions d ON d.id = s.form_definition_id
+ WHERE lower(d.code) = lower(:'form_code')
+   AND s.verification_key = upper(regexp_replace(:'number', '[\s\-_/.:]', '', 'g'))
+ ORDER BY u.used_at DESC, u.id DESC
+ LIMIT 50;
+ROLLBACK;
+```
+
+Tested again 2026-12-19 against V75 with the stages' live permit (filing 147108, «HW-7003»):
+`verdict_now` `CLOSED` with `closed_at`, `CLOSED`×16 and `VALID`×2 lookups (the timing run looked
+it up after it closed), three uses — «شروع کار» (the start time in epoch ms, «وضعیت محل: عادی», one
+photograph), «تست گاز مجدد» («LEL %: 2.5»)
+and «پایان کار» («محل تمیز و ایمن شد: true»). A datetime value is shown as epoch ms here; wrap it in
+`to_timestamp(… / 1000.0)` when reading one field. Rolled back.
+
+Tested 2026-12-19 against V74 with the live check's permit (filing 147105, number «HW-…/۱۲»,
+approved, one use «شروع کار», then voided): `verdict_now` `REVOKED`, 28 lookups
+(`PENDING_APPROVAL`×1, `REVOKED`×1, `VALID`×26), one use at server time; the first block, with the
+filing set back to `SUBMITTED` inside the transaction, listed it as one awaiting in unit 1, read
+from `idx_form_submissions_awaiting_approval` (an index-only scan). Rolled back; the filing was
+still `VOIDED` afterwards.
+
+Nothing here approves, voids or records anything: approval, revocation and a use each go through
+the application, which applies the four-eyes rule, the reason and the row lock (forms.md
+«Approval policy»).
+

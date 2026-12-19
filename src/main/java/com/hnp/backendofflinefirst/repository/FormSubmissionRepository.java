@@ -31,6 +31,32 @@ public interface FormSubmissionRepository extends JpaRepository<FormSubmission, 
 
     boolean existsByFormDefinitionId(Long formDefinitionId);
 
+    /**
+     * Filings of these forms holding this number (V74), through
+     * {@code ux_form_submissions_verification_key}: at most one per form.
+     */
+    List<FormSubmission> findByFormDefinitionIdInAndVerificationKey(java.util.Collection<Long> formDefinitionIds,
+                                                                    String verificationKey);
+
+    /** Whether another filing of this form already holds the number — never reused, voided ones included. */
+    boolean existsByFormDefinitionIdAndVerificationKeyAndIdNot(Long formDefinitionId, String verificationKey, Long id);
+
+    boolean existsByFormDefinitionIdAndVerificationKey(Long formDefinitionId, String verificationKey);
+
+    boolean existsByFormDefinitionIdAndVerificationKeyIsNotNull(Long formDefinitionId);
+
+    /**
+     * Whether a filing of this form holds a number that is not its own id — one typed by a filer.
+     * Switching such a form to id numbers could give a new filing an id someone already typed.
+     */
+    @Query(value = """
+            SELECT EXISTS (SELECT 1 FROM form_submissions
+                            WHERE form_definition_id = :formId
+                              AND verification_key IS NOT NULL
+                              AND verification_key <> CAST(id AS text))
+            """, nativeQuery = true)
+    boolean hasTypedVerificationNumbers(@org.springframework.data.repository.query.Param("formId") Long formId);
+
     List<FormSubmission> findByReportedByUserIdAndStatusOrderByUpdatedAtDesc(
             Long userId, FormSubmissionStatus status);
 

@@ -69,6 +69,7 @@ public class AttachmentService {
     private final AttachmentStorageService storageService;
 
     private final AppSettingsService appSettingsService;
+    private final com.hnp.backendofflinefirst.repository.FormVerificationCheckRepository verificationCheckRepository;
 
     @Value("${app.attachments.max-file-size-bytes}")
     private long maxFileSizeBytes;
@@ -637,6 +638,10 @@ public class AttachmentService {
     }
 
     private void requireAttachmentReadable(Attachment attachment) {
+        if (attachment.getVerificationCheckId() != null) {
+            requireVerificationFileReadable(attachment);
+            return;
+        }
         if (attachment.getFormSubmissionId() != null) {
             formAccessService.requireVisible(SecurityUtils.currentUserId(), attachment.getFormSubmissionId());
             return;
@@ -697,6 +702,9 @@ public class AttachmentService {
             return false;
         }
         Attachment attachment = found.get();
+        if (attachment.getVerificationCheckId() != null) {
+            return deleteVerificationFile(attachment);
+        }
         if (attachment.getFormSubmissionId() != null) {
             return deleteFormAttachment(attachment);
         }
@@ -713,6 +721,121 @@ public class AttachmentService {
         attachmentRepository.delete(attachment);
         deleteFileAfterCommit(attachment.getStorageKey());
         return true;
+    }
+
+    // ------------------------------------------------------------------ stage photographs (V75)
+
+    /**
+     * A stage photograph is the uploader's own until a use claims it, and then the filing's: whoever
+     * may see the filing may see it. A row of this kind has no log sheet and no filing of its own.
+     */
+    private void requireVerificationFileReadable(Attachment attachment) {
+        Long userId = SecurityUtils.currentUserId();
+        if (Objects.equals(userId, attachment.getCreatedByUserId())) {
+            return;
+        }
+        Long filingId = verificationCheckRepository.findById(attachment.getVerificationCheckId())
+                .map(com.hnp.backendofflinefirst.entity.FormVerificationCheck::getFormSubmissionId)
+                .orElse(null);
+        if (attachment.getVerificationUseId() == null || filingId == null) {
+            throw new org.springframework.security.access.AccessDeniedException("Access to this attachment is not allowed.");
+        }
+        formAccessService.requireVisible(userId, filingId);
+    }
+
+    /**
+     * The uploader may withdraw a stage photograph no use has claimed yet (a retake). One a use
+     * claimed is that use's evidence and is never deleted here.
+     */
+    private boolean deleteVerificationFile(Attachment attachment) {
+        if (attachment.getVerificationUseId() != null
+                || !Objects.equals(SecurityUtils.currentUserId(), attachment.getCreatedByUserId())) {
+            throw new IllegalStateException("A stage photograph recorded with a use cannot be deleted.");
+        }
+        attachmentRepository.delete(attachment);
+        deleteFileAfterCommit(attachment.getStorageKey());
+        return true;
+    }
+
+    /**
+     * Stores a photograph for one stage field of one lookup; the caller ({@code FormVerificationService})
+     * has already decided the lookup, the filing and the field allow it. {@code full} answers whether
+     * the lookup already holds as many unclaimed photographs for the field as it may.
+     */
+    @Transactional
+    public Attachment storeVerificationFile(String attachmentId, Long checkId, String stage, String fieldKey,
+                                            InputStream content, Integer width, Integer height, Long userId,
+                                            java.util.function.BooleanSupplier full) throws IOException {
+        if (attachmentId == null || attachmentId.isBlank()) {
+            throw new IllegalArgumentException("Attachment id is required.");
+        }
+        if (content == null) {
+            throw new IllegalArgumentException("Attachment file is empty.");
+        }
+        String canonicalId = AttachmentIds.canonicalise(attachmentId);
+        Optional<Attachment> existing = attachmentRepository.findById(canonicalId);
+        if (existing.isPresent()) {
+            Attachment row = existing.get();
+            if (Objects.equals(row.getVerificationCheckId(), checkId) && Objects.equals(row.getVerificationStage(), stage)
+                    && Objects.equals(row.getFieldKey(), fieldKey) && Objects.equals(row.getCreatedByUserId(), userId)) {
+                return row;
+            }
+            throw new AttachmentIdTakenException();
+        }
+        if (full.getAsBoolean()) {
+            throw new IllegalStateException("Attachment count limit reached for this field.");
+        }
+        byte[] bytes = AttachmentStorageService.readAtMost(content, maxFileSizeBytes);
+        if (bytes.length == 0) {
+            throw new IllegalArgumentException("Attachment file is empty.");
+        }
+        enforceSizeForKind(AttachmentKind.IMAGE, bytes.length);
+        String detected = AttachmentStorageService.detectMimeType(bytes);
+        if (detected == null || !AttachmentStorageService.matchesKind(detected, AttachmentKind.IMAGE)) {
+            throw new IllegalArgumentException("Attachment type does not match the field: expected IMAGE.");
+        }
+        String storageKey = storageService.store(canonicalId, bytes, detected);
+        Attachment row = new Attachment();
+        row.setId(canonicalId);
+        row.setVerificationCheckId(checkId);
+        row.setVerificationStage(stage);
+        row.setFieldKey(fieldKey);
+        row.setKind(AttachmentKind.IMAGE);
+        row.setMimeType(detected);
+        row.setSizeBytes((long) bytes.length);
+        row.setSha256(AttachmentStorageService.sha256Hex(bytes));
+        row.setWidth(width);
+        row.setHeight(height);
+        row.setStorageKey(storageKey);
+        row.setUploadedAt(System.currentTimeMillis());
+        row.setCreatedByUserId(userId);
+        return attachmentRepository.save(row);
+    }
+
+    /** The bytes of a row the caller has already authorised, streamed. */
+    public DownloadedAttachment openStored(Attachment row) throws IOException {
+        if (!storageService.exists(row.getStorageKey())) {
+            throw new IllegalStateException("Attachment file is missing from storage.");
+        }
+        return new DownloadedAttachment(row, storageService.resource(row.getStorageKey()));
+    }
+
+    /**
+     * Removes stage photographs no use claimed, uploaded before the cutoff (the nightly sweep's
+     * first step). A page at a time; returns how many went.
+     */
+    @Transactional
+    public int purgeUnclaimedVerificationFiles(long cutoff, int limit) {
+        List<String> ids = attachmentRepository.unclaimedVerificationFiles(cutoff,
+                org.springframework.data.domain.PageRequest.of(0, Math.max(1, limit)));
+        int removed = 0;
+        for (Attachment row : attachmentRepository.findAllById(ids)) {
+            if (row.getVerificationUseId() != null) continue;
+            attachmentRepository.delete(row);
+            deleteFileAfterCommit(row.getStorageKey());
+            removed++;
+        }
+        return removed;
     }
 
     /** A queued form removal can only address a file on the specified form and field. */

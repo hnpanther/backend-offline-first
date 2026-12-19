@@ -42,6 +42,15 @@ public class FormDefinitionDto {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Boolean upgradeRequired;
+    /** {@code NONE}, {@code OPTIONAL} or {@code REQUIRED} (V74), so the tablet can say a filing will wait for approval. */
+    private String approvalPolicy;
+    /**
+     * The key of the text field whose answer is the filing's lookup number (V74); absent when the
+     * form is not looked up or numbers by filing id. The server checks the number at final submit
+     * and refuses one another filing of the form already holds.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String verificationNumberField;
 
     public static FormDefinitionDto from(FormDefinition form, Set<Long> subjectUnitIds,
                                          List<FieldDefinitionSnapshot> fields,
@@ -55,6 +64,13 @@ public class FormDefinitionDto {
                 .subjectUnitIds(subjectUnitIds)
                 .fields(fields)
                 .requiredLookups(requiredLookups)
+                .approvalPolicy(com.hnp.backendofflinefirst.domain.FormApprovalPolicy.of(form.getApprovalPolicy()).name())
+                .verificationNumberField(numberField(form))
                 .build();
+    }
+
+    private static String numberField(FormDefinition form) {
+        var profile = com.hnp.backendofflinefirst.domain.FormVerificationProfile.parse(form.getVerificationProfile());
+        return profile == null ? null : profile.numberField();
     }
 }

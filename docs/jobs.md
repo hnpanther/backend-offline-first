@@ -286,6 +286,12 @@ Deletes attachment files that no database row refers to — on disk, or under
 (reference documents, import files): each is a store of its own, and on the filesystem the start
 refuses directories that overlap (`overlappingDirectoriesStopTheStart`).
 
+**Since V75 it also removes unclaimed stage photographs**: a photograph uploaded during a stage
+after a lookup that no use named (the stage was abandoned, or the person retook it), older than
+`grace-hours`, row and file both, in batches through `AttachmentService.purgeUnclaimedVerificationFiles`
+(`idx_attachments_verification_unclaimed`). A claimed one is a use's evidence and is never removed.
+It runs after the quarantine step and before the file walk.
+
 **In S3 mode** the sweep lists only that prefix, 1,000 objects a page, so a bucket shared with
 other systems or installations is safe; it uses the object's `LastModified` as its age, and there
 are no directories to prune. **A store that cannot be reached fails the sweep** — the run ends with

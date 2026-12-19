@@ -227,7 +227,11 @@ public class IntegrationFormSubmissionService {
                 filing.getStatus() == FormSubmissionStatus.APPROVED ? iso(filing.getApprovedAt()) : null,
                 iso(filing.getUpdatedAt()),
                 iso(filing.getDeviceTimeAt()),
-                attachmentCount);
+                attachmentCount,
+                com.hnp.backendofflinefirst.domain.FormApprovalPolicy.ofSubmission(filing).name(),
+                filing.getVerificationNumber(),
+                filing.getVerificationValidFrom() == null ? null : iso(filing.getVerificationValidFrom()),
+                filing.getVerificationValidUntil() == null ? null : iso(filing.getVerificationValidUntil()));
     }
 
     private IntegrationFormSubmissionDetail toDetail(FormSubmission filing) {

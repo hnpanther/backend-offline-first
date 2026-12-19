@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/*
+  A form's approval policy and its lookup-by-number profile (V74). Plain controls, no script: the
+  server checks every rule again (FormDefinitionService.saveReviewSettings,
+  FormVerificationProfile.build) and refuses a profile that could not work rather than saving it.
+*/-->
+<div th:fragment="card" class="card shadow-sm border-0 mb-3" data-review-settings>
+    <div class="card-body">
+        <h2 class="h6 mb-1"><i class="bi bi-patch-check me-1" aria-hidden="true"></i>تأیید و استعلام فرم</h2>
+        <p class="small text-muted mb-3">
+            سیاست تأیید هنگام ارسال نهایی روی هر ثبت قفل می‌شود؛ تغییر آن، ثبت‌های قبلی را عوض نمی‌کند.
+        </p>
+        <form th:action="@{/forms/{id}/review-settings(id=${reviewFormId})}" method="post">
+            <fieldset class="mb-3">
+                <legend class="form-label small fw-semibold text-muted">سیاست تأیید</legend>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="approvalPolicy" id="policyNone" value="NONE"
+                           th:checked="${reviewPolicy == 'NONE'}">
+                    <label class="form-check-label" for="policyNone">
+                        بدون تأیید — <span class="text-muted small">ارسال نهایی همان ثبت قطعی است و دکمهٔ تأیید ندارد.</span>
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="approvalPolicy" id="policyOptional" value="OPTIONAL"
+                           th:checked="${reviewPolicy == 'OPTIONAL'}">
+                    <label class="form-check-label" for="policyOptional">
+                        تأیید اختیاری — <span class="text-muted small">ثبت با ارسال نهایی پذیرفته می‌شود؛ تأیید سرپرست امضای بعدی است.</span>
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="approvalPolicy" id="policyRequired" value="REQUIRED"
+                           th:checked="${reviewPolicy == 'REQUIRED'}">
+                    <label class="form-check-label" for="policyRequired">
+                        نیازمند تأیید — <span class="text-muted small">ثبت تا تأیید سرپرست واحد «در انتظار تأیید» است و نیاز نگهداری یا
+                        قرائت آلارم نمی‌سازد. ثبت‌کننده یا آخرین ویرایش‌کننده نمی‌تواند خودش تأیید کند؛ ابطال یا بازگرداندن دلیل می‌خواهد.</span>
+                    </label>
+                </div>
+            </fieldset>
+
+            <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" role="switch" id="verificationEnabled" name="verificationEnabled"
+                       value="on" th:checked="${verificationProfile != null}">
+                <label class="form-check-label fw-semibold" for="verificationEnabled">استعلام با شماره (مجوز، پرمیت، گواهی)</label>
+            </div>
+            <p class="small text-muted">
+                اپراتور روی تبلت شماره را وارد یا اسکن می‌کند و می‌بیند ثبتِ تأییدشده اکنون معتبر است یا نه. فقط با
+                «نیازمند تأیید» فعال می‌شود. استعلام فقط با اتصال به سرور انجام می‌شود.
+            </p>
+
+            <div class="row g-3 mb-2">
+                <div class="col-md-6">
+                    <span class="form-label small fw-semibold text-muted d-block">شمارهٔ قابل استعلام</span>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="numberMode" id="numberModeId" value="FILING_ID"
+                               th:checked="${verificationProfile == null or verificationProfile.numberMode().name() == 'FILING_ID'}">
+                        <label class="form-check-label" for="numberModeId">شناسهٔ ثبت (خودکار، همان شمارهٔ ثبت در سامانه)</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="numberMode" id="numberModeField" value="FIELD"
+                               th:checked="${verificationProfile != null and verificationProfile.numberMode().name() == 'FIELD'}">
+                        <label class="form-check-label" for="numberModeField">شمارهٔ دستی که ثبت‌کننده در این فیلد می‌نویسد:</label>
+                    </div>
+                    <label for="numberField" class="visually-hidden">فیلد شمارهٔ دستی</label>
+                    <select id="numberField" name="numberField" class="form-select form-select-sm mt-1">
+                        <option value="">—</option>
+                        <option th:each="f : ${verificationNumberFields}" th:value="${f.key}" th:text="${f.label} + ' (' + ${f.key} + ')'"
+                                th:selected="${verificationProfile != null and verificationProfile.numberField() != null and f.key.equalsIgnoreCase(verificationProfile.numberField())}"></option>
+                    </select>
+                    <div class="form-text">شمارهٔ دستی در هر فرم یکتاست و هرگز دوباره به کار نمی‌رود، حتی اگر ثبت قبلی باطل شده باشد.
+                        حرف و رقم پذیرفته می‌شود؛ فاصله و <span dir="ltr">- _ / . :</span> نادیده گرفته می‌شوند و رقم فارسی همان رقم انگلیسی است.</div>
+                </div>
+                <div class="col-md-3">
+                    <label for="validFromField" class="form-label small fw-semibold text-muted">شروع اعتبار (اختیاری)</label>
+                    <select id="validFromField" name="validFromField" class="form-select form-select-sm">
+                        <option value="">از زمان تأیید</option>
+                        <option th:each="f : ${verificationDateFields}" th:value="${f.key}" th:text="${f.label} + ' (' + ${f.key} + ')'"
+                                th:selected="${verificationProfile != null and verificationProfile.validFromField() != null and f.key.equalsIgnoreCase(verificationProfile.validFromField())}"></option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="validUntilField" class="form-label small fw-semibold text-muted">پایان اعتبار / انقضا (اختیاری)</label>
+                    <select id="validUntilField" name="validUntilField" class="form-select form-select-sm">
+                        <option value="">بدون انقضا</option>
+                        <option th:each="f : ${verificationDateFields}" th:value="${f.key}" th:text="${f.label} + ' (' + ${f.key} + ')'"
+                                th:selected="${verificationProfile != null and verificationProfile.validUntilField() != null and f.key.equalsIgnoreCase(verificationProfile.validUntilField())}"></option>
+                    </select>
+                    <div class="form-text">فیلد انتخاب‌شده در ارسال نهایی اجباری است.</div>
+                </div>
+            </div>
+
+            <div class="row g-3 mb-2">
+                <div class="col-md-6">
+                    <span class="form-label small fw-semibold text-muted d-block">روش استعلام روی تبلت</span>
+                    <div class="form-check form-check-inline" th:each="m : ${verificationMethods}">
+                        <input class="form-check-input" type="checkbox" name="methods" th:id="${'method' + m.name()}" th:value="${m.name()}"
+                               th:checked="${verificationProfile == null ? (m.name() == 'TYPED' or m.name() == 'QR') : verificationProfile.accepts(m)}">
+                        <label class="form-check-label" th:for="${'method' + m.name()}" th:text="${m.labelFa()}">روش</label>
+                    </div>
+                    <div class="form-text">برای NFC، شماره باید در متن (NDEF) تگ نوشته شده باشد؛ شمارهٔ سخت‌افزاری تگ خوانده نمی‌شود.</div>
+                </div>
+                <div class="col-md-6">
+                    <span class="form-label small fw-semibold text-muted d-block">پس از انقضا</span>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="afterExpiry" id="afterExpiryShow" value="SHOW"
+                               th:checked="${verificationProfile == null or verificationProfile.afterExpiry().name() == 'SHOW'}">
+                        <label class="form-check-label" for="afterExpiryShow">«منقضی شده» نشان داده شود (بدون محتوا)</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="afterExpiry" id="afterExpiryHide" value="HIDE"
+                               th:checked="${verificationProfile != null and verificationProfile.afterExpiry().name() == 'HIDE'}">
+                        <label class="form-check-label" for="afterExpiryHide">در جست‌وجو نیاید (مثل شمارهٔ ناموجود)</label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mb-2">
+                <span class="form-label small fw-semibold text-muted d-block">پاسخ‌هایی که به استعلام‌کننده نشان داده می‌شود</span>
+                <div class="form-check form-check-inline" th:each="f : ${verificationDisplayableFields}">
+                    <input class="form-check-input" type="checkbox" name="displayFields" th:id="${'show_' + f.key}" th:value="${f.key}"
+                           th:checked="${verificationShownKeys.contains(f.key.toLowerCase())}">
+                    <label class="form-check-label" th:for="${'show_' + f.key}" th:text="${f.label}">فیلد</label>
+                </div>
+                <div class="form-text" th:if="${#lists.isEmpty(verificationDisplayableFields)}">این فرم فیلد قابل نمایشی ندارد.</div>
+                <div class="form-text">پیوست، موقعیت، امضا و گروه ردیفی نمایش داده نمی‌شوند. محتوا فقط برای ثبت «معتبر» و «هنوز معتبر نشده» دیده می‌شود.</div>
+            </div>
+
+            <div class="mb-3" data-verification-stages>
+                <span class="form-label small fw-semibold text-muted d-block">مرحله‌هایی که استعلام‌کننده پس از استعلام ثبت می‌کند</span>
+                <div class="form-text mb-2">
+                    هر مرحله (مثل «شروع کار»، «تست گاز مجدد»، «پایان کار») فیلدهای خودش را دارد که روی تبلت، فقط برای ثبتِ معتبر و
+                    با اتصال به سرور، پر می‌شود؛ زمان هر ثبت را سرور تعیین می‌کند. مقادیر کنار ثبت ذخیره می‌شوند و پاسخ‌های تأییدشدهٔ
+                    فرم تغییر نمی‌کنند. برای حذف مرحله یا فیلد، عنوانش را خالی کنید؛ تغییر عنوان یک مرحله، آن را مرحلهٔ تازه‌ای حساب
+                    می‌کند. حداکثر ۸ مرحله و ۸ فیلد در هر مرحله؛ عکس حداکثر ۳ تا برای هر فیلد.
+                </div>
+                <details class="border rounded p-2 mb-2" th:each="slot : ${verificationStageSlots}" th:open="${slot.filled()}"
+                         th:attr="data-stage-slot=${slot.index}">
+                    <summary class="fw-semibold small" th:text="${slot.filled() ? slot.stage().label() : 'مرحلهٔ تازه'}">مرحله</summary>
+                    <div class="row g-2 mt-1">
+                        <div class="col-md-4">
+                            <label class="form-label small text-muted" th:for="${'stageLabel' + slot.index}">عنوان مرحله</label>
+                            <input type="text" class="form-control form-control-sm" maxlength="100"
+                                   th:id="${'stageLabel' + slot.index}" th:name="${'stages[' + slot.index + '].label'}"
+                                   th:value="${slot.filled() ? slot.stage().label() : ''}">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small text-muted" th:for="${'stageRequires' + slot.index}">پس از مرحلهٔ</label>
+                            <select class="form-select form-select-sm" th:id="${'stageRequires' + slot.index}"
+                                    th:name="${'stages[' + slot.index + '].requires'}">
+                                <option value="">— بدون پیش‌نیاز —</option>
+                                <option th:each="prev : ${verificationStageSlots}" th:if="${prev.filled() and prev.index < slot.index}"
+                                        th:value="${prev.stage().label()}" th:text="${prev.stage().label()}"
+                                        th:selected="${slot.filled() and prev.stage().label() == slot.stage().requires()}"></option>
+                            </select>
+                        </div>
+                        <div class="col-md-5 d-flex align-items-end gap-3 flex-wrap">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" value="on" th:id="${'stageOnce' + slot.index}"
+                                       th:name="${'stages[' + slot.index + '].once'}" th:checked="${slot.filled() and slot.stage().once()}">
+                                <label class="form-check-label small" th:for="${'stageOnce' + slot.index}">فقط یک بار</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" value="on" th:id="${'stageCloses' + slot.index}"
+                                       th:name="${'stages[' + slot.index + '].closes'}" th:checked="${slot.filled() and slot.stage().closes()}">
+                                <label class="form-check-label small" th:for="${'stageCloses' + slot.index}">بستن فرم (پس از آن «بسته شده»)</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="table-responsive mt-2">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                            <tr class="small text-muted">
+                                <th scope="col">عنوان فیلد</th>
+                                <th scope="col">نوع</th>
+                                <th scope="col">الزامی</th>
+                                <th scope="col">گزینه‌ها (برای «انتخاب از فهرست»، هر سطر یکی)</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr th:each="row : ${slot.fields()}">
+                                <td>
+                                    <input type="hidden" th:name="${'stages[' + slot.index + '].fields[' + row.index + '].key'}"
+                                           th:value="${row.field() != null ? row.field().key() : ''}">
+                                    <label class="visually-hidden" th:for="${'fl' + slot.index + '_' + row.index}">عنوان فیلد</label>
+                                    <input type="text" class="form-control form-control-sm" maxlength="100"
+                                           th:id="${'fl' + slot.index + '_' + row.index}"
+                                           th:name="${'stages[' + slot.index + '].fields[' + row.index + '].label'}"
+                                           th:value="${row.field() != null ? row.field().label() : ''}">
+                                </td>
+                                <td>
+                                    <label class="visually-hidden" th:for="${'ft' + slot.index + '_' + row.index}">نوع فیلد</label>
+                                    <select class="form-select form-select-sm" th:id="${'ft' + slot.index + '_' + row.index}"
+                                            th:name="${'stages[' + slot.index + '].fields[' + row.index + '].type'}">
+                                        <option th:each="t : ${verificationStageTypes}" th:value="${t.key}" th:text="${t.value}"
+                                                th:selected="${row.field() != null and row.field().type() == t.key}"></option>
+                                    </select>
+                                </td>
+                                <td>
+                                    <input class="form-check-input" type="checkbox" value="on"
+                                           th:id="${'fr' + slot.index + '_' + row.index}"
+                                           th:name="${'stages[' + slot.index + '].fields[' + row.index + '].required'}"
+                                           th:checked="${row.field() != null and row.field().required()}">
+                                    <label class="visually-hidden" th:for="${'fr' + slot.index + '_' + row.index}">الزامی</label>
+                                </td>
+                                <td>
+                                    <label class="visually-hidden" th:for="${'fo' + slot.index + '_' + row.index}">گزینه‌ها</label>
+                                    <textarea class="form-control form-control-sm" rows="1" maxlength="3100"
+                                              th:id="${'fo' + slot.index + '_' + row.index}"
+                                              th:name="${'stages[' + slot.index + '].fields[' + row.index + '].options'}"
+                                              th:text="${row.optionsText()}"></textarea>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            </div>
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <label for="verifierUnitIds" class="form-label small fw-semibold text-muted">واحدهای استعلام‌کنندهٔ دیگر (اختیاری)</label>
+                    <select id="verifierUnitIds" name="verifierUnitIds" class="form-select form-select-sm" multiple size="5">
+                        <option th:each="u : ${verificationUnits}" th:value="${u.id}" th:text="${u.code} + ' — ' + ${u.name}"
+                                th:selected="${verificationProfile != null and verificationProfile.verifierUnitIds().contains(u.id)}"></option>
+                    </select>
+                    <div class="form-text">واحدهای همین فرم همیشه استعلام می‌کنند؛ اینجا واحدی مثل ایمنی یا حراست را اضافه کنید.</div>
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-sm btn-primary">ذخیره</button>
+            <span th:if="${verificationProfile != null}" class="badge bg-success-subtle text-success-emphasis ms-2" data-verification-on>استعلام فعال</span>
+        </form>
+    </div>
+</div>
+</body>
+</html>
