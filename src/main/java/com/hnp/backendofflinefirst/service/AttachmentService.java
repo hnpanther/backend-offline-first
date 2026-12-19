@@ -764,8 +764,11 @@ public class AttachmentService {
      */
     @Transactional
     public Attachment storeVerificationFile(String attachmentId, Long checkId, String stage, String fieldKey,
-                                            InputStream content, Integer width, Integer height, Long userId,
-                                            java.util.function.BooleanSupplier full) throws IOException {
+                                            AttachmentKind kind, InputStream content, Integer width, Integer height,
+                                            Long userId, java.util.function.BooleanSupplier full) throws IOException {
+        if (kind == null) {
+            throw new IllegalArgumentException("Attachment kind is required.");
+        }
         if (attachmentId == null || attachmentId.isBlank()) {
             throw new IllegalArgumentException("Attachment id is required.");
         }
@@ -789,10 +792,11 @@ public class AttachmentService {
         if (bytes.length == 0) {
             throw new IllegalArgumentException("Attachment file is empty.");
         }
-        enforceSizeForKind(AttachmentKind.IMAGE, bytes.length);
-        String detected = AttachmentStorageService.detectMimeType(bytes);
-        if (detected == null || !AttachmentStorageService.matchesKind(detected, AttachmentKind.IMAGE)) {
-            throw new IllegalArgumentException("Attachment type does not match the field: expected IMAGE.");
+        enforceSizeForKind(kind, bytes.length);
+        // A tablet records sound and video as WebM, whose container is the same for both.
+        String detected = AttachmentStorageService.resolveWebmType(AttachmentStorageService.detectMimeType(bytes), kind);
+        if (detected == null || !AttachmentStorageService.matchesKind(detected, kind)) {
+            throw new IllegalArgumentException("Attachment type does not match the field: expected " + kind + ".");
         }
         String storageKey = storageService.store(canonicalId, bytes, detected);
         Attachment row = new Attachment();
@@ -800,12 +804,12 @@ public class AttachmentService {
         row.setVerificationCheckId(checkId);
         row.setVerificationStage(stage);
         row.setFieldKey(fieldKey);
-        row.setKind(AttachmentKind.IMAGE);
+        row.setKind(kind);
         row.setMimeType(detected);
         row.setSizeBytes((long) bytes.length);
         row.setSha256(AttachmentStorageService.sha256Hex(bytes));
-        row.setWidth(width);
-        row.setHeight(height);
+        row.setWidth(kind == AttachmentKind.IMAGE ? width : null);
+        row.setHeight(kind == AttachmentKind.IMAGE ? height : null);
         row.setStorageKey(storageKey);
         row.setUploadedAt(System.currentTimeMillis());
         row.setCreatedByUserId(userId);

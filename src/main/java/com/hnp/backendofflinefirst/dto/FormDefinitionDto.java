@@ -51,6 +51,18 @@ public class FormDefinitionDto {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private String verificationNumberField;
+    /**
+     * {@code false} when the form is filed from the panel only (V76). Still listed, so a draft
+     * already on the device can be opened; the tablet starts no new filing and the server refuses
+     * one. Absent from an older server, read as {@code true}.
+     */
+    private Boolean tabletFiling;
+    /**
+     * {@code true} for a form looked up by number (V76): the tablet starts and finally submits it
+     * only while it can reach the server — the number's uniqueness and the permit's window are the
+     * server's to judge at once. A draft stays editable offline and is never queued.
+     */
+    private Boolean onlineOnly;
 
     public static FormDefinitionDto from(FormDefinition form, Set<Long> subjectUnitIds,
                                          List<FieldDefinitionSnapshot> fields,
@@ -66,6 +78,8 @@ public class FormDefinitionDto {
                 .requiredLookups(requiredLookups)
                 .approvalPolicy(com.hnp.backendofflinefirst.domain.FormApprovalPolicy.of(form.getApprovalPolicy()).name())
                 .verificationNumberField(numberField(form))
+                .tabletFiling(form.isTabletFilingAllowed())
+                .onlineOnly(form.getVerificationProfile() != null)
                 .build();
     }
 

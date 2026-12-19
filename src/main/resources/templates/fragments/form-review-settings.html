@@ -34,10 +34,50 @@
                            th:checked="${reviewPolicy == 'REQUIRED'}">
                     <label class="form-check-label" for="policyRequired">
                         نیازمند تأیید — <span class="text-muted small">ثبت تا تأیید سرپرست واحد «در انتظار تأیید» است و نیاز نگهداری یا
-                        قرائت آلارم نمی‌سازد. ثبت‌کننده یا آخرین ویرایش‌کننده نمی‌تواند خودش تأیید کند؛ ابطال یا بازگرداندن دلیل می‌خواهد.</span>
+                        قرائت آلارم نمی‌سازد. ابطال یا بازگرداندن دلیل می‌خواهد.</span>
                     </label>
                 </div>
             </fieldset>
+
+            <div class="row g-3 mb-3">
+                <fieldset class="col-md-6" data-review-filer-approval>
+                    <legend class="form-label small fw-semibold text-muted">تأیید ثبت‌کننده (برای «نیازمند تأیید»)</legend>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="filerMayApprove" id="filerMayApproveYes" value="true"
+                               th:checked="${reviewFilerMayApprove}">
+                        <label class="form-check-label" for="filerMayApproveYes">
+                            ثبت‌کننده هم می‌تواند تأیید کند — <span class="text-muted small">سرپرستی که فرم را ثبت کرده، خودش تأیید می‌کند.</span>
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="filerMayApprove" id="filerMayApproveNo" value="false"
+                               th:checked="${!reviewFilerMayApprove}">
+                        <label class="form-check-label" for="filerMayApproveNo">
+                            تأییدکننده باید شخص دیگری باشد — <span class="text-muted small">ثبت‌کننده یا آخرین ویرایش‌کننده نمی‌تواند تأیید کند (چهار چشم).</span>
+                        </label>
+                    </div>
+                    <p class="small text-muted mb-0">در هر دو حالت تأییدکننده باید سرپرست واحدِ ثبت باشد.</p>
+                </fieldset>
+                <fieldset class="col-md-6" data-review-filing-place>
+                    <legend class="form-label small fw-semibold text-muted">محل ثبت</legend>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="tabletFiling" id="tabletFilingYes" value="true"
+                               th:checked="${reviewTabletFiling}">
+                        <label class="form-check-label" for="tabletFilingYes">تبلت و پنل</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="tabletFiling" id="tabletFilingNo" value="false"
+                               th:checked="${!reviewTabletFiling}">
+                        <label class="form-check-label" for="tabletFilingNo">
+                            فقط پنل — <span class="text-muted small">تبلت ثبت تازه‌ای از این فرم شروع نمی‌کند و سرور نمی‌پذیرد.</span>
+                        </label>
+                    </div>
+                    <p class="small text-muted mb-0">
+                        فرمی که استعلام با شماره دارد به‌طور پیش‌فرض فقط از پنل ثبت می‌شود. اگر از تبلت مجاز باشد، شروع و
+                        ارسال نهایی آن فقط با اتصال به سرور انجام می‌شود.
+                    </p>
+                </fieldset>
+            </div>
 
             <div class="form-check form-switch mb-2">
                 <input class="form-check-input" type="checkbox" role="switch" id="verificationEnabled" name="verificationEnabled"
@@ -175,6 +215,7 @@
                                 <th scope="col">نوع</th>
                                 <th scope="col">الزامی</th>
                                 <th scope="col">گزینه‌ها (برای «انتخاب از فهرست»، هر سطر یکی)</th>
+                                <th scope="col">فهرست مرجع (برای «انتخاب از فهرست مرجع»)</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -209,6 +250,15 @@
                                               th:id="${'fo' + slot.index + '_' + row.index}"
                                               th:name="${'stages[' + slot.index + '].fields[' + row.index + '].options'}"
                                               th:text="${row.optionsText()}"></textarea>
+                                </td>
+                                <td>
+                                    <label class="visually-hidden" th:for="${'fli' + slot.index + '_' + row.index}">فهرست مرجع</label>
+                                    <select class="form-select form-select-sm" th:id="${'fli' + slot.index + '_' + row.index}"
+                                            th:name="${'stages[' + slot.index + '].fields[' + row.index + '].list'}">
+                                        <option value="">—</option>
+                                        <option th:each="l : ${verificationLookupLists}" th:value="${l.code}" th:text="${l.name}"
+                                                th:selected="${row.field() != null and row.field().list() != null and #strings.equalsIgnoreCase(row.field().list(), l.code)}"></option>
+                                    </select>
                                 </td>
                             </tr>
                             </tbody>

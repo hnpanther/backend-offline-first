@@ -339,6 +339,8 @@ public class FormWebController {
                                      @RequestParam(required = false) List<String> displayFields,
                                      @RequestParam(required = false) String afterExpiry,
                                      @RequestParam(required = false) List<Long> verifierUnitIds,
+                                     @RequestParam(required = false) String tabletFiling,
+                                     @RequestParam(required = false) String filerMayApprove,
                                      @org.springframework.web.bind.annotation.ModelAttribute("stageEditor")
                                      com.hnp.backendofflinefirst.domain.VerificationStage.Editor stageEditor,
                                      RedirectAttributes ra) {
@@ -347,14 +349,23 @@ public class FormWebController {
                     "on".equals(verificationEnabled) || "true".equals(verificationEnabled),
                     numberMode, numberField, validFromField, validUntilField, methods, displayFields,
                     com.hnp.backendofflinefirst.domain.VerificationStage.build(stageEditor.getStages()),
-                    afterExpiry, verifierUnitIds, formFieldService.activeDefinitions(id));
+                    afterExpiry, verifierUnitIds, formFieldService.activeDefinitions(id),
+                    choice(tabletFiling), choice(filerMayApprove));
             ra.addFlashAttribute("successMessage", saved.getVerificationProfile() == null
                     ? "سیاست تأیید فرم ذخیره شد."
-                    : "سیاست تأیید و تنظیم استعلام با شماره ذخیره شد.");
+                    : saved.isTabletFilingAllowed()
+                    ? "سیاست تأیید و تنظیم استعلام با شماره ذخیره شد."
+                    : "سیاست تأیید و تنظیم استعلام با شماره ذخیره شد. این فرم فقط از پنل ثبت می‌شود.");
         } catch (IllegalArgumentException | IllegalStateException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
         }
         return "redirect:/forms/" + id + "/fields";
+    }
+
+    /** A radio of the card: {@code "true"} / {@code "false"}, or {@code null} to keep what is stored. */
+    private static Boolean choice(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        return "true".equals(raw) || "on".equals(raw);
     }
 
     private void addReviewSettings(Model model, FormDefinition form) {
@@ -363,6 +374,8 @@ public class FormWebController {
         model.addAttribute("reviewSettingsEditor", true);
         model.addAttribute("reviewFormId", form.getId());
         model.addAttribute("reviewPolicy", com.hnp.backendofflinefirst.domain.FormApprovalPolicy.of(form.getApprovalPolicy()).name());
+        model.addAttribute("reviewTabletFiling", form.isTabletFilingAllowed());
+        model.addAttribute("reviewFilerMayApprove", form.isApprovalByFilerAllowed());
         model.addAttribute("reviewPolicies", com.hnp.backendofflinefirst.domain.FormApprovalPolicy.values());
         model.addAttribute("verificationProfile", profile);
         model.addAttribute("verificationNumberFields", ofTypes(live,
@@ -382,6 +395,8 @@ public class FormWebController {
         model.addAttribute("verificationShownKeys", shown);
         model.addAttribute("verificationStageSlots", stageSlots(profile));
         model.addAttribute("verificationStageTypes", com.hnp.backendofflinefirst.domain.VerificationStage.FIELD_TYPES);
+        model.addAttribute("verificationLookupLists", model.containsAttribute("lookupLists")
+                ? model.getAttribute("lookupLists") : lookupListService.findAllForPicker());
         model.addAttribute("verificationMethods", com.hnp.backendofflinefirst.domain.VerificationMethod.values());
         model.addAttribute("verificationUnits", unitRepository.findAllByOrderByIdDesc().stream()
                 .sorted(java.util.Comparator.comparing(u -> u.getCode() == null ? "" : u.getCode()))

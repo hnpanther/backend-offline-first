@@ -1,6 +1,6 @@
 # PostgreSQL administrator queries
 
-These examples use PostgreSQL 16, `psql` and the schema through V75 (§13 was run against V74 and again against V75 on 2026-12-19; V74 and V75 change no earlier block, none of which reads a form filing or a stage photograph; the bulk blocks in §4–§9 were run against a V69 database on 2026-12-13, §10–§11 against V70 the same day and §12 against V71 on 2026-12-14, each inside a transaction that was rolled back; V70 changes nothing §4–§9 read or write, and V71 only widens the need-event types §6 writes; V72 only widens the `body_shape` CHECKs of
+These examples use PostgreSQL 16, `psql` and the schema through V76 (§13 was run against V74 and again against V75 on 2026-12-19, and against V76 on 2026-12-20; V74–V76 change no earlier block, none of which reads a form filing or a stage photograph; the bulk blocks in §4–§9 were run against a V69 database on 2026-12-13, §10–§11 against V70 the same day and §12 against V71 on 2026-12-14, each inside a transaction that was rolled back; V70 changes nothing §4–§9 read or write, and V71 only widens the need-event types §6 writes; V72 only widens the `body_shape` CHECKs of
 `outbound_actions` and `need_action_requests`, which no block reads or writes — §12 never selects a
 request's body or shape; V73 only adds `idx_log_sheets_created_at`, which changes no block's result —
 the rounds-raised-from-an-alarm block still reads `idx_log_sheets_source_alarm` first, re-run on
@@ -623,6 +623,12 @@ SELECT u.used_at, to_timestamp(u.used_at / 1000.0) AS used_at_time, u.used_by_na
  LIMIT 50;
 ROLLBACK;
 ```
+
+Tested again 2026-12-20 against V76 (which adds two `form_definitions` booleans §13 does not read):
+the same answers as below for filing 147108. A stage value of the types added that day — a
+reference-list choice, an asset — prints as its stored JSON (`{code, label, state}`,
+`AssetValues.resolved`), and a file field (photograph, video, sound, signature) as the list of its
+attachment ids; the last column counts the claimed files of every kind. Rolled back.
 
 Tested again 2026-12-19 against V75 with the stages' live permit (filing 147108, «HW-7003»):
 `verdict_now` `CLOSED` with `closed_at`, `CLOSED`×16 and `VALID`×2 lookups (the timing run looked

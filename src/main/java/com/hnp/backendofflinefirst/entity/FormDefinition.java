@@ -70,4 +70,12 @@ public class FormDefinition {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "verification_profile", columnDefinition = "jsonb")
     private Map<String, Object> verificationProfile;
+
+    /** V76: false = filed from the panel only; the mobile API refuses a new filing of this form. */
+    @Column(name = "tablet_filing_allowed", nullable = false)
+    private boolean tabletFilingAllowed = true;
+
+    /** V76: whether the filer (or last editor) of a {@code REQUIRED} filing may approve it. */
+    @Column(name = "approval_by_filer_allowed", nullable = false)
+    private boolean approvalByFilerAllowed = true;
 }

@@ -305,7 +305,19 @@ This project implements a periodic industrial inspection ("round") system where:
   an earlier stage and «بستن فرم». The tablet offers only the stages the server allows now, with the
   reason for each one held back; photographs are uploaded at once; a closing stage ends the permit
   («بسته شده»). The approved filing's own answers are never changed; the panel's filing page shows
-  every use with its values and photographs.
+  every use with its values and photographs. Since 2026-12-20 a stage field may also be a choice from
+  a reference list (one, or up to twenty — «پرسنل انجام‌دهنده»), an asset from the plant-wide search,
+  a drawn signature, a video or a sound recording: the lists and the register are searched on the
+  server through the lookup, and the server — not the tablet — stamps each label.
+- ✅ **Where a form is filed, and whether its filer may approve it** (`V76`, 2026-12-20;
+  [docs/forms.md](docs/forms.md#where-a-form-is-filed-and-who-approves-it-v76)). «محل ثبت»: «تبلت و
+  پنل» or «فقط پنل» — a panel-only form starts no filing on the tablet and the server refuses a new
+  one, while a draft it already holds still delivers; a permit is panel-only by default. «تأیید
+  ثبت‌کننده»: a supervisor who filed a «نیازمند تأیید» filing may approve it (the default), or four
+  eyes. A form looked up by number is online-only on the tablet: started and finally submitted only
+  while the server answers, with an open draft still saved on the device. The form's Excel file
+  writes a date and time in Jalali and a number as a number, and a permit's number, window and
+  approval as columns of their own.
 - ✅ **A calculated field** «محاسباتی (فرمول)» (roadmap §64, 2026-12-17, no migration) on a class
   parameter, a round question and a form field: one operation (جمع، تفریق، ضرب، تقسیم، کمینه،
   بیشینه) over number fields of the same owner **and constants** — `p_out − p_in`, `A × 0.38 ×
@@ -484,7 +496,7 @@ This project implements a periodic industrial inspection ("round") system where:
 
 | Layer | Technology |
 |---|---|
-| Language & Platform | Java 25, Spring Boot 4.2.0 |
+| Language & Platform | Java 25, Spring Boot 4.2.1 |
 | Web/API | Spring Web MVC, Spring Security (Form Login + Session, `@PreAuthorize`) |
 | View Layer | Thymeleaf + Bootstrap 5.3.3 + Bootstrap Icons |
 | Database | PostgreSQL |

@@ -28,17 +28,40 @@ public final class FormVerificationDtos {
 
     /**
      * A recorded use, as the verifier and the panel see it. {@code values} are its stage's answers
-     * as text, in the order of the fields it was given (V75); {@code photoIds} the photographs it
-     * claimed, which the panel shows and the tablet only counts.
+     * as text, in the order of the fields it was given (V75); {@code photoIds} the photographs and
+     * drawn signatures it claimed, which the tablet only counts; {@code files} every file it claimed
+     * with its kind, which the panel shows as a picture, a video or a sound player.
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record Use(Long id, String actionLabel, Long usedAt, String usedByName, String note,
-                      List<Answer> values, List<String> photoIds) {
+                      List<Answer> values, List<String> photoIds, List<UseFile> files) {
+        public Use(Long id, String actionLabel, Long usedAt, String usedByName, String note,
+                   List<Answer> values, List<String> photoIds) {
+            this(id, actionLabel, usedAt, usedByName, note, values, photoIds, List.of());
+        }
     }
 
-    /** One field a stage asks for (V75). {@code options} only for {@code select}. */
+    /** One file a use claimed: {@code kind} is {@code IMAGE}, {@code VIDEO} or {@code AUDIO}. */
+    public record UseFile(String id, String fieldKey, String kind) {
+    }
+
+    /**
+     * One field a stage asks for (V75). {@code options} only for {@code select}; {@code list} the
+     * reference list's code, only for {@code lookup} and {@code lookupmulti}.
+     */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
-    public record StageFieldView(String key, String label, String type, boolean required, List<String> options) {
+    public record StageFieldView(String key, String label, String type, boolean required, List<String> options,
+                                 String list) {
+    }
+
+    /** A reference-list item a stage field may choose, from the server's search (2026-12-20). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record StageListItem(String code, String label, String detail) {
+    }
+
+    /** An asset a stage field may name, from the plant-wide search (2026-12-20). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record StageAsset(Long assetId, String code, String label, String tag) {
     }
 
     /**
@@ -72,14 +95,20 @@ public final class FormVerificationDtos {
 
     /**
      * {@code values} are the stage's answers by field key (V75): a date and time as epoch
-     * milliseconds, a photo field as the ids the tablet uploaded for this lookup.
+     * milliseconds, a file field as the ids the tablet uploaded for this lookup, a reference-list
+     * field as the chosen codes, an asset field as {@code {assetId}}.
      */
     public record UseRequest(Long submissionId, Long checkId, String action, String note,
                              String clientActionId, Map<String, Object> values) {
     }
 
-    /** A stage photograph stored for one lookup, not yet claimed by a use (V75). */
-    public record StageFile(String id, String stage, String fieldKey, Long sizeBytes, Integer width, Integer height) {
+    /** A stage file stored for one lookup, not yet claimed by a use (V75). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record StageFile(String id, String stage, String fieldKey, Long sizeBytes, Integer width, Integer height,
+                            String kind) {
+        public StageFile(String id, String stage, String fieldKey, Long sizeBytes, Integer width, Integer height) {
+            this(id, stage, fieldKey, sizeBytes, width, height, null);
+        }
     }
 
     /**

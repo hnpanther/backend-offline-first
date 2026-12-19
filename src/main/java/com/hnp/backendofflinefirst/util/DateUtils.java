@@ -53,6 +53,14 @@ public class DateUtils {
     /** Jalali date + time in Asia/Tehran, e.g. ۱۴۰۴/۰۴/۱۳ ۰۹:۱۶ */
     public String format(Long epochMs) {
         if (epochMs == null) return "—";
+        return jalaliDateTime(epochMs);
+    }
+
+    /**
+     * {@link #format} without a bean, for a formatter that has none ({@code AnswerText}): one
+     * shape for a stored date and time wherever it is printed — never the epoch milliseconds.
+     */
+    public static String jalaliDateTime(long epochMs) {
         ZonedDateTime zdt = Instant.ofEpochMilli(epochMs).atZone(TEHRAN);
         JalaliConverter.JalaliDate j = JalaliConverter.fromGregorian(
                 zdt.getYear(), zdt.getMonthValue(), zdt.getDayOfMonth());

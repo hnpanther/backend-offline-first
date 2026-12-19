@@ -48,6 +48,13 @@ import java.util.Set;
  * written as the first sheet writes them ({@link AnswerText}): a lookup by its label, an asset by its
  * code and name, a photo as «۱ پیوست». Each sheet stops at the export ceiling with the same note.
  *
+ * <p><b>Cells are typed by the field</b> (2026-12-20): a number is an Excel number (it can be
+ * summed and charted), a date and time is its Jalali date and time in Asia/Tehran (Excel has no
+ * Jalali calendar, so text in one sortable shape {@code 1405/09/28 08:21}), a yes/no «بله» / «خیر».
+ * Before, a permit's window printed as epoch milliseconds. A form whose filings carry a number
+ * or an approval (V74) also gets «شماره», «شروع اعتبار», «پایان اعتبار», «تأییدکننده», «زمان
+ * تأیید» and «بسته شده در» (V75).
+ *
  * <p>The list query never reads {@code form_data} (issue R-20); this file must, so it reads the
  * filings by id in chunks and clears the persistence context between them: a 200,000-row file does
  * not keep 200,000 entities with their jsonb in memory.
@@ -92,11 +99,20 @@ public class FormSubmissionExportService {
         unitIds.remove(null);
         Map<Long, String> units = labels.operationalUnitLabelsFor(unitIds);
 
-        Map<Long, Map<String, Object>> answers = formId == null ? Map.of() : answers(listed);
+        Map<Long, FilingFacts> facts = new HashMap<>();
+        Map<Long, Map<String, Object>> answers = formId == null ? Map.of() : answers(listed, facts);
         LinkedHashMap<String, String> columns = formId == null ? new LinkedHashMap<>() : columns(formId, answers);
+        Map<String, String> types = formId == null ? Map.of() : dataTypes(formId);
+        boolean approvalColumns = formId != null && facts.values().stream().anyMatch(FilingFacts::approvalShaped);
+        Map<Long, String> approvers = approvalColumns ? labels.userDisplayNamesFor(facts.values().stream()
+                .map(FilingFacts::approvedByUserId).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet()))
+                : Map.of();
 
         List<String> headers = new ArrayList<>(List.of("شناسه", "فرم", "وضعیت", "ثبت‌کننده", "واحد ثبت‌کننده",
                 "واحد مربوط", "ثبت نهایی", "آخرین تغییر"));
+        if (approvalColumns) {
+            headers.addAll(APPROVAL_HEADERS);
+        }
         headers.addAll(columns.values());
         List<Object[]> rows = new ArrayList<>(listed.size());
         for (FormSubmissionListRow row : listed) {
@@ -110,10 +126,18 @@ public class FormSubmissionExportService {
             cells.add(row.getSubjectUnitId() == null ? "" : units.get(row.getSubjectUnitId()));
             cells.add(row.getSubmittedAt() == null ? "" : dateUtils.format(row.getSubmittedAt()));
             cells.add(dateUtils.format(row.getUpdatedAt()));
+            if (approvalColumns) {
+                FilingFacts filing = facts.get(row.getId());
+                cells.add(filing == null ? "" : text(filing.number()));
+                cells.add(filing == null ? "" : when(filing.validFrom()));
+                cells.add(filing == null ? "" : when(filing.validUntil()));
+                cells.add(filing == null || filing.approvedByUserId() == null ? "" : text(approvers.get(filing.approvedByUserId())));
+                cells.add(filing == null ? "" : when(filing.approvedAt()));
+                cells.add(filing == null ? "" : when(filing.closedAt()));
+            }
             Map<String, Object> data = answers.getOrDefault(row.getId(), Map.of());
             for (String key : columns.keySet()) {
-                String text = AnswerText.of(data.get(key));
-                cells.add(text == null ? "" : text);
+                cells.add(answerCell(types.get(key), data.get(key)));
             }
             rows.add(cells.toArray());
         }
@@ -187,7 +211,7 @@ public class FormSubmissionExportService {
                         cells.add(cause == null ? "" : cause);
                     }
                     for (LineGroups.Column column : own) {
-                        cells.add(text(AnswerText.of(line.get(column.key()))));
+                        cells.add(answerCell(column.dataType(), line.get(column.key())));
                     }
                     rows.add(cells.toArray());
                 }
@@ -195,6 +219,52 @@ public class FormSubmissionExportService {
             sheets.add(new ReportSheet(sheetName(group, names), headers.toArray(String[]::new), rows));
         }
         return sheets;
+    }
+
+    static final List<String> APPROVAL_HEADERS = List.of("شماره", "شروع اعتبار", "پایان اعتبار", "تأییدکننده",
+            "زمان تأیید", "بسته شده در");
+
+    /** What the file needs of a filing beyond its answers; read with them, so no second query. */
+    record FilingFacts(String number, Long validFrom, Long validUntil, Long approvedAt, Long approvedByUserId,
+                       Long closedAt, String approvalPolicy) {
+        boolean approvalShaped() {
+            return number != null || FormApprovalPolicy.of(approvalPolicy) == FormApprovalPolicy.REQUIRED;
+        }
+    }
+
+    private String when(Long epochMs) {
+        return epochMs == null ? "" : dateUtils.format(epochMs);
+    }
+
+    /**
+     * One answer as an Excel cell, by the field's type: a number as a number, a date and time as
+     * its Jalali text, a yes/no as «بله» / «خیر», anything else as {@link AnswerText} writes it.
+     * A value that does not fit its type (an old filing, a retyped field) falls back to its text
+     * rather than being dropped.
+     */
+    static Object answerCell(String dataType, Object value) {
+        if (value == null || (value instanceof String s && s.isBlank())) {
+            return "";
+        }
+        if (dataType != null && com.hnp.backendofflinefirst.domain.DateTimeValues.isDateTimeField(dataType)) {
+            Long epoch = com.hnp.backendofflinefirst.domain.DateTimeValues.parseEpoch(value);
+            if (epoch != null) {
+                return DateUtils.jalaliDateTime(epoch);
+            }
+        }
+        if ("number".equals(dataType) || "integer".equals(dataType)) {
+            Object number = readingCell(value);
+            if (number instanceof Number) {
+                return number;
+            }
+        }
+        if ("checkbox".equals(dataType)) {
+            String raw = String.valueOf(value).trim();
+            if ("true".equalsIgnoreCase(raw)) return "بله";
+            if ("false".equalsIgnoreCase(raw)) return "خیر";
+        }
+        String text = AnswerText.of(value);
+        return text == null ? "" : text;
     }
 
     /** A number stays a number, so the reading can be summed or charted in Excel. */
@@ -273,13 +343,25 @@ public class FormSubmissionExportService {
         return titles;
     }
 
+    /** Each question's type, for {@link #answerCell}; a key only an old filing has has none. */
+    private Map<String, String> dataTypes(Long formId) {
+        Map<String, String> types = new HashMap<>();
+        for (FieldDefinition field : formFieldService.activeDefinitions(formId)) {
+            types.put(field.getKey(), field.getDataType());
+        }
+        return types;
+    }
+
     /** The answers of the listed filings, read by id in chunks; the entities do not stay behind. */
-    private Map<Long, Map<String, Object>> answers(List<FormSubmissionListRow> listed) {
+    private Map<Long, Map<String, Object>> answers(List<FormSubmissionListRow> listed, Map<Long, FilingFacts> facts) {
         List<Long> ids = listed.stream().map(FormSubmissionListRow::getId).toList();
         Map<Long, Map<String, Object>> answers = new HashMap<>(ids.size() * 2);
         for (int from = 0; from < ids.size(); from += CHUNK) {
             for (FormSubmission filing : submissionRepository.findAllById(ids.subList(from, Math.min(ids.size(), from + CHUNK)))) {
                 answers.put(filing.getId(), filing.getFormData() == null ? Map.of() : new HashMap<>(filing.getFormData()));
+                facts.put(filing.getId(), new FilingFacts(filing.getVerificationNumber(), filing.getVerificationValidFrom(),
+                        filing.getVerificationValidUntil(), filing.getApprovedAt(), filing.getApprovedByUserId(),
+                        filing.getVerificationClosedAt(), filing.getApprovalPolicy()));
             }
             entityManager.clear();
         }

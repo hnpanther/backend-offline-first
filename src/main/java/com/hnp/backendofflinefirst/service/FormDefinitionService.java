@@ -34,6 +34,7 @@ public class FormDefinitionService {
     private final FormDefinitionUnitRepository unitLinkRepository;
     private final FormSubmissionRepository submissionRepository;
     private final OperationalUnitRepository unitRepository;
+    private final com.hnp.backendofflinefirst.repository.LookupListRepository lookupListRepository;
     private final com.hnp.backendofflinefirst.repository.InstructionBlockRepository instructionBlocks;
 
     /**
@@ -165,7 +166,27 @@ public class FormDefinitionService {
                                              List<com.hnp.backendofflinefirst.domain.VerificationStage> stages,
                                              String afterExpiry, List<Long> verifierUnitIds,
                                              List<com.hnp.backendofflinefirst.entity.FieldDefinition> liveFields) {
+        return saveReviewSettings(id, policyRaw, verificationEnabled, numberMode, numberField, validFromField,
+                validUntilField, methods, displayFields, stages, afterExpiry, verifierUnitIds, liveFields, null, null);
+    }
+
+    /**
+     * V76 adds «محل ثبت» ({@code tabletFiling}) and «ثبت‌کننده هم می‌تواند تأیید کند»
+     * ({@code filerMayApprove}); {@code null} keeps what is stored. Switching the lookup on for a
+     * form that had none makes it panel-only unless the same save changed «محل ثبت» away from
+     * what was stored: a permit is filed in the panel by default, and an administrator who wants
+     * it on tablets says so.
+     */
+    @Transactional
+    public FormDefinition saveReviewSettings(Long id, String policyRaw, boolean verificationEnabled,
+                                             String numberMode, String numberField, String validFromField,
+                                             String validUntilField, List<String> methods, List<String> displayFields,
+                                             List<com.hnp.backendofflinefirst.domain.VerificationStage> stages,
+                                             String afterExpiry, List<Long> verifierUnitIds,
+                                             List<com.hnp.backendofflinefirst.entity.FieldDefinition> liveFields,
+                                             Boolean tabletFiling, Boolean filerMayApprove) {
         FormDefinition form = require(id);
+        boolean hadProfile = form.getVerificationProfile() != null;
         com.hnp.backendofflinefirst.domain.FormApprovalPolicy policy =
                 com.hnp.backendofflinefirst.domain.FormApprovalPolicy.parseChoice(policyRaw);
         com.hnp.backendofflinefirst.domain.FormVerificationProfile profile = null;
@@ -187,9 +208,26 @@ public class FormDefinitionService {
                     throw new IllegalArgumentException("واحد عملیاتی انتخاب‌شده وجود ندارد: " + unitId);
                 }
             }
+            for (com.hnp.backendofflinefirst.domain.VerificationStage stage : profile.stages()) {
+                for (com.hnp.backendofflinefirst.domain.VerificationStage.StageField field : stage.fields()) {
+                    if (field.list() != null && lookupListRepository.findByCodeIgnoreCase(field.list()).isEmpty()) {
+                        throw new IllegalArgumentException("فهرست مرجع فیلد «" + field.label() + "» در مرحلهٔ «"
+                                + stage.label() + "» وجود ندارد: " + field.list());
+                    }
+                }
+            }
         }
         form.setApprovalPolicy(policy.name());
         form.setVerificationProfile(profile == null ? null : profile.toStored());
+        boolean storedTablet = form.isTabletFilingAllowed();
+        if (profile != null && !hadProfile && (tabletFiling == null || tabletFiling == storedTablet)) {
+            form.setTabletFilingAllowed(false);
+        } else if (tabletFiling != null) {
+            form.setTabletFilingAllowed(tabletFiling);
+        }
+        if (filerMayApprove != null) {
+            form.setApprovalByFilerAllowed(filerMayApprove);
+        }
         form.setUpdatedAt(System.currentTimeMillis());
         return formRepository.save(form);
     }

@@ -1,6 +1,8 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.AssetValues;
 import com.hnp.backendofflinefirst.domain.DateTimeValues;
+import com.hnp.backendofflinefirst.domain.LookupValues;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.FormApprovalPolicy;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
@@ -10,7 +12,10 @@ import com.hnp.backendofflinefirst.domain.VerificationMethod;
 import com.hnp.backendofflinefirst.domain.VerificationNumbers;
 import com.hnp.backendofflinefirst.domain.VerificationStage;
 import com.hnp.backendofflinefirst.domain.VerificationVerdict;
+import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.Attachment;
+import com.hnp.backendofflinefirst.entity.LookupItem;
+import com.hnp.backendofflinefirst.entity.LookupList;
 import com.hnp.backendofflinefirst.dto.FormVerificationDtos;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.FormDefinition;
@@ -41,7 +46,9 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,6 +110,11 @@ public class FormVerificationService {
     private final ReferenceLabelService labels;
     private final DateUtils dateUtils;
     private final EntityManager entityManager;
+    private final LookupListService lookupListService;
+    private final com.hnp.backendofflinefirst.repository.LookupListRepository lookupListRepository;
+    private final com.hnp.backendofflinefirst.repository.LookupItemRepository lookupItemRepository;
+    private final com.hnp.backendofflinefirst.repository.AssetEntryRepository assetEntryRepository;
+    private final com.hnp.backendofflinefirst.repository.PlantWideAssetSearchQuery plantWideAssetSearch;
 
     @Value("${app.form-verification.max-lookups-per-minute:30}")
     private int maxLookupsPerMinute = 30;
@@ -225,11 +237,28 @@ public class FormVerificationService {
         if (policy == FormApprovalPolicy.NONE) {
             throw new IllegalStateException("This form is not approved: its filings are final when submitted.");
         }
-        if (policy == FormApprovalPolicy.REQUIRED
-                && (Objects.equals(actorUserId, submission.getReportedByUserId())
-                || Objects.equals(actorUserId, submission.getLastSavedByUserId()))) {
+        if (selfApprovalBlocked(submission, actorUserId)) {
             throw new IllegalStateException("A filing that requires approval cannot be approved by the person who filed or last edited it.");
         }
+    }
+
+    /**
+     * Whether the four-eyes rule stops this person approving this filing: a {@code REQUIRED} filing
+     * they filed or last edited, on a form whose «ثبت‌کننده هم می‌تواند تأیید کند» is off (V76).
+     * Read from the form now, not frozen on the filing: it answers who may approve today. The
+     * panel's button and the service ask this one method, so they cannot disagree.
+     */
+    public boolean selfApprovalBlocked(FormSubmission submission, Long actorUserId) {
+        if (FormApprovalPolicy.ofSubmission(submission) != FormApprovalPolicy.REQUIRED) {
+            return false;
+        }
+        boolean own = Objects.equals(actorUserId, submission.getReportedByUserId())
+                || Objects.equals(actorUserId, submission.getLastSavedByUserId());
+        if (!own) {
+            return false;
+        }
+        FormDefinition form = formRepository.findById(submission.getFormDefinitionId()).orElse(null);
+        return form == null || !form.isApprovalByFilerAllowed();
     }
 
     // ------------------------------------------------------------------ lookup
@@ -368,7 +397,7 @@ public class FormVerificationService {
             out.add(new FormVerificationDtos.StageView(stage.label(), reason == null, reason, stage.once(),
                     stage.requires(), stage.closes(), stage.fields().stream()
                             .map(f -> new FormVerificationDtos.StageFieldView(f.key(), f.label(), f.type(),
-                                    f.required(), f.options()))
+                                    f.required(), f.options(), f.list()))
                             .toList()));
         }
         return out;
@@ -509,8 +538,8 @@ public class FormVerificationService {
         if (unavailable != null) {
             throw new IllegalStateException(unavailable);
         }
-        Map<String, Object> values = stage.normalise(request.values());
-        Map<String, List<String>> photos = stage.photoIds(values);
+        Map<String, Object> values = resolveChoices(stage, stage.normalise(request.values()));
+        Map<String, List<String>> photos = stage.fileIds(values);
         Long checkId = request.checkId();
         if (checkId != null) {
             FormVerificationCheck check = checkRepository.findById(checkId).orElse(null);
@@ -538,6 +567,7 @@ public class FormVerificationService {
                 copy.put("key", f.key());
                 copy.put("label", f.label());
                 copy.put("type", f.type());
+                if (f.list() != null) copy.put("list", f.list());
                 return copy;
             }).toList());
         }
@@ -588,9 +618,10 @@ public class FormVerificationService {
                         || !Objects.equals(photo.getCreatedByUserId(), userId)
                         || !stage.label().equals(photo.getVerificationStage())
                         || !field.key().equals(photo.getFieldKey())
-                        || photo.getVerificationUseId() != null) {
-                    throw new IllegalArgumentException("عکس «" + field.label()
-                            + "» برای این استعلام بارگذاری نشده است؛ دوباره عکس بگیرید.");
+                        || photo.getVerificationUseId() != null
+                        || photo.getKind() != VerificationStage.fileKind(field.type())) {
+                    throw new IllegalArgumentException("فایل «" + field.label()
+                            + "» برای این استعلام بارگذاری نشده است؛ دوباره بگیرید.");
                 }
                 out.add(photo);
             }
@@ -609,6 +640,68 @@ public class FormVerificationService {
     public FormVerificationDtos.StageFile uploadStageFile(Long userId, String fileId, Long checkId, String stageLabel,
                                                           String fieldKey, InputStream content, Integer width,
                                                           Integer height) throws IOException {
+        StageTarget target = stageTarget(userId, checkId, stageLabel, fieldKey);
+        VerificationStage.StageField field = target.field();
+        if (!VerificationStage.isFileType(field.type())) {
+            throw new IllegalArgumentException("فیلدهای این مرحله تغییر کرده است؛ دوباره استعلام کنید.");
+        }
+        Attachment stored = attachmentService.storeVerificationFile(fileId, checkId, target.stage().label(), field.key(),
+                VerificationStage.fileKind(field.type()), content, width, height, userId,
+                () -> attachmentRepository.countByVerificationCheckIdAndVerificationStageAndFieldKeyAndVerificationUseIdIsNull(
+                        checkId, target.stage().label(), field.key()) >= MAX_UNCLAIMED_PER_FIELD);
+        return new FormVerificationDtos.StageFile(stored.getId(), stored.getVerificationStage(), stored.getFieldKey(),
+                stored.getSizeBytes(), stored.getWidth(), stored.getHeight(),
+                stored.getKind() == null ? null : stored.getKind().name());
+    }
+
+    /** At most this many items or assets a stage search answers with. */
+    public static final int STAGE_SEARCH_LIMIT = 20;
+
+    /**
+     * The active items of a stage field's reference list matching {@code q} (2026-12-20). Through
+     * the caller's own recent lookup of a valid filing, exactly as a stage file is uploaded: the
+     * verifier is often not someone who may fill the form, and the list is reached only because
+     * this lookup's stage names it — never another list, and never once the filing stopped being
+     * valid. Online by design; nothing reaches the tablet's storage.
+     */
+    @Transactional(readOnly = true)
+    public List<FormVerificationDtos.StageListItem> searchStageList(Long userId, Long checkId, String stageLabel,
+                                                                    String fieldKey, String q) {
+        StageTarget target = stageTarget(userId, checkId, stageLabel, fieldKey);
+        if (!VerificationStage.isLookupType(target.field().type())) {
+            throw new IllegalArgumentException("فیلدهای این مرحله تغییر کرده است؛ دوباره استعلام کنید.");
+        }
+        return lookupListService.searchForPicker(target.field().list(), q == null ? "" : q, null).stream()
+                .limit(STAGE_SEARCH_LIMIT)
+                .map(i -> new FormVerificationDtos.StageListItem(i.code(), i.label(), i.detail()))
+                .toList();
+    }
+
+    /**
+     * Active assets matching {@code q} across the plant, for a stage's asset field (2026-12-20) —
+     * the plant-wide search a form's asset field uses online (V56), and like it naming an asset
+     * only: its code, name and tag, never its readings. Guarded by the lookup as above.
+     */
+    @Transactional(readOnly = true)
+    public List<FormVerificationDtos.StageAsset> searchStageAssets(Long userId, Long checkId, String stageLabel,
+                                                                   String fieldKey, String q) {
+        StageTarget target = stageTarget(userId, checkId, stageLabel, fieldKey);
+        if (!VerificationStage.ASSET.equals(target.field().type())) {
+            throw new IllegalArgumentException("فیلدهای این مرحله تغییر کرده است؛ دوباره استعلام کنید.");
+        }
+        return plantWideAssetSearch.search(q == null ? "" : q, STAGE_SEARCH_LIMIT).stream()
+                .map(r -> new FormVerificationDtos.StageAsset(r.assetId(), r.code(), r.name(), r.tag()))
+                .toList();
+    }
+
+    private record StageTarget(VerificationStage stage, VerificationStage.StageField field) {
+    }
+
+    /**
+     * The stage field a file or a search is for, through the caller's own lookup: the lookup must
+     * be theirs, at most {@link #STAGE_FILE_WINDOW_MS} old, and its filing valid now.
+     */
+    private StageTarget stageTarget(Long userId, Long checkId, String stageLabel, String fieldKey) {
         if (checkId == null) {
             throw new IllegalArgumentException("checkId is required.");
         }
@@ -618,7 +711,7 @@ public class FormVerificationService {
         }
         long now = System.currentTimeMillis();
         if (now - check.getCheckedAt() > STAGE_FILE_WINDOW_MS) {
-            throw new IllegalStateException("این استعلام قدیمی است؛ دوباره استعلام کنید و بعد عکس بگیرید.");
+            throw new IllegalStateException("این استعلام قدیمی است؛ دوباره استعلام کنید.");
         }
         FormSubmission filing = submissionRepository.findById(check.getFormSubmissionId()).orElse(null);
         FormDefinition form = filing == null ? null : formRepository.findById(filing.getFormDefinitionId()).orElse(null);
@@ -628,19 +721,60 @@ public class FormVerificationService {
         }
         VerificationVerdict verdict = verdictOf(filing, now);
         if (!verdict.authorises()) {
-            throw new IllegalStateException("این فرم اکنون معتبر نیست (" + verdict.labelFa() + ")؛ عکس ثبت نمی‌شود.");
+            throw new IllegalStateException("این فرم اکنون معتبر نیست (" + verdict.labelFa() + ")؛ چیزی ثبت نمی‌شود.");
         }
         VerificationStage stage = profile.stage(stageLabel == null ? null : stageLabel.strip());
         VerificationStage.StageField field = stage == null || fieldKey == null ? null : stage.field(fieldKey.strip());
-        if (field == null || !VerificationStage.IMAGE.equals(field.type())) {
+        if (field == null) {
             throw new IllegalArgumentException("فیلدهای این مرحله تغییر کرده است؛ دوباره استعلام کنید.");
         }
-        Attachment stored = attachmentService.storeVerificationFile(fileId, checkId, stage.label(), field.key(),
-                content, width, height, userId,
-                () -> attachmentRepository.countByVerificationCheckIdAndVerificationStageAndFieldKeyAndVerificationUseIdIsNull(
-                        checkId, stage.label(), field.key()) >= MAX_UNCLAIMED_PER_FIELD);
-        return new FormVerificationDtos.StageFile(stored.getId(), stored.getVerificationStage(), stored.getFieldKey(),
-                stored.getSizeBytes(), stored.getWidth(), stored.getHeight());
+        return new StageTarget(stage, field);
+    }
+
+    /**
+     * A stage's reference-list and asset choices, resolved on the server: a code takes the list's
+     * label now, an asset id the register's code and name. A choice that is not active now — a
+     * retired person, a removed asset, a code nobody listed — is refused with the field's name:
+     * the person is on the screen, online, and can choose again, which a stored flag would only
+     * postpone. Everything else passes through as normalised.
+     */
+    Map<String, Object> resolveChoices(VerificationStage stage, Map<String, Object> values) {
+        Map<String, Object> out = new LinkedHashMap<>(values);
+        for (VerificationStage.StageField field : stage.fields()) {
+            Object value = values.get(field.key());
+            if (value == null) continue;
+            if (VerificationStage.isLookupType(field.type())) {
+                LookupList list = field.list() == null ? null
+                        : lookupListRepository.findByCodeIgnoreCase(field.list()).orElse(null);
+                if (list == null) {
+                    throw new IllegalStateException("فهرست مرجع «" + field.label() + "» دیگر وجود ندارد؛ به مدیر سامانه بگویید.");
+                }
+                List<String> codes = ((List<?>) value).stream().map(String::valueOf).toList();
+                Map<String, LookupItem> found = new HashMap<>();
+                lookupItemRepository.findByListIdAndLowerCodeIn(list.getId(),
+                                codes.stream().map(c -> c.toLowerCase(Locale.ROOT)).toList())
+                        .forEach(i -> found.put(i.getCode().toLowerCase(Locale.ROOT), i));
+                List<Map<String, Object>> elements = new ArrayList<>();
+                for (String code : codes) {
+                    LookupItem item = found.get(code.toLowerCase(Locale.ROOT));
+                    if (item == null || !item.isActive()) {
+                        throw new IllegalArgumentException("«" + code + "» در فهرست «" + field.label()
+                                + "» فعال نیست؛ دوباره جستجو و انتخاب کنید.");
+                    }
+                    elements.add(LookupValues.element(item.getCode(), item.getLabel(), LookupValues.State.ACTIVE));
+                }
+                out.put(field.key(), LookupValues.toValue(elements, VerificationStage.LOOKUP_MULTI.equals(field.type())));
+            } else if (VerificationStage.ASSET.equals(field.type())) {
+                Object id = ((Map<?, ?>) value).get(AssetValues.KEY_ASSET_ID);
+                AssetEntry asset = assetEntryRepository.findById(((Number) id).longValue()).orElse(null);
+                if (asset == null || !asset.isActive()) {
+                    throw new IllegalArgumentException("تجهیز «" + field.label() + "» یافت نشد یا غیرفعال است؛ دوباره جستجو کنید.");
+                }
+                out.put(field.key(), AssetValues.resolved(asset.getId(), asset.getAssetCode(), asset.getAssetName(),
+                        asset.getNfcTagId(), asset.getClassId(), asset.getSubFunctionId(), "SEARCH"));
+            }
+        }
+        return out;
     }
 
     /** A claimed stage photograph of this filing, for the panel's page; refused otherwise. */
@@ -672,11 +806,17 @@ public class FormVerificationService {
             return List.of();
         }
         Map<Long, Map<String, List<String>>> photos = new LinkedHashMap<>();
+        Map<Long, List<FormVerificationDtos.UseFile>> files = new LinkedHashMap<>();
+        Set<String> pictures = new HashSet<>();
         List<Long> withPhotos = uses.stream().filter(u -> u.getStageValues() != null).map(FormVerificationUse::getId).toList();
         if (!withPhotos.isEmpty()) {
             for (Attachment a : attachmentRepository.findByVerificationUseIdInOrderByUploadedAtAsc(withPhotos)) {
                 photos.computeIfAbsent(a.getVerificationUseId(), k -> new LinkedHashMap<>())
                         .computeIfAbsent(a.getFieldKey(), k -> new ArrayList<>()).add(a.getId());
+                String kind = a.getKind() == null ? "IMAGE" : a.getKind().name();
+                files.computeIfAbsent(a.getVerificationUseId(), k -> new ArrayList<>())
+                        .add(new FormVerificationDtos.UseFile(a.getId(), a.getFieldKey(), kind));
+                if ("IMAGE".equals(kind)) pictures.add(a.getId());
             }
         }
         List<FormVerificationDtos.Use> out = new ArrayList<>();
@@ -687,13 +827,13 @@ public class FormVerificationService {
             for (Map<String, Object> field : use.getStageFields() == null ? List.<Map<String, Object>>of() : use.getStageFields()) {
                 String key = String.valueOf(field.get("key"));
                 String type = String.valueOf(field.get("type"));
-                Object value = VerificationStage.IMAGE.equals(type) ? own.get(key) : stored.get(key);
+                Object value = VerificationStage.isFileType(type) ? own.get(key) : stored.get(key);
                 if (value == null) continue;
                 values.add(new FormVerificationDtos.Answer(key, String.valueOf(field.get("label")), stageValueText(type, value)));
             }
-            List<String> photoIds = own.values().stream().flatMap(Collection::stream).toList();
+            List<String> photoIds = own.values().stream().flatMap(Collection::stream).filter(pictures::contains).toList();
             out.add(new FormVerificationDtos.Use(use.getId(), use.getActionLabel(), use.getUsedAt(), use.getUsedByName(),
-                    use.getNote(), values, photoIds));
+                    use.getNote(), values, photoIds, files.getOrDefault(use.getId(), List.of())));
         }
         return out;
     }
@@ -707,6 +847,17 @@ public class FormVerificationService {
             }
             case VerificationStage.CHECKBOX -> Boolean.TRUE.equals(value) || "true".equals(String.valueOf(value)) ? "بله" : "خیر";
             case VerificationStage.IMAGE -> (value instanceof Collection<?> c ? c.size() : 1) + " عکس";
+            case VerificationStage.VIDEO -> "ویدئو ثبت شد";
+            case VerificationStage.AUDIO -> "صدا ثبت شد";
+            case VerificationStage.SIGNATURE -> "امضا شد";
+            case VerificationStage.LOOKUP, VerificationStage.LOOKUP_MULTI -> {
+                String text = LookupValues.displayOfValue(value);
+                yield text == null || text.isBlank() ? "—" : text;
+            }
+            case VerificationStage.ASSET -> {
+                String text = AssetValues.displayOf(value);
+                yield text == null || text.isBlank() ? "—" : text;
+            }
             case VerificationStage.NUMBER -> {
                 try {
                     yield new BigDecimal(String.valueOf(value)).stripTrailingZeros().toPlainString();

@@ -373,6 +373,7 @@ public class FormSubmissionService {
             checkBase(submission, request.getExpectedUpdatedAt());
         } else {
             ClientFeatures.requireForNewFiling(source, layoutSupported, instructionBlocks.formHasInstruction(form.getId()));
+            requireFilingPlace(source, form);
             submission = newDraft(userId, form, reporterUnitId, subjectUnitId, request.getLocalId(), source);
         }
 
@@ -427,6 +428,7 @@ public class FormSubmissionService {
             Long reporterUnitId = request.getReporterUnitId();
             formAccessService.assertCanFill(userId, form, reporterUnitId);
             ClientFeatures.requireForNewFiling(source, layoutSupported, instructionBlocks.formHasInstruction(form.getId()));
+            requireFilingPlace(source, form);
             submission = newDraft(userId, form, reporterUnitId, reporterUnitId,
                     request.getLocalId(), source);
         } else {
@@ -618,6 +620,21 @@ public class FormSubmissionService {
     private static List<FormMediaReferences.Ref> mediaRefs(FormSubmission submission, Map<String, Object> answers) {
         return FormMediaReferences.named(
                 FieldDefinitionSnapshot.toFieldDefinitions(submission.getFieldDefinitionsSnapshot()), answers);
+    }
+
+    /** The message a refused tablet filing carries; {@code ErrorTranslator} words it in Persian. */
+    public static final String PANEL_ONLY_MESSAGE = "This form is filed from the panel only.";
+
+    /**
+     * «فقط از پنل» (V76): a <b>new</b> filing of such a form is refused from the mobile API. Only a
+     * new one — a draft the server already holds was started while the tablet was allowed, and may
+     * still be saved and submitted. The refusal is a validation result, which the tablet keeps on
+     * the device as failed with this message; it never deletes what the operator entered.
+     */
+    private static void requireFilingPlace(ActionSource source, FormDefinition form) {
+        if (source == ActionSource.MOBILE && !form.isTabletFilingAllowed()) {
+            throw new IllegalStateException(PANEL_ONLY_MESSAGE);
+        }
     }
 
     private FormSubmission newDraft(Long userId, FormDefinition form, Long reporterUnitId,

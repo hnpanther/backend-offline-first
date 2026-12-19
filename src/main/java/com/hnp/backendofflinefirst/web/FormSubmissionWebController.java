@@ -369,9 +369,8 @@ public class FormSubmissionWebController {
         model.addAttribute("approvalRequired", required);
         model.addAttribute("canApprove", submission.getStatus() == FormSubmissionStatus.SUBMITTED
                 && policy != FormApprovalPolicy.NONE);
-        model.addAttribute("selfApprovalBlocked", required && submission.getStatus() == FormSubmissionStatus.SUBMITTED
-                && (java.util.Objects.equals(me, submission.getReportedByUserId())
-                || java.util.Objects.equals(me, submission.getLastSavedByUserId())));
+        model.addAttribute("selfApprovalBlocked", submission.getStatus() == FormSubmissionStatus.SUBMITTED
+                && formVerificationService.selfApprovalBlocked(submission, me));
         model.addAttribute("canVoid", submission.getStatus() == FormSubmissionStatus.SUBMITTED
                 || (required && submission.getStatus() == FormSubmissionStatus.APPROVED));
         model.addAttribute("revokesApproved", required && submission.getStatus() == FormSubmissionStatus.APPROVED);

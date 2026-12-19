@@ -388,6 +388,9 @@ public final class ErrorTranslator {
             return "فیلد شماره یا اعتبار در نسخهٔ این فرم نیست؛ با مسئول سامانه تماس بگیرید.";
         }
         switch (english) {
+            case "This form is filed from the panel only." -> {
+                return "این فرم فقط از پنل ثبت می‌شود و از تبلت پذیرفته نشد؛ آنچه پر کرده‌اید روی همین دستگاه می‌ماند.";
+            }
             case "This form is not approved: its filings are final when submitted." -> {
                 return "این فرم تأیید ندارد؛ ارسال آن نهایی است.";
             }

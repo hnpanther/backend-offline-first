@@ -14,7 +14,10 @@ import java.util.Map;
  * <p>Shared by the asset parameter report and the form-filing export so the two print the same
  * answer the same way: a reference is not a reading («۲ پیوست», «امضا» — a signature's map would
  * print an internal user id, roadmap §32); a reference-list answer reads as its recorded label and
- * code; an asset answer as the asset's label and code; a line group as its number of rows.
+ * code; an asset answer as the asset's label and code; a line group as its number of rows; a date
+ * and time ({@code {type:"datetime", epochMs}}) as its Jalali date and time in the plant's zone, and
+ * a yes/no as «بله» / «خیر» — before 2026-12-20 the first printed the raw map with its epoch
+ * milliseconds and the second «true», which made a permit's Excel file unreadable.
  */
 public final class AnswerText {
 
@@ -29,6 +32,13 @@ public final class AnswerText {
         if (AttachmentReferences.looksLikeAttachmentValue(value)) {
             int count = AttachmentReferences.idsOf(value).size();
             return SignatureValues.isSignatureValue(value) ? "امضا" : count + " پیوست";
+        }
+        if (value instanceof Boolean yes) {
+            return yes ? "بله" : "خیر";
+        }
+        if (isDateTimeValue(value)) {
+            Long epoch = com.hnp.backendofflinefirst.domain.DateTimeValues.parseEpoch(value);
+            return epoch == null ? null : com.hnp.backendofflinefirst.util.DateUtils.jalaliDateTime(epoch);
         }
         if (com.hnp.backendofflinefirst.domain.CalculatedValues.isStamp(value)) {
             return com.hnp.backendofflinefirst.domain.CalculatedValues.display(value);
@@ -55,5 +65,13 @@ public final class AnswerText {
             return rows > 0 ? rows + " ردیف" : String.join("، ", parts);
         }
         return String.valueOf(value);
+    }
+
+    /** The stored shape of a {@code datetime} answer; a bare number is never guessed to be a date. */
+    static boolean isDateTimeValue(Object value) {
+        return value instanceof Map<?, ?> map
+                && com.hnp.backendofflinefirst.domain.DateTimeValues.TYPE_VALUE.equals(
+                        map.get(com.hnp.backendofflinefirst.domain.DateTimeValues.TYPE_KEY))
+                && map.containsKey(com.hnp.backendofflinefirst.domain.DateTimeValues.EPOCH_KEY);
     }
 }

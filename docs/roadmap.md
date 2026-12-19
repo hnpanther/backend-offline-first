@@ -8305,8 +8305,13 @@ earlier stage), and `closes`, which ends the permit with the verdict `CLOSED`. T
    scans the permit would make «approved» mean nothing. A stage's answers live on the use with a
    frozen copy of its fields.
 2. **A closed set of field types**, not the form's own field editor: a stage at the work is a few
-   facts a person enters standing up. Reference lists, assets, line groups and calculated fields
-   stay on the form.
+   facts a person enters standing up. **Widened 2026-12-20** (asked: «پرسنل انجام‌دهنده» from a
+   reference list, a signature, a video, perhaps an asset) with reference lists (one or many), an
+   asset, a signature, a video and a sound recording, in the form's own value shapes and resolved
+   by the server; still a closed set — line groups, calculated fields, location and a free choice
+   with «use this code» stay on the form. Two differences from a form are deliberate: a choice not
+   active now is **refused** (a stage is online with the person on the screen), and a signature has
+   **no hash** (a use is never edited, so the row itself binds it to its person and time).
 3. **Photographs go up before the use, owned by the lookup**, and a use claims them; nothing is
    queued on the device, because a stage is online by definition.
 4. **A closing stage ends the permit**, judged before the window, so closing at 10:00 never reads
@@ -8314,18 +8319,68 @@ earlier stage), and `closes`, which ends the permit with the verdict `CLOSED`. T
 
 **Not built, each for a stated reason:**
 
-- **A signature at a stage** (the operator signs «پایان کار»): needs §32's signature field, whose
-  hash rule (the server's only) applies here unchanged.
+- ~~**A signature at a stage**~~ — built 2026-12-20, without §32's hash (decision 2 above).
 - **Uses in the integration API and the Excel export**: the uses and their values are in
   `form_verification_uses`; `query.md` §13 reads them. Publish them when an integrator asks, as
   `/integration/v1/form-submissions/{id}/uses` with the key's form grant.
-- **A rule on a stage's value** («LEL above 10 % refuses the use» or raises an alarm): today a
-  value is recorded, not judged. It would reuse the form's alarm rules on a parameter, which needs
-  a stage field to name a parameter.
+- **A rule on a stage's value** («LEL above 10 % is a danger»): today a value is recorded, not
+  judged. Planned in two phases below.
 - **A stage that reopens or extends the permit** (a renewal at shift change): a new window is an
   approval decision; today it is a new permit.
 - **A per-stage list of who may record it** (only HSE may record «تست گاز»): every stage has the
   lookup's scope. Add a role list per stage when a plant asks.
+
+**Built with it on 2026-12-20 (V76):** «محل ثبت» — a permit is filed in the panel by default and the
+server refuses a new tablet filing of a panel-only form, never a draft it already holds — and «تأیید
+ثبت‌کننده», which turns V74's four eyes into a setting allowed by default (asked: «سرپرستی که ایجاد
+میکنه هم بتونه تایید کنه»). A lookup form allowed on tablets is online-only there: started and
+finally submitted only while the server answers. [forms.md](forms.md#where-a-form-is-filed-and-who-approves-it-v76).
+
+### A rule on a stage's value — **not built, planned 2026-12-19**
+
+*Asked on 2026-12-19: what a rule on a stage's value would be.* The scenario: «تست گاز مجدد» records
+LEL %. Today 2.5 and 25 are stored alike; nothing says that 25 means the atmosphere is dangerous and
+the work must stop. A rule lets the administrator say, on the stage field, what counts as out of
+bounds, and decides what the system does then. Three reactions are possible:
+
+| Reaction | What happens | Verdict |
+|---|---|---|
+| **Refuse the use** | «LEL بالای حد مجاز است؛ کار نباید ادامه یابد» and nothing is written | **Only for an impossible value** (a negative LEL, above 100): a typing error. For a dangerous but real reading it is wrong — the one measurement that must be kept is then nowhere, and the operator learns to type a smaller number. This is §40's `entryRange`, refused on every write path, never read by severity. |
+| **Record and mark** | The use is stored with the reading's severity (`OK` / `WARNING` / `DANGER`) beside the value; red on the tablet's answer, the panel's filing page and `query.md` §13 | **Phase 1.** The same warning/danger bands a log-sheet parameter or a form field already has, judged by the server. |
+| **Record and raise an alarm** | As above, and an alarm opens in the existing ISA-18.2 queue: the supervisor sees it, the webhook fires, a maintenance need can be raised from it | **Phase 2.** Alarms are keyed by (asset, parameter); a stage field names neither, so it must be bound to one first. |
+
+**Phase 1 — bounds and bands on a stage number field (no migration).**
+
+1. `VerificationStage.StageField` gains an optional `entryRange` (refused) and `warning` / `danger`
+   bands (judged), stored inside the profile's `stages` jsonb, built by `VerificationStage.build`
+   from the stage editor's rows, through the same validation the form field editor uses
+   (`FieldValidationSupport` — never a second copy of the band rules).
+2. `VerificationStage.normalise` refuses a value outside `entryRange` with the field's label, as
+   it refuses a non-number today.
+3. `recordUse` judges the bands with the server's existing severity code and stores the result per
+   field beside the value (`stage_values` stays `{key: value}`; a sibling
+   `stage_severity` `{key: OK|WARNING|DANGER}` inside the same jsonb column or the use — decide
+   when building, preferring no new column). The frozen `stage_fields` copy carries the bands
+   too, so a band changed later never re-judges an old use (the same rule as a round's frozen
+   schema, AGENTS.md on snapshots).
+4. Tablet: the use list and the answer show a danger value in red with «خارج از حد مجاز»; the
+   bands are shown under the field while typing, as a hint only — the server judges.
+5. Panel: the filing page's «مقادیر» column marks it; `query.md` §13 reads it.
+6. **Optional, decided per stage:** «پس از مقدار خطرناک، مرحلهٔ … پیشنهاد نشود تا ثبت سالم بعدی»
+   — a `blockedAfterDanger` list on a stage, judged under the filing lock like `requires`, so
+   «ادامهٔ کار» is held back until a clean gas test. The verdict stays `VALID`: the permit is not
+   revoked by a reading, a supervisor does that.
+
+Tests: a value outside `entryRange` refused and nothing written; a danger value recorded and
+marked; a band edited after the use leaves the old use's severity; `blockedAfterDanger` holds a
+stage back and a clean reading releases it; two tablets at once. Docs: forms.md, schema.md (the
+profile's shape), query.md §13, the PWA's README.
+
+**Phase 2 — an alarm from a stage value.** Bind a stage field to a parameter of an asset named on
+the filing (an asset field of the form, or a fixed asset on the stage), then feed a recorded use as
+an alarm sample the way a submitted form line is one (V40, §56): the same rule precedence, the
+evaluation outside the use's transaction, `alarm_events` naming the use. Only worth it when a plant
+wants gas readings in the alarm queue and its reports; until then phase 1's mark is enough.
 
 ## The proposal as written on its own date, for reference
 

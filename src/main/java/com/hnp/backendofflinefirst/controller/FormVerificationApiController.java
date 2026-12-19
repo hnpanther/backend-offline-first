@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -77,5 +78,31 @@ public class FormVerificationApiController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
                 .body(verificationService.uploadStageFile(SecurityUtils.currentUserId(), id, checkId, stage, fieldKey,
                         file.getInputStream(), width, height));
+    }
+
+    /**
+     * Searches the reference list a stage field names (2026-12-20), through the caller's own recent
+     * lookup. Reuses {@code POST:/api/form-verifications/uses}, like {@code /files}: whoever may record
+     * the stage may choose its values (security.md §4).
+     */
+    @GetMapping("/checks/{checkId}/list-items")
+    @PreAuthorize("hasAuthority('POST:/api/form-verifications/uses')")
+    public ResponseEntity<List<FormVerificationDtos.StageListItem>> searchStageList(@PathVariable Long checkId,
+                                                                                   @RequestParam("stage") String stage,
+                                                                                   @RequestParam("fieldKey") String fieldKey,
+                                                                                   @RequestParam(value = "q", required = false) String q) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(verificationService.searchStageList(SecurityUtils.currentUserId(), checkId, stage, fieldKey, q));
+    }
+
+    /** Searches assets across the plant for a stage's asset field (2026-12-20); guarded as above. */
+    @GetMapping("/checks/{checkId}/assets")
+    @PreAuthorize("hasAuthority('POST:/api/form-verifications/uses')")
+    public ResponseEntity<List<FormVerificationDtos.StageAsset>> searchStageAssets(@PathVariable Long checkId,
+                                                                                  @RequestParam("stage") String stage,
+                                                                                  @RequestParam("fieldKey") String fieldKey,
+                                                                                  @RequestParam(value = "q", required = false) String q) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(verificationService.searchStageAssets(SecurityUtils.currentUserId(), checkId, stage, fieldKey, q));
     }
 }

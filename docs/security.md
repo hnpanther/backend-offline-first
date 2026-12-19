@@ -1110,10 +1110,21 @@ the revoke page, its flash message and the devices list each describe the switch
 
 **Approving.** The gate is unchanged: `assertCanReview`, a supervisor of the filing's unit or
 `CAP:SUPERVISE_ANY_UNIT`, holding `POST:/form-submissions/{id}/approve`. A form whose policy is
-`REQUIRED` adds the **four-eyes rule** in `FormVerificationService.assertMayApprove`: the approver
+`REQUIRED` may add the **four-eyes rule** in `FormVerificationService.assertMayApprove`: the approver
 may be neither the filer (`reported_by_user_id`) nor the last editor (`last_saved_by_user_id`),
-whatever their role — an administrator who filed a permit does not approve it either. `NONE`
-refuses approval outright. Voiding or returning a `REQUIRED` filing needs a reason, and an
+whatever their role — an administrator who filed a permit does not approve it either. Since V76 this
+is the form's setting «تأیید ثبت‌کننده» (`approval_by_filer_allowed`, **allowed by default**): when
+allowed, a supervisor of the filing's unit who filed it may approve it — the gate above is still
+whole, so an operator who filed it still may not. The panel's button and the service read the same
+`selfApprovalBlocked`, at the moment of approval, never a value frozen on the filing. `NONE`
+refuses approval outright.
+
+**Where a form is filed (V76).** `form_definitions.tablet_filing_allowed` false («فقط پنل») makes
+`FormSubmissionService` refuse a **new** filing from the mobile API (`ActionSource.MOBILE`, no
+submission on the server yet) with `VALIDATION_ERROR` «This form is filed from the panel only.»,
+which the tablet keeps on the device as failed and never deletes. A draft the server already holds
+is not refused — it was started while the tablet was allowed. The panel files it as before. V76
+made every form with a lookup profile panel-only. Voiding or returning a `REQUIRED` filing needs a reason, and an
 approved one may be voided directly by whoever may void (forms.md «Approval policy»).
 
 **Looking up a number** is two new permissions, category `operational`, granted by V74 to every
@@ -1122,7 +1133,7 @@ role that holds `GET:/api/forms` (the roles that already see forms on the tablet
 | Permission | Endpoint | Notes |
 |---|---|---|
 | `POST:/api/form-verifications` («استعلام فرم تأییدشده با شماره») | `POST /api/form-verifications`; also `GET /api/form-verifications/profiles` (reused: the form list the lookup page draws from) | Scope in the service, below. Rate-limited per person. `no-store` |
-| `POST:/api/form-verifications/uses` («ثبت استفاده از فرم تأییدشده») | `POST /api/form-verifications/uses`; also `POST /api/form-verifications/files` (reused since V75: a stage photograph is part of recording a stage) | The same scope, re-judged under the filing's row lock. A photograph is accepted only on the caller's own lookup, within 30 minutes of it, while the filing is `VALID`, for a photo field of the named stage |
+| `POST:/api/form-verifications/uses` («ثبت استفاده از فرم تأییدشده») | `POST /api/form-verifications/uses`; also `POST /api/form-verifications/files` (reused since V75: a stage file is part of recording a stage), and since 2026-12-20 `GET /api/form-verifications/checks/{checkId}/list-items` and `/assets` (the searches a stage's reference-list and asset fields make) | The same scope, re-judged under the filing's row lock. A file — and a search — is accepted only on the caller's own lookup, within 30 minutes of it, while the filing authorises a use, for a field of that type of the named stage. A search reaches only the list the stage field names, never offers a retired item, and the asset search names an asset (code, name, tag) as the plant-wide search of V56 does, never its readings |
 
 **Scope of a lookup** (`FormVerificationService.inScope`): plant-wide scope; or the filing's unit
 is accessible; or one of the form's units is; or one of the profile's «واحدهای استعلام‌کننده» is.
@@ -1148,7 +1159,11 @@ its filing is visible to them; deleting is the uploader's, and only while unclai
 shows them on the filing page through `GET /form-submissions/{id}/verification-files/{fileId}`,
 which reuses `GET:/form-submissions/{id}` with the page's own `requireVisible` and serves only a
 photograph claimed by a use of **that** filing. A stage's values are the person's answers, at most
-2,000 characters a field, never logged.
+2,000 characters a field, never logged. A reference-list or asset answer is resolved on the server
+— the label comes from the list or the register, never from the tablet — and a choice not active
+now is refused. A video or a sound recording is the same kind of row (`kind` `VIDEO`/`AUDIO`, its
+own size ceiling) served through the same endpoint; a drawn signature is a PNG `IMAGE`, bound to the
+use's own person and server time because a use is never edited.
 
 **Configuring it** is the form's own authority: `POST /forms/{id}/review-settings` reuses
 `POST:/forms/{id}` (editing the form). The stages are bound from `stages[i]…` fields and checked by

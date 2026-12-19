@@ -488,7 +488,18 @@ form, `GET:/form-submissions` with one ([security.md](security.md) §4).
   old filing's answer is never dropped. Answers are written as a reader sees them
   (`AnswerText`, shared with the asset parameter report): an asset as its label and code, a
   reference-list answer as its label and code, a multi-choice joined with «، », a line group as
-  «N ردیف», attachments as «N پیوست» and a signature as «امضا» — never a raw map.
+  «N ردیف», attachments as «N پیوست» and a signature as «امضا» — never a raw map. **Cells are
+  typed by the question** (2026-12-20, `FormSubmissionExportService.answerCell`): a `datetime`
+  answer — stored as `{type:"datetime", epochMs}` — is the plant's Jalali date and time
+  «1405/09/28 08:21» (Asia/Tehran), where the file used to print the stored map with its epoch
+  milliseconds; a `number` / `integer` answer is a numeric cell, so it sums and filters; a yes/no
+  is «بله» / «خیر». A value that does not have its question's shape (an old filing, a type changed
+  since) falls back to its text rather than being dropped. A bare number is never guessed to be a
+  date.
+- **A form looked up by number adds the permit's own columns** after «آخرین تغییر» when any
+  listed filing carries them: «شماره», «شروع اعتبار», «پایان اعتبار», «تأییدکننده», «زمان تأیید»
+  and «بسته شده در» — the frozen number and window and the approval, each time in Jalali, so the
+  file answers «which permits were in force on the 28th» without opening a filing.
 - **Each line group is a sheet of its own** (2026-12-13), named after the group (made safe for
   Excel: `: \ / ? * [ ]` replaced, 28 characters, a number added when two names meet). One Excel row
   per line, in the filings' order: «شناسه ارسال», the filing's status, final time and unit, the
@@ -530,8 +541,10 @@ them, and «لغو تأیید» or a void withdraws them in the same transaction
 
 **Rules under `REQUIRED`**, all in `FormSubmissionService.review` and nowhere else:
 
-- **Four eyes.** The approver may be neither the person who filed it nor its last editor, even
-  when that person supervises the unit. The page hides «تأیید» and says why.
+- **Who may approve** is the form's setting «تأیید ثبت‌کننده» (V76, below). By default a
+  supervisor of the unit who filed it may approve it; with «تأییدکننده باید شخص دیگری باشد» (four
+  eyes, V74's only behaviour) the approver may be neither the person who filed it nor its last
+  editor, even when that person supervises the unit, and the page hides «تأیید» and says why.
 - **A reason is required** to void it («ابطال») or return it for correction («بازگرداندن برای
   اصلاح»). It is the only thing the filer is told.
 - **An approved filing may be voided directly** («ابطال مجوز»): revoking a permit in force must
@@ -547,6 +560,39 @@ index `idx_form_submissions_awaiting_approval` serves that filter.
 The tablet receives `approvalPolicy` with the catalogue and shows «این فرم پس از ارسال باید توسط
 سرپرست واحد تأیید شود» before the operator sends it. Its history labels such a filing «در انتظار
 تأیید» until the server answers `APPROVED`.
+
+## Where a form is filed, and who approves it (V76)
+
+Two settings on the same card, «تأیید و استعلام فرم», each a pair of radios that always posts a
+value; both are read **when a filing is started or approved**, never frozen onto a filing.
+
+| Setting | Choices | What it does |
+|---|---|---|
+| «محل ثبت» (`tablet_filing_allowed`) | «تبلت و پنل» / «فقط پنل» | «فقط پنل» stops the tablet starting a filing of the form. |
+| «تأیید ثبت‌کننده» (`approval_by_filer_allowed`) | «ثبت‌کننده هم می‌تواند تأیید کند» (default) / «تأییدکننده باید شخص دیگری باشد» | For a `REQUIRED` filing: whether a supervisor who filed it — or edited it last — may approve it. The approver must be a supervisor of the filing's unit either way. |
+
+**A permit is filed in the panel by default.** Switching «استعلام با شماره» on for a form that had
+none makes it «فقط پنل» unless the same save chose «تبلت و پنل» against what was stored, and the
+save says «این فرم فقط از پنل ثبت می‌شود». V76 applied the same rule once to every existing form
+with a lookup.
+
+**What «فقط پنل» does on the tablet.** The form stays in the catalogue (`tabletFiling: false`), so
+a draft already on the device still opens; its card says «فقط از پنل ثبت می‌شود» and has no «فرم
+جدید». The server is the boundary: `FormSubmissionService` refuses a **new** filing from the mobile
+API — a draft or a create-on-submit with no submission on the server — with `VALIDATION_ERROR` «This
+form is filed from the panel only.» (Persian through `ErrorTranslator`), which the tablet keeps on
+the device as failed, with what was entered, and never deletes. A draft the server already holds is
+not refused: it was started while the tablet was allowed, and stranding it would be the one kind of
+loss this setting must not cause.
+
+**A lookup form is online-only on the tablet** (`onlineOnly: true` in the catalogue, for every form
+with a lookup profile). When «تبلت و پنل» is chosen for one, the tablet starts a filing and presses
+«ارسال نهایی» only while it can reach the server: the number's uniqueness and the permit's window
+are the server's to judge at once, and a permit queued offline would be one the issuer believes is
+sent. Offline, «فرم جدید» is disabled with the reason, an open draft stays editable and is saved on
+the device, and «ارسال نهایی» is disabled with a banner; nothing is queued. The gate is
+`formFilingGate` in the PWA's `utils/formVerification.ts`, judged when the page opens so a
+connection that drops mid-fill never locks what is being typed.
 
 ## Looking up an approved filing by number (V74, roadmap §60)
 
@@ -639,15 +685,31 @@ needed; the last scan records «پایان کار» with the end time and «مح
 | «فقط یک بار» (`once`) | Refused once the filing has a use of this stage — by label, so a use recorded before V75 counts. |
 | «پس از» (`requires`) | Offered only after a use of that stage. **Only an earlier stage** may be named, so the rules can never form a loop. |
 | «بستن فرم» (`closes`) | Implies `once`. Its use sets `form_submissions.verification_closed_at` / `_by_use_id`; every lookup after it answers `CLOSED` and nothing more is recorded. Voiding still works; a closed permit is not reopened by a stage. |
-| fields | Up to 8, from a closed set: «تاریخ و ساعت» (`datetime`), «متن کوتاه» (500 characters), «متن بلند» (2,000), «عدد», «بله / خیر», «انتخاب از فهرست» (up to 30 options), «عکس» (up to 3 per field). Each may be required. A field's key (`f1`, `f2`, …) is kept when the card is saved again, so a use recorded earlier still names its field. |
+| fields | Up to 8, from a closed set: «تاریخ و ساعت» (`datetime`), «متن کوتاه» (500 characters), «متن بلند» (2,000), «عدد», «بله / خیر», «انتخاب از فهرست» (up to 30 options), «انتخاب از فهرست مرجع» (`lookup`) and «چند انتخاب از فهرست مرجع» (`lookupmulti`, up to 20 — «پرسنل انجام‌دهنده»), «تجهیز» (`asset`), «عکس» (up to 3 per field), «ویدئو», «صدا» and «امضا» (one each). A reference-list field names its list in the card's «فهرست مرجع» column; the save refuses a list that does not exist. Each may be required. A field's key (`f1`, `f2`, …) is kept when the card is saved again, so a use recorded earlier still names its field. |
 
 `POST /api/form-verifications/uses` takes `{submissionId, checkId, action, note, clientActionId,
 values}`: `action` is the stage's label, `values` its answers by key — a date and time as
 `{type:"datetime", epochMs}` or epoch ms, a number (Persian digits accepted), a boolean, an option
-exactly as listed, a photograph field as the ids of uploaded photographs. A required field left
+exactly as listed, a file field (photograph, video, sound, signature) as the ids of uploaded
+files, a reference-list field as the chosen codes, an asset as `{assetId}`. A required field left
 empty, an option not listed, a number that does not parse, a key the stage does not have
 («فیلدهای این مرحله تغییر کرده است؛ دوباره استعلام کنید» — the card changed since the lookup) are
 refused with the field's label. The note stays, at most 1,000 characters.
+
+**The richer types take the form's own value shapes** (2026-12-20, no migration), resolved by the
+server and never by the tablet (`FormVerificationService.resolveChoices`): a reference-list code is
+stored as `{code, label, state}` with the **list's** label at that moment, an asset id as
+`AssetValues.resolved` with the register's code and name. A code or asset that is not active now —
+a retired person, a removed asset, a code nobody listed — is **refused**, not flagged as a form's
+lookup answer is: a stage is recorded online with the person on the screen, who can choose again.
+Both are searched on the server through the lookup — `GET
+/api/form-verifications/checks/{checkId}/list-items?stage=&fieldKey=&q=` (the stage field's list
+only, active items, 20 at most) and `…/assets?…` (the plant-wide asset search of V56, two letters
+or more, an asset's code, name and tag and never its readings) — with the same guards as a stage
+file: the caller's own lookup, at most 30 minutes old, a filing that authorises a use, a field of
+that type. Nothing of a list or the register is stored on the tablet for a stage. **A signature
+carries no hash** of what it covers, unlike a form's: a use is written once and never edited, so the
+drawing is bound to the use's own person and server time by being in the same row.
 
 The server **locks the filing** (the lock void and unapprove take), judges it again at that moment,
 **judges the stage's rules under the same lock** — so two tablets pressing «پایان کار» at once give
@@ -659,9 +721,13 @@ edited later never relabels an old use. **The approved filing's own answers are 
 stage.** The same (person, `clientActionId`) returns the use already recorded. The answer carries
 the stages as the filing now stands, so the tablet offers the next step without a second lookup.
 
-**Photographs** are uploaded *before* the use, one request each, to `POST
-/api/form-verifications/files` (multipart `id`, `checkId`, `stage`, `fieldKey`, `file`, optional
-`width`/`height`), while the filing is `VALID` and within 30 minutes of the person's own lookup.
+**Files** — photographs, and since 2026-12-20 a video, a sound recording or a drawn signature — are
+uploaded *before* the use, one request each, to `POST /api/form-verifications/files` (multipart
+`id`, `checkId`, `stage`, `fieldKey`, `file`, optional `width`/`height`), while the filing is `VALID`
+and within 30 minutes of the person's own lookup. The field's type decides the kind the bytes must
+sniff as (`VerificationStage.fileKind`: a photograph and a signature `IMAGE`, a video `VIDEO`, a
+sound `AUDIO`; WebM is resolved by the field, as on the form path) and the kind's own size ceiling;
+a use refuses a file of another kind.
 They are stored in `attachments` owned by the lookup (`verification_check_id`, with
 `form_submission_id` empty, so no filing reader — the filing page's attachments, the integration
 API, a reopen — ever sees them) and are **claimed** by the use that names them
@@ -674,8 +740,10 @@ removes unclaimed ones older than the grace period.
 
 The panel's filing page shows the number, the verdict now, the window, «بسته شده در» with the
 closing stage, the number of lookups and the latest 50 uses with who, when, each stage's values
-and its photographs (`GET /form-submissions/{id}/verification-files/{fileId}`, with the filing
-page's own authority and scope; a photograph of another filing is not served through this one).
+(a reference-list answer as its labels, an asset as its code and name, a file field as «امضا شد» /
+«ویدئو ثبت شد» / «صدا ثبت شد» / «N عکس») and its files — a picture as a thumbnail, a video and a
+sound as the browser's own player (`GET /form-submissions/{id}/verification-files/{fileId}`, with
+the filing page's own authority and scope; a file of another filing is not served through this one).
 
 ### On the tablet
 
@@ -693,7 +761,11 @@ The stage selector lists the stages the server says may be recorded now; each on
 listed beneath with its reason («پیش از «پایان کار» باید «شروع کار» ثبت شود»), and a closing
 stage is marked «(بستن فرم)». A date-and-time field starts at «now» with an «اکنون» button; a
 photograph field opens the camera, compresses the picture and uploads it at once, with a
-thumbnail that can be removed. Required fields are named before anything is sent. A fresh lookup
+thumbnail that can be removed. A reference-list field searches the server as the person types and
+shows each item's code and detail (several at once for «چند انتخاب»); an asset field searches the
+plant from two letters; «امضا» is a pad whose «ثبت امضا» uploads the drawing; «ویدئو» and «صدا»
+record in the app with the camera or microphone and upload when «پایان ضبط» is pressed
+(`components/forms/StageRichFieldInputs.tsx`). Required fields are named before anything is sent. A fresh lookup
 of the same filing keeps what was entered and the photographs, so an answer that went stale or a
 connection that dropped does not cost them; nothing of a stage is stored on the device.
 

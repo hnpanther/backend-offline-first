@@ -97,6 +97,7 @@ class FormVerificationIntegrationTest extends AbstractPostgresIntegrationTest {
     private static final Set<String> VERIFIER = Set.of("POST:/api/form-verifications", "POST:/api/form-verifications/uses");
 
     @Autowired FormDefinitionService formDefinitionService;
+    @Autowired com.hnp.backendofflinefirst.service.FormCatalogService formCatalogService;
     @Autowired FormFieldService formFieldService;
     @Autowired FormSubmissionService formSubmissionService;
     @Autowired FormVerificationService verificationService;
@@ -200,14 +201,22 @@ class FormVerificationIntegrationTest extends AbstractPostgresIntegrationTest {
                 FormSubmissionListFilter.parse("SUBMITTED"), PageRequest.of(0, 20)).getContent())
                 .as("«ثبت نهایی» lists only accepted filings").extracting(r -> r.getId()).doesNotContain(id);
 
-        // The filer is also made a supervisor of A: still not allowed to approve their own permit.
+        // The filer is also made a supervisor of A. With «تأییدکننده باید شخص دیگری باشد» (V76) they
+        // may not approve their own permit, and the panel hides the button for them.
         UnitSupervisor selfLink = new UnitSupervisor();
         selfLink.setUserId(filer.getId());
         selfLink.setUnitId(unitA.getId());
         unitSupervisorRepository.save(selfLink);
+        setFilerMayApprove(false);
         asScoped(filer, Set.of());
+        assertThat(verificationService.selfApprovalBlocked(filing(id), filer.getId())).isTrue();
+        assertThat(verificationService.selfApprovalBlocked(filing(id), supervisorA.getId())).isFalse();
         assertThatThrownBy(() -> formSubmissionService.approve(id, filer.getId(), ActionSource.WEB, null))
                 .hasMessageContaining("cannot be approved by the person who filed");
+        assertThat(filing(id).getStatus()).isEqualTo(FormSubmissionStatus.SUBMITTED);
+        // The default since V76: a supervisor who filed it may approve it — read at approval time.
+        setFilerMayApprove(true);
+        assertThat(verificationService.selfApprovalBlocked(filing(id), filer.getId())).isFalse();
 
         asScoped(supervisorA, Set.of());
         assertThatThrownBy(() -> formSubmissionService.voidSubmitted(id, supervisorA.getId(), ActionSource.WEB, " "))
@@ -832,11 +841,248 @@ class FormVerificationIntegrationTest extends AbstractPostgresIntegrationTest {
                 new java.io.ByteArrayInputStream(PNG), 1, 1);
     }
 
+    // ------------------------------------------------------------------ stage field types (2026-12-20)
+
+    @Autowired com.hnp.backendofflinefirst.service.LookupListService lookupListService;
+    @Autowired com.hnp.backendofflinefirst.repository.AssetEntryRepository assetEntryRepository;
+    @Autowired com.hnp.backendofflinefirst.repository.LookupItemRepository lookupItemRepository;
+    @Autowired com.hnp.backendofflinefirst.repository.FormVerificationUseRepository useRepository;
+    @Autowired com.hnp.backendofflinefirst.service.AssetHierarchyService hierarchyService;
+
+    private static final byte[] MP4 = java.util.Arrays.copyOf("____ftypisom".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 16);
+    private static final byte[] WEBM = java.util.Arrays.copyOf(new byte[]{0x1A, 0x45, (byte) 0xDF, (byte) 0xA3}, 16);
+
+    @Test
+    @DisplayName("a stage records people from a reference list, an asset, a signature, a video and a sound, each resolved by the server")
+    void stageFieldsTakeTheFormsOwnTypes() throws Exception {
+        String tag = UUID.randomUUID().toString().substring(0, 6);
+        var people = lookupListService.createList("crew_" + tag, "پرسنل اجرا", null, null);
+        lookupListService.createItem(people.getId(), "P-100", "علی رضایی", Map.of(), null, null);
+        lookupListService.createItem(people.getId(), "P-200", "سارا محمدی", Map.of(), null, null);
+        var retired = lookupListService.createItem(people.getId(), "P-300", "بازنشسته", Map.of(), null, null);
+        retired.setActive(false);
+        retired.setDeactivatedAt(System.currentTimeMillis());
+        lookupItemRepository.save(retired);
+        var location = new com.hnp.backendofflinefirst.entity.Location();
+        location.setCode("LOC-" + tag);
+        location.setName("LOC-" + tag);
+        location.setCreatedAt(1L);
+        location.setUpdatedAt(1L);
+        Long locationId = hierarchyService.saveLocation(location, List.of(unitA.getId())).getId();
+        var position = new com.hnp.backendofflinefirst.entity.SubFunction();
+        position.setCode("SF-" + tag);
+        position.setName("SF-" + tag);
+        position.setTag("TAG-" + tag);
+        position.setCreatedAt(1L);
+        position.setUpdatedAt(1L);
+        hierarchyService.applySubFunctionParent(position,
+                com.hnp.backendofflinefirst.service.AssetHierarchyService.SCOPE_LOCATION, locationId);
+        com.hnp.backendofflinefirst.entity.AssetEntry pump = new com.hnp.backendofflinefirst.entity.AssetEntry();
+        pump.setSubFunctionId(hierarchyService.saveSubFunction(position).getId());
+        pump.setAssetCode("PMP-" + tag);
+        pump.setAssetName("پمپ تزریق " + tag);
+        pump.setNfcTagId("NFC-" + tag);
+        pump.setCreatedAt(System.currentTimeMillis());
+        pump.setUpdatedAt(System.currentTimeMillis());
+        pump = assetEntryRepository.save(pump);
+
+        VerificationStage.StageInput start = stageInput("شروع کار", null);
+        start.getFields().add(fieldInput(null, "پرسنل انجام‌دهنده", "lookupmulti", null));
+        start.getFields().get(0).setList(people.getCode());
+        start.getFields().get(0).setRequired("on");
+        start.getFields().add(fieldInput(null, "تجهیز", "asset", null));
+        start.getFields().add(fieldInput(null, "امضای مجری", "signature", null));
+        start.getFields().get(2).setRequired("on");
+        start.getFields().add(fieldInput(null, "فیلم محل", "video", null));
+        start.getFields().add(fieldInput(null, "توضیح صوتی", "audio", null));
+        VerificationStage.StageInput missingList = stageInput("x", null);
+        missingList.getFields().add(fieldInput(null, "پرسنل", "lookup", null));
+        assertThatThrownBy(() -> VerificationStage.build(List.of(missingList))).hasMessageContaining("فهرست مرجع را انتخاب کنید");
+        missingList.getFields().get(0).setList("no_such_list_" + tag);
+        asAdmin();
+        assertThatThrownBy(() -> formDefinitionService.saveReviewSettings(permit.getId(), "REQUIRED", true, "FIELD", "permit_no",
+                "starts", "ends", List.of("TYPED"), List.of("work"), VerificationStage.build(List.of(missingList)), "SHOW",
+                List.of(unitHse.getId()), formFieldService.activeDefinitions(permit.getId())))
+                .hasMessageContaining("وجود ندارد");
+        formDefinitionService.saveReviewSettings(permit.getId(), "REQUIRED", true, "FIELD", "permit_no", "starts", "ends",
+                List.of("TYPED"), List.of("work"), VerificationStage.build(List.of(start)), "SHOW", List.of(unitHse.getId()),
+                formFieldService.activeDefinitions(permit.getId()));
+        entityManager.flush();
+        SecurityContextHolder.clearContext();
+
+        Long id = submitPermit("HW-9001", -HOUR, 6 * HOUR);
+        approve(id);
+        asScoped(hseOperator, VERIFIER);
+        FormVerificationDtos.LookupResult found = verificationService.lookup(hseOperator.getId(), "HW-9001", "TYPED", null);
+        Long check = found.checkId();
+        assertThat(found.stages().get(0).fields()).extracting(FormVerificationDtos.StageFieldView::type)
+                .containsExactly("lookupmulti", "asset", "signature", "video", "audio");
+        assertThat(found.stages().get(0).fields().get(0).list()).isEqualTo(people.getCode());
+
+        // The searches go through this person's own lookup, and only to what the stage names.
+        assertThat(verificationService.searchStageList(hseOperator.getId(), check, "شروع کار", "f1", "سارا"))
+                .extracting(FormVerificationDtos.StageListItem::code).containsExactly("P-200");
+        assertThat(verificationService.searchStageList(hseOperator.getId(), check, "شروع کار", "f1", ""))
+                .as("a retired person is never offered").extracting(FormVerificationDtos.StageListItem::code)
+                .doesNotContain("P-300");
+        assertThatThrownBy(() -> verificationService.searchStageList(operatorA.getId(), check, "شروع کار", "f1", ""))
+                .as("another person's lookup").hasMessageContaining("does not belong");
+        assertThatThrownBy(() -> verificationService.searchStageList(hseOperator.getId(), check, "شروع کار", "f2", ""))
+                .as("an asset field is not a list").hasMessageContaining("دوباره استعلام");
+        assertThat(verificationService.searchStageAssets(hseOperator.getId(), check, "شروع کار", "f2", "PMP-" + tag))
+                .extracting(FormVerificationDtos.StageAsset::assetId).containsExactly(pump.getId());
+
+        String signature = upload(hseOperator, check, "شروع کار", "f3").id();
+        String video = verificationService.uploadStageFile(hseOperator.getId(), UUID.randomUUID().toString(), check,
+                "شروع کار", "f4", new java.io.ByteArrayInputStream(MP4), null, null).id();
+        String sound = verificationService.uploadStageFile(hseOperator.getId(), UUID.randomUUID().toString(), check,
+                "شروع کار", "f5", new java.io.ByteArrayInputStream(WEBM), null, null).id();
+        assertThat(attachmentRepository.findById(sound).orElseThrow().getMimeType()).isEqualTo("audio/webm");
+        assertThatThrownBy(() -> verificationService.uploadStageFile(hseOperator.getId(), UUID.randomUUID().toString(), check,
+                "شروع کار", "f4", new java.io.ByteArrayInputStream(PNG), 1, 1))
+                .as("a picture is not a video").hasMessageContaining("expected VIDEO");
+
+        Map<String, Object> values = new HashMap<>();
+        values.put("f1", List.of("p-100", Map.of("code", "P-200", "label", "نام جعلی")));
+        values.put("f2", Map.of("assetId", pump.getId(), "label", "نام جعلی"));
+        values.put("f3", List.of(signature));
+        values.put("f4", List.of(video));
+        values.put("f5", List.of(sound));
+        Map<String, Object> withRetired = new HashMap<>(values);
+        withRetired.put("f1", List.of("P-300"));
+        assertThatThrownBy(() -> use(id, check, "شروع کار", withRetired)).hasMessageContaining("فعال نیست");
+        Map<String, Object> twoSignatures = new HashMap<>(values);
+        twoSignatures.put("f3", List.of(signature, UUID.randomUUID().toString()));
+        assertThatThrownBy(() -> use(id, check, "شروع کار", twoSignatures)).hasMessageContaining("فقط یک فایل");
+        assertThat(useRepository.countByFormSubmissionId(id)).as("a refused use writes nothing").isZero();
+
+        FormVerificationDtos.UseResult recorded = use(id, check, "شروع کار", values);
+        assertThat(recorded.recorded()).isTrue();
+        com.hnp.backendofflinefirst.entity.FormVerificationUse stored = useRepository.findById(recorded.use().id()).orElseThrow();
+        assertThat(stored.getStageValues().get("f1")).as("labels come from the list, never the tablet")
+                .isEqualTo(List.of(
+                        Map.of("code", "P-100", "label", "علی رضایی", "state", "ACTIVE"),
+                        Map.of("code", "P-200", "label", "سارا محمدی", "state", "ACTIVE")));
+        assertThat(((Map<?, ?>) stored.getStageValues().get("f2")).get("label")).isEqualTo(pump.getAssetName());
+        assertThat(recorded.use().values()).extracting(FormVerificationDtos.Answer::value).hasSize(5)
+                .endsWith("امضا شد", "ویدئو ثبت شد", "صدا ثبت شد");
+        assertThat(recorded.use().values().get(0).value()).contains("علی رضایی").contains("سارا محمدی");
+        assertThat(recorded.use().values().get(1).value()).contains("PMP-" + tag);
+        assertThat(recorded.use().photoIds()).as("the tablet counts pictures").containsExactly(signature);
+        assertThat(recorded.use().files()).extracting(FormVerificationDtos.UseFile::kind)
+                .containsExactlyInAnyOrder("IMAGE", "VIDEO", "AUDIO");
+        for (String file : List.of(signature, video, sound)) {
+            assertThat(attachmentRepository.findById(file).orElseThrow().getVerificationUseId()).isEqualTo(stored.getId());
+        }
+    }
+
+    // ------------------------------------------------------------------ V76
+
+    @Test
+    @DisplayName("V76: a lookup form is panel-only by default; the tablet's new filing is refused, a held draft still delivers")
+    void filingPlaceAndFilerApproval() {
+        assertThat(formDefinitionService.require(permit.getId()).isTabletFilingAllowed())
+                .as("set up with the lookup on: panel-only by default").isFalse();
+        // Lookup off and «تبلت و پنل» chosen.
+        formDefinitionService.saveReviewSettings(permit.getId(), "REQUIRED", false, null, null, null, null,
+                List.of("TYPED"), List.of(), List.of(), "SHOW", List.of(),
+                formFieldService.activeDefinitions(permit.getId()), true, null);
+        entityManager.flush();
+        assertThat(formDefinitionService.require(permit.getId()).isTabletFilingAllowed()).isTrue();
+        // A draft the server holds, started from the tablet while the tablet was allowed.
+        FormSubmitResult first = draftFrom(ActionSource.MOBILE, permitAnswers("HW-8001", -HOUR, 6 * HOUR));
+        Long held = first.getSubmissionId();
+        assertThat(held).as(first.getOutcome() + " " + first.getMessage()).isNotNull();
+
+        // Switching the lookup on makes it panel-only, unless the same save chose the tablet.
+        configure("REQUIRED", true, "FIELD", "permit_no", List.of("TYPED"), "SHOW");
+        assertThat(formDefinitionService.require(permit.getId()).isTabletFilingAllowed()).isFalse();
+        asScoped(filer, FILER);
+        var listed = formCatalogService.fillable(filer.getId(), permit.getId());
+        assertThat(listed).as("still listed, so a draft on the device opens").hasSize(1);
+        assertThat(listed.getFirst().getTabletFiling()).isFalse();
+        assertThat(listed.getFirst().getOnlineOnly()).isTrue();
+
+        FormSubmitResult refused = draftFrom(ActionSource.MOBILE, permitAnswers("HW-8002", -HOUR, 6 * HOUR));
+        assertThat(refused.getOutcome()).isEqualTo(FormSubmissionService.OUTCOME_VALIDATION_ERROR);
+        assertThat(refused.getMessage()).isEqualTo(FormSubmissionService.PANEL_ONLY_MESSAGE);
+        assertThat(com.hnp.backendofflinefirst.ui.ErrorTranslator.toFa(refused.getMessage())).contains("فقط از پنل");
+        FormSubmitRequest createOnSubmit = new FormSubmitRequest();
+        createOnSubmit.setFormDefinitionId(permit.getId());
+        createOnSubmit.setReporterUnitId(unitA.getId());
+        createOnSubmit.setLocalId("fv-" + UUID.randomUUID());
+        createOnSubmit.setClientActionId("fv-act-" + UUID.randomUUID());
+        createOnSubmit.setSchemaVersionId(schemaVersion());
+        createOnSubmit.setFormData(permitAnswers("HW-8003", -HOUR, 6 * HOUR));
+        assertThat(formSubmissionService.submitFinal(filer.getId(), createOnSubmit, ActionSource.MOBILE).getOutcome())
+                .as("a create-on-submit from the tablet too").isEqualTo(FormSubmissionService.OUTCOME_VALIDATION_ERROR);
+        assertThat(submissionRepository.findAll()).extracting(FormSubmission::getVerificationNumber)
+                .doesNotContain("HW-8002", "HW-8003");
+
+        FormSubmitRequest submitHeld = new FormSubmitRequest();
+        submitHeld.setSubmissionId(held);
+        submitHeld.setClientActionId("fv-act-" + UUID.randomUUID());
+        submitHeld.setSchemaVersionId(schemaVersion());
+        submitHeld.setFormData(permitAnswers("HW-8001", -HOUR, 6 * HOUR));
+        assertThat(formSubmissionService.submitFinal(filer.getId(), submitHeld, ActionSource.MOBILE).getOutcome())
+                .as("work started before the switch is not stranded").isEqualTo(FormSubmissionService.OUTCOME_OK);
+        SecurityContextHolder.clearContext();
+        assertThat(draftOf(permit, permitAnswers("HW-8004", -HOUR, 6 * HOUR))).as("the panel still files it").isNotNull();
+
+        // The panel's own save keeps an explicit choice: tablet and panel.
+        formDefinitionService.saveReviewSettings(permit.getId(), "REQUIRED", true, "FIELD", "permit_no", "starts", "ends",
+                List.of("TYPED"), List.of("work"), VerificationStage.fromLines("شروع کار"), "SHOW", List.of(),
+                formFieldService.activeDefinitions(permit.getId()), true, false);
+        FormDefinition saved = formDefinitionService.require(permit.getId());
+        assertThat(saved.isTabletFilingAllowed()).isTrue();
+        assertThat(saved.isApprovalByFilerAllowed()).isFalse();
+
+        // A supervisor who filed it approves it when the form allows that.
+        formDefinitionService.saveReviewSettings(permit.getId(), "REQUIRED", true, "FIELD", "permit_no", "starts", "ends",
+                List.of("TYPED"), List.of("work"), VerificationStage.fromLines("شروع کار"), "SHOW", List.of(),
+                formFieldService.activeDefinitions(permit.getId()), null, true);
+        UnitSupervisor selfLink = new UnitSupervisor();
+        selfLink.setUserId(filer.getId());
+        selfLink.setUnitId(unitA.getId());
+        unitSupervisorRepository.save(selfLink);
+        entityManager.flush();
+        asScoped(filer, Set.of());
+        formSubmissionService.approve(held, filer.getId(), ActionSource.WEB, null);
+        assertThat(filing(held).getStatus()).isEqualTo(FormSubmissionStatus.APPROVED);
+        assertThat(filing(held).getApprovedByUserId()).isEqualTo(filer.getId());
+    }
+
+    /** The schema version the tablet's catalogue carries, as a tablet would send it. */
+    private Long schemaVersion() {
+        asScoped(filer, FILER);
+        return formCatalogService.fillable(filer.getId(), permit.getId()).getFirst().getSchemaVersionId();
+    }
+
+    private FormSubmitResult draftFrom(ActionSource source, Map<String, Object> data) {
+        asScoped(filer, FILER);
+        FormDraftRequest draft = new FormDraftRequest();
+        draft.setFormDefinitionId(permit.getId());
+        draft.setReporterUnitId(unitA.getId());
+        draft.setLocalId("fv-" + UUID.randomUUID());
+        draft.setFormData(data);
+        if (source == ActionSource.MOBILE) draft.setSchemaVersionId(schemaVersion());
+        FormSubmitResult result = formSubmissionService.upsertDraft(filer.getId(), draft, source);
+        SecurityContextHolder.clearContext();
+        entityManager.flush();
+        return result;
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private FormVerificationDtos.LookupResult lookupAsAdmin(String number) {
         asAdmin();
         return verificationService.lookup(1L, number, "TYPED", null);
+    }
+
+    private void setFilerMayApprove(boolean allowed) {
+        FormDefinition form = formDefinitionService.require(permit.getId());
+        form.setApprovalByFilerAllowed(allowed);
+        entityManager.flush();
     }
 
     /** Back to the class's plant-wide administrator, which {@code asScoped} never mutates. */

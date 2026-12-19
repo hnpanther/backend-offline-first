@@ -37,6 +37,19 @@ import java.util.Set;
  * </ul>
  * A stage is identified by its label: renaming one starts it afresh for {@code once} and
  * {@code requires}, which the editor says.
+ *
+ * <h2>The field types (V75, widened 2026-12-20)</h2>
+ * A stage field takes the form's own value shapes, so whatever reads a form's answers reads a
+ * stage's: a reference-list choice is {@code {code,label,state}} ({@link LookupValues}), an asset is
+ * {@link AssetValues#resolved}, a time is epoch milliseconds. Files — photographs, a video, a sound
+ * recording, a drawn signature — are uploaded first, owned by the lookup, and claimed by the use
+ * that names them ({@link #isFileType}). A stage is recorded online only, so a reference list and
+ * the asset register are searched on the server through the lookup ({@code
+ * FormVerificationService.searchStageList} / {@code searchStageAssets}) rather than carried to the
+ * tablet, and a choice the server does not hold as active now is refused rather than flagged: the
+ * person is still on the screen and can choose again. A signature carries no hash of what it
+ * covers: a use is written once and never edited, so the drawing is bound to the use's own person
+ * and server time by being in the same row.
  */
 public record VerificationStage(String label, boolean once, String requires, boolean closes,
                                 List<StageField> fields) {
@@ -55,7 +68,16 @@ public record VerificationStage(String label, boolean once, String requires, boo
     public static final String NUMBER = "number";
     public static final String CHECKBOX = "checkbox";
     public static final String SELECT = "select";
+    public static final String LOOKUP = "lookup";
+    public static final String LOOKUP_MULTI = "lookupmulti";
+    public static final String ASSET = "asset";
     public static final String IMAGE = "image";
+    public static final String VIDEO = "video";
+    public static final String AUDIO = "audio";
+    public static final String SIGNATURE = "signature";
+
+    /** Choices a «چند انتخاب از فهرست مرجع» field may hold — «پرسنل انجام‌دهنده» of one job. */
+    public static final int MAX_LOOKUP_CHOICES = 20;
 
     /** The closed set of field types a stage may have, in the editor's order, with their names. */
     public static final Map<String, String> FIELD_TYPES;
@@ -68,14 +90,51 @@ public record VerificationStage(String label, boolean once, String requires, boo
         types.put(NUMBER, "عدد");
         types.put(CHECKBOX, "بله / خیر");
         types.put(SELECT, "انتخاب از فهرست");
+        types.put(LOOKUP, "انتخاب از فهرست مرجع");
+        types.put(LOOKUP_MULTI, "چند انتخاب از فهرست مرجع");
+        types.put(ASSET, "تجهیز");
         types.put(IMAGE, "عکس");
+        types.put(VIDEO, "ویدئو");
+        types.put(AUDIO, "صدا");
+        types.put(SIGNATURE, "امضا");
         FIELD_TYPES = java.util.Collections.unmodifiableMap(types);
     }
 
-    /** One field filled at a stage. {@code key} is stable across edits of the same row. */
-    public record StageField(String key, String label, String type, boolean required, List<String> options) {
+    /** Whether a field of this type holds files uploaded before the use (and claimed by it). */
+    public static boolean isFileType(String type) {
+        return IMAGE.equals(type) || VIDEO.equals(type) || AUDIO.equals(type) || SIGNATURE.equals(type);
+    }
+
+    /** Whether a field of this type names an item of a reference list. */
+    public static boolean isLookupType(String type) {
+        return LOOKUP.equals(type) || LOOKUP_MULTI.equals(type);
+    }
+
+    /** The attachment kind a file field stores; a signature is a drawn PNG. Null for any other type. */
+    public static AttachmentKind fileKind(String type) {
+        if (IMAGE.equals(type) || SIGNATURE.equals(type)) return AttachmentKind.IMAGE;
+        if (VIDEO.equals(type)) return AttachmentKind.VIDEO;
+        if (AUDIO.equals(type)) return AttachmentKind.AUDIO;
+        return null;
+    }
+
+    /** How many files one use may name for a field: three photographs, one of anything else. */
+    public static int maxFiles(String type) {
+        return IMAGE.equals(type) ? MAX_PHOTOS_PER_FIELD : 1;
+    }
+
+    /**
+     * One field filled at a stage. {@code key} is stable across edits of the same row; {@code list}
+     * is the reference list's code for a lookup field and null otherwise.
+     */
+    public record StageField(String key, String label, String type, boolean required, List<String> options,
+                             String list) {
         public StageField {
             options = options == null ? List.of() : List.copyOf(options);
+        }
+
+        public StageField(String key, String label, String type, boolean required, List<String> options) {
+            this(key, label, type, required, options, null);
         }
 
         public String typeLabel() {
@@ -89,6 +148,7 @@ public record VerificationStage(String label, boolean once, String requires, boo
             out.put("type", type);
             out.put("required", required);
             if (!options.isEmpty()) out.put("options", options);
+            if (list != null) out.put("list", list);
             return out;
         }
 
@@ -105,7 +165,8 @@ public record VerificationStage(String label, boolean once, String requires, boo
                     if (option != null) options.add(option);
                 }
             }
-            return new StageField(key, label, type, Boolean.TRUE.equals(map.get("required")), options);
+            return new StageField(key, label, type, Boolean.TRUE.equals(map.get("required")), options,
+                isLookupType(type) ? text(map.get("list")) : null);
         }
     }
 
@@ -113,8 +174,8 @@ public record VerificationStage(String label, boolean once, String requires, boo
         fields = fields == null ? List.of() : List.copyOf(fields);
     }
 
-    public boolean hasPhotos() {
-        return fields.stream().anyMatch(f -> IMAGE.equals(f.type()));
+    public boolean hasFiles() {
+        return fields.stream().anyMatch(f -> isFileType(f.type()));
     }
 
     public StageField field(String key) {
@@ -194,6 +255,8 @@ public record VerificationStage(String label, boolean once, String requires, boo
         private String type;
         private String required;
         private String options;
+        /** The reference list's code, for a lookup field. */
+        private String list;
     }
 
     /**
@@ -271,12 +334,19 @@ public record VerificationStage(String label, boolean once, String requires, boo
                     throw new IllegalArgumentException("حداکثر " + MAX_OPTIONS + " گزینه برای هر فیلد.");
                 }
             }
+            String list = null;
+            if (isLookupType(type)) {
+                list = text(row.getList());
+                if (list == null) {
+                    throw new IllegalArgumentException("برای فیلد «" + label + "» فهرست مرجع را انتخاب کنید.");
+                }
+            }
             String key = text(row.getKey());
             if (key == null || !key.matches("f\\d{1,3}") || !keys.add(key)) {
                 key = "f" + next++;
                 keys.add(key);
             }
-            fields.add(new StageField(key, label, type, on(row.getRequired()), options));
+            fields.add(new StageField(key, label, type, on(row.getRequired()), options, list));
         }
         if (fields.size() > MAX_FIELDS) {
             throw new IllegalArgumentException("هر مرحله حداکثر " + MAX_FIELDS + " فیلد دارد: " + stage);
@@ -288,8 +358,10 @@ public record VerificationStage(String label, boolean once, String requires, boo
 
     /**
      * The values a verifier sent for this stage, checked and normalised: a date and time as epoch
-     * milliseconds, a number as a decimal, a photo field as the list of uploaded file ids (which
-     * the caller then checks belong to this lookup). Unknown keys are refused, so a tablet that
+     * milliseconds, a number as a decimal, a file field as the list of uploaded file ids (which
+     * the caller then checks belong to this lookup), a reference-list field as the chosen codes and
+     * an asset field as {@code {assetId}} — both of which the caller resolves on the server, so a
+     * label or a code sent by the tablet is never what is stored. Unknown keys are refused, so a tablet that
      * holds an older version of the stage is told to look up again rather than storing values
      * under a label nobody defined.
      */
@@ -349,22 +421,53 @@ public record VerificationStage(String label, boolean once, String requires, boo
                 }
                 return text;
             }
-            case IMAGE -> {
+            case IMAGE, VIDEO, AUDIO, SIGNATURE -> {
                 if (!(raw instanceof List<?> list)) {
-                    throw new IllegalArgumentException("عکس‌های «" + label + "» معتبر نیست.");
+                    throw new IllegalArgumentException("فایل‌های «" + label + "» معتبر نیست.");
                 }
                 Set<String> ids = new LinkedHashSet<>();
                 for (Object o : list) {
                     String id = text(o);
                     if (id == null || id.length() > 64) {
-                        throw new IllegalArgumentException("عکس‌های «" + label + "» معتبر نیست.");
+                        throw new IllegalArgumentException("فایل‌های «" + label + "» معتبر نیست.");
                     }
                     ids.add(AttachmentIds.canonicalise(id));
                 }
-                if (ids.size() > MAX_PHOTOS_PER_FIELD) {
-                    throw new IllegalArgumentException("حداکثر " + MAX_PHOTOS_PER_FIELD + " عکس برای «" + label + "».");
+                int max = maxFiles(field.type());
+                if (ids.size() > max) {
+                    throw new IllegalArgumentException(max == 1
+                            ? "«" + label + "» فقط یک فایل می‌پذیرد."
+                            : "حداکثر " + max + " عکس برای «" + label + "».");
                 }
                 return ids.isEmpty() ? null : List.copyOf(ids);
+            }
+            case LOOKUP, LOOKUP_MULTI -> {
+                List<String> codes = new ArrayList<>();
+                for (Object o : raw instanceof List<?> list ? list : List.of(raw)) {
+                    Object code = o instanceof Map<?, ?> m ? m.get(LookupValues.KEY_CODE) : o;
+                    String normalised = code == null ? null : LookupValues.normaliseCode(code.toString());
+                    if (normalised == null) {
+                        throw new IllegalArgumentException("انتخاب «" + label + "» معتبر نیست.");
+                    }
+                    if (codes.stream().noneMatch(c -> c.equalsIgnoreCase(normalised))) codes.add(normalised);
+                }
+                int max = LOOKUP.equals(field.type()) ? 1 : MAX_LOOKUP_CHOICES;
+                if (codes.size() > max) {
+                    throw new IllegalArgumentException(max == 1
+                            ? "«" + label + "» فقط یک انتخاب می‌پذیرد."
+                            : "حداکثر " + max + " انتخاب برای «" + label + "».");
+                }
+                return codes.isEmpty() ? null : List.copyOf(codes);
+            }
+            case ASSET -> {
+                Object id = raw instanceof Map<?, ?> m ? m.get(AssetValues.KEY_ASSET_ID) : raw;
+                try {
+                    long assetId = id instanceof Number n ? n.longValue() : Long.parseLong(String.valueOf(id).trim());
+                    if (assetId <= 0) throw new NumberFormatException();
+                    return Map.of(AssetValues.KEY_ASSET_ID, assetId);
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("تجهیز «" + label + "» را از جستجو انتخاب کنید.");
+                }
             }
             default -> {
                 String text = raw.toString().strip();
@@ -377,11 +480,11 @@ public record VerificationStage(String label, boolean once, String requires, boo
         }
     }
 
-    /** The photo ids a normalised value map names, field by field. */
-    public Map<String, List<String>> photoIds(Map<String, Object> normalised) {
+    /** The file ids a normalised value map names, field by field. */
+    public Map<String, List<String>> fileIds(Map<String, Object> normalised) {
         Map<String, List<String>> out = new LinkedHashMap<>();
         for (StageField field : fields) {
-            if (IMAGE.equals(field.type()) && normalised.get(field.key()) instanceof List<?> list) {
+            if (isFileType(field.type()) && normalised.get(field.key()) instanceof List<?> list) {
                 out.put(field.key(), list.stream().map(String::valueOf).toList());
             }
         }

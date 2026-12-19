@@ -992,6 +992,29 @@ sent by the updated panel or PWA. See [forms.md](forms.md) for rolling-upgrade b
 
 Deploy the backend first and let Flyway apply V44. Then distribute the PWA or APK. An updated tablet keeps dirty round evidence locally while connected to an older server. Older clients that omit the version and draft action receive a conflict on discard. Update the device and review the current server draft before retrying.
 
+## Form filing place and filer approval upgrade (V76)
+
+V76 changes one thing an operator sees at once: **every form that has «استعلام با شماره» becomes
+«فقط پنل»**, so tablets stop starting new permits. Before the upgrade, list the forms affected:
+
+```sql
+SELECT id, code, title FROM form_definitions WHERE verification_profile IS NOT NULL ORDER BY code;
+```
+
+If a plant does issue one of them from tablets, set «محل ثبت» back to «تبلت و پنل» on its card
+after the upgrade. Nothing is lost on a tablet in between: a draft the server already holds still
+saves and submits; a new filing the server refuses stays on the device as failed with its answers.
+«تأیید ثبت‌کننده» starts as «ثبت‌کننده هم می‌تواند تأیید کند» on every form — a supervisor who filed
+a «نیازمند تأیید» filing may now approve it. Choose «تأییدکننده باید شخص دیگری باشد» on any form
+that must keep four eyes. Deploy the backend first, then the PWA or APK: an older tablet still lists
+a panel-only form and its new filing is refused by the server (kept on the device), and an older
+tablet offered a stage field of a new type (a reference list, an asset, a signature, a video, a sound)
+shows a text box whose answer the server refuses, online and with nothing stored.
+
+The same release moves the backend to **Spring Boot 4.2.1** (Spring Framework 7.1.1, Spring Security
+7.2.1, Hibernate 7.4.18, PostgreSQL driver 42.7.15, Tomcat 11.0.30, Jackson 3.1.9; Flyway unchanged
+at 12.11.0). A machine that builds offline needs these artefacts in its Maven repository first.
+
 ## Related
 
 - [PWA deployment — nginx, certificates, tablets](../../offline-first-pwa/docs/deployment.md)

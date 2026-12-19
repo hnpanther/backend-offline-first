@@ -121,6 +121,59 @@ class FormSubmissionExportServiceTest {
     }
 
     @Test
+    @DisplayName("a permit's dates are Jalali, a yes/no is بله/خیر, a number is a number, and the number and window have columns")
+    void cellsAreTypedAndAPermitCarriesItsNumberAndWindow() throws Exception {
+        when(fields.activeDefinitions(FORM)).thenReturn(List.of(
+                field("permit_no", "شماره پرمیت", "text", null),
+                field("starts", "شروع", "datetime", null),
+                field("gas_ok", "تست گاز", "checkbox", null),
+                field("lel", "LEL", "number", null)));
+        // 2026-12-19 08:21 Tehran = 1405/09/28 08:21.
+        long starts = java.time.ZonedDateTime.of(2026, 12, 19, 8, 21, 0, 0, DateUtils.TEHRAN).toInstant().toEpochMilli();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("permit_no", "HW-7003");
+        data.put("starts", Map.of("type", "datetime", "epochMs", starts));
+        data.put("gas_ok", true);
+        data.put("lel", 2.5);
+        data.put("old_when", Map.of("type", "datetime", "epochMs", starts));
+        filings(Map.of(9L, data));
+        FormSubmission filing = (FormSubmission) repository.findAllById(List.of()).iterator().next();
+        filing.setApprovalPolicy("REQUIRED");
+        filing.setVerificationNumber("HW-7003");
+        filing.setVerificationValidFrom(starts);
+        filing.setApprovedAt(starts);
+        filing.setApprovedByUserId(4L);
+        when(labels.userDisplayNamesFor(any())).thenReturn(Map.of(4L, "شهاب شاه حسینی"));
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        service.export(1L, FORM, null, response);
+        List<List<String>> sheet = read(response.getContentAsByteArray()).get("ارسال‌ها");
+
+        assertThat(sheet.getFirst()).containsSubsequence("آخرین تغییر", "شماره", "شروع اعتبار", "پایان اعتبار",
+                "تأییدکننده", "زمان تأیید", "بسته شده در", "شماره پرمیت", "شروع", "تست گاز", "LEL", "old_when");
+        List<String> row = sheet.get(1);
+        assertThat(row).containsSubsequence("HW-7003", "1405/09/28 08:21", "", "شهاب شاه حسینی", "1405/09/28 08:21");
+        assertThat(row.subList(14, row.size())).containsExactly("HW-7003", "1405/09/28 08:21", "بله", "2.5",
+                "1405/09/28 08:21");
+        assertThat(String.join("|", row)).as("never the epoch milliseconds").doesNotContain(String.valueOf(starts));
+
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(response.getContentAsByteArray()))) {
+            Sheet first = workbook.getSheet("ارسال‌ها");
+            assertThat(first.getRow(first.getLastRowNum()).getCell(17).getCellType())
+                    .as("a number can be summed").isEqualTo(org.apache.poi.ss.usermodel.CellType.NUMERIC);
+        }
+    }
+
+    @Test
+    void anAnswerTextNeverPrintsADateAsItsMap() {
+        long at = java.time.ZonedDateTime.of(2026, 12, 19, 8, 21, 0, 0, DateUtils.TEHRAN).toInstant().toEpochMilli();
+        assertThat(AnswerText.of(Map.of("type", "datetime", "epochMs", at))).isEqualTo("1405/09/28 08:21");
+        assertThat(AnswerText.of(false)).isEqualTo("خیر");
+        assertThat(AnswerText.of(1797655919993L)).as("a bare number is not guessed to be a date").isEqualTo("1797655919993");
+        assertThat(FormSubmissionExportService.answerCell("number", "abc")).as("a value not fitting its type keeps its text").isEqualTo("abc");
+    }
+
+    @Test
     void aSheetNameIsSafeAndUnique() {
         Set<String> taken = new java.util.HashSet<>(Set.of("ارسال‌ها"));
         FieldDefinition group = field("g", "ارسال‌ها", "lines", null);

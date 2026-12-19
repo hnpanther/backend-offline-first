@@ -108,7 +108,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 
 | V75 | `V75__form_verification_stages.sql` | **Stages recorded after a lookup, with their own fields and photographs** (2026-12-19, roadmap §60). `form_verification_uses.stage_values` (the use's answers by field key) and `stage_fields` (a copy of the stage's fields then). `form_submissions.verification_closed_at` / `verification_closed_by_use_id` (→ the use, RESTRICT; `ck_form_submissions_verification_closed` keeps the two together), set by a closing stage. `CLOSED` added to `ck_form_verification_checks_verdict`. A third attachment owner: `attachments.verification_check_id` (the lookup a stage photograph was taken on, RESTRICT), `verification_use_id` (the use that claimed it, RESTRICT) and `verification_stage`; `ck_attachments_one_owner` becomes exactly one of log sheet, filing and lookup, `ck_attachments_verification_shape` keeps the three together, and two partial indexes serve a use's photographs and the sweep of unclaimed ones. The profile's `useActions` becomes `stages` (jsonb, no migration of rows: a V74 profile is read as stages without fields). Behaviour in [forms.md](forms.md#recording-a-use--a-stage-with-its-own-fields-v75). |
 
-**The next new change is `V76__*.sql`.** Which of V4–V75 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+| V76 | `V76__form_filing_place_and_filer_approval.sql` | **Where a form is filed, and whether its filer may approve it** (2026-12-20, roadmap §60). Two booleans on `form_definitions`, both `NOT NULL DEFAULT TRUE`: `tablet_filing_allowed` («محل ثبت»: false = panel only; the mobile API refuses a **new** filing, a draft the server already holds still saves and submits) and `approval_by_filer_allowed` (true = whoever filed or last edited a `REQUIRED` filing may approve it, still as a supervisor of its unit; false = four eyes, V74's only behaviour). Read at the moment of filing and of approval, never frozen onto a filing. The one data change: every form that already has a `verification_profile` becomes panel-only, because a permit was never meant to be issued from a handheld; an administrator switches one back in the form's settings. Behaviour in [forms.md](forms.md#where-a-form-is-filed-and-who-approves-it-v76). |
+
+**The next new change is `V77__*.sql`.** Which of V4–V76 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -2457,9 +2459,26 @@ NOT NULL, default `OPTIONAL`) and `verification_profile` (JSONB, null = no looku
 with `REQUIRED`). The profile is a closed object written only by `FormVerificationProfile.toStored`:
 `numberMode` (`FILING_ID`/`FIELD`), `numberField`, `validFromField`, `validUntilField`, `methods`
 (`TYPED`/`QR`/`BARCODE`/`NFC`), `displayFields`, `stages` (V75; at most 8, each `{label, once,
-requires, closes, fields:[{key, label, type, required, options}]}` — V74 wrote `useActions`, a list of
-labels, which is still read as stages without fields), `afterExpiry` (`SHOW`/`HIDE`) and
-`verifierUnitIds`. A stored profile that no longer
+requires, closes, fields:[{key, label, type, required, options, list}]}` — `type` from the closed
+`VerificationStage.FIELD_TYPES`, widened on 2026-12-20 with no migration to `lookup`, `lookupmulti`
+(`list` = the reference list's code), `asset`, `video`, `audio` and `signature`; V74 wrote
+`useActions`, a list of labels, which is still read as stages without fields), `afterExpiry`
+(`SHOW`/`HIDE`) and `verifierUnitIds`.
+
+**Where it is filed and who approves (V76).** `tablet_filing_allowed` (BOOLEAN NOT NULL DEFAULT
+TRUE) — false means the mobile API refuses a new filing of the form; `approval_by_filer_allowed`
+(BOOLEAN NOT NULL DEFAULT TRUE) — false restores V74's four eyes on a `REQUIRED` filing. Neither is
+frozen onto `form_submissions`: both are read when a filing is started and when it is approved. V76
+set `tablet_filing_allowed = FALSE` on every form that had a `verification_profile`.
+
+**What a stage stores (`form_verification_uses.stage_values`).** By field key, in the form's own
+value shapes: a time as epoch ms, a number as a decimal, a choice as its text, a reference-list
+answer as `{code, label, state}` (a list of them for `lookupmulti`, labels from the list at
+recording), an asset as `AssetValues.resolved` (`assetId`, `code`, `label`, `tag`, `classId`,
+`positionId`, `captureMethod`, `resolution`), and a file field (photograph, video, sound, signature)
+as the claimed attachment ids — the rows themselves carry `kind` (`IMAGE` for a photograph and a
+drawn signature, `VIDEO`, `AUDIO`) and `field_key`. `stage_fields` keeps `{key, label, type, list}`
+as the stage was then. A stored profile that no longer
 makes sense (no number field, no method) parses as no profile, so the lookup answers «یافت نشد»
 rather than guessing.
 
@@ -4568,17 +4587,19 @@ CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON form_definition_u
 CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON form_definition_units REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
 
 CREATE TABLE form_definitions (
-    id                       bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
-    code                     character varying(100) NOT NULL,
-    title                    character varying(255) NOT NULL,
-    description              character varying(2000),
-    active                   boolean DEFAULT true NOT NULL,
-    created_at               bigint NOT NULL,
-    updated_at               bigint NOT NULL,
-    created_by_user_id       bigint,
-    maintenance_need_mapping jsonb,
-    approval_policy          character varying(16) DEFAULT 'OPTIONAL'::character varying NOT NULL,
-    verification_profile     jsonb,
+    id                        bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    code                      character varying(100) NOT NULL,
+    title                     character varying(255) NOT NULL,
+    description               character varying(2000),
+    active                    boolean DEFAULT true NOT NULL,
+    created_at                bigint NOT NULL,
+    updated_at                bigint NOT NULL,
+    created_by_user_id        bigint,
+    maintenance_need_mapping  jsonb,
+    approval_policy           character varying(16) DEFAULT 'OPTIONAL'::character varying NOT NULL,
+    verification_profile      jsonb,
+    tablet_filing_allowed     boolean DEFAULT true NOT NULL,
+    approval_by_filer_allowed boolean DEFAULT true NOT NULL,
     CONSTRAINT form_definitions_pkey PRIMARY KEY (id),
     CONSTRAINT form_definitions_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT ck_form_definitions_approval_policy CHECK (((approval_policy)::text = ANY ((ARRAY['NONE'::character varying, 'OPTIONAL'::character varying, 'REQUIRED'::character varying])::text[]))),
@@ -4591,6 +4612,8 @@ CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON form_definitions REFE
 CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON form_definitions REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
 CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON form_definitions FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
 CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON form_definitions REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+COMMENT ON COLUMN form_definitions.tablet_filing_allowed IS 'V76: false = filed from the panel only; the mobile API refuses a new filing of this form';
+COMMENT ON COLUMN form_definitions.approval_by_filer_allowed IS 'V76: true = whoever filed or last edited a REQUIRED filing may approve it (still a supervisor); false = four eyes';
 
 CREATE TABLE form_fields (
     id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,

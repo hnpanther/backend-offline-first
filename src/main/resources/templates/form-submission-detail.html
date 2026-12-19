@@ -169,13 +169,20 @@
                                 <span class="text-muted" th:text="${v.label()} + ':'">فیلد</span>
                                 <span th:text="${v.value()}">مقدار</span>
                             </div>
-                            <div class="d-flex flex-wrap gap-1 mt-1" th:if="${!#lists.isEmpty(u.photoIds())}">
-                                <a th:each="pid : ${u.photoIds()}" target="_blank" rel="noopener"
-                                   th:href="@{/form-submissions/{id}/verification-files/{f}(id=${submission.id},f=${pid})}">
-                                    <img th:src="@{/form-submissions/{id}/verification-files/{f}(id=${submission.id},f=${pid})}"
-                                         alt="عکس ثبت" class="rounded border" width="72" height="72" loading="lazy"
-                                         style="object-fit: cover">
-                                </a>
+                            <div class="d-flex flex-wrap gap-1 mt-1 align-items-center" th:if="${!#lists.isEmpty(u.files())}">
+                                <th:block th:each="file : ${u.files()}">
+                                    <a th:if="${file.kind() == 'IMAGE'}" target="_blank" rel="noopener"
+                                       th:href="@{/form-submissions/{id}/verification-files/{f}(id=${submission.id},f=${file.id()})}">
+                                        <img th:src="@{/form-submissions/{id}/verification-files/{f}(id=${submission.id},f=${file.id()})}"
+                                             alt="فایل ثبت" class="rounded border" width="72" height="72" loading="lazy"
+                                             style="object-fit: cover">
+                                    </a>
+                                    <video th:if="${file.kind() == 'VIDEO'}" controls preload="metadata" width="200"
+                                           class="rounded border" data-verification-video
+                                           th:src="@{/form-submissions/{id}/verification-files/{f}(id=${submission.id},f=${file.id()})}"></video>
+                                    <audio th:if="${file.kind() == 'AUDIO'}" controls preload="metadata" data-verification-audio
+                                           th:src="@{/form-submissions/{id}/verification-files/{f}(id=${submission.id},f=${file.id()})}"></audio>
+                                </th:block>
                             </div>
                         </td>
                         <td th:text="${u.note()} ?: '—'">—</td>
