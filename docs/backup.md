@@ -22,7 +22,7 @@ PostgreSQL keeps the readings, forms, and the keys that name each file. The appl
 
 The job runs on the **application host**. Native cases 1–2 retain their service maintenance window. Docker cases 3–4 keep the existing application container serving requests throughout the backup. PostgreSQL stays up. The database may be on the same machine or on another machine.
 
-[Which case](#topology) · [Prepare](#prepare) · [Case 1](#case-native-native) · [Case 2](#case-native-docker) · [Case 3](#case-docker-native) · [Case 4](#case-docker-docker) · [Attachments in S3](#s3-attachments) · [Restore](#restore) · [Older Docker job](#legacy) · [Retention](#retention) · [Debug a run](#debug)
+[Which case](#topology) · [Prepare](#prepare) · [Case 1](#case-native-native) · [Case 2](#case-native-docker) · [Case 3](#case-docker-native) · [Case 4](#case-docker-docker) · [Attachments in S3](#s3-attachments) · [Restore](#restore) · [Older Docker job](#legacy) · [Retention](#retention) · [Debug a run](#debug) · [Notable notes](#notes)
 
 <a id="topology"></a>
 
@@ -657,3 +657,54 @@ On a Docker application the four source paths are checked with `grep -Fxq` again
 A trace that ends in `+ continue` has finished. That `continue` is the retention loop skipping a directory that is not an expired completed set: a `.partial` has no `SHA256SUMS`, and the set just written is not old enough. Scroll up for `Local set:`.
 
 If the hand run prints `Local set:` and the unit still exits 1, the two are not reading the file the same way. The `--config` parser drops a trailing carriage return; systemd's `EnvironmentFile` keeps it, so a Windows line ending makes a path or a host miss under the service only. `file /etc/logsheet-recovery.env` should report the file without `CRLF`. After a successful hand run, delete the leftover `.partial` directories by hand. They are not sets, and the next run will not remove them.
+
+<a id="notes"></a>
+
+## 11. Notable notes
+
+These are the points that stopped a first off-host copy in practice. The procedure above stays the authority; this section is the short list to read before enabling `S3_ENABLED=1`.
+
+**The local set stays a directory. Off the host it is one tar.** With `S3_ENABLED=1` the job tars the completed directory of that run — `db.dump`, the four archives, `source.txt`, the selected configuration files and `SHA256SUMS` — and uploads `SET-ID.tar`, then `SET-ID.tar.sha256`. The directory under `DEST` remains. Sets already on disk from earlier nights are not uploaded when S3 is switched on later.
+
+**Bucket and prefix are two settings.** A destination that people name `Backups/FDCS` is `S3_BUCKET=backups` and `S3_PREFIX=FDCS`. Putting `Backups/FDCS` in the prefix would nest the bucket name twice. Each prefix component is letters, digits, `_` or `-`, with no leading or trailing slash.
+
+**`S3_BUCKET` is lower case.** The job accepts only `^[a-z0-9][a-z0-9.-]+$`. A value such as `Backups` fails that check and the script exits 1 with no message of its own; `bash -x` shows the `[[ … =~ … ]]` line. file-management finds a top-level folder without regard to case, so the folder `Backups` is the bucket `backups`. Write the lower-case name in the recovery env and leave the folder title as it is.
+
+**file-management's S3 endpoint includes `/s3`.** If the application is `http://fm.com`, set `S3_ENDPOINT_URL=http://fm.com/s3`. The site root is the web UI. Omit `/s3` only when a host of its own is mapped onto `/s3/`. Use path-style addressing, region `us-east-1`, and an S3 key («سازگار با S3»), with folder creation and file deletion allowed on that key.
+
+**Path-style is an AWS CLI setting, written once.** SeaweedFS, MinIO and file-management expect the bucket in the URL path (`http://fm.com/s3/backups/FDCS/SET-ID.tar`). Store that for the job account:
+
+```bash
+aws configure set s3.addressing_style path
+```
+
+If the recovery env names a profile:
+
+```bash
+aws configure set s3.addressing_style path --profile logsheet-backup
+```
+
+The value lives in that account's `~/.aws/config` and survives a reboot. Run the command as the same account that runs the job; on the Linux unit that is root, so `/root/.aws/config`. Check with `aws configure get s3.addressing_style`. [§6a](#s3-attachments) records the same command for the read-only attachments profile.
+
+**`AWS_PROFILE` is a name, and the job does not create it.** Create the profile first with `aws configure --profile logsheet-backup` as the job account, then set `AWS_PROFILE=logsheet-backup`. The other documented path is to put the pair in the protected recovery env:
+
+```ini
+AWS_ACCESS_KEY_ID=…
+AWS_SECRET_ACCESS_KEY=…
+```
+
+The key name is `AWS_ACCESS_KEY_ID`. `AWS_ACCESS_KEY` is an unknown setting: the job prints `Unknown backup setting: AWS_ACCESS_KEY` and exits 2 before it dumps anything. Keep these credentials out of `APP_ENV_FILE`.
+
+**A store that restricts file types must allow the two objects the job uploads.** The off-host copy is `SET-ID.tar` and then `SET-ID.tar.sha256`. On file-management, `.tar` is not a built-in kind. Add it on `/settings/content-kinds` with signature `ustar` (`7573746172`) at offset `257`, not as text: a tar header contains NUL bytes. Add `.sha256` as text. Tick both on `/settings/upload`, and on the key's own upload policy when the key has one. The refusal `the content of ….tar is not a .tar file` means the extension is known and the bytes failed that signature — a text-only rule, or a signature taken from offset 0, both do that. `CompleteMultipartUpload` is where a large `aws s3 cp` meets the same check.
+
+**A failed upload keeps the local set and skips expiry.** Fix the store, then run the job again. The completed directory of the failed run stays under `DEST`.
+
+**To see the failing line, trace a hand run.** Read the journal, then:
+
+```bash
+sudo journalctl -u logsheet-recovery-backup.service -n 80 --no-pager
+sudo bash -x /usr/local/sbin/logsheet-recovery-backup --config /etc/logsheet-recovery.env
+echo $?
+```
+
+Pass `--config`. The unit loads the env file itself; a hand run without `--config` stops on the first missing variable. Lines that start with `+` are the trace. The last `+` line is the command that failed. `$?` is `0` on success, `1` when a command failed or a value was refused, and `2` when an argument or a configuration line is wrong. The full procedure is [§10](#debug). `bash -x` prints `AWS_SECRET_ACCESS_KEY` when that key is in the env file; do not copy the whole trace into a ticket.
