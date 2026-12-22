@@ -30,6 +30,7 @@ the same commit.
 | **[docs/log-sheets.md](docs/log-sheets.md)** | The core business object: how a sheet is created, its seven states, every transition, every endpoint, and the asset-status request workflow. |
 | **[docs/jobs.md](docs/jobs.md)** | Every scheduler, startup runner and async pool — what it does, where it lives, how it is configured, and how it fails. |
 | [docs/deployment.md](docs/deployment.md) | Native JAR deployment, PostgreSQL, TLS, upgrades and service troubleshooting on Linux and Windows. |
+| [docs/aws-s3-client.md](docs/aws-s3-client.md) | Using the AWS CLI against the plant's own S3 store: the endpoint, `domain/s3/bucket` instead of `bucket.domain`, profiles, the nginx rule and what each error means. |
 | [docs/backup.md](docs/backup.md) | Operator procedures for scheduled backups, off-host copies, paired restores and recovery drills across native and Docker installations. |
 | **[deploy/README.md](deploy/README.md)** | The container artefacts themselves — the image, the two compose stacks, what `initdb/` is and what must never go in it, and which variables compose reads about itself rather than passing into the container. |
 | **[docs/performance.md](docs/performance.md)** | Measured numbers for every list page and the mobile API, how to reproduce them, the N+1s that were fixed, and the one deliberately left — with what would make it urgent and how to fix it. |
@@ -1305,16 +1306,18 @@ Excel import follows the same rule: only active rows compete for a sub-function,
 carry several retired assets that all sat on the same slot over time
 (`validateAssetSubFunctionForImport(..., active, ...)`).
 
-### Why an action was taken (optional comments)
+### Why an action was taken (comments)
 
 The action history has always recorded *what* happened and *who* did it. The five supervisor-driven
 lifecycle actions can now also record *why*, because "cancelled" alone doesn't tell a later reader
-whether the unit was down for maintenance or someone mis-clicked:
+whether the unit was down for maintenance or someone mis-clicked. The comment is optional except
+for «لغو کار», where a reason is **required**: a cancelled round does not count as a failure in
+«نرخ تحقق», so it must say why it was called off:
 
 | Action | Endpoint | Modal |
 |---|---|---|
 | تمدید مهلت / باز کردن مجدد (منقضی یا لغو‌شده) | `POST /log-sheets/{id}/extend` | `#extendModal` (new deadline **required** + comment optional) |
-| لغو کار | `POST /log-sheets/{id}/cancel` | `#cancelModal` |
+| لغو کار | `POST /log-sheets/{id}/cancel` | `#cancelModal` (reason **required**) |
 | ابطال | `POST /log-sheets/{id}/void` | `#voidModal` |
 | لغو ابطال | `POST /log-sheets/{id}/unvoid` | `#unvoidModal` |
 | باز کردن مجدد (تکمیل‌شده) | `POST /log-sheets/{id}/reopen` | `#reopenModal` (new deadline **required** + comment optional) |
@@ -2922,12 +2925,27 @@ P-05, 2026-11-18).
 
 Whatever the values: an active draft, a round waiting to sync, a file waiting to upload, a
 reopened round inside its new deadline, and a round whose readings only the tablet holds are never
-purged. The values reach every tablet through
+purged — unless the ceiling below is on. The values reach every tablet through
 `GET /api/bootstrap` — within the hour on a running app, at once after the operator signs in
 again — and an offline tablet keeps the last ones it saw; a tablet that has never talked to a
 server with this setting keeps the old constants. The app's Settings screen shows them read-only
 to admins. The contract is in [docs/log-sheets.md](docs/log-sheets.md) («How long a round stays on
 the tablet»).
+
+#### The hard age ceiling (`V77`)
+
+**Settings → نگهداری راند روی تبلت → «حداکثر عمر دیتا روی تبلت (روز)»** (`device.max_data_age_enabled`,
+**off by default**; `device.max_data_age_days`, 7–365, default 30). For data that must not stay on a
+tablet for ever: everything nobody has touched for that many days leaves the device, **work that never
+reached the server included** — rounds, archived copies, forms, files, NFC fault reports and unsaved
+form input. It works offline and with nobody signed in, as soon as the app opens.
+
+The dashboard and the sign-in page announce undelivered work three days ahead, and nothing undelivered
+goes sooner than a day after its first announcement. Afterwards the panel lists what was removed, from
+which tablet and whose, at **«دیتای پاک‌شده از تبلت‌ها»** (`/device-data-purges`, with «خروجی اکسل») —
+never the readings themselves, which are gone. A tablet that is never opened again deletes nothing: for
+a lost one, revoke it with a wipe and rely on Android's encryption. Rules:
+[docs/log-sheets.md](docs/log-sheets.md#data-age-ceiling).
 
 ### Byte ceilings, and the video decision
 

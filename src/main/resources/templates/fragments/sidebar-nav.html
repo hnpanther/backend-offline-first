@@ -10,7 +10,7 @@
         </a>
     </li>
 
-    <li sec:authorize="hasAnyAuthority('GET:/users','GET:/roles','GET:/settings','GET:/operational-units','GET:/api-sessions','GET:/devices','GET:/tablets','GET:/web-sessions','GET:/login-attempts','GET:/integration-keys','GET:/alarm-rules','GET:/alarm-webhooks','GET:/outbound-actions')">
+    <li sec:authorize="hasAnyAuthority('GET:/users','GET:/roles','GET:/settings','GET:/operational-units','GET:/api-sessions','GET:/device-data-purges','GET:/devices','GET:/tablets','GET:/web-sessions','GET:/login-attempts','GET:/integration-keys','GET:/alarm-rules','GET:/alarm-webhooks','GET:/outbound-actions')">
         <div class="section-label">مدیریت سازمان</div>
     </li>
     <li sec:authorize="hasAuthority('GET:/users')">
@@ -36,6 +36,11 @@
     <li sec:authorize="hasAuthority('GET:/api-sessions')">
         <a th:classappend="${activePage == 'api-sessions'} ? ' active'" class="nav-link d-flex align-items-center gap-2" href="/api-sessions">
             <i class="bi bi-phone"></i> نشست‌های اپ موبایل
+        </a>
+    </li>
+    <li sec:authorize="hasAuthority('GET:/device-data-purges')">
+        <a th:classappend="${activePage == 'device-data-purges'} ? ' active'" class="nav-link d-flex align-items-center gap-2" href="/device-data-purges">
+            <i class="bi bi-eraser"></i> دیتای پاک‌شده از تبلت‌ها
         </a>
     </li>
     <li sec:authorize="hasAuthority('GET:/devices')">

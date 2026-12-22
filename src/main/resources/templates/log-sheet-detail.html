@@ -934,17 +934,17 @@
                     <div class="modal-body">
                         <div class="alert alert-warning d-flex gap-2 align-items-start">
                             <i class="bi bi-exclamation-triangle mt-1" aria-hidden="true"></i>
-                            <span>این لاگ‌شیت لغو می‌شود و از Pool/کارتابل خارج خواهد شد. داده‌های واردشده حفظ می‌مانند و بعداً با «تمدید مهلت» قابل بازگشایی است.</span>
+                            <span>این لاگ‌شیت لغو می‌شود و از Pool/کارتابل خارج خواهد شد. داده‌های واردشده حفظ می‌مانند و بعداً با «تمدید مهلت» قابل بازگشایی است. کار لغوشده در «نرخ تحقق» شکست حساب نمی‌شود، ولی تعداد آن در گزارش‌ها جدا دیده می‌شود.</span>
                         </div>
 
                         <label for="cancelComment" class="form-label fw-semibold">
-                            دلیل لغو <span class="text-muted fw-normal">(اختیاری)</span>
+                            دلیل لغو <span class="text-danger" aria-hidden="true">*</span>
                         </label>
                         <textarea id="cancelComment" name="comment" class="form-control log-action-comment"
-                                  rows="3" maxlength="1000"
+                                  rows="3" maxlength="1000" required aria-describedby="cancelCommentHelp"
                                   placeholder="مثلاً: تجهیز در تعمیرات اساسی است و بازدید امکان‌پذیر نیست."></textarea>
-                        <div class="form-text d-flex justify-content-between gap-2">
-                            <span>در تاریخچه ثبت می‌شود. خالی بگذارید هم اشکالی ندارد.</span>
+                        <div class="form-text d-flex justify-content-between gap-2" id="cancelCommentHelp">
+                            <span>نوشتن دلیل الزامی است و در تاریخچه و گزارش «دلایل اقدامات» دیده می‌شود.</span>
                             <span class="log-action-comment-counter text-nowrap">۰ / ۱۰۰۰</span>
                         </div>
                     </div>

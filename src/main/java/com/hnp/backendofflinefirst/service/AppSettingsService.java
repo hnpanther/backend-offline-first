@@ -149,6 +149,24 @@ public class AppSettingsService {
     public static final int MIN_DEVICE_UNSYNCED_RETENTION_HOURS = 72;
     public static final int MAX_DEVICE_UNSYNCED_RETENTION_HOURS = 8_760;
 
+    /**
+     * Whether the tablet removes <b>everything</b> older than {@link #KEY_DEVICE_MAX_DATA_AGE_DAYS},
+     * including work that never reached the server (V77, roadmap §42).
+     *
+     * <p>A setting of its own, never folded into the switch above: that one removes what the server
+     * kept for review, this one removes the only copy. It exists because a tablet that leaves the
+     * organisation must not carry field data for ever. <b>Off</b> by default, seeded off, and off is
+     * the fallback for a missing or unreadable row.
+     */
+    public static final String KEY_DEVICE_MAX_DATA_AGE_ENABLED = "device.max_data_age_enabled";
+    public static final boolean DEFAULT_DEVICE_MAX_DATA_AGE_ENABLED = false;
+
+    /** Days since the work was last touched. The floor is a week: shorter would delete ordinary offline work. */
+    public static final String KEY_DEVICE_MAX_DATA_AGE_DAYS = "device.max_data_age_days";
+    public static final int DEFAULT_DEVICE_MAX_DATA_AGE_DAYS = 30;
+    public static final int MIN_DEVICE_MAX_DATA_AGE_DAYS = 7;
+    public static final int MAX_DEVICE_MAX_DATA_AGE_DAYS = 365;
+
     // --- How long a session may work without reaching the server (V28) -----------------------
     // Two values the server owns and the tablet follows, delivered on /api/bootstrap as
     // `offlineSession`. The server never acts on them: a token's own expiry is the server's
@@ -437,12 +455,14 @@ public class AppSettingsService {
     }
 
     /**
-     * The tablet's local retention, read as one object because bootstrap ships all three
-     * together and the settings page renders all three together.
+     * The tablet's local retention, read as one object because bootstrap ships all of it
+     * together and the settings page renders all of it together.
      */
     public record DeviceRetention(int syncedRetentionHours,
                                   boolean unsyncedPurgeEnabled,
-                                  int unsyncedRetentionHours) {
+                                  int unsyncedRetentionHours,
+                                  boolean maxDataAgeEnabled,
+                                  int maxDataAgeDays) {
     }
 
     /**
@@ -461,7 +481,34 @@ public class AppSettingsService {
                         .map(s -> parseBoolean(s.getValue(), DEFAULT_DEVICE_UNSYNCED_PURGE_ENABLED))
                         .orElse(DEFAULT_DEVICE_UNSYNCED_PURGE_ENABLED),
                 readClampedInt(KEY_DEVICE_UNSYNCED_RETENTION_HOURS, DEFAULT_DEVICE_UNSYNCED_RETENTION_HOURS,
-                        MIN_DEVICE_UNSYNCED_RETENTION_HOURS, MAX_DEVICE_UNSYNCED_RETENTION_HOURS));
+                        MIN_DEVICE_UNSYNCED_RETENTION_HOURS, MAX_DEVICE_UNSYNCED_RETENTION_HOURS),
+                appSettingRepository.findById(KEY_DEVICE_MAX_DATA_AGE_ENABLED)
+                        .map(s -> parseBoolean(s.getValue(), DEFAULT_DEVICE_MAX_DATA_AGE_ENABLED))
+                        .orElse(DEFAULT_DEVICE_MAX_DATA_AGE_ENABLED),
+                readClampedInt(KEY_DEVICE_MAX_DATA_AGE_DAYS, DEFAULT_DEVICE_MAX_DATA_AGE_DAYS,
+                        MIN_DEVICE_MAX_DATA_AGE_DAYS, MAX_DEVICE_MAX_DATA_AGE_DAYS));
+    }
+
+    /** Refuses an out-of-range value before anything is written, like the check below. */
+    public static void validateDeviceMaxDataAgeDays(Integer days) {
+        if (days != null && (days < MIN_DEVICE_MAX_DATA_AGE_DAYS || days > MAX_DEVICE_MAX_DATA_AGE_DAYS)) {
+            throw new IllegalArgumentException("حداکثر عمر دیتا روی تبلت باید بین "
+                    + MIN_DEVICE_MAX_DATA_AGE_DAYS + " و " + MAX_DEVICE_MAX_DATA_AGE_DAYS + " روز باشد.");
+        }
+    }
+
+    /** Saves the days when supplied; {@code null} leaves the stored value as it is. */
+    @Transactional
+    public void saveDeviceMaxDataAgeDays(Integer days) {
+        validateDeviceMaxDataAgeDays(days);
+        if (days != null) {
+            saveSetting(KEY_DEVICE_MAX_DATA_AGE_DAYS, String.valueOf(days));
+        }
+    }
+
+    @Transactional
+    public void saveDeviceMaxDataAgeEnabled(boolean enabled) {
+        saveSetting(KEY_DEVICE_MAX_DATA_AGE_ENABLED, String.valueOf(enabled));
     }
 
     /**

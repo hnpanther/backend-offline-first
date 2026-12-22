@@ -69,6 +69,8 @@ public class SettingsWebController {
         model.addAttribute("maxDeviceSyncedRetentionHours", AppSettingsService.MAX_DEVICE_SYNCED_RETENTION_HOURS);
         model.addAttribute("minDeviceUnsyncedRetentionHours", AppSettingsService.MIN_DEVICE_UNSYNCED_RETENTION_HOURS);
         model.addAttribute("maxDeviceUnsyncedRetentionHours", AppSettingsService.MAX_DEVICE_UNSYNCED_RETENTION_HOURS);
+        model.addAttribute("minDeviceMaxDataAgeDays", AppSettingsService.MIN_DEVICE_MAX_DATA_AGE_DAYS);
+        model.addAttribute("maxDeviceMaxDataAgeDays", AppSettingsService.MAX_DEVICE_MAX_DATA_AGE_DAYS);
         model.addAttribute("offlineSessionLimit", appSettingsService.getOfflineSessionLimit());
         model.addAttribute("minOfflineSessionLimitHours", AppSettingsService.MIN_DEVICE_OFFLINE_SESSION_LIMIT_HOURS);
         model.addAttribute("maxOfflineSessionLimitHours", AppSettingsService.MAX_DEVICE_OFFLINE_SESSION_LIMIT_HOURS);
@@ -154,6 +156,12 @@ public class SettingsWebController {
                        @RequestParam(required = false) Boolean deviceUnsyncedPurgeEnabled,
                        @RequestParam(value = "_deviceUnsyncedPurgeEnabled", required = false)
                        String deviceUnsyncedPurgeSubmitted,
+                       // V77 — the hard ceiling. Marked like the switch above, and for a stronger
+                       // reason: a stale page must never turn on something that deletes field data.
+                       @RequestParam(required = false) Integer deviceMaxDataAgeDays,
+                       @RequestParam(required = false) Boolean deviceMaxDataAgeEnabled,
+                       @RequestParam(value = "_deviceMaxDataAgeEnabled", required = false)
+                       String deviceMaxDataAgeSubmitted,
                        // V28 — how long a signed-in tablet may work without reaching the server.
                        // Optional and marked for the same two reasons as §41's fields above: a
                        // stale page must neither fail the save nor switch the lock on or off.
@@ -183,6 +191,7 @@ public class SettingsWebController {
             // the page half-saved with the other settings already changed.
             AppSettingsService.validateDeviceRetentionHours(
                     deviceSyncedRetentionHours, deviceUnsyncedRetentionHours);
+            AppSettingsService.validateDeviceMaxDataAgeDays(deviceMaxDataAgeDays);
             AppSettingsService.validateOfflineSessionLimitHours(offlineSessionLimitHours);
             AppSettingsService.validateTokenExpiryGraceMinutes(tokenExpiryGraceMinutes);
             AppSettingsService.validateAssetCardRecentRounds(assetCardRecentRounds);
@@ -216,6 +225,10 @@ public class SettingsWebController {
             if (deviceUnsyncedPurgeSubmitted != null) {
                 appSettingsService.saveDeviceUnsyncedPurgeEnabled(
                         Boolean.TRUE.equals(deviceUnsyncedPurgeEnabled));
+            }
+            appSettingsService.saveDeviceMaxDataAgeDays(deviceMaxDataAgeDays);
+            if (deviceMaxDataAgeSubmitted != null) {
+                appSettingsService.saveDeviceMaxDataAgeEnabled(Boolean.TRUE.equals(deviceMaxDataAgeEnabled));
             }
             appSettingsService.saveOfflineSessionLimitHours(offlineSessionLimitHours);
             if (offlineSessionLimitSubmitted != null) {

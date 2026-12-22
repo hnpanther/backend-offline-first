@@ -257,16 +257,16 @@ public class LogSheetAssignmentService {
     /**
      * Supervisor cancels a sheet that is still open — before it has been completed
      * or has expired. Reopen later via {@link #extend} with a new future due date.
+     *
+     * @param comment the reason, <b>required</b>: a cancelled round leaves the compliance rate
+     *                ({@code ComplianceRow.complianceRate}), so it may not leave it unexplained.
      */
-    @Transactional
-    public LogSheet cancel(Long sheetId, Long actorUserId, ActionSource source) {
-        return cancel(sheetId, actorUserId, source, null);
-    }
-
-    /** @param comment optional reason recorded in the action history; the action succeeds without it. */
     @Transactional
     public LogSheet cancel(Long sheetId, Long actorUserId, ActionSource source, String comment) {
         String reason = normalizeComment(comment);
+        if (reason == null) {
+            throw new IllegalArgumentException("A reason is required to cancel a log sheet.");
+        }
         LogSheet sheet = require(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() == null || !OPEN_FOR_OWNERSHIP_CHANGE.contains(sheet.getStatus())) {

@@ -58,6 +58,8 @@ class DeviceRetentionSettingsIntegrationTest extends AbstractPostgresIntegration
                 {AppSettingsService.KEY_DEVICE_SYNCED_RETENTION_HOURS, "24"},
                 {AppSettingsService.KEY_DEVICE_UNSYNCED_PURGE_ENABLED, "false"},
                 {AppSettingsService.KEY_DEVICE_UNSYNCED_RETENTION_HOURS, "168"},
+                {AppSettingsService.KEY_DEVICE_MAX_DATA_AGE_ENABLED, "false"},
+                {AppSettingsService.KEY_DEVICE_MAX_DATA_AGE_DAYS, "30"},
                 // Only moved if the half-save guard were broken; restored so that failure
                 // cannot leak into another class's assertions.
                 {AppSettingsService.KEY_EXCEL_EXPORT_MAX_ROWS, "10000"}}) {
@@ -280,6 +282,88 @@ class DeviceRetentionSettingsIntegrationTest extends AbstractPostgresIntegration
     // ---------------------------------------------------------------------------------------
     // What the tablet receives
     // ---------------------------------------------------------------------------------------
+
+    // ---------------------------------------------------------------------------------------
+    // V77 — the hard age ceiling
+    // ---------------------------------------------------------------------------------------
+
+    @Test
+    void theAgeCeilingIsSeededOffAndFallsBackToOff() {
+        assertThat(stored(AppSettingsService.KEY_DEVICE_MAX_DATA_AGE_ENABLED)).isEqualTo("false");
+        assertThat(stored(AppSettingsService.KEY_DEVICE_MAX_DATA_AGE_DAYS)).isEqualTo("30");
+
+        for (String unreadable : new String[]{"maybe", "", "2"}) {
+            jdbcTemplate.update("UPDATE app_settings SET value = ? WHERE setting_key = ?",
+                    unreadable, AppSettingsService.KEY_DEVICE_MAX_DATA_AGE_ENABLED);
+            assertThat(appSettingsService.getDeviceRetention().maxDataAgeEnabled())
+                    .as("a value nobody can read must not delete field data: «%s»", unreadable).isFalse();
+        }
+        jdbcTemplate.update("DELETE FROM app_settings WHERE setting_key LIKE 'device.max_data_age%'");
+        assertThat(appSettingsService.getDeviceRetention().maxDataAgeEnabled()).isFalse();
+        assertThat(appSettingsService.getDeviceRetention().maxDataAgeDays()).isEqualTo(30);
+    }
+
+    @Test
+    void aHandEditedCeilingIsClampedToAWeekAndAYear() {
+        jdbcTemplate.update("UPDATE app_settings SET value = '1' WHERE setting_key = ?",
+                AppSettingsService.KEY_DEVICE_MAX_DATA_AGE_DAYS);
+        assertThat(appSettingsService.getDeviceRetention().maxDataAgeDays()).isEqualTo(7);
+        jdbcTemplate.update("UPDATE app_settings SET value = '9999' WHERE setting_key = ?",
+                AppSettingsService.KEY_DEVICE_MAX_DATA_AGE_DAYS);
+        assertThat(appSettingsService.getDeviceRetention().maxDataAgeDays()).isEqualTo(365);
+    }
+
+    @Test
+    @WithAppUser(username = "settings-admin", roles = "ADMIN",
+            authorities = {"GET:/settings", "POST:/settings"})
+    void theCeilingIsSavedRenderedAndTurnedOffFromThePage() throws Exception {
+        String html = mockMvc.perform(get("/settings")).andReturn().getResponse().getContentAsString();
+        assertThat(html).containsPattern("name=\"deviceMaxDataAgeDays\"[^>]*value=\"30\"[^>]*min=\"7\"[^>]*max=\"365\"");
+        assertThat(html).contains("name=\"_deviceMaxDataAgeEnabled\"");
+        assertThat(html).doesNotContainPattern("id=\"deviceMaxDataAgeEnabled\"[^>]*checked");
+
+        mockMvc.perform(settingsForm().param("deviceMaxDataAgeDays", "45")
+                        .param("_deviceMaxDataAgeEnabled", "on").param("deviceMaxDataAgeEnabled", "true"))
+                .andExpect(flash().attributeExists("successMessage"));
+        assertThat(appSettingsService.getDeviceRetention().maxDataAgeEnabled()).isTrue();
+        assertThat(appSettingsService.getDeviceRetention().maxDataAgeDays()).isEqualTo(45);
+        assertThat(mockMvc.perform(get("/settings")).andReturn().getResponse().getContentAsString())
+                .containsPattern("id=\"deviceMaxDataAgeEnabled\"[^>]*checked");
+
+        // A page cached before V77 posts neither field and changes neither.
+        mockMvc.perform(settingsForm()).andExpect(flash().attributeExists("successMessage"));
+        assertThat(appSettingsService.getDeviceRetention().maxDataAgeEnabled()).isTrue();
+        assertThat(appSettingsService.getDeviceRetention().maxDataAgeDays()).isEqualTo(45);
+
+        mockMvc.perform(settingsForm().param("deviceMaxDataAgeDays", "45").param("_deviceMaxDataAgeEnabled", "on"));
+        assertThat(appSettingsService.getDeviceRetention().maxDataAgeEnabled()).isFalse();
+    }
+
+    @Test
+    @WithAppUser(username = "settings-admin", roles = "ADMIN", authorities = "POST:/settings")
+    void aCeilingOutOfRangeIsRefusedAndSwitchesNothingOn() throws Exception {
+        for (String days : new String[]{"0", "6", "366", "-30"}) {
+            mockMvc.perform(settingsForm().param("deviceMaxDataAgeDays", days)
+                            .param("_deviceMaxDataAgeEnabled", "on").param("deviceMaxDataAgeEnabled", "true"))
+                    .andExpect(flash().attribute("errorMessage", "حداکثر عمر دیتا روی تبلت باید بین 7 و 365 روز باشد."));
+        }
+        assertThat(appSettingsService.getDeviceRetention().maxDataAgeEnabled()).isFalse();
+        assertThat(appSettingsService.getDeviceRetention().maxDataAgeDays()).isEqualTo(30);
+    }
+
+    @Test
+    void theCeilingReachesTheTablet() throws Exception {
+        String token = signInAsAdmin();
+        mockMvc.perform(get("/api/bootstrap").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(jsonPath("$.deviceRetention.maxDataAgeEnabled").value(false))
+                .andExpect(jsonPath("$.deviceRetention.maxDataAgeDays").value(30));
+
+        appSettingsService.saveDeviceMaxDataAgeDays(14);
+        appSettingsService.saveDeviceMaxDataAgeEnabled(true);
+        mockMvc.perform(get("/api/bootstrap").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(jsonPath("$.deviceRetention.maxDataAgeEnabled").value(true))
+                .andExpect(jsonPath("$.deviceRetention.maxDataAgeDays").value(14));
+    }
 
     private String signInAsAdmin() throws Exception {
         MvcResult login = mockMvc.perform(post("/api/auth/login")

@@ -21,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §64, §65, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §64, §65, §73 — a one-time code or the organisation's identity provider at sign-in, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -6377,8 +6377,7 @@ on the tablet»), and the PWA's `docs/sync.md` and `AGENTS.md`. Three settings i
   never deleted automatically. The design said «cleared by hand, after being offered the archive»;
   nothing in the app offers it yet, and that is now the only way such a round can leave a tablet
   other than by being delivered. **The two ways out — by hand, or a hard ceiling set in the panel —
-  are weighed in [§42](#tablet-readings-retention),
-  with a recommendation; undecided.**
+  are weighed in [§42](#tablet-readings-retention); the ceiling is built since V77, by hand is not.**
 - ~~The backlog is not visible~~ — **built (V25)**: the tablet's dashboard card «ارسال‌نشده», the
   count on its device-check page, and per session on «نشست‌های اپ موبایل» (`POST /api/sync/backlog`).
 - ~~Keeping a round is not delivering it~~ — **built (V25)**: late work now reaches the server and
@@ -6389,14 +6388,32 @@ on the tablet»), and the PWA's `docs/sync.md` and `AGENTS.md`. Three settings i
 
 <a id="tablet-readings-retention"></a>
 
-# 42. Readings that exist only on the tablet — clearing them, and bounding how long they live — **wipe on revoke and the offline-session ceiling built (`V28`); Options 1 and 2 undecided**
+# 42. Readings that exist only on the tablet — clearing them, and bounding how long they live — **wipe on revoke and the offline-session ceiling built (`V28`), the hard age ceiling built (`V77`); clearing by hand not built**
 
 *Raised 2026-11-18, after the PWA's issue P-05 made the §41 switch never delete the only copy of a
 round. Documented for a decision. The owner's constraint, stated with it:
 **the data is sensitive, and a tablet that leaves the organisation must not carry it
 permanently.***
 
-> **Built the same day (V28), and ahead of Options 1 and 2, on a judgement recorded here:** the
+> **Option 2 built on 2026-12-22 (V77)**, decided by the owner: the setting is off by default, 7–365
+> days, 30 unless changed. The four conditions in the recommendation below are met. The behaviour is in
+> [log-sheets.md](log-sheets.md#data-age-ceiling), the device half in the PWA's `docs/sync.md`. Four
+> decisions taken while building it, kept so they are not re-opened by accident:
+>
+> - **Age is not read from the stamps on the rows** but from a ledger of when the tablet first saw the
+>   latest activity. A tablet whose clock was wrong when the work was done would otherwise lose a round
+>   from last week as one from years ago. The price: existing work starts its count when the tablet first
+>   learns the setting.
+> - **Nothing undelivered goes without a day's warning on that tablet**, even when it is long past its
+>   date. A tablet found after two months keeps its data one more day; in return the shift that finds it
+>   can still deliver.
+> - **The report names the work, never its content.** Copying readings to the server on their way out
+>   would have been a second delivery path with none of the first one's checks.
+> - **Reference copies are left out** (equipment names, templates, form definitions): a wipe removes them.
+>
+> Option 1, clearing one dead round by hand, is not built, and matters less now.
+>
+> **Built the same day the question was raised (V28), and ahead of Options 1 and 2, on a judgement recorded here:** the
 > constraint is about tablets that *leave*, and a tablet leaves in one of two ways. Stolen, or
 > carried off and never opened on the plant network again — then no rule in the app runs on it,
 > Option 2 included, and only Android's encryption and screen lock protect it. Handed in, sent for
@@ -6414,16 +6431,15 @@ permanently.***
 >   asks for the password again, so a tablet opened weeks after it left shows nothing without a
 >   password and the network. Nothing is deleted, so it carries none of Option 2's risk.
 >   [security.md §8](security.md), «A session that cannot reach the server».
-> - **Options 1 and 2 below remain undecided**, and the recommendation below still stands as
->   written for them; the two built pieces change how urgent Option 2 is, not whether it is right.
->   Measure first: the device backlog report (V25) now shows, per device, how many undelivered
->   rounds tablets actually carry.
+> - Options 1 and 2 below were left undecided that day.
 >
 > Two facts in «What happens today» below changed with V28: «revoking a device clears nothing on
 > the device» is true only of a revoke **without** a wipe; and a session no longer stays open
 > offline forever once the ceiling is switched on.
 
-## What happens today
+## What happens with the ceiling off
+
+*Written before V77, and still true while the switch is off.*
 
 Since P-05, a round whose readings the server holds in no form (`isUndeliveredRound` — the
 «ارسال‌نشده» count) leaves a tablet only by being delivered. Everything else about how long data
@@ -6548,9 +6564,8 @@ revoke** — when the server answers `DEVICE_REVOKED`, the app clears all local 
 enrolment (V13) and turns «this tablet has left» into one click on `/devices`, for a tablet that
 connects again.
 
-**What the decision needs from the owner:** whether losing an undelivered round after N days is
-acceptable at all; N; and who may clear by hand on the tablet. (*Wipe on revoke*, decided alongside
-as recommended above, is built — V28.)
+**What the decision needed from the owner** was answered on 2026-12-22: losing undelivered work after N
+days is acceptable, N is the administrator's, off until set. Who may clear by hand is still open.
 
 ---
 
@@ -6713,7 +6728,7 @@ listed in the `CLAUDE.md` table; updated with the migration that changes a colum
 
 ---
 
-# 47. A missed round with a valid excuse — telling a storm from neglect — **not built; and whether a cancellation should count as a failure is open**
+# 47. A missed round with a valid excuse — telling a storm from neglect — **not built; a cancellation is no longer a failure (decided 2026-12-22)**
 
 Asked on 2026-11-18: a round may expire because a storm made it impossible to walk, or because the
 operator claimed it and was then stopped by the storm — and that must be told apart from a round
@@ -6721,9 +6736,9 @@ missed through carelessness or poor management.
 
 **What happens today** (the facts the design rests on):
 
-- `EXPIRED` and `CANCELLED` both count as **failures** in the compliance rate
-  (`reports.md` §2: `onTime / (submitted + expired + cancelled)`). Counting cancellations is
-  deliberate — otherwise a unit could cancel everything it could not finish and score 100%.
+- `EXPIRED` counts as a **failure** in the compliance rate (`reports.md` §2:
+  `onTime / (submitted + expired)`). `CANCELLED` did too until 2026-12-22; the decision is at the
+  end of this section.
 - A supervisor can **extend** (reopening with the readings intact) or **cancel** a round, each with
   a written comment, shown at «دلایل اقدامات» (`/reports/actions`). The comment is free text and
   moves no number.
@@ -6764,32 +6779,30 @@ and to put the evidence it already holds in front of the person deciding.
    exists today, readings intact); excuse it when it no longer does.
 
 **Interim, until built:** a supervisor extends or cancels such a round with a written reason; the
-reason survives at «دلایل اقدامات», so these rounds can be converted to excusals later. They still
-count as failures in the compliance rate.
+reason survives at «دلایل اقدامات», so these rounds can be converted to excusals later. Cancelled
+**before its deadline**, the round is not a failure. One that has already expired cannot be
+cancelled and stays a failure until it is extended.
 
 **Cost:** a migration (`V29` or later), a permission, a PWA request, report changes, docs. Phase 1 —
 supervisor excusal with a reason code and the adjusted rate: about 2–3 days. Phase 2 — events, and
 suspending generation in their window: about 2 days. Phase 3 — the request from the tablet, offline,
 and the evidence on the review page: about 2–3 days including the PWA.
 
-## Open — should a cancellation count as a failure?
+## Decided 2026-12-22 — a cancellation is not a failure
 
-To be reviewed, not decided. Today every `CANCELLED` round is in the denominator of the compliance
-rate. The reason is stated above and is sound — without it cancelling is a way to score 100%. But it
-also counts as a failure a round cancelled for a reason nobody controls (the unit shut down for an
-overhaul, the plant evacuated). The questions to settle, preferably together with the excusal
-above:
+The owner's decision, built the same day. `CANCELLED` left the denominator of the compliance rate;
+the behaviour is in [reports.md](reports.md) §2 and [log-sheets.md](log-sheets.md).
 
-- Is cancellation *before* the work was due (a planned stop) the same fact as cancellation *after*
-  it was missed?
-- Should a cancellation carry a reason code from the same list, and leave the denominator only when
-  that reason is approved — the same rule as an excusal, so cancelling is never an unreviewed way
-  out?
-- Or should cancellation stay a failure always, and every legitimate case go through an excusal
-  instead?
+The objection recorded here before was that cancelling becomes a way to score 100%. What answers it:
 
-Whatever is decided changes the formula in `reports.md` §2 and §0, and must keep the raw rate
-available beside any adjusted one.
+- only an open round can be cancelled, by its supervisor, so work whose deadline has passed cannot
+  be cancelled afterwards;
+- the reason is mandatory and listed with its author at «دلایل اقدامات»;
+- the cancelled count stands beside the rate on every table and in the Excel file, so a unit that
+  cancels a lot is seen to.
+
+A reason code from the closed list above, or an approval of the cancellation, is **not** built. It
+is worth building if the cancelled counts start to look like a habit.
 
 ---
 
@@ -10582,3 +10595,109 @@ runs the APK.
 **Not built:** the native plugin, `clockState` on the wire (an additive field each way), and the
 review flag. The wire change is additive, so an older tablet keeps working.
 
+
+---
+
+<a id="otp-oidc"></a>
+
+# 73. Signing in with a one-time code, or with the organisation's identity provider (OIDC) — **not built; recorded 2026-12-22**
+
+*Asked for as a possibility for later.* Two different things that are often named together. **OTP** adds
+a second proof to the sign-in this system already has. **OIDC** (OpenID Connect) hands the sign-in to
+another server, which may ask for its own second factor. A plant with an identity provider wants the
+second and then needs little of the first.
+
+## What exists today, and what both must fit
+
+- **One password check for both doors.** The panel's form and `POST /api/auth/login` go through
+  `AppAuthenticationProvider`: a local BCrypt hash, Active Directory over LDAP, or both, per user
+  (`UserAuthType` `LOCAL` / `ACTIVE_DIRECTORY` / `HYBRID`). `LoginAttemptService` throttles by username
+  and address.
+- **Accounts are made here.** A directory answers «is this password right», never «may this person in»:
+  roles, units and activation are this system's.
+- **The panel has a session, the tablet has a JWT** with a row in `api_sessions`, so it can be revoked.
+- **A tablet works for days without the server.** Sign-in needs the server and always will; nothing that
+  asks for a code or a redirect may appear while the tablet is offline, or an operator is locked out in
+  the middle of a round. The offline lock (V28, V55) already sends them back to an online sign-in.
+- **Tablets are shared**, some operators have no phone in the plant, and in some areas none may be
+  carried.
+- **There is no public internet.** An SMS gateway or a cloud identity provider is not assumed.
+- With **device enrolment** on (V13), a sign-in from a tablet already needs something you have: that
+  tablet's non-extractable key.
+
+## Phase 1 — a one-time code for the panel (recommended first)
+
+A time-based code (TOTP, RFC 6238) from an authenticator app. It needs no SMS, no internet and no new
+server: the phone and the server only share a secret and roughly the same clock.
+
+- **For the panel, and for the roles that can do harm there** — required per role (administrators first),
+  optional for others, off by default. A tablet with enrolment on already has its second factor.
+- **Setup at the next sign-in**: a QR code drawn by our own server, one code typed back to prove it
+  works, then ten single-use recovery codes, shown once. The path is the one the forced password change
+  already takes (`PasswordChangeRequiredInterceptor`).
+- **Two steps, one session.** After a right password the session may open only the code page. Nothing is
+  authenticated until the code is right, and the session id changes then.
+- **Storage**: `user_otp_factors` — the secret encrypted with an environment key like the outbound
+  credentials (V71), `confirmed_at`, `last_used_step` so that a code works once, and recovery codes as
+  hashes. No secret and no code in a log or an audit row.
+- **The rules around it**: one step of clock tolerance; wrong codes counted by `LoginAttemptService`
+  beside wrong passwords; an administrator with a permission of its own may remove somebody's factor,
+  audited, and the owner sees it at the next sign-in; a last administrator who lost the phone goes back
+  in with a recovery code, or by a documented SQL statement on the server.
+- **On the tablet**, only if a plant asks: one additive field on `POST /api/auth/login` and an answer
+  `OTP_REQUIRED`, which an older app shows as a plain message. Not recommended on shared tablets.
+
+A code by **SMS** is the weaker form (it can be read on a locked screen, and a SIM can be taken over) and
+depends on a gateway. If it is wanted, `users.phone_number` exists and is unique, and the sender should
+be a target of «ارتباط با سامانه‌های دیگر» rather than a second HTTP client.
+
+**Size:** medium; the backend and the panel only, one migration.
+
+## Phase 2 — sign-in through the organisation's identity provider (OIDC)
+
+For a plant that runs AD FS, Keycloak or similar **on its own network**.
+
+- **Panel first.** Authorization code flow with PKCE through Spring Security's OAuth2 client
+  (`spring-boot-starter-oauth2-client`, a new dependency), beside the form, with a button on the login
+  page. Issuer, client id and secret are settings of the installation, in the example file.
+- **The account must exist here already**, linked by the provider's `iss` + `sub`, first matched on one
+  claim chosen by the administrator (personnel code or username) and only when exactly one active user
+  has it. **Never create an account, and never take a role or a unit from a token** — the rule Active
+  Directory follows today. Not by e-mail: this system does not hold one.
+- **Local sign-in stays** for at least one administrator. With the provider down nobody else gets into the
+  panel, and somebody must.
+- **Sign-out and removal.** Signing out here ends this session, and optionally the provider's. An account
+  disabled at the provider stays signed in here until its session ends, so the switch that counts remains
+  «غیرفعال» in this panel; provider-initiated logout can follow if the provider supports it.
+- **CSP.** The redirect to the provider is a navigation, which `default-src 'self'` allows. The panel's
+  `form-action 'self'` also covers redirects after a form is submitted in Chromium, so the button is a
+  plain link and the policy stays as it is.
+
+**The tablet is a separate step, and the harder one.** The app would open the provider in the system
+browser with PKCE and come back through an app link; its own server then exchanges the result for the
+**same JWT and `api_sessions` row** as now, so sync, revocation, the offline lock and wipe do not change.
+Open questions: the return address on the APK and in the browser app, a shared tablet whose browser is
+still signed in at the provider as the previous operator (it must ask again: `prompt=login`), and a
+provider reachable from the tablets' network at all. The provider's tokens are not kept on the tablet.
+
+**Size:** the panel medium, the tablet large.
+
+## What not to do
+
+- Not a code on every offline unlock, and no check that needs a network after a session has started.
+- Not a WebAuthn or fingerprint factor as part of this ([§33](#33-a-fingerprint-field--declined) says why
+  a fingerprint proves only «somebody enrolled on this device»). A security key for administrators
+  would be a separate proposal.
+- Not a second identity: whatever the door, it ends at a row of `users`, or attribution and scope break.
+
+## What would start it, and what the owner decides
+
+Phase 1: administrators who sign in from outside the control room, a security review asking for a second
+factor, or a shared password found in use. Phase 2: an identity provider on the plant network and a rule
+that people sign in only there. To decide: which roles must use a code; whether SMS is wanted at all; and,
+for OIDC, which provider and which claim names a person.
+
+**Done means**: tests for a replayed, late, wrong and throttled code, for recovery codes and removal by an
+administrator; for OIDC, an unknown or doubly matched person refused without revealing which, and a
+provider that is down; `security.md`, `schema.md`, `query.md`, `deployment.md`, the example file and
+both READMEs updated; and an operator's offline round unaffected in a live run with each switched on.

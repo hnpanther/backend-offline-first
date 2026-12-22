@@ -43,7 +43,7 @@ class QueryDocumentationTest extends AbstractPostgresIntegrationTest {
         while (report.find()) {
             reports.put(report.group(1), report.group(2));
         }
-        assertThat(reports).hasSize(20);
+        assertThat(reports).hasSize(21);
 
         String everyFilter = filter.replace("NULL::bigint", "1::bigint").replace("NULL::text", "'Ampere'::text");
         assertThat(everyFilter).isNotEqualTo(filter);

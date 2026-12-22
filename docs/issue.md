@@ -2010,8 +2010,8 @@ page numbers on the panel; the first page no longer depends on the table size.
 
 **Still yours to decide (item 9).** These are product decisions the roadmap records as open:
 - the idle lock with a local PIN (R-13);
-- clearing a round from a tablet by hand, or a hard retention ceiling (roadmap §42);
-- excusing a missed round (roadmap §47), with its open question about `CANCELLED` rounds.
+- clearing a round from a tablet by hand (roadmap §42; the hard ceiling was decided and built on 2026-12-22, V77);
+- excusing a missed round (roadmap §47). `CANCELLED` rounds were decided on 2026-12-22: they are no failure.
 
 ### Verification on 2026-12-07
 

@@ -35,10 +35,24 @@ public final class ManagementReportRows {
             Long medianLatenessMs,
             Long p90LatenessMs) {
 
-        /** Share of all finished work that was submitted before its deadline, 0–100. */
+        /**
+         * Share of the work that had to be done which was submitted before its deadline, 0–100.
+         *
+         * <p>A cancelled round is <b>not</b> in the denominator (decided 2026-12-22): a supervisor
+         * called it off, so it was no longer work the unit owed. What keeps that honest is that a
+         * cancellation must state its reason and that {@link #cancelled()} is shown beside the rate.
+         */
         public double complianceRate() {
-            long finished = submitted + expired + cancelled;
-            return finished == 0 ? 0d : (onTime * 100d) / finished;
+            long owed = submitted + expired;
+            return owed == 0 ? 0d : (onTime * 100d) / owed;
+        }
+
+        /**
+         * Whether there is a rate to show. Rounds that are only cancelled, voided or still open
+         * give none, and the pages print «—»: a red 0% would call a called-off week a failure.
+         */
+        public boolean hasComplianceRate() {
+            return submitted + expired > 0;
         }
 
         public double submissionRate() {

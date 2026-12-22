@@ -1,15 +1,15 @@
 # PostgreSQL administrator queries
 
-**Two kinds of block.** Read-only questions: §1–§3, §9–§11, §13 and **[§14, twenty reports the panel
+**Two kinds of block.** Read-only questions: §1–§3, §9–§11, §13 and **[§14, twenty-one reports the panel
 does not have](#14-reports-the-panel-does-not-have-read-only)**, each with filters. Bulk maintenance
 that writes: §4–§8 and parts of §11–§12, each ending in `ROLLBACK` until you decide otherwise.
 
-These examples use PostgreSQL 16 or newer and the schema through V76. §4–§9 were run against V69 on
+These examples use PostgreSQL 16 or newer and the schema through V77. §4–§9 were run against V69 on
 2026-12-13, §10–§11 against V70 the same day, §12 against V71 on 2026-12-14, §13 against V74, V75 and
-V76 on 2026-12-19 and 20, and §14 against V76 on 2026-12-22, each inside a transaction that was rolled
+V76 on 2026-12-19 and 20, §14 against V76 and its 14.21 against V77 on 2026-12-22, each inside a transaction that was rolled
 back. No migration since a block was run changes what that block reads or writes: V70 and V72–V73 add
 columns, wider CHECKs and an index none of them uses differently, V71 only widens the need-event types
-§6 writes, and V74–V76 touch form filings, which only §13 and §14 read.
+§6 writes, V74–V76 touch form filings, which only §13 and §14 read, and V77 adds a table only §14.21 reads.
 
 See [schema.md](schema.md) for tables, timestamps and frozen form definitions and [reports.md](reports.md) for report clocks. Direct SQL bypasses application role and unit scoping. Use a read-only reporting account, restrict results to authorized units and protect CSVs containing personnel data.
 
@@ -1326,7 +1326,28 @@ ORDER BY a.criticality NULLS LAST, last.at NULLS FIRST, a.asset_code
 LIMIT 500;
 ```
 
-**Kept true by a test.** `QueryDocumentationTest` runs the filter block and all twenty reports, with
+### 14.21 Undelivered work deleted from tablets
+
+Filters: dates, user.
+
+What the age ceiling removed before it was delivered, per owner and tablet. The unit is not a filter: a
+row outlives the round it names. The dates are the time of the deletion on the tablet; the report may
+have arrived later.
+
+```sql
+SELECT p.owner_username, p.device_label, p.kind, count(*) AS items, sum(p.file_count) AS files,
+       to_timestamp(min(p.last_activity_at) / 1000.0) AS oldest_work,
+       to_timestamp(max(p.purged_at) / 1000.0) AS last_deleted,
+       string_agg(DISTINCT p.log_sheet_id::text, ', ') AS log_sheets,
+       string_agg(DISTINCT p.form_submission_id::text, ', ') AS form_submissions
+FROM report_filter f
+JOIN device_data_purges p ON p.purged_at >= f.from_ms AND p.purged_at < f.until_ms
+WHERE f.user_id IS NULL OR p.owner_user_id = f.user_id
+GROUP BY p.owner_username, p.device_label, p.kind
+ORDER BY last_deleted DESC;
+```
+
+**Kept true by a test.** `QueryDocumentationTest` runs the filter block and all twenty-one reports, with
 every filter empty and with every filter set, against a database built by the migrations. A renamed
 column fails the build instead of a user's evening. Results were checked by hand on 2026-12-22 against
 the V76 copy above.

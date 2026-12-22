@@ -157,7 +157,7 @@ One row per operational unit **that raised at least one round in the window**, b
 | **نرخ تکمیل** | **`تکمیل‌شده ÷ ساخته‌شده`** |
 
 **نرخ تکمیل is not the compliance rate.** `/reports/compliance` computes
-`onTime / (submitted + expired + cancelled)` and answers a question about *deadlines*, excluding
+`onTime / (submitted + expired)` and answers a question about *deadlines*, excluding
 open work because it has not had its chance yet. This one is `completed / generated` and
 **includes** open work in the denominator, because it answers a question about a *period*: of
 everything raised in this window, how much is done. A census that excluded work in progress
@@ -306,14 +306,21 @@ groupings, over the same unit scope and window (`LogSheetRepository.complianceBy
 | با تأخیر | submitted **and** had a deadline **and** completion `> due_at` |
 | منقضی / لغو / ابطال | `EXPIRED` / `CANCELLED` / `VOIDED` |
 | باز | still `PENDING` / `ASSIGNED` / `IN_PROGRESS` |
-| **نرخ تحقق** | **`onTime / (submitted + expired + cancelled)`** |
+| **نرخ تحقق** | **`onTime / (submitted + expired)`**, «—» when that denominator is zero |
 
-Three things worth knowing about that rate:
+What to know about that rate:
 
 - **Open work is excluded from the denominator.** It has not had its chance yet; counting it
   would punish a unit for work that is not due.
-- **Cancelled work *is* in the denominator.** Cancelling is a failure to perform. Leave it out
-  and a unit could cancel everything it could not finish and score 100%.
+- **Cancelled work is *not* in the denominator** (decided 2026-12-22; until then it was). A
+  supervisor called the round off, so it was no longer work the unit owed. Three things keep that
+  from becoming a way to hide missed work: only a round that is still open can be cancelled, so an
+  expired one stays a failure; **the reason is mandatory** and is listed at «دلایل اقدامات»; and
+  the «لغو» count stands beside the rate in all three tables and in the Excel file. The formula
+  reads stored statuses, so **past periods are recomputed too**: a rate printed before this change
+  is lower wherever rounds were cancelled.
+- **No denominator, no rate.** A row whose rounds are all cancelled, voided or still open prints
+  «—» (an empty cell in the file) instead of a red 0%, which would read as a failure.
 - **A round whose deadline passed with a saved draft counts as منقضی, not ارسال‌شده.** The expiry
   scheduler used to auto-submit those; it no longer does
   ([jobs.md](jobs.md#log-sheet-expiry)). The readings are not lost — they are in
@@ -714,6 +721,7 @@ characters cut with «…[بریده شد]», dates in the panel's Jalali format
 | `/devices` | `/devices/export` | «درخواست‌ها», «دستگاه‌ها»; never a public key, fingerprint or code hash |
 | `/tablets` | `/tablets/export` | one |
 | `/web-sessions`, `/api-sessions`, `/login-attempts` | `…/export` | one each; a web session's «شناسه» is the first 12 characters of its digest, never the session id; a login attempt has no id of its own (its identity is user + address) |
+| `/device-data-purges` | `/device-data-purges/export` | one; the page's search and kinds. Undelivered work tablets removed under the age ceiling (V77) — what and whose, never a reading |
 | `/integration-keys` | `/integration-keys/export` | «کلیدها» (with the log-sheet scope and, last, «فرم‌های مجاز»), «درخواست‌ها»; the prefix only, never the key, its hash or its key id |
 | `/lookup-lists`, `/log-sheet-categories`, `/forms`, `/reference-documents`, `/batch-import` | `…/export` | the list of lists; a list's items keep their own import-template export |
 | `/form-submissions?formId=` | `/form-submissions/export?formId=` | «ارسال‌ها» (one column per question, typed by the question since 2026-12-20: a date and time in Jalali, a number as a numeric cell, yes/no as «بله»/«خیر»; a permit's «شماره», «شروع اعتبار», «پایان اعتبار», «تأییدکننده», «زمان تأیید», «بسته شده در» after «آخرین تغییر») and, since 2026-12-13, **one sheet per line group**, one row per line — for an asset-parameter group the asset, parameter, reading (a number cell), unit, verdict and breach cause; [forms.md](forms.md) «The filing list as an Excel file». Without `formId`: «ارسال‌ها» only |

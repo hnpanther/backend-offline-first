@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.controller;
 import com.hnp.backendofflinefirst.repository.ApiSessionRepository;
 import com.hnp.backendofflinefirst.security.JwtService;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
+import com.hnp.backendofflinefirst.service.DeviceDataPurgeService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -15,6 +16,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /**
  * A tablet's report of the rounds it holds whose readings the server has received in no form at
  * all — neither applied nor kept for review (V25).
@@ -26,6 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>It is the device's own word and changes nothing on the server but three columns of the
  * caller's own session row — which session is taken from the verified token, never from the body.
+ *
+ * <p>{@code /purges} (V77) is the same tablet's report of undelivered work it removed under the
+ * data-age ceiling; {@link DeviceDataPurgeService} stores it.
  */
 @RestController
 @RequestMapping("/api/sync")
@@ -37,6 +43,7 @@ public class SyncBacklogController {
 
     private final ApiSessionRepository apiSessionRepository;
     private final JwtService jwtService;
+    private final DeviceDataPurgeService purgeService;
 
     @Data
     public static class BacklogReport {
@@ -84,12 +91,7 @@ public class SyncBacklogController {
                 || body.getUndeliveredCount() < 0 || body.getUndeliveredCount() > MAX_REPORTED_COUNT) {
             throw new IllegalArgumentException("Invalid backlog report.");
         }
-        String jti = null;
-        if (authorization != null && authorization.startsWith("Bearer ")) {
-            jti = jwtService.verify(authorization.substring("Bearer ".length()).trim())
-                    .map(JwtService.VerifiedToken::jti)
-                    .orElse(null);
-        }
+        String jti = jtiOf(authorization);
         if (jti == null) {
             // Only a mobile session has a row to write to; nothing else can report.
             return ResponseEntity.noContent().build();
@@ -100,5 +102,36 @@ public class SyncBacklogController {
                 body.getUndeliveredCount(), oldest, inventory, appVersionOf(body.getAppVersion()),
                 System.currentTimeMillis());
         return ResponseEntity.noContent().build();
+    }
+
+    /** What the tablet removed under the data-age ceiling (V77); at most 100 rows a request. */
+    @Data
+    public static class PurgeReport {
+        private List<DeviceDataPurgeService.Item> items;
+        private String appVersion;
+    }
+
+    /**
+     * Stores the report. Any 2xx lets the tablet drop its copy, so the rows are committed before the
+     * answer; a row sent again is recognised by its {@code clientId} and stored once.
+     */
+    @PostMapping("/purges")
+    @PreAuthorize("hasAuthority('POST:/api/sync/purges')")
+    public ResponseEntity<Void> reportPurges(
+            @RequestBody PurgeReport body,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        purgeService.record(body.getItems(), appVersionOf(body.getAppVersion()), jtiOf(authorization),
+                SecurityUtils.currentUserId(), System.currentTimeMillis());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** The session named by the verified token, never by the body; null when there is none. */
+    private String jtiOf(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) {
+            return null;
+        }
+        return jwtService.verify(authorization.substring("Bearer ".length()).trim())
+                .map(JwtService.VerifiedToken::jti)
+                .orElse(null);
     }
 }

@@ -581,6 +581,9 @@ public final class ErrorTranslator {
         if (english.startsWith("Duplicate NFC tag:")) {
             return "شناسه NFC تکراری است:" + english.substring("Duplicate NFC tag:".length());
         }
+        if (english.startsWith("A reason is required to cancel a log sheet.")) {
+            return "برای لغو کار، نوشتن دلیل لازم است.";
+        }
         if (english.startsWith("Action comment is too long.")) {
             return "توضیح واردشده بیش از حد طولانی است (حداکثر ۱۰۰۰ کاراکتر).";
         }
@@ -1138,6 +1141,7 @@ public final class ErrorTranslator {
             case "Log sheet not found on server." -> "لاگ‌شیت روی سرور یافت نشد.";
             case "Confirm the latest device inventory count." -> "مجموع موارد آخرین گزارش دستگاه را برای تأیید پاک‌سازی وارد کنید.";
             case "Invalid backlog report." -> "گزارش راندهای ارسال‌نشده‌ی دستگاه نامعتبر است.";
+            case "Invalid data purge report." -> "گزارش دیتای پاک‌شده از دستگاه نامعتبر است.";
             case "This NFC fault report could not be processed." ->
                     "این گزارش خرابی NFC روی سرور ثبت نشد؛ بقیه‌ی گزارش‌ها ثبت شدند.";
             case "Attachment id is already used by another file." ->

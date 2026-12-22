@@ -764,12 +764,12 @@ class LogSheetAssignmentServiceTest {
         stubSheet(s);
         when(scopeService.isSupervisorOf(300L, 10L)).thenReturn(true);
 
-        service.cancel(1L, 300L, ActionSource.WEB);
+        service.cancel(1L, 300L, ActionSource.WEB, "واحد متوقف است");
 
         assertThat(s.getStatus()).isEqualTo(LogSheetStatus.CANCELLED);
         assertThat(s.getCancelledAt()).isNotNull();
         verify(actionLogger).record(eq(1L), eq(LogSheetActionType.CANCEL),
-                eq(ActionSource.WEB), eq(300L), isNull(), isNull(), anyLong(), isNull(), isNull());
+                eq(ActionSource.WEB), eq(300L), isNull(), isNull(), anyLong(), isNull(), eq("واحد متوقف است"));
     }
 
     @Test
@@ -779,7 +779,7 @@ class LogSheetAssignmentServiceTest {
         stubSheet(s);
         when(scopeService.isSupervisorOf(300L, 10L)).thenReturn(true);
 
-        service.cancel(1L, 300L, ActionSource.WEB);
+        service.cancel(1L, 300L, ActionSource.WEB, "واحد متوقف است");
 
         assertThat(s.getStatus()).isEqualTo(LogSheetStatus.CANCELLED);
     }
@@ -791,7 +791,7 @@ class LogSheetAssignmentServiceTest {
         s.setAssigneeUserId(100L);
         stubSheet(s);
 
-        service.cancel(1L, 1L, ActionSource.WEB);
+        service.cancel(1L, 1L, ActionSource.WEB, "واحد متوقف است");
 
         assertThat(s.getStatus()).isEqualTo(LogSheetStatus.CANCELLED);
     }
@@ -802,7 +802,7 @@ class LogSheetAssignmentServiceTest {
         LogSheet s = sheet(LogSheetStatus.SUBMITTED);
         stubSheet(s);
 
-        assertThatThrownBy(() -> service.cancel(1L, 1L, ActionSource.WEB))
+        assertThatThrownBy(() -> service.cancel(1L, 1L, ActionSource.WEB, "واحد متوقف است"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Only pending, assigned, or in-progress");
     }
@@ -813,7 +813,7 @@ class LogSheetAssignmentServiceTest {
         LogSheet s = sheet(LogSheetStatus.EXPIRED);
         stubSheet(s);
 
-        assertThatThrownBy(() -> service.cancel(1L, 1L, ActionSource.WEB))
+        assertThatThrownBy(() -> service.cancel(1L, 1L, ActionSource.WEB, "واحد متوقف است"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Only pending, assigned, or in-progress");
     }
@@ -824,7 +824,7 @@ class LogSheetAssignmentServiceTest {
         LogSheet s = sheet(LogSheetStatus.CANCELLED);
         stubSheet(s);
 
-        assertThatThrownBy(() -> service.cancel(1L, 1L, ActionSource.WEB))
+        assertThatThrownBy(() -> service.cancel(1L, 1L, ActionSource.WEB, "واحد متوقف است"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Only pending, assigned, or in-progress");
     }
@@ -835,14 +835,14 @@ class LogSheetAssignmentServiceTest {
         stubSheet(s);
         when(scopeService.isSupervisorOf(99L, 10L)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.cancel(1L, 99L, ActionSource.WEB))
+        assertThatThrownBy(() -> service.cancel(1L, 99L, ActionSource.WEB, "واحد متوقف است"))
                 .isInstanceOf(AccessDeniedException.class);
     }
 
-    // ---- optional action comment (extend / cancel / void) ----------------------------------
-    // The comment explains *why* an action was taken. It is always optional: an empty one must
-    // never block the action, and must land as null rather than "" so history rendering can
-    // simply test for presence.
+    // ---- action comment (extend / cancel / void) --------------------------------------------
+    // The comment explains *why* an action was taken. A cancellation requires one; everywhere
+    // else it is optional: an empty one must never block the action, and must land as null
+    // rather than "" so history rendering can simply test for presence.
 
     @Test
     void cancelRecordsTheSuppliedComment() {
@@ -892,15 +892,31 @@ class LogSheetAssignmentServiceTest {
 
     @Test
     void aBlankCommentIsStoredAsNullAndStillPerformsTheAction() {
-        LogSheet s = sheet(LogSheetStatus.PENDING);
+        LogSheet s = sheet(LogSheetStatus.SUBMITTED);
         stubSheet(s);
         when(scopeService.isSupervisorOf(300L, 10L)).thenReturn(true);
 
-        service.cancel(1L, 300L, ActionSource.WEB, "   ");
+        service.voidSubmitted(1L, 300L, ActionSource.WEB, "   ");
 
-        assertThat(s.getStatus()).as("the action must not depend on a comment").isEqualTo(LogSheetStatus.CANCELLED);
-        verify(actionLogger).record(eq(1L), eq(LogSheetActionType.CANCEL), eq(ActionSource.WEB),
+        assertThat(s.getStatus()).as("the action must not depend on a comment").isEqualTo(LogSheetStatus.VOIDED);
+        verify(actionLogger).record(eq(1L), eq(LogSheetActionType.VOID), eq(ActionSource.WEB),
                 eq(300L), isNull(), isNull(), anyLong(), isNull(), isNull());
+    }
+
+    /** A cancelled round leaves the compliance rate, so it may not leave it without a reason. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullSource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "   ", "\n\t"})
+    void cancellingWithoutAReasonIsRefusedAndChangesNothing(String blank) {
+        LogSheet s = sheet(LogSheetStatus.PENDING);
+
+        assertThatThrownBy(() -> service.cancel(1L, 300L, ActionSource.WEB, blank))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A reason is required to cancel a log sheet.");
+
+        assertThat(s.getStatus()).isEqualTo(LogSheetStatus.PENDING);
+        verify(actionLogger, never()).record(anyLong(), any(), any(), any(), any(), any(),
+                anyLong(), any(), any());
     }
 
     @Test

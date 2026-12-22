@@ -956,7 +956,7 @@ setting changes, or every old photo answers «missing».
    rclone copy /opt/logsheet/data/attachments      s3store:plant-files/logsheet/attachments/
    rclone copy /opt/logsheet/data/template-guides  s3store:plant-files/logsheet/reference-documents/
    ```
-   (or `aws s3 sync … --endpoint-url …`, or `mc mirror`). Both are single binaries that run on the
+   (or `aws s3 sync … --endpoint-url …` — [aws-s3-client.md](aws-s3-client.md) — or `mc mirror`). Both are single binaries that run on the
    plant network. The import directory needs no copy: finish or cancel running imports first, and
    delete `lookup-previews/` — an unapplied preview is uploaded again.
 2. Stop the service, copy again (only what arrived in between moves), set `APP_STORAGE_TYPE=s3` and

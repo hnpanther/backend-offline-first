@@ -212,7 +212,8 @@ otherwise would be worse than the gap. See [jobs.md](jobs.md#log-sheet-generatio
 
 **`EXPIRED` and `CANCELLED` are different facts and must stay separate.** A deadline that
 passed is a compliance failure; a round somebody deliberately called off is not. Merging them
-made the compliance report count deliberate cancellations as missed rounds.
+made the compliance report count deliberate cancellations as missed rounds, and since 2026-12-22
+a cancelled round is not in the compliance rate at all ([reports.md](reports.md) §2).
 
 ## The round's own questions
 
@@ -503,7 +504,10 @@ and retries writes the action once. It is what makes a flaky link safe.
 
 `EXTEND`, `CANCEL`, `VOID`, `UNVOID`, `APPROVE`, `UNAPPROVE` and `ADMIN_REOPEN` carry a
 **comment** — these are supervisor overrides of the normal flow, and an override with no stated
-reason is unauditable.
+reason is unauditable. **For `CANCEL` the comment is required** (2026-12-22): the dialog will not
+submit without it and the service refuses a blank one («برای لغو کار، نوشتن دلیل لازم است.»),
+because a cancelled round leaves the compliance rate ([reports.md](reports.md) §2). For the others
+it is optional.
 
 ### A deadline change says what it changed
 
@@ -745,9 +749,14 @@ card «نگهداری راند روی تبلت» ([schema.md](schema.md#app_sett
 "deviceRetention": {
   "syncedRetentionHours": 24,
   "unsyncedPurgeEnabled": false,
-  "unsyncedRetentionHours": 168
+  "unsyncedRetentionHours": 168,
+  "maxDataAgeEnabled": false,
+  "maxDataAgeDays": 30
 }
 ```
+
+The last two are V77's and belong to [the age ceiling](#data-age-ceiling) below; the table here is
+about the first three, and its «never» holds only while that ceiling is off.
 
 | Local round | Purged from the tablet |
 |---|---|
@@ -787,6 +796,43 @@ The contract rules, each enforced on the side that can break it:
   its own settings row purges nothing that pass.
 - **When it takes effect**: on the next bootstrap — within the hour on a running app, at once
   after the operator signs in again (the same propagation as the attachment ceilings).
+
+<a id="data-age-ceiling"></a>
+
+### The hard age ceiling: nothing stays on a tablet for ever (V77, roadmap §42)
+
+The rules above never delete work whose only copy is on the tablet. That protects readings and also
+means that a tablet which leaves the organisation carries them for good. The panel's «تنظیمات» has a
+switch of its own for that, **off by default**: «حداکثر عمر دیتا روی تبلت (روز)», 7–365 days, 30
+unless changed.
+
+Switched on, a tablet removes everything nobody has touched for that many days, **delivered or not**:
+rounds, the archived copies of other users' rounds, form drafts and filings, photographs and other
+files, NFC fault reports, and form input that was never saved. It runs when the app opens, **with no
+network and nobody signed in**, every hour while it stays open, and after each sync pass, once
+delivery has been tried.
+
+- **Age counts from the last activity on that item** — a reading, a save, a submit, a new file, a
+  deadline moved by a supervisor. A sync that changes nothing is not activity. The tablet counts from
+  the moment it first sees that activity, on the server-corrected clock, so the count for existing work
+  starts when the tablet first receives the setting.
+- **Undelivered work is announced from three days before**, on the dashboard and on the sign-in page,
+  and never removed sooner than **one day after its first announcement**. A tablet opened after two
+  months in a locker therefore warns first and deletes a day later.
+- **Open work the server holds** (an untouched round, a draft filing already saved on the server) counts
+  from the last contact with the server instead; it would only be downloaded again.
+- Shortening the period gives three more days before the new value can delete anything. Switching it off
+  forgets the counts.
+- A clock that jumps ahead warns, and deletes only if it stays wrong for a day; the next answer from the
+  server gives the time back. A clock set back delays the deletion.
+- **The panel is told** what undelivered work was removed: `POST /api/sync/purges`, listed at «دیتای
+  پاک‌شده از تبلت‌ها» with the tablet, the owner and the title. Until that report is delivered the
+  tablet shows it too.
+
+What it does not do: a tablet that is **never opened again** deletes nothing, because no code runs on it
+(disk encryption and an MDM answer that); and equipment names, templates and form definitions stay until
+a wipe. An app older than this change ignores both fields. A server older than V77 sends neither, which
+reads as off.
 
 ## Correcting a sheet the tablet already submitted
 
@@ -1965,7 +2011,7 @@ and a delivered one by the server's verdict; the two are never compared with eac
 | POST | `/log-sheets/{id}/reassign` | Move to a different operator |
 | POST | `/log-sheets/{id}/takeover` | Supervisor takes it themselves |
 | POST | `/log-sheets/{id}/extend` | New deadline; reopens `EXPIRED` / `CANCELLED` |
-| POST | `/log-sheets/{id}/cancel` | → `CANCELLED`, with a comment |
+| POST | `/log-sheets/{id}/cancel` | → `CANCELLED`, with a **required** reason in `comment` |
 | POST | `/log-sheets/{id}/void` | `SUBMITTED` → `VOIDED`, with a comment |
 | POST | `/log-sheets/{id}/unvoid` | `VOIDED` → `SUBMITTED` |
 | POST | `/log-sheets/{id}/approve` | `SUBMITTED` → `APPROVED`; the supervisor's sign-off |
@@ -2005,6 +2051,7 @@ Supporting endpoints:
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/sync/backlog` | V25: the tablet's count of rounds whose readings the server has received in no form, and the oldest — written to the caller's own `api_sessions` row, shown on «نشست‌های اپ موبایل». `204`; `400` for a count outside 0–100000 |
+| POST | `/api/sync/purges` | V77: undelivered work the tablet removed under [the age ceiling](#data-age-ceiling) — at most 100 `items` (`clientId`, `kind`, `logSheetId`, `formSubmissionId`, `title`, `fileCount`, `ownerUserId`, `lastActivityAt`, `purgedAt`) and `appVersion`. `204`; an item already stored is skipped; one invalid item refuses the whole report |
 | GET | `/api/bootstrap` | Master data + settings for the device — unit context, `attachmentLimits`, `mobilePolicy`, since V24 `deviceRetention` (see *How long a round stays on the tablet*), and since V28 `offlineSession` (`{limitEnabled, limitHours}`, and since V55 `endAtTokenExpiry` and `tokenGraceMinutes` — [security.md §8](security.md), «A session that cannot reach the server»). `serverTime` sets the tablet's clock correction |
 | GET | `/api/asset-entries/nfc/{nfcTagId}` | Resolve a scanned tag |
 | POST | `/api/asset-entries/{id}/nfc-serial` | Record a chip's hardware serial |

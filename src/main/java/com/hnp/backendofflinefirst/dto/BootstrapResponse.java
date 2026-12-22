@@ -94,6 +94,14 @@ public class BootstrapResponse {
         private boolean unsyncedPurgeEnabled;
         /** Used only when {@code unsyncedPurgeEnabled} is on. 72–8760. */
         private int unsyncedRetentionHours;
+        /**
+         * V77: whether the tablet removes everything older than {@code maxDataAgeDays}, work the
+         * server never received included. Additive: a tablet that does not know it removes nothing
+         * for it, and one that never receives it treats it as off.
+         */
+        private boolean maxDataAgeEnabled;
+        /** Days since the work was last touched. 7–365; used only when the switch is on. */
+        private int maxDataAgeDays;
     }
 
     @Data

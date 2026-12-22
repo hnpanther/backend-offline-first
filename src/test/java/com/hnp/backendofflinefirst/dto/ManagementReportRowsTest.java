@@ -28,7 +28,7 @@ class ManagementReportRowsTest {
     @Test
     void complianceRateDividesOnTimeByFinishedWorkOnly() {
         // 10 raised: 6 on time, 2 late, 1 expired, 1 still open.
-        // Finished = 8 submitted + 1 expired + 0 cancelled = 9 → 6/9.
+        // Owed and over = 8 submitted + 1 expired = 9 → 6/9.
         ComplianceRow row = compliance(10, 8, 6, 2, 1, 0, 0, 1);
 
         assertThat(row.complianceRate())
@@ -37,12 +37,27 @@ class ManagementReportRowsTest {
     }
 
     @Test
-    void complianceRateCountsCancelledAgainstTheUnit() {
-        // Cancelling work is a failure to perform it, so it belongs in the denominator —
-        // otherwise a unit could cancel everything it could not finish and score 100%.
-        ComplianceRow withCancellations = compliance(10, 5, 5, 0, 0, 5, 0, 0);
+    void aCancelledRoundIsNotAFailure() {
+        // Decided 2026-12-22: a supervisor called it off, with a reason. The count stays on the row.
+        ComplianceRow withCancellations = compliance(11, 6, 5, 1, 0, 5, 0, 0);
 
-        assertThat(withCancellations.complianceRate()).isEqualTo(50d);
+        assertThat(withCancellations.complianceRate()).isEqualTo(5 * 100d / 6);
+        assertThat(withCancellations.cancelled()).isEqualTo(5);
+    }
+
+    @Test
+    void aMissedRoundIsStillAFailureBesideCancelledOnes() {
+        assertThat(compliance(10, 4, 4, 0, 4, 2, 0, 0).complianceRate()).isEqualTo(50d);
+    }
+
+    @Test
+    void aUnitWhoseRoundsWereAllCancelledHasNoRateRatherThanAPerfectOne() {
+        ComplianceRow allCancelled = compliance(3, 0, 0, 0, 0, 3, 0, 0);
+
+        assertThat(allCancelled.complianceRate()).isZero();
+        assertThat(allCancelled.hasComplianceRate()).as("the page prints «—», not a red 0%").isFalse();
+        assertThat(compliance(1, 0, 0, 0, 1, 0, 0, 0).hasComplianceRate())
+                .as("a missed round is a real 0%").isTrue();
     }
 
     @Test

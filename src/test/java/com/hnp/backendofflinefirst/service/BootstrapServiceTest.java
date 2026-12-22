@@ -33,7 +33,7 @@ class BootstrapServiceTest {
         when(appSettingsService.getAttachmentLimits())
                 .thenReturn(new AppSettingsService.AttachmentLimits(3, 1, 1, 120, 120));
         when(appSettingsService.getDeviceRetention())
-                .thenReturn(new AppSettingsService.DeviceRetention(24, false, 168));
+                .thenReturn(new AppSettingsService.DeviceRetention(24, false, 168, false, 30));
         when(appSettingsService.getOfflineSessionLimit())
                 .thenReturn(new AppSettingsService.OfflineSessionLimit(false, 72));
         when(appSettingsService.getTokenExpiryLock())
@@ -60,15 +60,19 @@ class BootstrapServiceTest {
         assertThat(defaults.getSyncedRetentionHours()).isEqualTo(24);
         assertThat(defaults.isUnsyncedPurgeEnabled()).isFalse();
         assertThat(defaults.getUnsyncedRetentionHours()).isEqualTo(168);
+        assertThat(defaults.isMaxDataAgeEnabled()).isFalse();
+        assertThat(defaults.getMaxDataAgeDays()).isEqualTo(30);
 
         when(appSettingsService.getDeviceRetention())
-                .thenReturn(new AppSettingsService.DeviceRetention(6, true, 96));
+                .thenReturn(new AppSettingsService.DeviceRetention(6, true, 96, true, 45));
 
         BootstrapResponse.DeviceRetentionDto changed =
                 service.getBootstrap(304L, true).getDeviceRetention();
         assertThat(changed.getSyncedRetentionHours()).isEqualTo(6);
         assertThat(changed.isUnsyncedPurgeEnabled()).isTrue();
         assertThat(changed.getUnsyncedRetentionHours()).isEqualTo(96);
+        assertThat(changed.isMaxDataAgeEnabled()).isTrue();
+        assertThat(changed.getMaxDataAgeDays()).isEqualTo(45);
     }
 
     @Test

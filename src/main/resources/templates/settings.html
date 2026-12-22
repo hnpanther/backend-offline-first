@@ -330,10 +330,54 @@
                 </div>
                 <div class="alert alert-info small mt-3 mb-0">
                     <i class="bi bi-shield-check me-1" aria-hidden="true"></i>
-                    هر مقداری که انتخاب شود، این موارد <strong>هرگز</strong> خودکار پاک نمی‌شوند: پیش‌نویسِ در حال کار،
+                    با دو تنظیم بالا این موارد <strong>هرگز</strong> خودکار پاک نمی‌شوند: پیش‌نویسِ در حال کار،
                     راندی که در صف ارسال است، پیوستی که هنوز آپلود نشده، راندِ بازگشایی‌شده تا پایان مهلت جدیدش، و
                     <strong>راندی که خوانش‌هایش فقط روی همان تبلت است</strong> (شمارش «ارسال‌نشده» در نشست‌های اپ موبایل) —
-                    تبلت هرگز تنها نسخه‌ی کار میدانی را پاک نمی‌کند.
+                    این دو تنظیم هرگز تنها نسخه‌ی کار میدانی را پاک نمی‌کنند. تنها استثنا، سقف زیر است.
+                </div>
+
+                <hr class="my-4">
+
+                <!-- V77 (roadmap §42): the hard ceiling. A setting of its own because it is the only one
+                     that removes work the server never received. -->
+                <div class="form-check form-switch">
+                    <input type="hidden" name="_deviceMaxDataAgeEnabled" value="on">
+                    <input class="form-check-input" type="checkbox" role="switch"
+                           id="deviceMaxDataAgeEnabled" name="deviceMaxDataAgeEnabled" value="true"
+                           aria-describedby="deviceMaxDataAgeHelp"
+                           th:checked="${deviceRetention.maxDataAgeEnabled()}">
+                    <label class="form-check-label fw-semibold" for="deviceMaxDataAgeEnabled">
+                        سقف عمر دیتا روی تبلت
+                    </label>
+                </div>
+                <div class="form-text" id="deviceMaxDataAgeHelp">
+                    وقتی روشن باشد، هر راند، فرم، عکس و فایل و گزارش خرابی NFC که به اندازه‌ی مدت زیر دست نخورده باشد از
+                    تبلت پاک می‌شود، <strong>حتی اگر هنوز به سرور نرسیده باشد</strong>. تبلت این کار را خودش انجام
+                    می‌دهد: با باز شدن برنامه، بدون شبکه و بدون ورود کاربر. پیش‌فرض: خاموش.
+                </div>
+                <div class="row g-3 mt-1">
+                    <div class="col-md-6">
+                        <label class="form-label enterprise-required-label" for="deviceMaxDataAgeDays">
+                            حداکثر عمر دیتا روی تبلت (روز)
+                        </label>
+                        <input type="number" id="deviceMaxDataAgeDays" name="deviceMaxDataAgeDays" class="form-control"
+                               th:value="${deviceRetention.maxDataAgeDays()}"
+                               th:min="${minDeviceMaxDataAgeDays}" th:max="${maxDeviceMaxDataAgeDays}"
+                               step="1" required>
+                        <div class="form-text">
+                            از آخرین تغییرِ همان کار شمرده می‌شود. فقط وقتی گزینه‌ی بالا روشن باشد به کار می‌رود. محدوده:
+                            <span th:text="${minDeviceMaxDataAgeDays}"></span> تا
+                            <span th:text="${maxDeviceMaxDataAgeDays}"></span> روز (پیش‌فرض ۳۰).
+                        </div>
+                    </div>
+                </div>
+                <div class="alert alert-warning small mt-3 mb-0">
+                    <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+                    کاری که فقط روی تبلت است و پاک شود، <strong>برنمی‌گردد</strong>. تبلت از سه روز قبل هشدار می‌دهد و هیچ کار
+                    ارسال‌نشده‌ای زودتر از یک روز پس از نخستین هشدار پاک نمی‌شود. فهرست کارهای پاک‌شده پس از اتصال تبلت در
+                    <a href="/device-data-purges" sec:authorize="hasAuthority('GET:/device-data-purges')">دیتای پاک‌شده از تبلت‌ها</a>
+                    <span sec:authorize="!hasAuthority('GET:/device-data-purges')">دیتای پاک‌شده از تبلت‌ها</span>
+                    دیده می‌شود. تبلتی که دیگر هرگز باز نشود چیزی پاک نمی‌کند.
                 </div>
             </div>
         </div>

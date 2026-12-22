@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- The kind filter on /device-data-purges, for the shared list toolbar's `extraFilters` slot. -->
+<th:block th:fragment="filters">
+    <div class="col-md-3">
+        <label class="form-label small mb-1" for="purgeFilterKind"><i class="bi bi-funnel me-1"></i>نوع</label>
+        <select id="purgeFilterKind" name="kind" class="form-select form-select-sm">
+            <option value="" th:selected="${kindFilter == null}">همه</option>
+            <option th:each="k : ${kinds}" th:value="${k.name()}" th:text="${k.labelFa}"
+                    th:selected="${kindFilter == k}"></option>
+        </select>
+    </div>
+</th:block>
+
+</body>
+</html>

@@ -98,6 +98,8 @@ public class BootstrapService {
                 .syncedRetentionHours(retention.syncedRetentionHours())
                 .unsyncedPurgeEnabled(retention.unsyncedPurgeEnabled())
                 .unsyncedRetentionHours(retention.unsyncedRetentionHours())
+                .maxDataAgeEnabled(retention.maxDataAgeEnabled())
+                .maxDataAgeDays(retention.maxDataAgeDays())
                 .build();
     }
 }

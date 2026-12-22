@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>دیتای پاک‌شده از تبلت‌ها</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li class="active" aria-current="page">دیتای پاک‌شده از تبلت‌ها</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-4 page-header enterprise-page-header">
+        <h4 class="page-title mb-0"><i class="bi bi-eraser me-2"></i>دیتای پاک‌شده از تبلت‌ها</h4>
+        <th:block sec:authorize="hasAuthority('GET:/device-data-purges')">
+            <a th:replace="~{fragments/list-toolbar :: exportLink('/device-data-purges/export')}"></a>
+        </th:block>
+    </div>
+
+    <div class="alert alert-light border small">
+        <i class="bi bi-info-circle me-1"></i>
+        کارهایی که به سرور نرسیده بودند و تبلت آن‌ها را به‌خاطر گذشتن از «سقف عمر دیتا» پاک کرده است. خودِ خوانش‌ها
+        دیگر در دسترس نیستند. تبلت این فهرست را در نخستین ورود پس از پاک‌سازی می‌فرستد.
+        <span th:if="${deviceRetention.maxDataAgeEnabled()}">
+            سقف اکنون <strong><span th:text="${deviceRetention.maxDataAgeDays()}"></span> روز</strong> است.
+        </span>
+        <span th:unless="${deviceRetention.maxDataAgeEnabled()}">سقف اکنون <strong>خاموش</strong> است.</span>
+        <a href="/settings#deviceRetentionCard" class="alert-link" sec:authorize="hasAuthority('GET:/settings')">تنظیمات</a>
+    </div>
+
+    <th:block th:with="extraFilters=~{fragments/device-data-purge-filters :: filters}">
+        <div th:replace="~{fragments/list-toolbar :: search(basePath='/device-data-purges')}"></div>
+    </th:block>
+
+    <div class="card enterprise-data-card">
+        <div class="card-body p-0">
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="enterprise-table-viewport">
+            <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="device-data-purges">
+                <thead class="table-light">
+                    <tr>
+                        <th>شناسه</th>
+                        <th>نوع</th>
+                        <th class="enterprise-primary-column">عنوان</th>
+                        <th>فایل</th>
+                        <th>صاحب کار</th>
+                        <th>آخرین تغییر</th>
+                        <th>زمان پاک‌شدن</th>
+                        <th>دستگاه</th>
+                        <th>گزارش</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="p : ${purges}">
+                        <td class="enterprise-technical-cell" dir="auto"><code th:text="${p.id}"></code></td>
+                        <td><span class="badge bg-secondary-subtle text-secondary-emphasis status-badge" th:text="${p.kind.labelFa}"></span></td>
+                        <td class="enterprise-primary-cell">
+                            <span th:text="${p.title} ?: '—'"></span>
+                            <div class="small" th:if="${p.logSheetId != null}">
+                                <a sec:authorize="hasAuthority('GET:/log-sheets/{id}')" th:href="@{/log-sheets/{id}(id=${p.logSheetId})}">لاگ‌شیت <bdi th:text="${p.logSheetId}"></bdi></a>
+                                <span sec:authorize="!hasAuthority('GET:/log-sheets/{id}')" class="text-muted">لاگ‌شیت <bdi th:text="${p.logSheetId}"></bdi></span>
+                            </div>
+                            <div class="small" th:if="${p.formSubmissionId != null}">
+                                <a sec:authorize="hasAuthority('GET:/form-submissions/{id}')" th:href="@{/form-submissions/{id}(id=${p.formSubmissionId})}">ثبت فرم <bdi th:text="${p.formSubmissionId}"></bdi></a>
+                                <span sec:authorize="!hasAuthority('GET:/form-submissions/{id}')" class="text-muted">ثبت فرم <bdi th:text="${p.formSubmissionId}"></bdi></span>
+                            </div>
+                        </td>
+                        <td th:text="${p.fileCount}"></td>
+                        <td th:text="${p.ownerUsername} ?: '—'"></td>
+                        <td class="text-nowrap" th:text="${p.lastActivityAt != null ? @dateUtils.format(p.lastActivityAt) : '—'}"></td>
+                        <td class="text-nowrap" th:text="${@dateUtils.format(p.purgedAt)}"></td>
+                        <td>
+                            <span th:text="${p.deviceLabel} ?: '—'"></span>
+                            <div class="small text-muted" th:if="${p.deviceId != null}">دستگاه ثبت‌شدهٔ <bdi th:text="${p.deviceId}"></bdi></div>
+                            <div class="small" th:if="${p.appVersion != null}">نسخهٔ برنامه: <code dir="ltr" th:text="${p.appVersion}"></code></div>
+                        </td>
+                        <td class="text-nowrap">
+                            <span th:text="${p.reportedByUsername} ?: '—'"></span>
+                            <div class="small text-muted" th:text="${@dateUtils.format(p.receivedAt)}"></div>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(purges)}" class="enterprise-empty-row">
+                        <td colspan="9" class="text-center text-muted py-5 enterprise-empty-cell">هیچ تبلتی پاک‌سازی گزارش نکرده است</td>
+                    </tr>
+                </tbody>
+            </table>
+            </div>
+            <div th:replace="~{fragments/list-toolbar :: pagination(basePath='/device-data-purges')}"></div>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>

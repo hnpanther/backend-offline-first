@@ -78,7 +78,7 @@ public class ManagementReportExportService {
         for (ComplianceRow r : reports.complianceByUnit(from, null)) {
             byUnit.add(row(r.groupLabel(), r.total(), r.submitted(), r.onTime(), r.late(), r.expired(),
                     r.cancelled(), r.voided(), r.open(), duration(r.medianLatenessMs()),
-                    duration(r.p90LatenessMs()), percent(r.complianceRate())));
+                    duration(r.p90LatenessMs()), complianceRate(r)));
         }
         write(response, "report-compliance.xlsx", List.of(
                 new ReportSheet("به تفکیک واحد", full, byUnit),
@@ -160,16 +160,21 @@ public class ManagementReportExportService {
     // ------------------------------------------------------------------ helpers
 
     private static String[] shortHeaders(String group) {
-        return new String[]{group, "کل", "ارسال‌شده", "به‌موقع", "با تأخیر", "منقضی", "باز", "نرخ تحقق (٪)"};
+        return new String[]{group, "کل", "ارسال‌شده", "به‌موقع", "با تأخیر", "منقضی", "باز", "نرخ تحقق (٪)", "لغو"};
     }
 
     private static List<Object[]> shortRows(List<ComplianceRow> source) {
         List<Object[]> rows = new ArrayList<>(source.size());
         for (ComplianceRow r : source) {
             rows.add(row(r.groupLabel(), r.total(), r.submitted(), r.onTime(), r.late(), r.expired(), r.open(),
-                    percent(r.complianceRate())));
+                    complianceRate(r), r.cancelled()));
         }
         return rows;
+    }
+
+    /** The rate, or an empty cell where the page prints «—». */
+    private static Object complianceRate(ComplianceRow r) {
+        return r.hasComplianceRate() ? percent(r.complianceRate()) : null;
     }
 
     private static Object[] row(Object... values) {

@@ -93,8 +93,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V74 | `V74__form_approval_policy_and_verification.sql` | **A form's approval policy and looking an approved filing up by number** (2026-12-19, roadmap §60). `form_definitions.approval_policy` (`NONE`/`OPTIONAL`/`REQUIRED`, default `OPTIONAL` — every earlier form) and `verification_profile` (jsonb, only with `REQUIRED`: `ck_form_definitions_verification_requires_approval`). On `form_submissions`: the policy frozen at final submit, `verification_number` (as written) and `verification_key` (folded, unique per form for ever: `ux_form_submissions_verification_key`), the validity window in epoch ms with its CHECKs, and the partial `idx_form_submissions_awaiting_approval`. Two tables: `form_verification_checks`, the audit of every lookup (never the typed text), and `form_verification_uses`, «استفاده شد» recorded at server time, idempotent by (person, `client_action_id`). Two permissions derived from `GET:/api/forms`. Behaviour in [forms.md](forms.md#approval-policy-v74). |
 | V75 | `V75__form_verification_stages.sql` | **Stages recorded after a lookup, with their own fields and photographs** (2026-12-19, roadmap §60). `form_verification_uses.stage_values` (the use's answers by field key) and `stage_fields` (a copy of the stage's fields then). `form_submissions.verification_closed_at` / `verification_closed_by_use_id` (→ the use, RESTRICT; `ck_form_submissions_verification_closed` keeps the two together), set by a closing stage. `CLOSED` added to `ck_form_verification_checks_verdict`. A third attachment owner: `attachments.verification_check_id` (the lookup a stage photograph was taken on, RESTRICT), `verification_use_id` (the use that claimed it, RESTRICT) and `verification_stage`; `ck_attachments_one_owner` becomes exactly one of log sheet, filing and lookup, `ck_attachments_verification_shape` keeps the three together, and two partial indexes serve a use's photographs and the sweep of unclaimed ones. The profile's `useActions` becomes `stages` (jsonb, no migration of rows: a V74 profile is read as stages without fields). Behaviour in [forms.md](forms.md#recording-a-use--a-stage-with-its-own-fields-v75). |
 | V76 | `V76__form_filing_place_and_filer_approval.sql` | **Where a form is filed, and whether its filer may approve it** (2026-12-20, roadmap §60). Two booleans on `form_definitions`, both `NOT NULL DEFAULT TRUE`: `tablet_filing_allowed` («محل ثبت»: false = panel only; the mobile API refuses a **new** filing, a draft the server already holds still saves and submits) and `approval_by_filer_allowed` (true = whoever filed or last edited a `REQUIRED` filing may approve it, still as a supervisor of its unit; false = four eyes, V74's only behaviour). Read at the moment of filing and of approval, never frozen onto a filing. The one data change: every form that already has a `verification_profile` becomes panel-only, because a permit was never meant to be issued from a handheld; an administrator switches one back in the form's settings. Behaviour in [forms.md](forms.md#where-a-form-is-filed-and-who-approves-it-v76). |
+| V77 | `V77__device_data_age_ceiling.sql` | **A hard age ceiling for data on the tablet, and what it deleted** (2026-12-22, roadmap §42 Option 2). Two `app_settings` rows, `device.max_data_age_enabled` (**`false`**) and `device.max_data_age_days` (`30`, 7–365), delivered on bootstrap inside `deviceRetention`; the table [`device_data_purges`](#device_data_purges), one row per piece of **undelivered** work a tablet removed; and two derived permissions, `POST:/api/sync/purges` (from `POST:/api/sync/backlog`) and `GET:/device-data-purges` (from `GET:/api-sessions`). Nothing changes on an existing installation until an administrator switches it on. Behaviour in [log-sheets.md](log-sheets.md#data-age-ceiling). |
 
-**The next new change is `V77__*.sql`.** Which of V4–V76 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V78__*.sql`.** Which of V4–V77 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -2948,6 +2949,23 @@ travels in a header, which is the other reason it is a header.
 Written asynchronously on `auditExecutor`; trimmed by a scheduled purge driven by
 `audit.retention.days`. See [jobs.md](jobs.md#integration-usage-purge).
 
+### `device_data_purges`
+
+**V77.** One row for each piece of **undelivered** work a tablet removed because it passed the age
+ceiling ([log-sheets.md](log-sheets.md#data-age-ceiling)). Delivered copies are removed without a
+row. Written by `POST /api/sync/purges`, read at «دیتای پاک‌شده از تبلت‌ها» (`/device-data-purges`).
+It says what was lost and whose it was, **never a reading**.
+
+| Column | Notes |
+|---|---|
+| `client_id` | UNIQUE, minted on the tablet; a report sent again after a lost answer stores nothing twice |
+| `kind` | `ROUND`, `ARCHIVE`, `FORM`, `FILE`, `NFC_FAULT`, `EDITOR` (unsaved form input) — CHECK |
+| `log_sheet_id`, `form_submission_id` | what it belonged to, when the server had numbered it. **No foreign key**: the tablet's word, and the row must outlive what it names |
+| `title`, `file_count` | the round's or form's title, at most 255 characters; undelivered files that went with it |
+| `owner_user_id`, `owner_username` | who recorded the work, as the tablet knew; also without a foreign key |
+| `last_activity_at`, `purged_at` | epoch ms, corrected by the tablet with the server clock it had measured |
+| `received_at`, `reported_by_user_id`, `reported_by_username`, `device_id`, `device_label`, `app_version` | from the session that delivered the report, never from the body. The reporter may be somebody else than the owner; that column is a foreign key and in `UserRepository.isReferencedAnywhere`, so somebody who reported a deletion is deactivated, not deleted |
+
 ## `app_settings`
 
 ```sql
@@ -2976,6 +2994,8 @@ lives here; anything the *operator of the server* sets lives in `application.pro
 | `device.synced_retention_hours` | `24` | **V24** — how long a round the server **accepted** stays on the tablet as history. Bounds 1–720, refused outside them by the Settings page; a stored value that is unreadable or not positive reads as `24`, one beyond a bound is clamped to it. |
 | `device.unsynced_purge_enabled` | `false` | **V24** — whether a round that **was not applied** (refused by the server, or a draft past its deadline) is ever purged from the tablet automatically. Seeded **off**, and off is also the fallback for a missing or unreadable row: those rows can hold the only copy of readings taken in the field, so a value nobody can read must not be what deletes them. **Even on, the tablet purges only such a round whose readings the server holds** (kept for review — `kept: true`, or a `SUPERSEDED`/`CANCELLED` outcome without `kept: false`); one whose readings exist only on the tablet is never purged automatically (PWA issue P-05, 2026-11-18). |
 | `device.unsynced_retention_hours` | `168` | **V24** — used only when the switch above is on. Bounds 72–8760, read like `device.synced_retention_hours`. |
+| `device.max_data_age_enabled` | `false` | **V77** — whether the tablet removes **everything** nobody has touched for the days below, work the server never received included. Seeded **off**, and off is the fallback for a missing or unreadable row: this is the one setting that deletes the only copy of field readings. |
+| `device.max_data_age_days` | `30` | **V77** — used only when the switch above is on. Bounds 7–365, refused outside them by the Settings page; read clamped like the V24 rows. |
 | `device.offline_session_limit_enabled` | `false` | **V28** — whether a signed-in tablet that has had **no answer from the server** for the hours below locks and asks for the password again. Seeded **off**, and off is the fallback for a missing or unreadable row: a lock deletes nothing, but it stops an operator in a dead zone working, and how long that may go on is the plant's decision. |
 | `device.offline_session_limit_hours` | `72` | **V28** — counted from the last authenticated answer, on the server's clock as the tablet measured it. Bounds 8–720 (a shift at least), refused outside them by the Settings page; read clamped like the V24 rows. |
 | `device.offline_session_end_at_token_expiry` | `false` | **V55** (issue R-13) — whether the tablet also ends a session, **offline too**, once its sign-in token has expired plus the grace below. Seeded **off**, and off is the fallback for a missing or unreadable row, for the same reason as the V28 switch. The lock signs out and deletes nothing; the token's own life is `auth.jwt.expiry_minutes`. |
@@ -3003,7 +3023,7 @@ The `device.offline_session_*` rows (V28, V55) travel the same way, as `offlineS
 (`limitEnabled`, `limitHours`, `endAtTokenExpiry`, `tokenGraceMinutes`), and the server never acts on them either: a token's own expiry is the
 server's rule; this is the tablet's rule for the hours in which it cannot ask.
 
-The three `device.*` rows (V24, roadmap §41) travel the same way, as `deviceRetention`, and are
+The three V24 rows (roadmap §41) and the two V77 rows (roadmap §42) travel the same way, as `deviceRetention`, and are
 the only settings here that the server itself never acts on: they decide how long the **tablet**
 keeps its own copy of a round, and nothing else. Both ends clamp — the server when it reads the
 row, the PWA when it stores and again when it purges — so a hand-edited `0` can never reach a
@@ -4480,6 +4500,32 @@ CREATE TABLE device_auth_challenges (
 );
 CREATE INDEX idx_device_auth_challenges_device ON device_auth_challenges USING btree (device_id, created_at DESC);
 CREATE INDEX idx_device_auth_challenges_expires ON device_auth_challenges USING btree (expires_at);
+
+CREATE TABLE device_data_purges (
+    id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    client_id            character varying(64) NOT NULL,
+    kind                 character varying(16) NOT NULL,
+    log_sheet_id         bigint,
+    form_submission_id   bigint,
+    title                character varying(255),
+    file_count           integer DEFAULT 0 NOT NULL,
+    owner_user_id        bigint,
+    owner_username       character varying(255),
+    last_activity_at     bigint,
+    purged_at            bigint NOT NULL,
+    received_at          bigint NOT NULL,
+    reported_by_user_id  bigint NOT NULL,
+    reported_by_username character varying(255),
+    device_id            bigint,
+    device_label         character varying(255),
+    app_version          character varying(64),
+    CONSTRAINT device_data_purges_pkey PRIMARY KEY (id),
+    CONSTRAINT device_data_purges_reported_by_user_id_fkey FOREIGN KEY (reported_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_device_data_purges_file_count CHECK ((file_count >= 0)),
+    CONSTRAINT ck_device_data_purges_kind CHECK (((kind)::text = ANY ((ARRAY['ROUND'::character varying, 'ARCHIVE'::character varying, 'FORM'::character varying, 'FILE'::character varying, 'NFC_FAULT'::character varying, 'EDITOR'::character varying])::text[])))
+);
+CREATE UNIQUE INDEX ux_device_data_purges_client_id ON device_data_purges USING btree (client_id);
+COMMENT ON TABLE device_data_purges IS 'V77: undelivered work a tablet removed under the age ceiling, as the tablet reported it. No readings.';
 
 CREATE TABLE devices (
     id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,

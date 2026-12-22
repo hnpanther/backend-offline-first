@@ -37,6 +37,7 @@ public final class PermissionCodes {
 
     // ── Mobile API sessions (admin) ────────────────────────────────────────────
     public static final String GET_API_SESSIONS = code("GET", "/api-sessions");
+    public static final String GET_DEVICE_DATA_PURGES = code("GET", "/device-data-purges");
     public static final String POST_API_SESSIONS_REVOKE = code("POST", "/api-sessions/{id}/revoke");
     public static final String POST_API_SESSIONS_REVOKE_USER = code("POST", "/api-sessions/revoke-user/{userId}");
 
