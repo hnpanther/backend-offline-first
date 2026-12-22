@@ -314,10 +314,19 @@ public class NeedActionRequestService {
                 }
                 out.put(q.key(), epoch);
             } else if (q.kind() == QuestionKind.CHOICE) {
-                if (!q.options().contains(value)) {
+                // The page posts the option's text; what the target receives for it is looked up here,
+                // so a posted code is never trusted.
+                OutboundActionDefinition.ChoiceAnswer choice = q.answerFor(value);
+                if (choice == null) {
                     throw new IllegalArgumentException("گزینهٔ «" + q.label() + "» از فهرست نیست.");
                 }
-                out.put(q.key(), value);
+                out.put(q.key(), choice);
+            } else if (q.kind() == QuestionKind.NUMBER) {
+                java.math.BigDecimal number = OutboundActionDefinition.plainNumber(value);
+                if (number == null) {
+                    throw new IllegalArgumentException("«" + q.label() + "» باید عدد باشد (حداکثر ۱۸ رقم و ۹ رقم اعشار).");
+                }
+                out.put(q.key(), number);
             } else {
                 if (value.length() > q.maxLength()) {
                     throw new IllegalArgumentException("«" + q.label() + "» حداکثر " + q.maxLength() + " نویسه است.");

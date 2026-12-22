@@ -28,7 +28,13 @@ public final class OutboundCatalogue {
      */
     public static final String FIRST_SUPERVISOR = "unit.supervisors.first";
 
-    private static final Pattern ANSWER_KEY = Pattern.compile("answers\\.[A-Za-z][A-Za-z0-9_]{0,39}");
+    /**
+     * Suffix of a choice answer's text: {@code answers.cls} is the code that is sent,
+     * {@code answers.cls.label} what the person read.
+     */
+    static final String ANSWER_LABEL = ".label";
+
+    private static final Pattern ANSWER_KEY = Pattern.compile("answers\\.[A-Za-z][A-Za-z0-9_]{0,39}(\\.label)?");
 
     private static final Map<String, Entry> ENTRIES = new LinkedHashMap<>();
 
@@ -40,33 +46,56 @@ public final class OutboundCatalogue {
         add("need.priority", "اولویت نیاز (LOW / MEDIUM / HIGH)", ValueType.TEXT);
         add("need.priority.label", "اولویت نیاز (فارسی)", ValueType.TEXT);
         add("need.state", "وضعیت نیاز (OPEN / IN_PROGRESS)", ValueType.TEXT);
+        add("need.state.label", "وضعیت نیاز (فارسی)", ValueType.TEXT);
         add("need.raisedAt", "زمان ثبت نیاز", ValueType.TIME);
+        add("need.startedAt", "زمان شروع کار نیاز", ValueType.TIME);
         add("need.raisedBy.personnelCode", "کد پرسنلی ثبت‌کنندهٔ نیاز", ValueType.TEXT);
+        add("need.raisedBy.username", "نام کاربری ثبت‌کنندهٔ نیاز", ValueType.TEXT);
         add("unit.code", "کد واحد عملیاتی", ValueType.TEXT);
         add("unit.name", "نام واحد عملیاتی", ValueType.TEXT);
+        add("unit.parent.code", "کد واحد بالادست", ValueType.TEXT);
+        add("unit.parent.name", "نام واحد بالادست", ValueType.TEXT);
         add("unit.supervisors", "سرپرستان واحد (کد پرسنلی)", ValueType.SUPERVISORS);
         add(FIRST_SUPERVISOR, "کد پرسنلی نخستین سرپرست واحد (سرپرست اصلی، وگرنه کوچک‌ترین کد)", ValueType.SUPERVISORS);
         add("asset.id", "شناسهٔ تجهیز", ValueType.NUMBER);
         add("asset.code", "کد تجهیز", ValueType.TEXT);
         add("asset.name", "نام تجهیز", ValueType.TEXT);
         add("asset.nameFa", "نام فارسی تجهیز", ValueType.TEXT);
+        add("asset.description", "شرح تجهیز", ValueType.TEXT);
         add("asset.criticality", "بحرانیت تجهیز", ValueType.TEXT);
         add("asset.class.name", "کلاس تجهیز", ValueType.TEXT);
         add("asset.subFunction.code", "کد ساب‌فانکشن", ValueType.TEXT);
         add("asset.subFunction.tag", "تگ ساب‌فانکشن", ValueType.TEXT);
+        add("asset.subFunction.name", "نام ساب‌فانکشن", ValueType.TEXT);
+        add("asset.subFunction.nameFa", "نام فارسی ساب‌فانکشن", ValueType.TEXT);
         add("asset.mainFunction.code", "کد مین‌فانکشن", ValueType.TEXT);
+        add("asset.mainFunction.name", "نام مین‌فانکشن", ValueType.TEXT);
+        add("asset.mainFunction.nameFa", "نام فارسی مین‌فانکشن", ValueType.TEXT);
         add("asset.system.code", "کد سیستم", ValueType.TEXT);
+        add("asset.system.name", "نام سیستم", ValueType.TEXT);
+        add("asset.system.nameFa", "نام فارسی سیستم", ValueType.TEXT);
         add("asset.location.code", "کد لوکیشن", ValueType.TEXT);
+        add("asset.location.name", "نام لوکیشن", ValueType.TEXT);
+        add("asset.location.nameFa", "نام فارسی لوکیشن", ValueType.TEXT);
         add("source.kind", "منبع نیاز (ALARM / FORM)", ValueType.TEXT);
         add("source.alarm.id", "شمارهٔ آلارم", ValueType.NUMBER);
+        add("source.alarm.raisedAt", "زمان بروز آلارم", ValueType.TIME);
+        add("source.alarm.priority", "اولویت آلارم (LOW / MEDIUM / HIGH)", ValueType.TEXT);
+        add("source.alarm.occurrences", "تعداد تکرار آلارم", ValueType.NUMBER);
+        add("source.logSheet.id", "شمارهٔ لاگ‌شیت آلارم", ValueType.NUMBER);
         add("source.parameter.key", "کلید پارامتر آلارم", ValueType.TEXT);
         add("source.parameter.label", "عنوان پارامتر آلارم", ValueType.TEXT);
         add("source.value", "آخرین مقدار پارامتر", ValueType.NUMBER);
+        add("source.value.time", "زمان آخرین مقدار", ValueType.TIME);
         add("source.unit", "واحد اندازه‌گیری پارامتر", ValueType.TEXT);
         add("source.severity", "شدت آلارم", ValueType.TEXT);
         add("source.expectedAction", "اقدام مورد انتظار قاعدهٔ آلارم", ValueType.TEXT);
         add("source.form.code", "کد فرم مبدأ", ValueType.TEXT);
-        add("source.filing.id", "شمارهٔ فرم ثبت‌شده", ValueType.NUMBER);
+        add("source.form.title", "عنوان فرم مبدأ", ValueType.TEXT);
+        add("source.filing.id", "شناسهٔ فرم ثبت‌شده", ValueType.NUMBER);
+        add("source.filing.number", "شمارهٔ استعلام فرم (مجوز)", ValueType.TEXT);
+        add("source.filing.submittedAt", "زمان ثبت نهایی فرم", ValueType.TIME);
+        add("source.filing.reportedBy.personnelCode", "کد پرسنلی ثبت‌کنندهٔ فرم", ValueType.TEXT);
         add("request.id", "شناسهٔ درخواست (UUID)", ValueType.TEXT);
         add("request.time", "زمان درخواست", ValueType.TIME);
         add("action.id", "شناسهٔ دکمه", ValueType.NUMBER);
@@ -111,5 +140,23 @@ public final class OutboundCatalogue {
             return entry.labelFa();
         }
         return key != null && key.startsWith("answers.") ? "پاسخ: " + key.substring("answers.".length()) : key;
+    }
+
+    /** The question an {@code answers.…} field reads, whether it asks for the value or the text. */
+    static String answerKey(String field) {
+        String key = field.substring("answers.".length());
+        return key.endsWith(ANSWER_LABEL) ? key.substring(0, key.length() - ANSWER_LABEL.length()) : key;
+    }
+
+    /** The heading the panel's picker lists a catalogue field under. */
+    public static String groupOf(String key) {
+        return switch (key.substring(0, key.indexOf('.'))) {
+            case "need" -> "نیاز نگهداری";
+            case "unit" -> "واحد عملیاتی و سرپرستان";
+            case "asset" -> "تجهیز و جایگاه آن";
+            case "source" -> key.startsWith("source.form") || key.startsWith("source.filing")
+                    ? "مبدأ نیاز: فرم" : "مبدأ نیاز: آلارم";
+            default -> "درخواست، دکمه و درخواست‌دهنده";
+        };
     }
 }

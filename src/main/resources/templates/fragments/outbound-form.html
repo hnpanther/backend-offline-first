@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* The repeated parts of the outbound button form. Each is rendered once per stored item and once
+     inside a <template>, which outbound-form.js clones for «افزودن» — one markup, so a new row
+     cannot differ from a saved one. Every named control is always posted, hidden or not: the server
+     reads them by position. */-->
+
+<!--/* A two-column list — «what we show or hold» → «what is sent» — kept in one hidden JSON field. */-->
+<div th:fragment="pairs(name, value, leftLabel, rightLabel, rightPlaceholder, addLabel)" class="outbound-pairs"
+     data-pairs th:attr="data-left-label=${leftLabel},data-right-label=${rightLabel},data-right-placeholder=${rightPlaceholder}">
+    <input type="hidden" th:name="${name}" th:value="${value}" data-pairs-value>
+    <div class="outbound-pairs-head" aria-hidden="true"><span th:text="${leftLabel}"></span><span></span><span th:text="${rightLabel}"></span><span></span></div>
+    <div data-pairs-list></div>
+    <button type="button" class="btn btn-sm btn-link px-0" data-pairs-add>
+        <i class="bi bi-plus-lg me-1" aria-hidden="true"></i><span th:text="${addLabel}"></span>
+    </button>
+</div>
+
+<div th:fragment="question(q)" class="outbound-item" data-question>
+    <div class="outbound-question-main">
+        <label class="outbound-field">
+            <span>متن پرسش</span>
+            <input type="text" name="qLabel" class="form-control form-control-sm" maxlength="100" th:value="${q.label()}"
+                   placeholder="مثلاً: کلاس کاری را انتخاب کنید">
+        </label>
+        <label class="outbound-field">
+            <span>نوع پاسخ</span>
+            <select name="qKind" class="form-select form-select-sm" data-question-kind>
+                <option th:each="k : ${questionKinds}" th:value="${k.name()}" th:text="${k.labelFa()}" th:selected="${q.kind() == k.name()}"></option>
+            </select>
+        </label>
+        <label class="outbound-field">
+            <span>پاسخ دادن</span>
+            <select name="qRequired" class="form-select form-select-sm">
+                <option value="false" th:selected="${!q.required()}">اختیاری</option>
+                <option value="true" th:selected="${q.required()}">الزامی</option>
+            </select>
+        </label>
+        <label class="outbound-field">
+            <span title="پاسخ با این نام در بدنهٔ استاندارد (data.answers) می‌آید">نام فنی</span>
+            <input type="text" name="qKey" class="form-control form-control-sm font-monospace" maxlength="40" dir="ltr"
+                   th:value="${q.key()}" placeholder="class" data-question-key>
+        </label>
+        <button type="button" class="btn btn-sm btn-outline-danger outbound-remove" data-remove title="حذف پرسش" aria-label="حذف پرسش"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </div>
+    <div class="outbound-item-extra" data-show-for="SHORT_TEXT LONG_TEXT">
+        <label class="outbound-field outbound-field-inline">
+            <span>مقدار اولیه</span>
+            <select name="qPrefill" class="form-select form-select-sm">
+                <option value="NONE" th:selected="${q.prefill() == 'NONE'}">خالی</option>
+                <option value="NEED_DESCRIPTION" th:selected="${q.prefill() == 'NEED_DESCRIPTION'}">شرح نیاز</option>
+            </select>
+        </label>
+    </div>
+    <div class="outbound-item-extra" data-show-for="CHOICE">
+        <p class="outbound-hint">
+            کاربر «متن گزینه» را می‌بیند و «کد ارسالی» به سامانهٔ مقصد می‌رود؛ مثلاً «کلاس ۱» دیده می‌شود و <bdi>11</bdi> فرستاده می‌شود.
+            کد خالی یعنی خود متن فرستاده شود.
+        </p>
+        <label class="outbound-field outbound-field-inline">
+            <span>کدها فرستاده شوند به‌صورت</span>
+            <select name="qValueType" class="form-select form-select-sm">
+                <option th:each="t : ${valueTypes}" th:value="${t.name()}" th:selected="${q.valueType() == t.name()}"
+                        th:text="${t.name() == 'TEXT'} ? 'متن — &quot;11&quot;' : (${t.name() == 'NUMBER'} ? 'عدد — 11' : 'true / false')"></option>
+            </select>
+        </label>
+        <div th:replace="~{fragments/outbound-form :: pairs('qOptions', ${q.options()}, 'متن گزینه (کاربر می‌بیند)', 'کد ارسالی', 'همان متن', 'افزودن گزینه')}"></div>
+    </div>
+</div>
+
+<div th:fragment="row(r)" class="outbound-item" data-row>
+    <div class="outbound-row-main">
+        <input type="text" name="rowPath" class="form-control form-control-sm font-monospace" maxlength="260" dir="ltr"
+               th:value="${r.path()}" placeholder="WorkOrder.AssetCode" aria-label="نام کلید در درخواست">
+        <i class="bi bi-arrow-left outbound-arrow" aria-hidden="true"></i>
+        <select name="rowSource" class="form-select form-select-sm" aria-label="چه مقداری فرستاده شود" data-row-source
+                th:attr="data-selected=${r.source()}">
+            <option value="">انتخاب مقدار…</option>
+            <optgroup label="پاسخ پرسش‌ها" data-answers-group>
+                <option th:each="o : ${answerOptions}" th:value="${o.value()}" th:text="${o.label()}"
+                        th:attr="data-type=${o.type()}" th:selected="${o.value() == r.source()}"></option>
+            </optgroup>
+            <optgroup th:each="g : ${sourceGroups}" th:label="${g.label()}">
+                <option th:each="o : ${g.options()}" th:value="${o.value()}" th:text="${o.label()}" th:title="${o.value()}"
+                        th:attr="data-type=${o.type()}" th:selected="${o.value() == r.source()}"></option>
+            </optgroup>
+        </select>
+        <div class="outbound-row-setting">
+            <input type="text" name="rowConstant" class="form-control form-control-sm" maxlength="500" th:value="${r.constant()}"
+                   placeholder="مقدار ثابت را بنویسید" aria-label="مقدار ثابت" data-control="constant">
+            <select class="form-select form-select-sm" dir="ltr" aria-label="مقدار ثابت true یا false" data-control="boolean" data-row-boolean>
+                <option value="true" th:selected="${r.constant() == 'true'}">true</option>
+                <option value="false" th:selected="${r.constant() == 'false'}">false</option>
+            </select>
+            <select name="rowWhenEmpty" class="form-select form-select-sm" aria-label="اگر مقدار خالی بود" data-control="whenEmpty">
+                <option value="OMIT" th:selected="${r.whenEmpty() == 'OMIT'}">اگر خالی بود: کلید نیاید</option>
+                <option value="REQUIRED" th:selected="${r.whenEmpty() == 'REQUIRED'}">الزامی: خالی باشد ارسال نشود</option>
+                <option value="NULL" th:selected="${r.whenEmpty() == 'NULL'}">اگر خالی بود: null</option>
+                <option value="EMPTY_STRING" th:selected="${r.whenEmpty() == 'EMPTY_STRING'}">اگر خالی بود: متن خالی</option>
+            </select>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-danger outbound-remove" data-remove title="حذف ردیف" aria-label="حذف ردیف"><i class="bi bi-trash" aria-hidden="true"></i></button>
+    </div>
+    <div class="outbound-item-extra outbound-row-extra">
+        <label class="outbound-field outbound-field-inline" data-control="timeFormat">
+            <span>قالب زمان</span>
+            <select name="rowTimeFormat" class="form-select form-select-sm">
+                <option th:each="f : ${timeFormats}" th:value="${f.name()}" th:text="${f.labelFa()}" th:selected="${f.name() == r.timeFormat()}"></option>
+            </select>
+        </label>
+        <label class="outbound-field outbound-field-inline" data-control="numberAsText">
+            <span>عدد فرستاده شود به‌صورت</span>
+            <select name="rowNumberAsText" class="form-select form-select-sm">
+                <option value="false" th:selected="${!r.numberAsText()}">عدد — 42</option>
+                <option value="true" th:selected="${r.numberAsText()}">متن — "42"</option>
+            </select>
+        </label>
+        <label class="outbound-field outbound-field-inline" data-control="supUnits">
+            <span>سرپرستان</span>
+            <select name="rowSupUnits" class="form-select form-select-sm">
+                <option th:each="u : ${supervisorUnits}" th:value="${u.name()}" th:text="${u.labelFa()}" th:selected="${u.name() == r.supUnits()}"></option>
+            </select>
+        </label>
+        <label class="outbound-field outbound-field-inline" data-control="supCount">
+            <span>چند نفر</span>
+            <select name="rowSupCount" class="form-select form-select-sm">
+                <option value="ALL" th:selected="${r.supCount() == 'ALL'}">همه (آرایه)</option>
+                <option value="FIRST" th:selected="${r.supCount() == 'FIRST'}">فقط سرپرست اصلی</option>
+            </select>
+        </label>
+        <label class="outbound-field outbound-field-inline" data-control="supAs">
+            <span>هر نفر</span>
+            <select name="rowSupAs" class="form-select form-select-sm">
+                <option value="CODES" th:selected="${r.supAs() == 'CODES'}">کد پرسنلی</option>
+                <option value="OBJECTS" th:selected="${r.supAs() == 'OBJECTS'}">شیء (کد، واحد، سطح)</option>
+            </select>
+        </label>
+        <details class="outbound-map" data-control="map" data-row-map>
+            <summary><i class="bi bi-shuffle me-1" aria-hidden="true"></i>تبدیل مقدار <span data-map-count></span></summary>
+            <p class="outbound-hint">اگر سامانهٔ مقصد کد خودش را می‌خواهد: مثلاً برای <bdi>HIGH</bdi> عدد <bdi>1</bdi> فرستاده شود.</p>
+            <div class="outbound-map-settings">
+                <label class="outbound-field outbound-field-inline">
+                    <span>مقدار ارسالی</span>
+                    <select name="rowMapType" class="form-select form-select-sm">
+                        <option th:each="t : ${valueTypes}" th:value="${t.name()}" th:text="${t.labelFa()}" th:selected="${r.mapType() == t.name()}"></option>
+                    </select>
+                </label>
+                <label class="outbound-field outbound-field-inline">
+                    <span>مقداری که در فهرست نیست</span>
+                    <select name="rowMapKeep" class="form-select form-select-sm">
+                        <option value="false" th:selected="${!r.mapKeep()}">خالی حساب شود</option>
+                        <option value="true" th:selected="${r.mapKeep()}">همان‌طور که هست فرستاده شود</option>
+                    </select>
+                </label>
+            </div>
+            <div th:replace="~{fragments/outbound-form :: pairs('rowMap', ${r.map()}, 'مقدار ما', 'مقدار ارسالی', '', 'افزودن مقدار')}"></div>
+            <button type="button" class="btn btn-sm btn-link px-0" data-map-known>
+                <i class="bi bi-list-check me-1" aria-hidden="true"></i>آوردن همهٔ مقدارهای ممکن این فیلد
+            </button>
+        </details>
+    </div>
+</div>
+</body>
+</html>

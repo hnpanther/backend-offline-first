@@ -91,4 +91,12 @@ public interface AssetMaintenanceNeedRepository extends JpaRepository<AssetMaint
 
     /** The newest needs — where an outbound action's preview looks for one its button would show on (V71). */
     List<AssetMaintenanceNeed> findTop50ByOrderByIdDesc();
+
+    /** The need types of the latest 2,000 needs, newest first: {code, label}. Bounded, never a scan of the table. */
+    @Query(value = """
+            SELECT recent.need_type_code, max(recent.need_type_label)
+            FROM (SELECT id, need_type_code, need_type_label FROM asset_maintenance_needs ORDER BY id DESC LIMIT 2000) recent
+            GROUP BY recent.need_type_code ORDER BY max(recent.id) DESC LIMIT 100
+            """, nativeQuery = true)
+    List<Object[]> findRecentTypes();
 }

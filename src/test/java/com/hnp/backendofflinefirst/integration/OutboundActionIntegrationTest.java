@@ -718,12 +718,12 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                         .param("label", "درخواست کالا " + suffix).param("targetId", String.valueOf(targetId))
                         .param("active", "true").param("oneOpen", "true").param("bodyShape", "MAPPED")
                         .param("qKey", "qty", "").param("qLabel", "تعداد", "").param("qKind", "SHORT_TEXT", "SHORT_TEXT")
-                        .param("qRequired", "true", "false").param("qPrefill", "NONE", "NONE").param("qOptions", "", "")
+                        .param("qRequired", "true", "false").param("qPrefill", "NONE", "NONE").param("qOptions", "[]", "[]")
                         .param("rowPath", "Item.Asset", "Item.Note", "")
                         .param("rowSource", "asset.code", "const:TEXT", "")
                         .param("rowConstant", "", "Pump, main", "")
                         .param("rowTimeFormat", "", "", "").param("rowNumberAsText", "false", "false", "false")
-                        .param("rowWhenEmpty", "OMIT", "OMIT", "OMIT").param("rowRequired", "true", "false", "false")
+                        .param("rowWhenEmpty", "REQUIRED", "OMIT", "OMIT")
                         .param("rowSupUnits", "OWN", "OWN", "OWN").param("rowSupCount", "ALL", "ALL", "ALL")
                         .param("rowSupAs", "CODES", "CODES", "CODES"))
                 .andExpect(status().is3xxRedirection());
@@ -765,7 +765,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                         .param("active", "true").param("bodyShape", "BOTH").param("standardAt", "logsheetEvent")
                         .param("rowPath", "Item.Asset").param("rowSource", "asset.code").param("rowConstant", "")
                         .param("rowTimeFormat", "").param("rowNumberAsText", "false").param("rowWhenEmpty", "OMIT")
-                        .param("rowRequired", "false").param("rowSupUnits", "OWN").param("rowSupCount", "ALL")
+                        .param("rowSupUnits", "OWN").param("rowSupCount", "ALL")
                         .param("rowSupAs", "CODES"))
                 .andExpect(status().is3xxRedirection());
         Long bothId = jdbc.queryForObject("SELECT id FROM outbound_actions WHERE label = ?", Long.class, "هر دو " + suffix);
@@ -777,7 +777,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(bothEdit).containsPattern("value=\"BOTH\" id=\"shapeBoth\"\\s+checked");
         assertThat(mvc.perform(get("/outbound-actions").with(user(admin))).andReturn().getResponse().getContentAsString())
-                .contains("استاندارد + نگاشت‌شده (1 ردیف)");
+                .contains("استاندارد + کلیدهای دلخواه (1 کلید)");
 
         // A refused save keeps what was typed: a row with a path and no value is refused, and the form
         // comes back with the label, every row, the questions and the answer pointers — not an empty
@@ -790,8 +790,8 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                         .param("rowPath", "WO.Asset", "WO.When")
                         .param("rowSource", "asset.code", "")
                         .param("rowConstant", "", "").param("rowTimeFormat", "", "JALALI_DATE")
-                        .param("rowNumberAsText", "false", "false").param("rowWhenEmpty", "OMIT", "NULL")
-                        .param("rowRequired", "true", "false").param("rowSupUnits", "OWN", "OWN")
+                        .param("rowNumberAsText", "false", "false").param("rowWhenEmpty", "REQUIRED", "NULL")
+                        .param("rowSupUnits", "OWN", "OWN")
                         .param("rowSupCount", "ALL", "ALL").param("rowSupAs", "CODES", "CODES")
                         .param("ansExternalId", "/result/woNumber"))
                 .andExpect(status().isOk()).andExpect(view().name("outbound-action-form"))
@@ -815,7 +815,209 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                 .isEqualTo("درخواست کالا " + suffix);
     }
 
+    @Test
+    @DisplayName("a choice shows «کلاس ۱» and sends 11 — as a number or as text — and a priority is sent as the target's own code")
+    void aChoiceSendsItsCodeAndAFieldIsTranslated() throws Exception {
+        MockMvc mvc = panel();
+        String label = "کد گزینه " + suffix;
+        var save = codedButton(label, "NUMBER");
+        mvc.perform(post("/outbound-actions").params(save).with(user(admin())).with(csrf())).andExpect(status().is3xxRedirection());
+        Long actionId = jdbc.queryForObject("SELECT id FROM outbound_actions WHERE label = ?", Long.class, label);
+
+        // The page shows the text and never the code; a posted code is not an answer.
+        String page = mvc.perform(get("/maintenance-needs/" + need.getId()).with(user(admin())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(page).contains("<option value=\"کلاس ۱\">کلاس ۱</option>").doesNotContain("value=\"11\"");
+        signIn();
+        assertThatThrownBy(() -> requestService.press(need.getId(), actionId, Map.of("cls", "11", "qty", "2"), requester.getId()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("از فهرست نیست");
+        assertThatThrownBy(() -> requestService.press(need.getId(), actionId, Map.of("cls", "کلاس ۱", "qty", "دو"), requester.getId()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("باید عدد باشد");
+
+        mvc.perform(post("/maintenance-needs/" + need.getId() + "/actions/" + actionId).with(user(admin())).with(csrf())
+                .param("answer_cls", "کلاس ۱").param("answer_qty", "۱۰۰")).andExpect(status().is3xxRedirection());
+        delivery.drain();
+        JsonNode body = JSON.readTree(RECEIVED.getFirst().body());
+        assertThat(body.at("/WO/Class").isNumber()).isTrue();
+        assertThat(body.at("/WO/Class").asInt()).isEqualTo(11);
+        assertThat(body.at("/WO/ClassName").asText()).isEqualTo("کلاس ۱");
+        assertThat(body.at("/WO/Qty").toString()).isEqualTo("\"100\"");
+        assertThat(body.at("/WO/Priority").toString()).isEqualTo("5");
+        assertThat(body.at("/WO/Place").asText()).isNotBlank();
+        // The envelope carries both: the code under answers, the text under answerLabels.
+        assertThat(body.at("/data/answers/cls").toString()).isEqualTo("11");
+        assertThat(body.at("/data/answers/qty").toString()).isEqualTo("100");
+        assertThat(body.at("/data/answerLabels")).isEqualTo(JSON.readTree("{\"cls\":\"کلاس ۱\"}"));
+        String stored = jdbc.queryForObject("SELECT answers::text FROM need_action_requests WHERE need_id = ?", String.class, need.getId());
+        assertThat(JSON.readTree(stored).at("/cls")).isEqualTo(JSON.readTree("{\"label\":\"کلاس ۱\",\"value\":11}"));
+
+        // The edit page brings every part back, and saving it unchanged is not a new version.
+        String edit = mvc.perform(get("/outbound-actions/" + actionId + "/edit").with(user(admin())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(edit).contains("[[&quot;کلاس ۱&quot;,&quot;11&quot;],[&quot;کلاس ۲&quot;,&quot;15&quot;]]")
+                .contains("[[&quot;" + need.getPriority().name() + "&quot;,&quot;5&quot;]]");
+        mvc.perform(post("/outbound-actions/" + actionId).params(save).with(user(admin())).with(csrf())).andExpect(status().is3xxRedirection());
+        assertThat(jdbc.queryForObject("SELECT mapping_version FROM outbound_actions WHERE id = ?", Integer.class, actionId)).isEqualTo(1);
+
+        // The same codes as text.
+        mvc.perform(post("/outbound-actions/" + actionId).params(codedButton(label, "TEXT")).with(user(admin())).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        assertThat(jdbc.queryForObject("SELECT mapping_version FROM outbound_actions WHERE id = ?", Integer.class, actionId)).isEqualTo(2);
+        signIn();
+        requestService.press(need.getId(), actionId, Map.of("cls", "کلاس ۲", "qty", "1"), requester.getId());
+        delivery.drain();
+        assertThat(JSON.readTree(RECEIVED.getLast().body()).at("/WO/Class").toString()).isEqualTo("\"15\"");
+    }
+
+    @Test
+    @DisplayName("the type filter offers what recent needs carry while types are free text, and keeps a chosen type it no longer lists")
+    void theTypeFilterNeverLosesAType() throws Exception {
+        OutboundAction action = action("نوع‌دار", OutboundBodyShape.STANDARD, false,
+                new Filters(List.of("RETIRED-TYPE"), List.of(), List.of(), List.of()), List.of(), null, AnswerMapping.defaults());
+        String page = panel().perform(get("/outbound-actions/" + action.getId() + "/edit").with(user(admin())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(page).containsPattern("name=\"filterNeedType\" value=\"RETIRED-TYPE\"\\s+checked")
+                .containsPattern("name=\"filterNeedType\" value=\"" + java.util.regex.Pattern.quote(need.getNeedTypeCode()) + "\"");
+    }
+
+    @Test
+    @DisplayName("a value the map does not list is sent as it is, or counts as empty — and then a required key refuses the press")
+    void aValueNotInTheMap() throws Exception {
+        for (boolean keep : List.of(true, false)) {
+            OutboundAction action = action("تبدیل " + keep, OutboundBodyShape.MAPPED, false, Filters.none(), List.of(),
+                    new BodyMapping(List.of(new BodyRow("P", "need.priority", null, null, null, false, WhenEmpty.OMIT, true, null,
+                            new OutboundActionDefinition.ValueMap(List.of(new OutboundActionDefinition.MappedValue("نیست", "1")),
+                                    OutboundActionDefinition.ValueType.NUMBER, keep))), null), AnswerMapping.defaults());
+            if (keep) {
+                requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+                delivery.drain();
+                assertThat(JSON.readTree(RECEIVED.getLast().body()).get("P").asText()).isEqualTo(need.getPriority().name());
+            } else {
+                assertThatThrownBy(() -> requestService.press(need.getId(), action.getId(), Map.of(), requester.getId()))
+                        .isInstanceOf(IllegalStateException.class).hasMessageContaining("«" + need.getPriority().name() + "»");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("every catalogue field is listed once under a heading, can be saved in one button, and builds")
+    void everyCatalogueFieldBuilds() throws Exception {
+        List<BodyRow> rows = new ArrayList<>();
+        for (OutboundCatalogue.Entry entry : OutboundCatalogue.entries()) {
+            rows.add(new BodyRow("F" + rows.size(), entry.key(), null, null, null, false, WhenEmpty.NULL, false, null));
+        }
+        for (int from = 0; from < rows.size(); from += OutboundActionDefinition.MAX_ROWS) {
+            List<BodyRow> part = rows.subList(from, Math.min(rows.size(), from + OutboundActionDefinition.MAX_ROWS));
+            OutboundAction action = action("همه " + from, OutboundBodyShape.MAPPED, false, Filters.none(), List.of(),
+                    new BodyMapping(part, null), AnswerMapping.defaults());
+            requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+            delivery.drain();
+            assertThat(JSON.readTree(RECEIVED.getLast().body())).hasSize(part.size());
+        }
+    }
+
+    @Test
+    @DisplayName("the live preview and the sample answer: an unsaved form answered by the real builder and reader, nothing stored or sent")
+    void theDraftPanels() throws Exception {
+        MockMvc mvc = panel();
+        long actions = jdbc.queryForObject("SELECT count(*) FROM outbound_actions", Long.class);
+        var draft = codedButton("پیش‌نویس", "NUMBER");
+        draft.set("previewNeedId", String.valueOf(need.getId()));
+        draft.remove("targetId"); // A draft without its target chosen yet still shows its body.
+        JsonNode shown = JSON.readTree(mvc.perform(post("/outbound-actions/draft-preview").params(draft).with(user(admin())).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(shown.get("error").isNull()).isTrue();
+        assertThat(JSON.readTree(shown.at("/draft/body").asText()).at("/WO/Class").asInt()).isEqualTo(11);
+        assertThat(JSON.readTree(shown.at("/draft/body").asText()).has("data")).isTrue();
+        // BOTH: the keys being written, without the envelope that would push them off the panel.
+        assertThat(JSON.readTree(shown.at("/draft/ownKeys").asText())).hasSize(1).allMatch(JsonNode::isObject);
+
+        draft.set("previewNeedId", "999999999");
+        assertThat(JSON.readTree(mvc.perform(post("/outbound-actions/draft-preview").params(draft).with(user(admin())).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).get("error").asText()).isNotBlank();
+        // A key without a name is refused by its value, not silently dropped with what was chosen.
+        assertThat(JSON.readTree(mvc.perform(post("/outbound-actions/draft-preview").with(user(admin())).with(csrf())
+                        .param("bodyShape", "MAPPED").param("rowPath", "").param("rowSource", "asset.code"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).get("error").asText())
+                .contains("کد تجهیز").contains("نام کلید");
+
+        JsonNode trial = JSON.readTree(mvc.perform(post("/outbound-actions/answer-trial").with(user(admin())).with(csrf())
+                        .param("ansExternalId", "/result/no").param("trialStatus", "200").param("trialBody", "{\"result\":{\"no\":\"WO-1\"}}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+        assertThat(trial.at("/trial/externalId").asText()).isEqualTo("WO-1");
+        assertThat(JSON.readTree(mvc.perform(post("/outbound-actions/answer-trial").with(user(admin())).with(csrf())
+                        .param("ansExternalId", "result").param("trialStatus", "200"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).get("error").asText())
+                .contains("JSON Pointer");
+
+        var viewer = new com.hnp.backendofflinefirst.security.AppUserDetails(requester, Set.of("ADMIN"),
+                Set.of("GET:/outbound-actions", Capabilities.SCOPE_PLANT_WIDE));
+        for (String path : List.of("/outbound-actions/draft-preview", "/outbound-actions/answer-trial")) {
+            assertThat(mvc.perform(post(path).with(user(viewer)).with(csrf())).andReturn().getResponse().getStatus()).isIn(302, 403);
+        }
+        assertThat(mvc.perform(get("/outbound-actions/options/operational-units").param("q", "OU-" + suffix).with(user(viewer)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).contains("OU-" + suffix);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbound_actions", Long.class)).isEqualTo(actions);
+        assertThat(requestRepository.findByNeedIdOrderByRequestedAtDesc(need.getId())).isEmpty();
+        assertThat(RECEIVED).isEmpty();
+    }
+
     // ================================================================== helpers
+
+    private MockMvc panel() {
+        return MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+    }
+
+    private com.hnp.backendofflinefirst.security.AppUserDetails admin() {
+        return new com.hnp.backendofflinefirst.security.AppUserDetails(requester, Set.of("ADMIN"), Set.of(
+                "GET:/maintenance-needs", "POST:/maintenance-needs/{id}/actions/{actionId}", "GET:/outbound-actions",
+                "POST:/outbound-actions", Capabilities.SCOPE_PLANT_WIDE));
+    }
+
+    /** MockMvc clears the security context after a request; a direct service call needs one again. */
+    private void signIn() {
+        var user = admin();
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+    }
+
+    /** The button form as the page posts it: every repeated control, in order, the hidden ones too. */
+    private org.springframework.util.LinkedMultiValueMap<String, String> codedButton(String label, String valueType) {
+        var form = new org.springframework.util.LinkedMultiValueMap<String, String>();
+        form.add("label", label);
+        form.add("targetId", String.valueOf(targetId));
+        form.add("active", "true");
+        form.add("bodyShape", "BOTH");
+        String[][] questions = {
+                {"cls", "کلاس کاری", "CHOICE", "true", "NONE", valueType, "[[\"کلاس ۱\",\"11\"],[\"کلاس ۲\",\"15\"],[\"\",\"\"]]"},
+                {"qty", "تعداد", "NUMBER", "true", "NONE", "TEXT", "[]"}};
+        String[] questionNames = {"qKey", "qLabel", "qKind", "qRequired", "qPrefill", "qValueType", "qOptions"};
+        for (String[] q : questions) {
+            for (int i = 0; i < q.length; i++) {
+                form.add(questionNames[i], q[i]);
+            }
+        }
+        String map = "[[\"" + need.getPriority().name() + "\",\"5\"]]";
+        String[][] rows = {
+                {"WO.Class", "answers.cls", "false", "[]"}, {"WO.ClassName", "answers.cls.label", "false", "[]"},
+                {"WO.Qty", "answers.qty", "true", "[]"}, {"WO.Priority", "need.priority", "false", map},
+                {"WO.Place", "asset.location.name", "false", "[]"}};
+        for (String[] r : rows) {
+            form.add("rowPath", r[0]);
+            form.add("rowSource", r[1]);
+            form.add("rowNumberAsText", r[2]);
+            form.add("rowMap", r[3]);
+            form.add("rowMapType", "NUMBER");
+            form.add("rowMapKeep", "false");
+            form.add("rowConstant", "stale");
+            form.add("rowTimeFormat", "ISO_UTC");
+            form.add("rowWhenEmpty", "REQUIRED");
+            form.add("rowSupUnits", "OWN");
+            form.add("rowSupCount", "ALL");
+            form.add("rowSupAs", "CODES");
+        }
+        return form;
+    }
 
     private OutboundAction action(String label, OutboundBodyShape shape, boolean oneOpen, Filters filters,
                                   List<Question> questions, BodyMapping mapping, AnswerMapping answer) {

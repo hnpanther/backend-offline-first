@@ -128,15 +128,15 @@
             </div>
             <details th:each="a : ${outboundActions}" class="mb-2 border rounded p-2" th:attr="data-outbound-action=${a.action().id}">
                 <summary class="fw-semibold">
-                    <span th:text="${a.action().label}">صدور درخواست کار</span>
-                    <span class="text-muted small" th:text="'→ ' + ${a.targetName()}"></span>
+                    <span class="text-primary"><i class="bi bi-send mx-1" aria-hidden="true"></i><span th:text="${a.action().label}">صدور درخواست کار</span></span>
+                    <span class="text-muted small fw-normal ms-1" th:text="'به سامانهٔ ' + ${a.targetName()}"></span>
                     <span th:if="${a.openRequest() != null}" class="badge bg-warning-subtle text-warning-emphasis ms-1"
                           th:text="'درخواست باز ' + ${T(com.hnp.backendofflinefirst.service.outbound.NeedActionRequestService).shortId(a.openRequest().id)}"></span>
                 </summary>
                 <div th:if="${a.openRequest() != null}" class="small text-muted mt-2">
                     برای این نیاز یک درخواست باز با همین دکمه هست؛ تا وقتی رد یا ناموفق نشده، درخواست دوم فرستاده نمی‌شود.
                 </div>
-                <form th:if="${a.openRequest() == null}" class="mt-2"
+                <form th:if="${a.openRequest() == null}" class="mt-3 col-lg-7"
                       th:action="@{/maintenance-needs/{id}/actions/{actionId}(id=${need.id},actionId=${a.action().id})}" method="post"
                       th:attr="data-confirm=${'«' + a.action().label + '» برای این نیاز به «' + a.targetName() + '» فرستاده شود؟'}">
                     <div th:each="q : ${a.questions()}" class="mb-2">
@@ -147,6 +147,9 @@
                                th:id="${'q_' + a.action().id + '_' + q.key()}" th:name="${'answer_' + q.key()}"
                                th:maxlength="${q.maxLength()}" th:required="${q.required()}"
                                th:value="${q.prefill().name() == 'NEED_DESCRIPTION'} ? ${need.description} : ''">
+                        <input th:if="${q.kind().name() == 'NUMBER'}" type="text" inputmode="decimal" dir="ltr" class="form-control form-control-sm"
+                               th:id="${'q_' + a.action().id + '_' + q.key()}" th:name="${'answer_' + q.key()}"
+                               maxlength="30" th:required="${q.required()}">
                         <textarea th:if="${q.kind().name() == 'LONG_TEXT'}" rows="3" class="form-control form-control-sm"
                                   th:id="${'q_' + a.action().id + '_' + q.key()}" th:name="${'answer_' + q.key()}"
                                   th:maxlength="${q.maxLength()}" th:required="${q.required()}"
@@ -154,7 +157,7 @@
                         <select th:if="${q.kind().name() == 'CHOICE'}" class="form-select form-select-sm"
                                 th:id="${'q_' + a.action().id + '_' + q.key()}" th:name="${'answer_' + q.key()}" th:required="${q.required()}">
                             <option value="">— انتخاب کنید —</option>
-                            <option th:each="o : ${q.options()}" th:value="${o}" th:text="${o}"></option>
+                            <option th:each="o : ${q.choices()}" th:value="${o.label()}" th:text="${o.label()}"></option>
                         </select>
                         <!--/* A th:block: th:replace is evaluated before th:if on the same element. */-->
                         <th:block th:if="${q.kind().name() == 'DATE'}">

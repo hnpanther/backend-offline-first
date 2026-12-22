@@ -48,6 +48,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.io.IOException;
@@ -72,15 +73,18 @@ import java.util.UUID;
  * regenerated. A request's stored body is shown nowhere in the panel and never in an Excel file;
  * the preview builds one, on a need the administrator picks, without sending or storing it.
  *
- * <p>The forms have fixed slots (5 headers, 5 questions, existing rows + 10 blank mapping rows) so
- * no script is needed; repeated fields are read with {@link HttpServletRequest#getParameterValues}
- * because {@code List<String>} binding splits a single value on commas, and a constant may hold one.
+ * <p>The button form grows its questions and rows from templates in the page ({@code outbound-form.js});
+ * every repeated control is always posted, hidden or not, so the arrays stay aligned by position, and
+ * what a row's field cannot use is dropped by {@link BodyRow}. Repeated fields are read with
+ * {@link HttpServletRequest#getParameterValues} because {@code List<String>} binding splits a single
+ * value on commas, and a constant may hold one.
  */
 @Controller
 @RequiredArgsConstructor
 public class OutboundWebController {
 
-    static final int BLANK_ROWS = 10;
+    /** The «اگر خالی بود» choice that refuses the press — «required» and «when empty» are one question to a person. */
+    static final String REQUIRED = "REQUIRED";
 
     private final OutboundTargetService targetService;
     private final OutboundActionService actionService;
@@ -91,6 +95,7 @@ public class OutboundWebController {
     private final AlarmWebhookTargetPolicy targetPolicy;
     private final OutboundSecretCipher cipher;
     private final ListExportSupport exportSupport;
+    private final com.hnp.backendofflinefirst.service.MasterDataOptionsService optionsService;
 
     /** One target as the list shows it — never a secret. */
     public record TargetView(Long id, String name, String target, boolean https, boolean active,
@@ -281,19 +286,21 @@ public class OutboundWebController {
         typed.setAnswerMaxBytes(maxBytes != null && maxBytes.trim().matches("\\d{1,6}") ? Integer.parseInt(maxBytes.trim())
                 : OutboundActionService.DEFAULT_ANSWER_BYTES);
         List<QuestionSlot> questions = new ArrayList<>();
-        for (int i = 0; i < OutboundActionDefinition.MAX_QUESTIONS; i++) {
+        for (int i = 0; i < values(request, "qKey").length && i < 2 * OutboundActionDefinition.MAX_QUESTIONS; i++) {
             questions.add(new QuestionSlot(text(at(values(request, "qKey"), i)), text(at(values(request, "qLabel"), i)),
                     or(at(values(request, "qKind"), i), "SHORT_TEXT"), "true".equals(at(values(request, "qRequired"), i)),
-                    text(at(values(request, "qOptions"), i)), or(at(values(request, "qPrefill"), i), "NONE")));
+                    text(at(values(request, "qOptions"), i)), or(at(values(request, "qPrefill"), i), "NONE"),
+                    or(at(values(request, "qValueType"), i), "TEXT")));
         }
         List<RowSlot> rows = new ArrayList<>();
         String[] paths = values(request, "rowPath");
-        for (int i = 0; i < paths.length && i < OutboundActionDefinition.MAX_ROWS; i++) {
+        for (int i = 0; i < paths.length && i < 2 * OutboundActionDefinition.MAX_ROWS; i++) {
             rows.add(new RowSlot(text(paths[i]), text(at(values(request, "rowSource"), i)),
                     text(at(values(request, "rowConstant"), i)), text(at(values(request, "rowTimeFormat"), i)),
                     "true".equals(at(values(request, "rowNumberAsText"), i)), or(at(values(request, "rowWhenEmpty"), i), "OMIT"),
-                    "true".equals(at(values(request, "rowRequired"), i)), or(at(values(request, "rowSupUnits"), i), "OWN"),
-                    or(at(values(request, "rowSupCount"), i), "ALL"), or(at(values(request, "rowSupAs"), i), "CODES")));
+                    or(at(values(request, "rowSupUnits"), i), "OWN"), or(at(values(request, "rowSupCount"), i), "ALL"),
+                    or(at(values(request, "rowSupAs"), i), "CODES"), text(at(values(request, "rowMap"), i)),
+                    or(at(values(request, "rowMapType"), i), "TEXT"), "true".equals(at(values(request, "rowMapKeep"), i))));
         }
         FilterSlot filters = new FilterSlot(list(values(request, "filterNeedType")),
                 Arrays.stream(values(request, "filterUnitId")).filter(s -> s.matches("\\d{1,18}")).map(Long::valueOf).toList(),
@@ -315,16 +322,24 @@ public class OutboundWebController {
         model.addAttribute("standardAt", standardAt);
         model.addAttribute("answer", answer);
         model.addAttribute("targetNames", actionService.targetNames());
-        model.addAttribute("sourceOptions", sourceOptions(questionSlots));
+        model.addAttribute("sourceGroups", sourceGroups());
+        model.addAttribute("answerOptions", answerOptions(questionSlots));
+        model.addAttribute("blankQuestion", QuestionSlot.BLANK);
+        model.addAttribute("blankRow", RowSlot.BLANK);
+        model.addAttribute("valueTypes", OutboundActionDefinition.ValueType.values());
+        model.addAttribute("knownValues", knownValues(needService.needTypeChoices(List.of())));
+        model.addAttribute("maxQuestions", OutboundActionDefinition.MAX_QUESTIONS);
+        model.addAttribute("maxRows", OutboundActionDefinition.MAX_ROWS);
         model.addAttribute("timeFormats", TimeFormat.values());
         model.addAttribute("whenEmptyOptions", WhenEmpty.values());
         model.addAttribute("supervisorUnits", SupervisorUnits.values());
         model.addAttribute("questionKinds", OutboundActionDefinition.QuestionKind.values());
-        model.addAttribute("needTypeOptions", needService.needTypeOptions());
-        model.addAttribute("unitOptions", unitRepository.findAll(org.springframework.data.domain.Sort.by("name")));
+        var needTypes = needService.needTypeChoices(filters.needTypes());
+        model.addAttribute("needTypeOptions", needTypes);
+        // Only the units already chosen: a plant has hundreds, and the picker searches the rest remotely.
+        model.addAttribute("chosenUnits", filters.unitIds().isEmpty() ? List.of() : unitRepository.findAllById(filters.unitIds()));
         model.addAttribute("priorityOptions", MaintenanceNeedPriority.values());
         model.addAttribute("stateOptions", List.of(MaintenanceNeedState.OPEN, MaintenanceNeedState.IN_PROGRESS));
-        model.addAttribute("catalogue", OutboundCatalogue.entries());
         return "outbound-action-form";
     }
 
@@ -365,6 +380,15 @@ public class OutboundWebController {
         return "redirect:/outbound-actions";
     }
 
+    /** Searchable unit picker for «کجا دیده شود» — hundreds of units never go into the page (AGENTS.md §7b). */
+    @GetMapping("/outbound-actions/options/operational-units")
+    @PreAuthorize("hasAuthority('GET:/outbound-actions')")
+    @ResponseBody
+    public List<com.hnp.backendofflinefirst.dto.SelectOptionDto> operationalUnitOptions(
+            @RequestParam(required = false) String q, @RequestParam(defaultValue = "30") int limit) {
+        return optionsService.searchOperationalUnits(q, limit);
+    }
+
     /** The request a press would send, built on a real need, sent nowhere. */
     @GetMapping("/outbound-actions/{id}/preview")
     @PreAuthorize("hasAuthority('GET:/outbound-actions')")
@@ -387,31 +411,81 @@ public class OutboundWebController {
                 Arrays.stream(values(request, "filterUnitId")).filter(s -> !s.isBlank()).map(Long::valueOf).toList(),
                 list(values(request, "filterPriority")), list(values(request, "filterState")));
 
+        List<Question> questions = questions(request);
+        OutboundBodyShape shape = OutboundBodyShape.fromForm(request.getParameter("bodyShape"));
+        BodyMapping mapping = mapping(request, shape);
+        AnswerMapping answer = answer(request);
+        String targetId = request.getParameter("targetId");
+        String maxBytes = request.getParameter("answerMaxBytes");
+        return new OutboundActionService.Form(request.getParameter("label"),
+                targetId == null || targetId.isBlank() ? null : Long.valueOf(targetId),
+                "true".equals(request.getParameter("active")), "true".equals(request.getParameter("oneOpen")),
+                filters, questions, shape, mapping, answer,
+                maxBytes == null || maxBytes.isBlank() ? null : Integer.valueOf(maxBytes.trim()));
+    }
+
+    private static List<Question> questions(HttpServletRequest request) {
         List<Question> questions = new ArrayList<>();
         String[] qKeys = values(request, "qKey");
         for (int i = 0; i < qKeys.length; i++) {
-            if (qKeys[i].isBlank()) {
+            String label = text(at(values(request, "qLabel"), i));
+            if (qKeys[i].isBlank() && label.isBlank()) {
                 continue;
             }
-            questions.add(new Question(qKeys[i], at(values(request, "qLabel"), i),
+            questions.add(new Question(qKeys[i], label,
                     OutboundActionDefinition.questionKind(at(values(request, "qKind"), i)),
                     "true".equals(at(values(request, "qRequired"), i)),
-                    at(values(request, "qOptions"), i) == null ? List.of()
-                            : Arrays.asList(at(values(request, "qOptions"), i).split("\\R")),
+                    pairs(at(values(request, "qOptions"), i)).stream()
+                            .map(p -> new OutboundActionDefinition.Choice(p.from(), p.to())).toList(),
                     "NEED_DESCRIPTION".equals(at(values(request, "qPrefill"), i))
-                            ? OutboundActionDefinition.Prefill.NEED_DESCRIPTION : OutboundActionDefinition.Prefill.NONE));
+                            ? OutboundActionDefinition.Prefill.NEED_DESCRIPTION : OutboundActionDefinition.Prefill.NONE,
+                    OutboundActionDefinition.enumOf(OutboundActionDefinition.ValueType.class, at(values(request, "qValueType"), i))));
         }
+        return questions;
+    }
 
-        OutboundBodyShape shape = OutboundBodyShape.fromForm(request.getParameter("bodyShape"));
+    /**
+     * A pair editor's rows as it posts them: {@code [["کلاس ۱","11"],…]}. A row with both sides
+     * empty is one the person added and left, and is skipped.
+     */
+    static List<OutboundActionDefinition.MappedValue> pairs(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        List<OutboundActionDefinition.MappedValue> out = new ArrayList<>();
+        try {
+            for (com.fasterxml.jackson.databind.JsonNode pair : PAIRS.readTree(json)) {
+                var value = new OutboundActionDefinition.MappedValue(pair.path(0).asText(), pair.path(1).asText());
+                if (!value.from().isEmpty() || !value.to().isEmpty()) {
+                    out.add(value);
+                }
+            }
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalArgumentException("فهرست گزینه‌ها خوانده نشد؛ صفحه را تازه کنید.");
+        }
+        return out;
+    }
+
+    private static String pairsJson(List<String[]> pairs) {
+        return PAIRS.valueToTree(pairs).toString();
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper PAIRS = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static BodyMapping mapping(HttpServletRequest request, OutboundBodyShape shape) {
         BodyMapping mapping = null;
         if (shape.hasMapping()) {
             List<BodyRow> rows = new ArrayList<>();
             String[] paths = values(request, "rowPath");
             for (int i = 0; i < paths.length; i++) {
-                if (paths[i].isBlank()) {
-                    continue;
-                }
                 String source = at(values(request, "rowSource"), i);
+                if (paths[i].isBlank()) {
+                    if (source == null || source.isBlank()) {
+                        continue;
+                    }
+                    throw new IllegalArgumentException("برای ردیف " + (i + 1) + " («" + (source.startsWith("const:")
+                            ? "مقدار ثابت" : OutboundCatalogue.labelOf(source)) + "») نام کلید را بنویسید، یا ردیف را حذف کنید.");
+                }
                 String field = null;
                 ConstantType constantType = null;
                 if (source != null && source.startsWith("const:")) {
@@ -422,27 +496,73 @@ public class OutboundWebController {
                 rows.add(new BodyRow(paths[i], field, constantType, at(values(request, "rowConstant"), i),
                         OutboundActionDefinition.enumOf(TimeFormat.class, at(values(request, "rowTimeFormat"), i)),
                         "true".equals(at(values(request, "rowNumberAsText"), i)),
-                        OutboundActionDefinition.enumOf(WhenEmpty.class, at(values(request, "rowWhenEmpty"), i)),
-                        "true".equals(at(values(request, "rowRequired"), i)),
+                        REQUIRED.equals(at(values(request, "rowWhenEmpty"), i)) ? WhenEmpty.OMIT
+                                : OutboundActionDefinition.enumOf(WhenEmpty.class, at(values(request, "rowWhenEmpty"), i)),
+                        REQUIRED.equals(at(values(request, "rowWhenEmpty"), i)),
                         new SupervisorOptions(
                                 OutboundActionDefinition.enumOf(SupervisorUnits.class, at(values(request, "rowSupUnits"), i)),
                                 OutboundActionDefinition.enumOf(SupervisorCount.class, at(values(request, "rowSupCount"), i)),
-                                OutboundActionDefinition.enumOf(SupervisorAs.class, at(values(request, "rowSupAs"), i)))));
+                                OutboundActionDefinition.enumOf(SupervisorAs.class, at(values(request, "rowSupAs"), i))),
+                        field == null || OutboundCatalogue.typeOf(field) != OutboundCatalogue.ValueType.TEXT ? null
+                                : new OutboundActionDefinition.ValueMap(pairs(at(values(request, "rowMap"), i)),
+                                OutboundActionDefinition.enumOf(OutboundActionDefinition.ValueType.class, at(values(request, "rowMapType"), i)),
+                                "true".equals(at(values(request, "rowMapKeep"), i)))));
             }
             // «پیوست بدنهٔ استاندارد زیر کلید» belongs to MAPPED only: in BOTH the envelope is already
             // at the top level, so a key typed before switching to BOTH is dropped, not refused.
             mapping = new BodyMapping(rows, shape == OutboundBodyShape.MAPPED ? request.getParameter("standardAt") : null);
         }
-        AnswerMapping answer = new AnswerMapping(request.getParameter("ansExternalId"), request.getParameter("ansUrl"),
+        return mapping;
+    }
+
+    private static AnswerMapping answer(HttpServletRequest request) {
+        return new AnswerMapping(request.getParameter("ansExternalId"), request.getParameter("ansUrl"),
                 request.getParameter("ansMessage"), request.getParameter("ansSuccessPointer"),
                 request.getParameter("ansSuccessEquals"), request.getParameter("ansExternalIdHeader"));
-        String targetId = request.getParameter("targetId");
-        String maxBytes = request.getParameter("answerMaxBytes");
-        return new OutboundActionService.Form(request.getParameter("label"),
-                targetId == null || targetId.isBlank() ? null : Long.valueOf(targetId),
-                "true".equals(request.getParameter("active")), "true".equals(request.getParameter("oneOpen")),
-                filters, questions, shape, mapping, answer,
-                maxBytes == null || maxBytes.isBlank() ? null : Integer.valueOf(maxBytes.trim()));
+    }
+
+    /** What the form's two live panels answer: a result, or the reason there is none yet. */
+    public record DraftResult(OutboundActionService.Draft draft, String error) {}
+
+    public record TrialResult(OutboundActionService.AnswerTrial trial, String error) {}
+
+    /**
+     * The body the form would send as it stands, unsaved — the save's own parsing and the press's own
+     * builder, on a need the caller may see. Nothing is stored or sent. A definition that is not
+     * complete yet is an answer (200 with the reason), not an error: the person is still typing.
+     */
+    @PostMapping("/outbound-actions/draft-preview")
+    @PreAuthorize("hasAuthority('POST:/outbound-actions')")
+    @ResponseBody
+    public DraftResult draftPreview(HttpServletRequest request) {
+        try {
+            OutboundBodyShape shape = OutboundBodyShape.fromForm(request.getParameter("bodyShape"));
+            String needId = request.getParameter("previewNeedId");
+            return new DraftResult(actionService.previewDraft(request.getParameter("label"), shape, questions(request),
+                    mapping(request, shape), needId != null && needId.trim().matches("\\d{1,18}") ? Long.valueOf(needId.trim()) : null,
+                    actionService.user(SecurityUtils.currentUserId())), null);
+        } catch (IllegalArgumentException | IllegalStateException
+                 | org.springframework.security.access.AccessDeniedException e) {
+            return new DraftResult(null, ErrorTranslator.toFa(e.getMessage()));
+        }
+    }
+
+    /** Reads a pasted sample answer with the pointers typed in the form, by the delivery's own rules. */
+    @PostMapping("/outbound-actions/answer-trial")
+    @PreAuthorize("hasAuthority('POST:/outbound-actions')")
+    @ResponseBody
+    public TrialResult answerTrial(HttpServletRequest request) {
+        try {
+            String status = request.getParameter("trialStatus");
+            String maxBytes = request.getParameter("answerMaxBytes");
+            return new TrialResult(OutboundActionService.tryAnswer(answer(request),
+                    status != null && status.trim().matches("\\d{3}") ? Integer.parseInt(status.trim()) : 0,
+                    request.getParameter("trialBody"), request.getParameter("trialHeader"),
+                    maxBytes != null && maxBytes.trim().matches("\\d{1,6}") ? Integer.parseInt(maxBytes.trim())
+                            : OutboundActionService.DEFAULT_ANSWER_BYTES), null);
+        } catch (IllegalArgumentException e) {
+            return new TrialResult(null, ErrorTranslator.toFa(e.getMessage()));
+        }
     }
 
     /** The «where it shows» part of the form, as saved or as typed. */
@@ -466,23 +586,28 @@ public class OutboundWebController {
     }
 
     /** One question slot of the form. */
-    public record QuestionSlot(String key, String label, String kind, boolean required, String options, String prefill) {}
+    public record QuestionSlot(String key, String label, String kind, boolean required, String options, String prefill,
+                               String valueType) {
+        static final QuestionSlot BLANK = new QuestionSlot("", "", "SHORT_TEXT", false, "", "NONE", "TEXT");
+    }
 
     static List<QuestionSlot> questionSlots(List<Question> questions) {
         List<QuestionSlot> slots = new ArrayList<>();
         for (Question q : questions) {
+            // An option without a code of its own comes back with that box empty, as it was typed.
             slots.add(new QuestionSlot(q.key(), q.label(), q.kind().name(), q.required(),
-                    String.join("\n", q.options()), q.prefill().name()));
-        }
-        while (slots.size() < OutboundActionDefinition.MAX_QUESTIONS) {
-            slots.add(new QuestionSlot("", "", "SHORT_TEXT", false, "", "NONE"));
+                    pairsJson(q.choices().stream().map(c -> new String[]{c.label(),
+                            c.value().equals(c.label()) ? "" : c.value()}).toList()), q.prefill().name(), q.valueType().name()));
         }
         return slots;
     }
 
     /** One mapping row slot; {@code source} is a catalogue key or {@code const:TYPE}. */
     public record RowSlot(String path, String source, String constant, String timeFormat, boolean numberAsText,
-                          String whenEmpty, boolean required, String supUnits, String supCount, String supAs) {}
+                          String whenEmpty, String supUnits, String supCount, String supAs,
+                          String map, String mapType, boolean mapKeep) {
+        static final RowSlot BLANK = new RowSlot("", "", "", "", false, "OMIT", "OWN", "ALL", "CODES", "", "TEXT", false);
+    }
 
     static List<RowSlot> rowSlots(BodyMapping mapping) {
         List<RowSlot> slots = new ArrayList<>();
@@ -491,35 +616,68 @@ public class OutboundWebController {
                 SupervisorOptions s = r.supervisors() == null ? SupervisorOptions.defaults() : r.supervisors();
                 slots.add(new RowSlot(r.path(), r.field() != null ? r.field() : "const:" + r.constantType().name(),
                         r.constant() == null ? "" : r.constant(), r.timeFormat() == null ? "" : r.timeFormat().name(),
-                        r.numberAsText(), r.whenEmpty().name(), r.required(), s.units().name(), s.count().name(),
-                        s.as().name()));
+                        r.numberAsText(), r.required() ? REQUIRED : r.whenEmpty().name(), s.units().name(), s.count().name(),
+                        s.as().name(),
+                        r.valueMap() == null ? "" : pairsJson(r.valueMap().values().stream()
+                                .map(v -> new String[]{v.from(), v.to()}).toList()),
+                        r.valueMap() == null ? "TEXT" : r.valueMap().type().name(),
+                        r.valueMap() != null && r.valueMap().keepOthers()));
             }
-        }
-        int target = Math.min(OutboundActionDefinition.MAX_ROWS, slots.size() + BLANK_ROWS);
-        while (slots.size() < target) {
-            slots.add(new RowSlot("", "", "", "", false, "OMIT", false, "OWN", "ALL", "CODES"));
         }
         return slots;
     }
 
-    /** What a row's «مقدار» picker offers: constants, the catalogue, then the button's own answers. */
-    public record SourceOption(String value, String label, boolean personal) {}
+    /** One thing a row can send; {@code type} tells the form which settings belong to it. */
+    public record SourceOption(String value, String label, String type) {}
 
-    static List<SourceOption> sourceOptions(List<QuestionSlot> questions) {
-        List<SourceOption> options = new ArrayList<>();
-        options.add(new SourceOption("const:TEXT", "مقدار ثابت: متن", false));
-        options.add(new SourceOption("const:NUMBER", "مقدار ثابت: عدد", false));
-        options.add(new SourceOption("const:BOOLEAN", "مقدار ثابت: true / false", false));
-        options.add(new SourceOption("const:NULL", "مقدار ثابت: null", false));
+    public record SourceGroup(String label, List<SourceOption> options) {}
+
+    /** What a row's «چه مقداری» picker offers, under headings: constants, then the closed catalogue. */
+    static List<SourceGroup> sourceGroups() {
+        Map<String, List<SourceOption>> groups = new LinkedHashMap<>();
+        groups.put("مقدار ثابت", List.of(
+                new SourceOption("const:TEXT", "متن ثابت", "CONST"),
+                new SourceOption("const:NUMBER", "عدد ثابت", "CONST"),
+                new SourceOption("const:BOOLEAN", "true / false ثابت", "CONST"),
+                new SourceOption("const:NULL", "null", "CONST")));
         for (OutboundCatalogue.Entry entry : OutboundCatalogue.entries()) {
-            options.add(new SourceOption(entry.key(), entry.labelFa() + " — " + entry.key(), entry.personal()));
+            groups.computeIfAbsent(OutboundCatalogue.groupOf(entry.key()), g -> new ArrayList<>())
+                    .add(new SourceOption(entry.key(), entry.labelFa(), entry.type().name()));
         }
+        return groups.entrySet().stream().map(g -> new SourceGroup(g.getKey(), g.getValue())).toList();
+    }
+
+    /** The button's own answers; the page keeps this list in step while questions are edited. */
+    static List<SourceOption> answerOptions(List<QuestionSlot> questions) {
+        List<SourceOption> options = new ArrayList<>();
         for (QuestionSlot q : questions) {
-            if (q.key() != null && !q.key().isBlank()) {
-                options.add(new SourceOption("answers." + q.key(), "پاسخ پرسش: " + q.label() + " — answers." + q.key(), false));
+            if (!q.key().isBlank()) {
+                options.add(new SourceOption("answers." + q.key(), q.label(), "ANSWER"));
+                if (OutboundActionDefinition.QuestionKind.CHOICE.name().equals(q.kind())) {
+                    options.add(new SourceOption("answers." + q.key() + ".label", q.label() + " (متن گزینه)", "ANSWER"));
+                }
             }
         }
         return options;
+    }
+
+    /** Our own values of the fields that have a short closed list, so «تبدیل مقدار» can offer them ready to fill. */
+    private Map<String, String> knownValues(List<MaintenanceNeedService.NeedTypeOption> needTypes) {
+        Map<String, List<String>> known = new LinkedHashMap<>();
+        List<String> priorities = Arrays.stream(MaintenanceNeedPriority.values()).map(Enum::name).toList();
+        known.put("need.priority", priorities);
+        known.put("need.priority.label", Arrays.stream(MaintenanceNeedPriority.values()).map(MaintenanceNeedPriority::labelFa).toList());
+        known.put("need.state", List.of(MaintenanceNeedState.OPEN.name(), MaintenanceNeedState.IN_PROGRESS.name()));
+        known.put("need.state.label", List.of(MaintenanceNeedState.OPEN.labelFa(), MaintenanceNeedState.IN_PROGRESS.labelFa()));
+        known.put("need.type.code", needTypes.stream().map(o -> o.code()).toList());
+        known.put("need.type.label", needTypes.stream().map(o -> o.label()).toList());
+        known.put("asset.criticality", Arrays.stream(com.hnp.backendofflinefirst.domain.AssetCriticality.values()).map(Enum::name).toList());
+        known.put("source.kind", List.of("ALARM", "FORM"));
+        known.put("source.severity", List.of("WARNING", "DANGER"));
+        known.put("source.alarm.priority", Arrays.stream(com.hnp.backendofflinefirst.domain.AlarmPriority.values()).map(Enum::name).toList());
+        Map<String, String> json = new LinkedHashMap<>();
+        known.forEach((field, values) -> json.put(field, PAIRS.valueToTree(values).toString()));
+        return json;
     }
 
     // ================================================================== requests

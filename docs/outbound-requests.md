@@ -70,10 +70,11 @@ CloudEvents-shaped. Every key is always present; a value the plant does not have
     "source": {
       "kind": "ALARM", "alarmId": 26,
       "parameter": { "key": "bearing_temp", "label": "دمای یاتاقان" },
-      "value": 96.5, "unit": "°C", "severity": "DANGER",
+      "value": "96.5", "unit": "°C", "severity": "DANGER",
       "expectedAction": "اعزام مکانیک"
     },
-    "answers": { "desc": "تعویض بیرینگ سمت کوپلینگ", "due": "2026-12-20T20:30:00Z" }
+    "answers": { "desc": "تعویض بیرینگ سمت کوپلینگ", "due": "2026-12-20T20:30:00Z", "cls": 11 },
+    "answerLabels": { "cls": "کلاس ۱" }
   }
 }
 ```
@@ -83,13 +84,21 @@ CloudEvents-shaped. Every key is always present; a value the plant does not have
 - `need.unit.supervisors` are the active supervisors of the need's own unit, the one marked
   «سرپرست اصلی» first, then by personnel code. Their names and phone numbers are never sent.
 - `answers` are the person's answers to the button's questions (at most five), keyed by the
-  question's key; a date question is an ISO instant.
+  question's key; a date question is an ISO instant, a number question a JSON number. **A choice
+  question sends the code the plant set for the chosen option** — text, a number or `true`/`false`
+  (since 2026-12-22) — not the text the person saw; an option without a code of its own sends its
+  text.
+- `answerLabels` (since 2026-12-22) has, for each answered choice question, the text the person chose.
+  Always an object, empty when there is none.
+- `source.value` is the reading **as text** here (an alarm may stand on a choice as well as a number;
+  this file showed a number until 2026-12-22, the body never did). A mapped row sends it as a JSON
+  number when it is one.
 - Times are ISO-8601 instants in UTC. The asset's codes are the codes **at the press**.
 - No person's name is in this body. A new key may be added inside `data` without a new version, so
   **ignore keys you do not know**; a renamed or removed key is a new `type` (`…v2`), sent only to a
   button the plant switches to it.
 
-## 3. A body in your own keys — «نگاشت‌شده»
+## 3. A body in your own keys — «کلیدهای دلخواه»
 
 When your system expects its own field names, the plant builds the body row by row: each row is a
 **key path** in your body (`WorkOrder.AssetCode`, up to four levels) and either **one field from a
@@ -126,7 +135,8 @@ Per row the plant can also choose:
 | Time format | `ISO_UTC` (default), `EPOCH_MS` (a number), `DATE` / `DATE_TIME` (plant time, `yyyy-MM-dd[ HH:mm]`), `JALALI_DATE` (`1405/09/23`) |
 | Number as text | `"42"` instead of `42` |
 | When empty | omit the key (default), send `null`, or send `""` |
-| Required | an empty value **refuses the press** in the panel with the field's name, so you never receive a request without it |
+| Required («جلوی ارسال گرفته شود», the fourth choice of «when empty») | an empty value **refuses the press** in the panel with the field's name, so you never receive a request without it |
+| Value map (since 2026-12-22; text fields only) | our value → your code, e.g. `HIGH` → `1`, `MEDIUM` → `2`; the codes are sent as text, numbers or `true`/`false`. A value not in the map is either sent as it is or counts as empty — and then «when empty» decides, «required» naming the value nobody mapped |
 | Supervisors | which unit (the need's own; with its ancestors; the nearest unit up the tree that has any), all or the first, and as codes (`"70011"`) or objects (`{"personnelCode","unitCode","level"}`, `level` 0 for the need's own unit, 1 for its parent, …) |
 
 ### 3.1 The fields a row can take
@@ -147,9 +157,25 @@ Per row the plant can also choose:
 | `requestedBy.fullName` | Who pressed, by name — **personal data**, sent only when the plant maps it explicitly |
 | `answers.<key>` | The answer to one of the button's questions |
 
+Added on 2026-12-22:
+
+| Field | Meaning |
+|---|---|
+| `answers.<key>` of a choice question | The **code** set for the chosen option, in the type chosen for the question (text, number, boolean) |
+| `answers.<key>.label` | The **text** of the chosen option; choice questions only |
+| `need.state.label`, `need.startedAt`, `need.raisedBy.username` | The state in Persian; when work started (empty while `OPEN`); who raised it |
+| `unit.parent.code`, `unit.parent.name` | The unit directly above the need's unit |
+| `asset.description` | The asset's description |
+| `asset.{subFunction,mainFunction,system,location}.name` and `.nameFa` | The names beside the hierarchy codes |
+| `source.alarm.raisedAt`, `source.alarm.priority`, `source.alarm.occurrences`, `source.value.time`, `source.logSheet.id` | The alarm: when it was raised, its priority, how often it recurred, when its last value was read, and the round it came from |
+| `source.form.title`, `source.filing.number`, `source.filing.submittedAt`, `source.filing.reportedBy.personnelCode` | The form filing: its form's title, its look-up number (a permit's), when it was submitted and by whom |
+
+A field that does not apply — an alarm's on a need raised from a form — is empty, and the row's «when
+empty» decides.
+
 Nothing outside this list can be sent: there is no template or expression language.
 
-### 3.2 Both — «استاندارد + نگاشت‌شده» (since V72, 2026-12-14)
+### 3.2 Both — «استاندارد + کلیدهای دلخواه» (since V72, 2026-12-14)
 
 For a receiver that reads our envelope and also wants a few keys of its own at the top, the plant
 can choose both: the standard envelope **exactly as §2 describes it**, at the top level, with the
@@ -232,6 +258,17 @@ point elsewhere with JSON Pointers (`/result/woNumber`), or read the number from
 for `Location`, the last path segment (`/api/work-orders/WO-501` → `WO-501`). It can also set a
 success condition: a pointer and the JSON value it must equal (`/ok` = `true`; the string `"true"`
 does not match the boolean `true`).
+
+An example. A CMMS answers `200` with `{"result":{"woNumber":"WO-501","link":"https://cmms.plant/wo/501"},"ok":true}`.
+The plant sets the number to `/result/woNumber`, the link to `/result/link` and the condition `/ok` =
+`true`. The need then shows «پذیرفته شد» with `WO-501` linking to that page. Had it answered `200` with
+`{"ok":false,"message":"کد تجهیز نامعتبر است"}`, the need would show «رد شد» and that message.
+
+In the panel the administrator does not write pointers by hand: section ۵ of the button's form takes a
+**sample answer** (paste the one from your manual), lists its values, and a click says which one is the
+number, the link or the message. It then shows what the need would show. The sample goes through the
+same reader the delivery uses (`NeedActionDelivery.read`), and nothing is sent or stored — so please
+give the plant one real success answer and one real failure answer.
 
 What is kept is bounded and cleaned: the number at most 100 characters, the link and the message at
 most 500, control characters removed; at most the first `answer_max_bytes` of your body is read

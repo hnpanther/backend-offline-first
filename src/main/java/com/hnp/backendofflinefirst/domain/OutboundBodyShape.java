@@ -8,8 +8,8 @@ package com.hnp.backendofflinefirst.domain;
  */
 public enum OutboundBodyShape {
     STANDARD("استاندارد"),
-    MAPPED("نگاشت‌شده"),
-    BOTH("استاندارد + نگاشت‌شده");
+    MAPPED("کلیدهای دلخواه"),
+    BOTH("استاندارد + کلیدهای دلخواه");
 
     private final String labelFa;
 

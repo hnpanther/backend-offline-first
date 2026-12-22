@@ -7,7 +7,8 @@
 <!--/* V71 — target systems and the buttons a maintenance need offers («صدور درخواست کار»,
      «درخواست کالا» …: the labels are the administrator's). Never shows a credential, a secret
      header or a signing secret after it is saved; the signing secret once, as a flash. */-->
-<div id="pageContent" class="enterprise-list-page" data-outbound-page>
+<div id="pageContent" class="enterprise-list-page outbound-form-page" data-outbound-page>
+    <link rel="stylesheet" th:href="@{/css/outbound-form.css}">
 
     <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
         <ol>
@@ -45,11 +46,11 @@
 
     <div class="alert alert-light border small">
         <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-        هر دکمه روی صفحهٔ یک <a th:href="@{/maintenance-needs}">نیاز نگهداری</a> دیده می‌شود و با زدن آن، درخواستی با شناسهٔ یکتا
+        <strong>۱)</strong> سامانهٔ مقصد را ثبت کنید. <strong>۲)</strong> برای آن دکمه بسازید. <strong>۳)</strong> دکمه روی صفحهٔ
+        <a th:href="@{/maintenance-needs}">نیاز نگهداری</a> دیده می‌شود و با زدن آن، درخواستی با شناسهٔ یکتا
         (<bdi><code>X-Event-Id</code></bdi>) و امضای همان سامانه (<bdi><code>X-Webhook-Signature</code></bdi>) به سامانهٔ مقصد
         فرستاده می‌شود. پاسخ سامانهٔ مقصد فقط روی همان درخواست و تاریخچهٔ نیاز نوشته می‌شود و وضعیت نیاز را تغییر نمی‌دهد.
-        نشانی‌ها همان قاعدهٔ وب‌هوک‌های آلارم را دارند
-        <span th:if="${!#lists.isEmpty(allowedHosts)}">— فقط این میزبان‌ها مجازند:
+        نشانی‌ها همان قاعدهٔ وب‌هوک‌های آلارم را دارند<span th:if="${!#lists.isEmpty(allowedHosts)}"> — فقط این میزبان‌ها مجازند:
             <bdi th:each="h, st : ${allowedHosts}"><code th:text="${h}"></code><span th:if="${!st.last}">، </span></bdi></span>.
         <div th:if="${secretsKeyProblem != null}" class="text-danger mt-1" data-secrets-key-problem>
             <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i><span th:text="${secretsKeyProblem}"></span>
@@ -98,10 +99,15 @@
         </div>
     </div>
 
-    <div class="card shadow-sm mb-4" sec:authorize="hasAuthority('POST:/outbound-actions')"
+    <div class="card outbound-step mb-4" sec:authorize="hasAuthority('POST:/outbound-actions')"
          th:classappend="${editingTarget != null} ? 'border-primary-subtle'">
-        <div class="card-header bg-transparent fw-semibold"
-             th:text="${editingTarget != null} ? ('ویرایش «' + ${editingTarget.name} + '»') : 'سامانهٔ مقصد تازه'"></div>
+      <details th:open="${editingTarget != null or #lists.isEmpty(targets)}">
+        <summary class="outbound-step-head">
+            <span class="outbound-step-number"><i th:class="${editingTarget != null} ? 'bi bi-pencil' : 'bi bi-plus-lg'" aria-hidden="true"></i></span>
+            <div><h2 th:text="${editingTarget != null} ? ('ویرایش «' + ${editingTarget.name} + '»') : 'سامانهٔ مقصد تازه'"></h2>
+                <p>نشانی سامانه‌ای که درخواست به آن فرستاده می‌شود و روش ورود به آن.</p></div>
+            <i class="bi bi-chevron-down outbound-chevron" aria-hidden="true"></i>
+        </summary>
         <div class="card-body">
             <form th:action="${editingTarget != null} ? @{/outbound-targets/{id}(id=${editingTarget.id})} : @{/outbound-targets}"
                   method="post" class="row g-3" autocomplete="off" data-target-form>
@@ -121,35 +127,34 @@
                         <option th:each="k : ${authKinds}" th:value="${k.name()}" th:text="${k.labelFa()}"
                                 th:selected="${editingTarget != null and editingTarget.authKind == k}"></option>
                     </select>
-                    <div class="form-text">کلید در هدر، <bdi><code>Authorization: Bearer</code></bdi> یا <bdi><code>Basic</code></bdi>.</div>
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-4" data-auth-for="API_KEY_HEADER">
                     <label class="form-label" for="targetAuthHeader">نام هدر کلید</label>
                     <input id="targetAuthHeader" type="text" name="authHeaderName" class="form-control" maxlength="64" dir="ltr"
                            th:value="${editingTarget?.authHeaderName}" placeholder="X-API-Key">
-                    <div class="form-text">فقط برای «کلید در هدر»؛ خالی یعنی <bdi><code>X-API-Key</code></bdi>.</div>
+                    <div class="form-text">خالی یعنی <bdi><code>X-API-Key</code></bdi>.</div>
                 </div>
-                <div class="col-md-4">
-                    <label class="form-label" for="targetAuthUser">نام کاربری Basic</label>
+                <div class="col-md-4" data-auth-for="BASIC">
+                    <label class="form-label" for="targetAuthUser">نام کاربری</label>
                     <input id="targetAuthUser" type="text" name="authUsername" class="form-control" maxlength="200" dir="ltr"
                            th:value="${editingTarget?.authUsername}">
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-4" data-auth-for="API_KEY_HEADER BEARER BASIC">
                     <label class="form-label" for="targetAuthSecret">کلید، توکن یا گذرواژه</label>
                     <input id="targetAuthSecret" type="password" name="authSecret" class="form-control" maxlength="1000" dir="ltr"
                            autocomplete="new-password"
                            th:placeholder="${editingTarget != null and editingTarget.authSecretEnc != null} ? 'تنظیم شده — برای تغییر بنویسید' : ''">
                     <div class="form-text">رمزنگاری‌شده ذخیره می‌شود و دیگر نمایش داده نمی‌شود؛ خالی گذاشتن در ویرایش یعنی همان قبلی بماند.</div>
                 </div>
-                <div class="col-md-6 d-flex align-items-end">
-                    <div class="form-check">
+                <div class="col-12">
+                    <div class="form-check form-switch">
                         <input class="form-check-input" type="checkbox" name="active" value="true" id="targetActive"
                                th:checked="${editingTarget == null or editingTarget.active}">
                         <label class="form-check-label" for="targetActive">فعال</label>
                     </div>
                 </div>
-                <div class="col-12">
-                    <span class="form-label d-block">هدرهای ثابت (حداکثر ۵)</span>
+                <details class="col-12 outbound-more" th:open="${editingHeaders[0].name() != ''}">
+                    <summary class="mb-2">هدرهای ثابت (اختیاری، حداکثر ۵) — هدرهایی که سامانهٔ مقصد جز رمز ورود می‌خواهد</summary>
                     <div class="row g-2 mb-1" th:each="h, st : ${editingHeaders}">
                         <div class="col-md-4">
                             <input type="text" name="headerName" class="form-control form-control-sm" maxlength="64" dir="ltr"
@@ -172,13 +177,14 @@
                         هدرهایی که خود سامانه می‌فرستد (<bdi><code>Authorization</code></bdi>، <bdi><code>Content-Type</code></bdi>،
                         <bdi><code>X-Event-Id</code></bdi>، امضا و…) پذیرفته نمی‌شوند.
                     </div>
-                </div>
+                </details>
                 <div class="col-12 d-flex gap-2">
                     <button type="submit" class="btn btn-primary"><i class="bi bi-check2 me-1" aria-hidden="true"></i>ذخیره</button>
                     <a th:if="${editingTarget != null}" class="btn btn-outline-secondary" th:href="@{/outbound-actions}">انصراف</a>
                 </div>
             </form>
         </div>
+      </details>
     </div>
 
     <!--/* ── Buttons ─────────────────────────────────────────────────────── */-->
@@ -204,7 +210,7 @@
                     <td th:text="${a.id()}"></td>
                     <td class="enterprise-primary-cell" th:text="${a.label()}"></td>
                     <td th:text="${a.targetName()}"></td>
-                    <td th:text="${a.bodyShapeLabel()} + (${a.rowCount() > 0} ? ' (' + ${a.rowCount()} + ' ردیف)' : '')"></td>
+                    <td th:text="${a.bodyShapeLabel()} + (${a.rowCount() > 0} ? ' (' + ${a.rowCount()} + ' کلید)' : '')"></td>
                     <td th:text="${a.questionCount()}"></td>
                     <td th:text="${a.oneOpen()} ? 'بله' : 'خیر'"></td>
                     <td th:text="${a.mappingVersion()}"></td>
@@ -226,6 +232,7 @@
             </div>
         </div>
     </div>
+    <script th:src="@{/js/outbound-form.js}"></script>
 </div>
 </body>
 </html>

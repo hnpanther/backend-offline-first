@@ -414,8 +414,12 @@ This project implements a periodic industrial inspection ("round") system where:
   **exactly the keys the target asked for**, row by row from a closed list of fields (the asset's code
   and its hierarchy codes, the need, its alarm, the requester's personnel code, the unit's
   supervisors — all, or the first, «سرپرست اصلی» chosen on the unit) and constants — or, since `V72`,
-  **both** («استاندارد + نگاشت‌شده»: the standard envelope at the top level with the target's keys
-  beside it) — with a preview that sends nothing. The request is pressed on the **maintenance need's page**, delivered after
+  **both** («استاندارد + کلیدهای دلخواه»: the standard envelope at the top level with the target's keys
+  beside it). **What the person sees and what is sent are separate** (2026-12-22): an option «کلاس ۱»
+  can send `11` or `"A-11"`, as text, number or true/false, and a field such as the priority can be
+  translated to the target's own codes. The button form is five numbered steps, a row shows only the
+  settings its value has, the body appears live beside the rows as they are typed, and a **sample
+  answer** pasted from the target's manual shows what the need would show — nothing is sent. The request is pressed on the **maintenance need's page**, delivered after
   commit by its own outbox with retries, and followed there: its state, the number the other system
   answered with (read from the answer's body or a header), and every step on the need's timeline.
   «درخواست‌های ارسالی» lists them all with filters, Excel and «ارسال دوباره». The other system may report

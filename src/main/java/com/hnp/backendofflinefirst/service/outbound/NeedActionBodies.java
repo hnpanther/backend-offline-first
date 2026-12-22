@@ -81,7 +81,7 @@ public class NeedActionBodies {
         for (BodyRow row : mapping.rows()) {
             String first = row.segments().getFirst();
             if (STANDARD_TOP_KEYS.contains(first)) {
-                throw new IllegalArgumentException("در بدنهٔ «استاندارد + نگاشت‌شده» مسیر «" + row.path()
+                throw new IllegalArgumentException("در حالت «استاندارد + کلیدهای دلخواه» مسیر «" + row.path()
                         + "» با کلید «" + first + "» بدنهٔ استاندارد شروع می‌شود؛ کلید دیگری انتخاب کنید (کلیدهای "
                         + "رزرو: " + String.join("، ", STANDARD_TOP_KEYS) + ").");
             }
@@ -166,9 +166,17 @@ public class NeedActionBodies {
 
         ObjectNode answers = data.putObject("answers");
         for (Map.Entry<String, Object> answer : facts.answers().entrySet()) {
-            Object value = answer.getValue();
+            Object value = answer.getValue() instanceof OutboundActionDefinition.ChoiceAnswer choice
+                    ? choice.value() : answer.getValue();
             put(answers, answer.getKey(), value instanceof Long time ? iso(time) : value);
         }
+        // The text a person picked, beside the code that is sent for it; only choice questions are here.
+        ObjectNode answerLabels = data.putObject("answerLabels");
+        facts.answers().forEach((key, value) -> {
+            if (value instanceof OutboundActionDefinition.ChoiceAnswer choice) {
+                answerLabels.put(key, choice.label());
+            }
+        });
         return root;
     }
 
@@ -180,6 +188,7 @@ public class NeedActionBodies {
         List<String> notes = new ArrayList<>();
         for (BodyRow row : mapping.rows()) {
             JsonNode value;
+            String unmapped = null;
             if (row.constantType() != null) {
                 value = row.constantNode();
             } else if (OutboundCatalogue.typeOf(row.field()) == OutboundCatalogue.ValueType.SUPERVISORS) {
@@ -189,13 +198,23 @@ public class NeedActionBodies {
                 }
                 value = supervisors(resolution, row.supervisors());
             } else {
-                value = scalar(facts.get(row.field()), row);
+                Object fact = facts.get(row.field());
+                Object translated = fact == null || row.valueMap() == null ? null : row.valueMap().translate(fact.toString());
+                if (translated != null) {
+                    value = typed(translated);
+                } else if (fact != null && row.valueMap() != null && !row.valueMap().keepOthers()) {
+                    value = null;
+                    unmapped = fact.toString();
+                } else {
+                    value = scalar(fact, row);
+                }
             }
             boolean empty = value == null || value.isNull() || (value.isTextual() && value.asText().isBlank())
                     || (value.isArray() && value.isEmpty());
             if (empty && row.constantType() == null) {
                 if (row.required()) {
-                    missing.add(OutboundCatalogue.labelOf(row.field()) + " → " + row.path());
+                    missing.add(OutboundCatalogue.labelOf(row.field()) + " → " + row.path()
+                            + (unmapped == null ? "" : " (برای «" + unmapped + "» مقدار ارسالی تعریف نشده است)"));
                     continue;
                 }
                 if (row.whenEmpty() == WhenEmpty.OMIT) {
@@ -254,9 +273,21 @@ public class NeedActionBodies {
             if (number == null || row.numberAsText()) {
                 return f.textNode(value.toString());
             }
-            return f.numberNode(number);
+            return OutboundActionDefinition.numberNode(number);
         }
-        return f.textNode(value.toString());
+        // An answer: a typed number may be asked for as text; everything else keeps its own type.
+        return row.numberAsText() && value instanceof BigDecimal number ? f.textNode(number.toPlainString()) : typed(value);
+    }
+
+    /** A typed value (text, number, true/false) as its JSON type. */
+    private static JsonNode typed(Object value) {
+        if (value instanceof BigDecimal number) {
+            return OutboundActionDefinition.numberNode(number);
+        }
+        if (value instanceof Boolean flag) {
+            return JsonNodeFactory.instance.booleanNode(flag);
+        }
+        return JsonNodeFactory.instance.textNode(value.toString());
     }
 
     static JsonNode formatTime(long epochMs, TimeFormat format) {
@@ -297,7 +328,7 @@ public class NeedActionBodies {
         } else if (value instanceof Long l) {
             node.put(key, l);
         } else {
-            node.put(key, value.toString());
+            node.set(key, typed(value));
         }
     }
 

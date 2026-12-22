@@ -348,6 +348,25 @@ public class MaintenanceNeedService {
                 .toList();
     }
 
+    /**
+     * The types a filter may offer: the configured list, or — while types are free text — the ones
+     * recent needs carry. {@code chosen} codes in neither are kept, so saving a page never drops a
+     * filter only because its type is no longer listed.
+     */
+    @Transactional(readOnly = true)
+    public List<NeedTypeOption> needTypeChoices(java.util.Collection<String> chosen) {
+        List<NeedTypeOption> options = new java.util.ArrayList<>(needTypeOptions());
+        if (!typesFromList()) {
+            needRepository.findRecentTypes().forEach(row -> options.add(new NeedTypeOption((String) row[0], (String) row[1])));
+        }
+        for (String code : chosen) {
+            if (options.stream().noneMatch(o -> o.code().equals(code))) {
+                options.add(new NeedTypeOption(code, code));
+            }
+        }
+        return options;
+    }
+
     /** Whether need types come from a reference list rather than free text. */
     @Transactional(readOnly = true)
     public boolean typesFromList() {

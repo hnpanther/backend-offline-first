@@ -9484,7 +9484,7 @@ be «درخواست کالا» based on the asset, and so on."*
 So nothing in the code, the tables or the panel is named after a kind of work. The page is
 «ارتباط با سامانه‌های دیگر» (`/outbound-actions`); an administrator registers **target systems**
 and defines **buttons** with their own labels. The two receivers of the request are the two body
-shapes: «نگاشت‌شده» sends exactly the keys a target asked for and nothing else — the first system
+shapes: «نگاشت‌شده» (named «کلیدهای دلخواه» in the panel since 2026-12-22) sends exactly the keys a target asked for and nothing else — the first system
 never has to ignore anything — and «استاندارد» sends the whole picture in our versioned envelope
 (`need.action.requested.v1`). Both are covered end to end against a real HTTP receiver in
 `OutboundActionIntegrationTest`.
@@ -9520,6 +9520,11 @@ Where to read what was built:
 - **The person's full name** is in the catalogue (`requestedBy.fullName`) but marked as personal and
   never in the standard envelope; the personnel code is the identifier sent by default — §8's open
   question, answered by leaving it to the administrator per button.
+- **Added on 2026-12-22**, after the form was used for a real button: an option's text and the code it
+  sends are two things (a class «کلاس ۱» is `11` in the CMMS), typed text / number / boolean; a value
+  map on a text field (§10 asked only for our values); a number question; the asset's hierarchy names,
+  the unit above, and the alarm's and filing's own facts in the catalogue; the form as five steps with
+  a live body and a trial of the answer. Still no template or expression language.
 - **Not built:** the need list's «with/without an external request» filter (the column and the Excel
   columns are); OAuth2 client credentials (§10.9); the press on the tablet (phase 5); publishing the
   external number in the integration API (phase 4); offering to finish a need when the target reports

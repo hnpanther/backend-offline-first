@@ -1235,6 +1235,8 @@ The requests to other systems (V71) seed four permissions (§7b) and reuse them 
 |---|---|---|
 | `POST:/outbound-targets`, `/outbound-targets/{id}`, `/{id}/delete`, `/{id}/secret` | `POST:/outbound-actions` | A target is half of a button: one administrator decision |
 | `GET:/outbound-actions/new`, `/{id}/edit`, `/{id}/preview` | `GET:/outbound-actions` (the forms) and `POST:/outbound-actions` (the saves) | Reading and editing the same configuration; the preview builds only on a need the viewer may see |
+| `GET:/outbound-actions/options/operational-units` | `GET:/outbound-actions` | The unit picker of a button's «کجا دیده شود»: id, name and code of at most a page of units, plant-wide like the button itself |
+| `POST:/outbound-actions/draft-preview`, `/outbound-actions/answer-trial` | `POST:/outbound-actions` | The two live panels of the button form (2026-12-22): the body an unsaved form would build on a need **the viewer may see**, and what a pasted sample answer would mean. Neither stores, sends or logs anything; a sample answer over the button's own size limit is not read |
 | `GET:/outbound-requests`, `/outbound-requests/export` | `GET:/outbound-actions` | The delivery log of what that page configures, like «ارسال‌های وب‌هوک» |
 | `POST:/outbound-requests/retry-failed` | `POST:/outbound-requests/{id}/retry` | The same decision for many rows, each through the need's scope |
 | `POST:/maintenance-needs/{id}/requests/{requestId}/resend` | `POST:/maintenance-needs/{id}/actions/{actionId}` | Sending the same request again is pressing again; refused unless the request belongs to that need |

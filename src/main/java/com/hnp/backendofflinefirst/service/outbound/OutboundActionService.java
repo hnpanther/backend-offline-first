@@ -2,6 +2,7 @@ package com.hnp.backendofflinefirst.service.outbound;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hnp.backendofflinefirst.domain.OutboundBodyShape;
+import com.hnp.backendofflinefirst.service.alarm.SignedWebhookPost;
 import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
 import com.hnp.backendofflinefirst.entity.OutboundAction;
 import com.hnp.backendofflinefirst.entity.OutboundTarget;
@@ -89,9 +90,9 @@ public class OutboundActionService {
     @Transactional
     public OutboundAction update(Long id, Form form, Long actorUserId) {
         OutboundAction action = require(id);
-        String bodyBefore = action.getBodyShape() + "|" + action.getBodyMapping() + "|" + action.getQuestions();
+        List<Object> bodyBefore = bodyDefinition(action);
         apply(action, form);
-        String bodyAfter = action.getBodyShape() + "|" + action.getBodyMapping() + "|" + action.getQuestions();
+        List<Object> bodyAfter = bodyDefinition(action);
         if (!Objects.equals(bodyBefore, bodyAfter)) {
             action.setMappingVersion(action.getMappingVersion() + 1);
         }
@@ -113,6 +114,16 @@ public class OutboundActionService {
         log.info("User {} deleted outbound action {} '{}'", actorUserId, id, action.getLabel());
     }
 
+    /**
+     * What decides the bytes a press sends. Compared as JSON, not as text: PostgreSQL returns jsonb
+     * with its own spacing and key order, so a text comparison called every save a new version.
+     */
+    private static List<Object> bodyDefinition(OutboundAction action) {
+        return List.of(String.valueOf(action.getBodyShape()),
+                OutboundActionDefinition.read(action.getBodyMapping(), "{}"),
+                OutboundActionDefinition.read(action.getQuestions(), "[]"));
+    }
+
     private void apply(OutboundAction action, Form form) {
         String label = form.label() == null ? "" : form.label().trim();
         if (label.isEmpty() || label.length() > MAX_LABEL) {
@@ -121,26 +132,7 @@ public class OutboundActionService {
         if (form.targetId() == null || !targetRepository.existsById(form.targetId())) {
             throw new IllegalArgumentException("سامانهٔ مقصد را انتخاب کنید.");
         }
-        OutboundBodyShape shape = form.bodyShape() == null ? OutboundBodyShape.STANDARD : form.bodyShape();
-        List<Question> questions = OutboundActionDefinition.validateQuestions(
-                form.questions() == null ? List.of() : form.questions());
-        if (shape.hasMapping()) {
-            BodyMapping mapping = form.bodyMapping();
-            if (shape == OutboundBodyShape.BOTH && mapping != null) {
-                // The envelope is already at the top level; nesting it again under a key is not offered.
-                mapping = mapping.rows().isEmpty() ? null : new BodyMapping(mapping.rows(), null);
-            }
-            if (mapping == null) {
-                throw new IllegalArgumentException("بدنهٔ نگاشت‌شده دست‌کم یک ردیف لازم دارد.");
-            }
-            if (shape == OutboundBodyShape.BOTH) {
-                NeedActionBodies.requireOutsideEnvelope(mapping);
-            }
-            requireAnswersExist(mapping, questions);
-            action.setBodyMapping(mapping.toJson());
-        } else {
-            action.setBodyMapping(null);
-        }
+        applyBody(action, form.bodyShape(), form.questions(), form.bodyMapping());
         int answerBytes = form.answerMaxBytes() == null ? DEFAULT_ANSWER_BYTES : form.answerMaxBytes();
         if (answerBytes < 1024 || answerBytes > 65536) {
             throw new IllegalArgumentException("سقف پاسخ خوانده‌شده بین ۱۰۲۴ و ۶۵۵۳۶ بایت است.");
@@ -150,20 +142,46 @@ public class OutboundActionService {
         action.setActive(form.active());
         action.setOneOpen(form.oneOpen());
         action.setFilters((form.filters() == null ? Filters.none() : form.filters()).toJson());
-        action.setQuestions(OutboundActionDefinition.questionsToJson(questions));
-        action.setBodyShape(shape);
         action.setAnswerMapping((form.answerMapping() == null ? AnswerMapping.defaults() : form.answerMapping()).toJson());
         action.setAnswerMaxBytes(answerBytes);
+    }
+
+    /** The part of a button that decides its body — validated the same for a save and for a draft's preview. */
+    private static void applyBody(OutboundAction action, OutboundBodyShape bodyShape, List<Question> asked, BodyMapping mapping) {
+        OutboundBodyShape shape = bodyShape == null ? OutboundBodyShape.STANDARD : bodyShape;
+        List<Question> questions = OutboundActionDefinition.validateQuestions(asked == null ? List.of() : asked);
+        if (shape.hasMapping()) {
+            if (shape == OutboundBodyShape.BOTH && mapping != null) {
+                // The envelope is already at the top level; nesting it again under a key is not offered.
+                mapping = mapping.rows().isEmpty() ? null : new BodyMapping(mapping.rows(), null);
+            }
+            if (mapping == null) {
+                throw new IllegalArgumentException("برای «کلیدهای دلخواه» دست‌کم یک کلید اضافه کنید.");
+            }
+            if (shape == OutboundBodyShape.BOTH) {
+                NeedActionBodies.requireOutsideEnvelope(mapping);
+            }
+            requireAnswersExist(mapping, questions);
+            action.setBodyMapping(mapping.toJson());
+        } else {
+            action.setBodyMapping(null);
+        }
+        action.setQuestions(OutboundActionDefinition.questionsToJson(questions));
+        action.setBodyShape(shape);
     }
 
     /** A row sending {@code answers.x} needs a question {@code x}; otherwise it is always empty. */
     private static void requireAnswersExist(BodyMapping mapping, List<Question> questions) {
         for (var row : mapping.rows()) {
             if (row.field() != null && row.field().startsWith("answers.")) {
-                String key = row.field().substring("answers.".length());
-                if (questions.stream().noneMatch(q -> q.key().equals(key))) {
-                    throw new IllegalArgumentException("ردیف «" + row.path() + "» پاسخ پرسش «" + key
-                            + "» را می‌فرستد، ولی چنین پرسشی تعریف نشده است.");
+                String key = OutboundCatalogue.answerKey(row.field());
+                Question question = questions.stream().filter(q -> q.key().equals(key)).findFirst()
+                        .orElseThrow(() -> new IllegalArgumentException("ردیف «" + row.path() + "» پاسخ پرسش «" + key
+                                + "» را می‌فرستد، ولی چنین پرسشی تعریف نشده است."));
+                if (row.field().endsWith(OutboundCatalogue.ANSWER_LABEL)
+                        && question.kind() != OutboundActionDefinition.QuestionKind.CHOICE) {
+                    throw new IllegalArgumentException("ردیف «" + row.path() + "» متن گزینهٔ پرسش «" + question.label()
+                            + "» را می‌فرستد، ولی این پرسش «انتخاب از فهرست» نیست.");
                 }
             }
         }
@@ -182,19 +200,7 @@ public class OutboundActionService {
         OutboundAction action = require(actionId);
         OutboundTarget target = targetService.require(action.getTargetId());
         AssetMaintenanceNeed need = needId != null ? needService.requireVisible(needId) : sampleNeed(action);
-        if (need == null) {
-            throw new IllegalStateException("هنوز هیچ نیاز نگهداری ثبت نشده است که پیش‌نمایش روی آن ساخته شود.");
-        }
-        Map<String, Object> answers = new LinkedHashMap<>();
-        for (Question q : OutboundActionDefinition.parseQuestions(action.getQuestions())) {
-            answers.put(q.key(), switch (q.kind()) {
-                case DATE -> System.currentTimeMillis();
-                case CHOICE -> q.options().getFirst();
-                default -> q.prefill() == OutboundActionDefinition.Prefill.NEED_DESCRIPTION
-                        && need.getDescription() != null ? need.getDescription() : "(" + q.label() + ")";
-            });
-        }
-        NeedActionFacts.Facts f = facts.gather(need, action, UUID.randomUUID(), System.currentTimeMillis(), viewer, answers);
+        NeedActionFacts.Facts f = sampleFacts(action, need, viewer);
         NeedActionBodies.Built built = bodies.build(f, action.getBodyShape(), action.getBodyMapping());
         ObjectNode body = built.body();
         List<String> missing = built.missingRequired();
@@ -209,6 +215,84 @@ public class OutboundActionService {
             headers.put(header.getKey(), header.getValue());
         }
         return new Preview(target.getUrl(), headers, body.toPrettyString(), missing, note, need.getId());
+    }
+
+    /** The body part of a preview: what an unsaved form would send. */
+    public record Draft(String body, String ownKeys, List<String> missingRequired, String note, Long needId) {}
+
+    /**
+     * The body of a button still being written, built by the same code as a press on a need the
+     * viewer may see. The form's live preview: nothing is sent and nothing is stored.
+     */
+    @Transactional(readOnly = true)
+    public Draft previewDraft(String label, OutboundBodyShape shape, List<Question> questions, BodyMapping mapping,
+                              Long needId, User viewer) {
+        OutboundAction draft = new OutboundAction();
+        draft.setLabel(label == null || label.isBlank() ? "—" : label.trim());
+        applyBody(draft, shape, questions, mapping);
+        AssetMaintenanceNeed need = needId != null ? needService.requireVisible(needId) : sampleNeed(draft);
+        NeedActionBodies.Built built = bodies.build(sampleFacts(draft, need, viewer), draft.getBodyShape(), draft.getBodyMapping());
+        String ownKeys = null;
+        if (draft.getBodyShape() == OutboundBodyShape.BOTH) {
+            // The envelope is a page long; the panel shows what the administrator is writing first.
+            var own = built.body().deepCopy();
+            own.remove(NeedActionBodies.STANDARD_TOP_KEYS);
+            ownKeys = own.toPrettyString();
+        }
+        return new Draft(built.body().toPrettyString(), ownKeys, built.missingRequired(), built.note(), need.getId());
+    }
+
+    /** A need's facts with sample answers, as if the viewer pressed the button now. */
+    private NeedActionFacts.Facts sampleFacts(OutboundAction action, AssetMaintenanceNeed need, User viewer) {
+        if (need == null) {
+            throw new IllegalStateException("هنوز هیچ نیاز نگهداری ثبت نشده است که پیش‌نمایش روی آن ساخته شود.");
+        }
+        Map<String, Object> answers = new LinkedHashMap<>();
+        for (Question q : OutboundActionDefinition.parseQuestions(action.getQuestions())) {
+            answers.put(q.key(), switch (q.kind()) {
+                case DATE -> System.currentTimeMillis();
+                case CHOICE -> q.answerFor(q.choices().getFirst().label());
+                case NUMBER -> java.math.BigDecimal.ONE;
+                default -> q.prefill() == OutboundActionDefinition.Prefill.NEED_DESCRIPTION
+                        && need.getDescription() != null ? need.getDescription() : "(" + q.label() + ")";
+            });
+        }
+        return facts.gather(need, action, UUID.randomUUID(), System.currentTimeMillis(), viewer, answers);
+    }
+
+    // ------------------------------------------------------------------ trying an answer
+
+    /** What a sample answer would do to a request, in the words the panel uses. */
+    public record AnswerTrial(String state, String badge, String explanation, String externalId, String url, String message) {}
+
+    /**
+     * Reads a sample answer exactly as the delivery would ({@link NeedActionDelivery#read}), so an
+     * administrator sees what the pointers find before a real request depends on them.
+     */
+    public static AnswerTrial tryAnswer(AnswerMapping mapping, int status, String body, String headerValue, int maxBytes) {
+        if (status < 100 || status > 599) {
+            throw new IllegalArgumentException("کد پاسخ HTTP بین ۱۰۰ و ۵۹۹ است.");
+        }
+        byte[] bytes = (body == null ? "" : body).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        boolean tooLong = bytes.length > maxBytes;
+        boolean delivered = status >= 200 && status < 300;
+        Map<String, List<String>> headers = mapping.externalIdHeader() == null || headerValue == null || headerValue.isBlank()
+                ? Map.of() : Map.of(mapping.externalIdHeader(), List.of(headerValue.trim()));
+        NeedActionDelivery.Outcome outcome = NeedActionDelivery.read(new SignedWebhookPost.Response(delivered, status,
+                delivered ? null : "HTTP " + status, tooLong ? new byte[0] : bytes, tooLong,
+                java.net.http.HttpHeaders.of(headers, (name, value) -> true)), mapping);
+        if (outcome.state() == null) {
+            return new AnswerTrial("دوباره تلاش می‌شود", "bg-warning text-dark",
+                    "سامانهٔ مقصد پاسخ‌گو نبوده است؛ درخواست در صف می‌ماند و خودکار دوباره فرستاده می‌شود.", null, null, null);
+        }
+        String explanation = switch (outcome.state()) {
+            case ACCEPTED -> "شماره پیدا شد و روی نیاز نشان داده می‌شود.";
+            case SENT -> tooLong ? "درخواست رسیده است، ولی پاسخ از سقف خوانده‌شده بزرگ‌تر است و خوانده نمی‌شود."
+                    : "درخواست رسیده است، ولی شماره‌ای در پاسخ پیدا نشد.";
+            default -> outcome.error();
+        };
+        return new AnswerTrial(outcome.state().labelFa(), outcome.state().badge(), explanation,
+                outcome.externalId(), outcome.externalUrl(), outcome.externalMessage());
     }
 
     private AssetMaintenanceNeed sampleNeed(OutboundAction action) {
