@@ -281,6 +281,11 @@ APP_TEMPLATE_GUIDES_STORAGE_DIR=/opt/logsheet/data/template-guides
 SERVER_PORT=8081
 ```
 
+**Every variable the application reads**, with its explanation and default, is in
+[`deploy/app/app.env.example`](../deploy/app/app.env.example). It is written for Docker, but the
+names are the same here: only the paths and the `.env` note at its end are the container's.
+`DeployEnvExampleTest` keeps it complete.
+
 Four things about the LDAP block specifically, each of which fails in a way that points somewhere else:
 
 - **`APP_AUTH_LDAP_DOMAIN` is the UPN suffix, not the DC's hostname.** The bind is `username@<domain>`, so it has to be the suffix Active Directory itself accepts, which is frequently not the DNS name of the server. Wrong here, every user gets an ordinary *invalid credentials* error — it reads as a password problem, not a configuration one.

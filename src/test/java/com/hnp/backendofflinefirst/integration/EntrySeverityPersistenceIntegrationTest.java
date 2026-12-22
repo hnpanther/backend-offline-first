@@ -225,6 +225,24 @@ class EntrySeverityPersistenceIntegrationTest extends AbstractPostgresIntegratio
                 .noneSatisfy(row -> assertThat(((LogSheetEntry) row[0]).getId()).isEqualTo(f.entryId()));
     }
 
+    @Autowired com.hnp.backendofflinefirst.service.ManagementReportService managementReportService;
+
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {"GET:/log-sheets/{id}/fill", "POST:/log-sheets/{id}/complete"})
+    void theExceptionsFileHoldsThePagesRowsInThePagesOrder() {
+        for (int pressure : new int[]{40, 22, 41}) {
+            Fixture f = seed();
+            logSheetService.completeFromWeb(f.sheetId(),
+                    Map.of(String.valueOf(f.entryId()), Map.of("pressure", pressure)));
+        }
+
+        var page = managementReportService.outOfRangePage(null, null, false, null, 0, 200).rows();
+        var file = managementReportService.outOfRangeForExport(null, null, false, null, page.size());
+
+        assertThat(page).hasSizeGreaterThanOrEqualTo(3);
+        assertThat(file).as("read in pieces, but the same rows in the same order").isEqualTo(page);
+    }
+
     // ── fixture ───────────────────────────────────────────────────────────────
 
     private LogSheetEntry reload(Long entryId) {

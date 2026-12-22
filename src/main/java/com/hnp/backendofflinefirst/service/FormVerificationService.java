@@ -719,6 +719,13 @@ public class FormVerificationService {
         if (profile == null) {
             throw new IllegalStateException("استعلام این فرم خاموش شده است.");
         }
+        // The caller was told «یافت نشد» for a permit outside their units (or read in a way the form
+        // does not accept), yet the audit row names it. That lookup must open nothing, and answer
+        // exactly as one that found nothing does; and access lost since the lookup counts now.
+        if (VerificationVerdict.OUT_OF_SCOPE.name().equals(check.getVerdict())
+                || !inScope(scoped() ? unitScopeService.getAccessibleUnitIds(userId) : null, filing, profile)) {
+            throw new IllegalArgumentException("The lookup does not belong to this filing.");
+        }
         VerificationVerdict verdict = verdictOf(filing, now);
         if (!verdict.authorises()) {
             throw new IllegalStateException("این فرم اکنون معتبر نیست (" + verdict.labelFa() + ")؛ چیزی ثبت نمی‌شود.");

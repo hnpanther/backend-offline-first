@@ -8,6 +8,9 @@ import com.hnp.backendofflinefirst.repository.LogSheetRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.ui.WebListSupport;
 import com.hnp.backendofflinefirst.security.Capabilities;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -32,6 +35,7 @@ public class LogSheetAccessService {
 
     private final LogSheetRepository logSheetRepository;
     private final OperationalUnitScopeService unitScopeService;
+    private final EntityManager entityManager;
 
     public List<LogSheet> findVisibleLogSheets(String statusFilter) {
         return findVisibleLogSheets(LogSheetListFilter.ofStatus(statusFilter),
@@ -55,6 +59,35 @@ public class LogSheetAccessService {
             return Page.empty(pageable);
         }
         return logSheetRepository.findAll(visibleSpecification(filter, unitIds), pageable);
+    }
+
+    /**
+     * One row of the list's Excel file: the columns it writes and nothing else.
+     *
+     * <p>A {@link LogSheet} carries the round's frozen definitions — five {@code jsonb} snapshots,
+     * tens of kilobytes a row — and the file shows none of them. Read as entities, 10,000 rounds
+     * took 48 seconds and hundreds of megabytes; the export ceiling is 200,000 (R-34).
+     */
+    public record ExportRow(Long id, String templateName, Long operationalUnitId, String scopeSummary,
+                            LogSheetStatus status, Long assigneeUserId, Long dueAt, Long completedAt,
+                            Long createdAt, String categoryName) {}
+
+    /** The rows {@link #findVisibleLogSheets} would show, newest first, as {@link ExportRow}s. */
+    public List<ExportRow> findVisibleForExport(LogSheetListFilter filter, int limit) {
+        Collection<Long> unitIds = visibleUnitIdsOrNull();
+        if (unitIds != null && unitIds.isEmpty()) {
+            return List.of();
+        }
+        CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+        CriteriaQuery<ExportRow> query = cb.createQuery(ExportRow.class);
+        Root<LogSheet> root = query.from(LogSheet.class);
+        query.select(cb.construct(ExportRow.class, root.get("id"), root.get("templateName"),
+                        root.get("operationalUnitId"), root.get("scopeSummary"), root.get("status"),
+                        root.get("assigneeUserId"), root.get("dueAt"), root.get("completedAt"),
+                        root.get("createdAt"), root.get("categoryName")))
+                .where(visibleSpecification(filter, unitIds).toPredicate(root, query, cb))
+                .orderBy(cb.desc(root.get("id")));
+        return entityManager.createQuery(query).setMaxResults(Math.max(1, limit)).getResultList();
     }
 
     /**

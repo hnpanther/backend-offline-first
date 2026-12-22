@@ -23,6 +23,10 @@
 .operations-page .operations-filter-card .enterprise-filter-bar { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; margin-bottom: 0; }
 .operations-page .operations-filter-card .form-control,
 .operations-page .operations-filter-card .form-select { min-height: 32px; height: 32px; font-size: .78rem; background-color: #fbfcfe; }
+/* 32px leaves no room for the padding of a normal select: Persian descenders were cut off, and a long
+   choice ran under the arrow. */
+.operations-page .operations-filter-card .form-select { padding-block: 0; padding-left: 2.1rem; line-height: 30px; text-overflow: ellipsis; }
+.operations-page .page-header .badge { gap: .3rem; }
 .operations-page .operations-filter-card .btn { min-height: 32px; height: 32px; padding: .3rem .65rem; font-size: .76rem; line-height: 1.4; border-radius: 7px; box-shadow: none; white-space: nowrap; }
 .operations-page .operations-filter-card .btn i { font-size: .85rem; }
 .alarm-rules-page > .card { border: 1px solid #dce4ee !important; border-radius: 12px; box-shadow: none !important; }

@@ -294,10 +294,25 @@ textarea,
 }
 
 @media (max-width: 575.98px) {
+    /* One line, always: the actions used to wrap below the bar, white on a white page, so nobody on
+       a phone could find «خروج» or change a password. The title gives way instead. */
+    .app-navbar .container-fluid { flex-wrap: nowrap; gap: .5rem; }
+    .app-navbar .container-fluid > :first-child { min-width: 0; }
+    .app-navbar .navbar-brand { min-width: 0; margin-inline-end: 0; font-size: .84rem; }
+    .app-navbar .brand-icon { flex: 0 0 auto; }
+    .app-brand-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .app-navbar-actions { flex: 0 0 auto; }
+    .app-navbar-actions form { margin-inline-start: 0 !important; }
+    .app-logout-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .app-main { padding: .8rem; }
     .page-title,
     #pageContent > h4:first-child,
     #pageContent > .d-flex:first-child h4 { font-size: 1.12rem; }
+}
+
+/* A finger needs more than a mouse does: tick boxes grow on touch screens. */
+@media (pointer: coarse) {
+    .form-check-input:not([role=switch]) { width: 1.3em; height: 1.3em; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -732,6 +732,29 @@ class FormVerificationIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("V-01: a lookup answered «یافت نشد» opens nothing — no file, no list, no asset search, no hint that the permit exists")
+    void aHiddenLookupOpensNoStage() throws Exception {
+        configureStages();
+        Long id = submitPermit("HW-6100", -HOUR, 6 * HOUR);
+        approve(id);
+        asScoped(outsider, VERIFIER);
+        FormVerificationDtos.LookupResult hidden = verificationService.lookup(outsider.getId(), "HW-6100", "TYPED", null);
+        assertThat(hidden.verdict()).isEqualTo("NOT_FOUND");
+        FormVerificationDtos.LookupResult unknown = verificationService.lookup(outsider.getId(), "HW-6199", "TYPED", null);
+        for (Long checkId : List.of(hidden.checkId(), unknown.checkId())) {
+            assertThatThrownBy(() -> upload(outsider, checkId, "شروع کار", "f2")).hasMessageContaining("does not belong");
+            assertThatThrownBy(() -> verificationService.searchStageAssets(outsider.getId(), checkId, "شروع کار", "f1", "P"))
+                    .hasMessageContaining("does not belong");
+        }
+        // Someone who was in scope at the lookup and no longer is: judged again now.
+        asScoped(hseOperator, VERIFIER);
+        Long own = verificationService.lookup(hseOperator.getId(), "HW-6100", "TYPED", null).checkId();
+        jdbc.update("DELETE FROM unit_operators WHERE user_id = ?", hseOperator.getId());
+        entityManager.clear();
+        assertThatThrownBy(() -> upload(hseOperator, own, "شروع کار", "f2")).hasMessageContaining("does not belong");
+    }
+
+    @Test
     @DisplayName("the stage editor: slots bound from the panel, rules refused, keys kept, a V74 profile read as stages")
     void stageEditor() throws Exception {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();

@@ -40,8 +40,7 @@
                  message. `homePath` is the first page this user may actually open. -->
             <a class="navbar-brand fw-bold d-flex align-items-center gap-2 mb-0" th:href="@{${homePath}}">
                 <span class="brand-icon"><i class="bi bi-cpu-fill"></i></span>
-                <span class="d-none d-sm-inline">مدیریت ثبت داده های میدانی</span>
-                <span class="d-inline d-sm-none">مدیریت ثبت داده های میدانی</span>
+                <span class="app-brand-text">مدیریت ثبت داده های میدانی</span>
             </a>
             <button class="btn app-sidebar-toggle d-none d-lg-inline-flex" type="button"
                     id="desktopSidebarToggle" aria-controls="desktopSidebar" aria-expanded="true"
@@ -60,8 +59,8 @@
             <i class="bi bi-key" aria-hidden="true"></i><span class="visually-hidden">تغییر رمز عبور</span>
         </a>
         <form sec:authorize="isAuthenticated()" th:action="@{/logout}" method="post" class="d-inline ms-2">
-            <button type="submit" class="btn btn-sm btn-outline-light">
-                <i class="bi bi-box-arrow-left"></i> خروج
+            <button type="submit" class="btn btn-sm btn-outline-light" title="خروج">
+                <i class="bi bi-box-arrow-left" aria-hidden="true"></i> <span class="app-logout-text">خروج</span>
             </button>
         </form>
         </div>

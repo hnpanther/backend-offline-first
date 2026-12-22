@@ -15,7 +15,7 @@ the same commit.
 | Document | What it answers |
 |---|---|
 | [README.md](README.md) | Feature overview, installation and operator workflows. |
-| [docs/query.md](docs/query.md) | Tested PostgreSQL administrator queries, CSV exports, attribution and transactional bulk maintenance. |
+| [docs/query.md](docs/query.md) | Tested PostgreSQL administrator queries, CSV exports, attribution and transactional bulk maintenance — and §14, twenty reports the panel does not have, sharing one set of filters. |
 | [docs/forms.md](docs/forms.md) | Published form versions, filing units, offline recovery and edit conflicts; plant-wide asset search and the maintenance needs a form raises; the approval policy and looking an approved filing up by number (V74), and the stages recorded after a lookup (V75). |
 | [docs/roadmap.md](docs/roadmap.md) | Design proposals, implementation status and acceptance criteria. |
 | [docs/issue.md](docs/issue.md) | Investigation findings and remediation status. |
@@ -245,7 +245,7 @@ This project implements a periodic industrial inspection ("round") system where:
   choice rather than an empty list: an empty asset set already meant something else — a scope
   whose last asset was deactivated — and the generator refuses that.
 - ✅ **The filter bar folds away.** «فیلترها» collapses the status and date controls to a
-  single line, remembers the choice per page, and applies it **before the first paint** so the
+  single line, remembers the choice per page (on a phone it starts folded), and applies it **before the first paint** so the
   bar never appears and then collapses. Two rules keep it honest: the button carries a count of
   the filters actually narrowing the list, and a bar with an active filter **cannot** be folded
   — a short list with its filters hidden is a list that does not explain itself.
@@ -721,6 +721,9 @@ Bulk/async cascade is **not** implemented yet; prefer operational discipline ove
 > ⚠️ **The locations sheet no longer has a unit column.** An imported location starts with **no** operational units; attach them from the multi-select on the location form. The *export* still includes `unitCodes` for reporting, so export and import are intentionally not symmetrical for that one column.
 >
 > ⚠️ **The assets sheet gained `nfcSerial` directly after `nfcTagId`**, shifting `subFunctionCode`/`className`/`active` by one — re-download the template. It holds the **physical NFC chip serial/UID** (e.g. `00:aa:34:9f:12:cd`): optional, but **unique when supplied**, and unlike `nfcTagId` it is *never* inherited from the sub-function and never released when the asset is deactivated. See [NFC tag id vs NFC serial](#nfc-tag-id-vs-nfc-serial).
+
+| Entity (continued) | Columns |
+|---|---|
 | users | `username`, `fullName`, `nationalCode`, `phoneNumber`, `nfcTag`, `password`, `authType`, `active`, `roleCodes` |
 
 **Tests:** `AssetHierarchyServiceTest` (unit) and `AssetHierarchyCascadeIntegrationTest` (PostgreSQL + Flyway) cover nesting, cascade, scope walks, cycle validation, FK delete guards, and asset sync touches. Schema uniqueness (including one asset per sub-function) is covered in `SchemaConstraintsIntegrationTest`.

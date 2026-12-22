@@ -132,3 +132,55 @@ test('if Bootstrap is unavailable the native confirmation still guards submissio
     page.click();
     assert.equal(page.sent(), 1);
 });
+
+// --- labels that were never tied to their control ------------------------------------------------
+function labelPage(build) {
+    const labels = build();
+    const document = element({
+        getElementById() { return null; },
+        querySelectorAll(selector) { return selector === 'label:not([for])' ? labels : []; }
+    });
+    load('enterprise-ui.js', document, element({location: {pathname: '/reports'}}));
+    return labels;
+}
+function control(type, extra = {}) {
+    const node = {id: '', type, labels: [], hasAttribute: name => name in (extra.attributes || {}),
+        matches: selector => selector !== 'label' && !['checkbox', 'radio', 'hidden'].includes(type),
+        querySelectorAll: () => [], nextElementSibling: null};
+    return Object.assign(node, extra);
+}
+function box(...controls) {
+    return {matches: () => false, nextElementSibling: null,
+        querySelectorAll: () => controls.filter(c => c.matches('any'))};
+}
+function label(next, own = null) {
+    return {htmlFor: '', nextElementSibling: next, querySelector: () => own};
+}
+test('a label above one control is tied to it, keeping an id the template gave', () => {
+    const plain = control('select-one'), known = control('text', {id: 'reason'});
+    const [a, b, c] = labelPage(() => [label(plain), label(known), label(box(control('date')))]);
+    assert.ok(plain.id);
+    assert.equal(a.htmlFor, plain.id);
+    assert.equal(b.htmlFor, 'reason');
+    assert.ok(c.htmlFor);
+    assert.notEqual(a.htmlFor, c.htmlFor);
+});
+test('a heading over checkboxes, several controls or an already named one is left alone', () => {
+    const tied = labelPage(() => [
+        label(control('checkbox')), label(box(control('text'), control('text'))),
+        label(control('text', {attributes: {'aria-label': 'x'}})), label(control('text'), control('text')), label(null)]);
+    assert.deepEqual(tied.map(l => l.htmlFor), ['', '', '', '', '']);
+});
+test('the star goes to the required field\'s own label, never to an optional one above it', () => {
+    const classes = () => { const set = new Set(); return {add: c => set.add(c), has: c => set.has(c)}; };
+    const optional = {textContent: 'یادداشت (اختیاری)', classList: classes(), querySelector: () => null};
+    const own = {textContent: 'نام', classList: classes(), querySelector: () => null};
+    const field = {labels: [own], closest: () => ({querySelector: () => optional})};
+    const document = element({
+        getElementById() { return null; },
+        querySelectorAll(selector) { return selector.includes('input[required]') ? [field] : []; }
+    });
+    load('enterprise-ui.js', document, element({location: {pathname: '/maintenance-needs/7'}}));
+    assert.ok(own.classList.has('enterprise-required-label'));
+    assert.ok(!optional.classList.has('enterprise-required-label'));
+});

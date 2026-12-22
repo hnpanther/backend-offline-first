@@ -319,13 +319,35 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
               AND (:from IS NULL OR COALESCE(s.completedAt, s.submittedAt) >= :from)
               AND (:to IS NULL OR COALESCE(s.completedAt, s.submittedAt) <= :to)
             ORDER BY CASE WHEN e.maxSeverity = 'DANGER' THEN 0 ELSE 1 END,
-                     COALESCE(s.completedAt, s.submittedAt) DESC
+                     COALESCE(s.completedAt, s.submittedAt) DESC, e.id DESC
             """)
     List<Object[]> findBreachedEntries(@Param("unitIds") java.util.Collection<Long> unitIds,
                                        @Param("from") Long from,
                                        @Param("to") Long to,
                                        @Param("dangerOnly") boolean dangerOnly,
                                        Pageable pageable);
+
+    /**
+     * The ids of {@link #findBreachedEntries}, same filter and same order, for the Excel file: the
+     * file may hold 200,000 readings, and it reads them — and the frozen schema of each one's
+     * round — a few hundred at a time from this list instead of all at once.
+     */
+    @Query("""
+            SELECT e.id FROM LogSheetEntry e, LogSheet s
+            WHERE e.logSheetId = s.id
+              AND s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED, com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED)
+              AND (e.maxSeverity = 'DANGER' OR (:dangerOnly = FALSE AND e.maxSeverity = 'WARNING'))
+              AND (:unitIds IS NULL OR s.operationalUnitId IN :unitIds)
+              AND (:from IS NULL OR COALESCE(s.completedAt, s.submittedAt) >= :from)
+              AND (:to IS NULL OR COALESCE(s.completedAt, s.submittedAt) <= :to)
+            ORDER BY CASE WHEN e.maxSeverity = 'DANGER' THEN 0 ELSE 1 END,
+                     COALESCE(s.completedAt, s.submittedAt) DESC, e.id DESC
+            """)
+    List<Long> findBreachedEntryIds(@Param("unitIds") java.util.Collection<Long> unitIds,
+                                    @Param("from") Long from,
+                                    @Param("to") Long to,
+                                    @Param("dangerOnly") boolean dangerOnly,
+                                    Pageable pageable);
 
     /**
      * How many breached entries the same filter matches, for the pager.

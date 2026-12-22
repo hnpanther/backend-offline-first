@@ -7,6 +7,7 @@ import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Comparator;
 import java.util.List;
@@ -36,6 +37,11 @@ public class BootstrapService {
                 .build();
     }
 
+    /**
+     * One read-only transaction for the whole answer: without it each setting and each unit read
+     * borrowed a connection of its own — eighteen transactions for 700 bytes, on every sign-in.
+     */
+    @Transactional(readOnly = true)
     public BootstrapResponse getBootstrap(Long userId, boolean unitScopedOnly) {
         Set<Long> accessibleUnitIds = unitScopedOnly
                 ? unitScopeService.getAccessibleUnitIds(userId)

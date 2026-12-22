@@ -2,10 +2,75 @@ package com.hnp.backendofflinefirst.ui;
 
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.util.Map;
+
 /**
  * Maps English exception / validation messages from the service layer to Persian for end users.
  */
 public final class ErrorTranslator {
+
+    /** Refusals with no variable part, word for word. {@code EveryRefusalIsInPersianTest} names a missing one. */
+    private static final Map<String, String> PLAIN = Map.ofEntries(
+            Map.entry("A revoked API key cannot be changed.", "این کلید باطل شده و دیگر قابل تغییر نیست."),
+            Map.entry("A class cannot be its own parent.", "یک کلاس نمی‌تواند والد خودش باشد."),
+            Map.entry("A state condition must read another parameter, not the field it is on.", "شرط وضعیت باید پارامتر دیگری را بخواند، نه همین فیلد را."),
+            Map.entry("Only a round-level question may sign for the whole round.", "فقط پرسش سطح لاگ‌شیت می‌تواند امضای کل کار باشد."),
+            Map.entry("The asset status field cannot accept typed answers.", "فیلد وضعیت دارایی پاسخ تایپی نمی‌پذیرد."),
+            Map.entry("This class already has sub-classes and cannot itself become one.", "این کلاس خودش زیرکلاس دارد و نمی‌تواند زیرکلاس شود."),
+            Map.entry("Asset name is required.", "نام دارایی الزامی است."),
+            Map.entry("Location cannot be its own parent", "مکان نمی‌تواند والد خودش باشد."),
+            Map.entry("Location parent chain would create a cycle", "این والد باعث حلقه در زنجیرهٔ مکان‌ها می‌شود."),
+            Map.entry("Main function cannot be its own parent", "تابع اصلی نمی‌تواند والد خودش باشد."),
+            Map.entry("Main function parent chain would create a cycle", "این والد باعث حلقه در زنجیرهٔ توابع اصلی می‌شود."),
+            Map.entry("Plant system cannot be its own parent", "سیستم نمی‌تواند والد خودش باشد."),
+            Map.entry("Plant system parent chain would create a cycle", "این والد باعث حلقه در زنجیرهٔ سیستم‌ها می‌شود."),
+            Map.entry("Sub function cannot be its own parent", "تابع فرعی نمی‌تواند والد خودش باشد."),
+            Map.entry("Sub function parent chain would create a cycle", "این والد باعث حلقه در زنجیرهٔ توابع فرعی می‌شود."),
+            Map.entry("Asset is outside reporting scope.", "این دارایی در محدودهٔ گزارش شما نیست."),
+            Map.entry("No reporting scope.", "هیچ واحدی در محدودهٔ گزارش شما نیست."),
+            Map.entry("Only a supervisor or administrator may decide asset status changes.", "فقط سرپرست یا مدیر سامانه می‌تواند دربارهٔ تغییر وضعیت دارایی تصمیم بگیرد."),
+            Map.entry("Attachment id must be a UUID.", "شناسهٔ پیوست نامعتبر است."),
+            Map.entry("Attachment id is required.", "شناسهٔ پیوست ارسال نشده است."),
+            Map.entry("Attachment kind is required.", "نوع پیوست مشخص نشده است."),
+            Map.entry("Attachment asset and field are required.", "دارایی و فیلد پیوست مشخص نشده است."),
+            Map.entry("Attachment count limit reached for this field.", "تعداد پیوست‌های این فیلد به حد مجاز رسیده است."),
+            Map.entry("Attachment exceeds the maximum allowed size.", "حجم پیوست بیشتر از حد مجاز است."),
+            Map.entry("Attachment file is empty.", "فایل پیوست خالی است."),
+            Map.entry("Attachment file is missing from storage.", "فایل این پیوست در مخزن فایل‌های سرور پیدا نشد؛ به مسئول سامانه اطلاع دهید."),
+            Map.entry("Attachment not found.", "پیوست پیدا نشد."),
+            Map.entry("Attachment does not belong to this log sheet.", "این پیوست به این لاگ‌شیت تعلق ندارد."),
+            Map.entry("Unsupported attachment file type.", "این نوع فایل برای پیوست پذیرفته نمی‌شود."),
+            Map.entry("A stage photograph recorded with a use cannot be deleted.", "عکسی که همراه یک مرحله ثبت شده حذف نمی‌شود."),
+            Map.entry("This log sheet has no round-level questions to attach to.", "این لاگ‌شیت پرسش سطح کار ندارد که پیوست به آن وصل شود."),
+            Map.entry("fieldKey is required.", "فیلد پیوست مشخص نشده است."),
+            Map.entry("formSubmissionId is required.", "شناسهٔ فرم ارسال نشده است."),
+            Map.entry("An attachment sweep is already running.", "پاک‌سازی پیوست‌ها هم‌اکنون در حال اجراست."),
+            Map.entry("No attachment sweep is running.", "پاک‌سازی پیوستی در حال اجرا نیست."),
+            Map.entry("A custom log sheet is either without assets or has them, not both.", "لاگ‌شیت سفارشی یا بدون دارایی است یا با دارایی؛ هر دو با هم ممکن نیست."),
+            Map.entry("Log sheet is required.", "لاگ‌شیت مشخص نشده است."),
+            Map.entry("You may only edit questions on custom log sheets for units you supervise.", "فقط پرسش‌های لاگ‌شیت‌های سفارشی واحدهای تحت سرپرستی خود را می‌توانید تغییر دهید."),
+            Map.entry("Form code is too long.", "کد فرم بیش از حد طولانی است."),
+            Map.entry("Draft belongs to a different form definition.", "این پیش‌نویس متعلق به فرم دیگری است."),
+            Map.entry("Unsupported review action.", "این اقدام برای فرم شناخته نشد."),
+            Map.entry("formDefinitionId is required to create on submit.", "فرم مشخص نشده است."),
+            Map.entry("checkId is required.", "شناسهٔ استعلام ارسال نشده است."),
+            Map.entry("clientActionId is required.", "شناسهٔ درخواست ارسال نشده است."),
+            Map.entry("submissionId is required.", "شناسهٔ فرم ارسال نشده است."),
+            Map.entry("This log sheet is not yours to change.", "این لاگ‌شیت در اختیار شما نیست و نمی‌توانید آن را تغییر دهید."),
+            Map.entry("operatorId is required.", "اپراتور انتخاب نشده است."),
+            Map.entry("This log sheet cannot be completed.", "این لاگ‌شیت در وضعیت فعلی قابل ثبت نهایی نیست."),
+            Map.entry("Access to this template is not allowed.", "دسترسی به این قالب مجاز نیست."),
+            Map.entry("Only admin or senior supervisor may create or edit log sheet templates.", "فقط مدیر سامانه یا سرپرست ارشد می‌تواند قالب لاگ‌شیت بسازد یا ویرایش کند."),
+            Map.entry("Only admin or senior supervisor may edit or delete log sheet templates.", "فقط مدیر سامانه یا سرپرست ارشد می‌تواند قالب لاگ‌شیت را ویرایش یا حذف کند."),
+            Map.entry("This template already has a hand-picked asset list.", "فهرست دارایی‌های این قالب از قبل دستی انتخاب شده است."),
+            Map.entry("You may only manage templates for units you supervise.", "فقط قالب‌های واحدهای تحت سرپرستی خود را می‌توانید مدیریت کنید."),
+            Map.entry("This reference list is not available.", "این فهرست مرجع در دسترس نیست."),
+            Map.entry("Asset is not part of this log sheet.", "این دارایی جزو این لاگ‌شیت نیست."),
+            Map.entry("NFC fault report not found.", "گزارش خرابی NFC پیدا نشد."),
+            Map.entry("NFC fault report reason must be at most 2000 characters.", "شرح خرابی NFC حداکثر ۲۰۰۰ نویسه می‌پذیرد."),
+            Map.entry("Only a system administrator can review NFC fault reports.", "فقط مدیر سامانه می‌تواند گزارش‌های خرابی NFC را بررسی کند."),
+            Map.entry("ownerType is required.", "نوع مالک سند مشخص نشده است."),
+            Map.entry("ownerId is required.", "مالک سند مشخص نشده است."));
 
     /**
      * The round-level half, which has a different prefix from the per-asset one.
@@ -138,6 +203,10 @@ public final class ErrorTranslator {
     private ErrorTranslator() {}
 
     public static String toFa(String english) {
+        String plain = english == null ? null : PLAIN.get(english);
+        if (plain != null) {
+            return plain;
+        }
         if ("Invalid history cursor or page size.".equals(english)) {
             return "محدوده یا اندازهٔ صفحهٔ سوابق فرم نامعتبر است.";
         }

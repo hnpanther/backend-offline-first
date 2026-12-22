@@ -35,7 +35,7 @@
   scopes its queries to the [data-bulk-delete] container rather than to the form's subtree.
 -->
 <td th:fragment="rowCheckbox(itemId)" class="text-center">
-    <input type="checkbox" class="form-check-input bulk-select-row" name="ids"
+    <input type="checkbox" class="form-check-input bulk-select-row" name="ids" aria-label="انتخاب این ردیف"
            form="bulkDeleteForm" th:value="${itemId}">
 </td>
 

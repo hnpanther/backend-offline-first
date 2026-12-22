@@ -76,7 +76,7 @@
                                     ? o.value() == submission.reporterUnitId.toString()
                                     : (#lists.size(reporterUnitOptions) == 1)}"></option>
                     </select>
-                    <div class="form-text">واحد عملیاتی شما (مانند لاگ‌شیت). محل مشاهده در صورت نیاز یک فیلد lookup روی خود فرم است — نه یک ستون واحد جدا.</div>
+                    <div class="form-text">واحدی که این فرم را از طرف آن ثبت می‌کنید.</div>
                 </div>
             </div>
             <div class="alert alert-warning" th:if="${reporterUnitOptions == null or #lists.isEmpty(reporterUnitOptions)}">

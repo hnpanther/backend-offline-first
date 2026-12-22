@@ -138,7 +138,7 @@ parameter belongs as against a machine parameter. Read both before changing `ass
 |---|---|
 | Failed **logins** are throttled per username, with a lockout | `LoginAttemptService`, `app.auth.login-attempt.*` |
 | That throttle sits in `AppAuthenticationProvider`, so it covers **both** chains — the web panel and `/api/auth/login` | `AppAuthenticationProvider` |
-| The integration API bounds **response size** (`app.integration.max-page-size`, hard ceiling 1,000) | [log-sheets.md](log-sheets.md#third-party-integration-api--integrationv1log-sheets) |
+| The integration API bounds **response size** (`app.integration.max-page-size`, hard ceiling 1,000) | [log-sheets.md](log-sheets.md#third-party-integration-api--integrationv1log-sheets-and-since-v68-integrationv1form-submissions) |
 | The mobile batch bounds **items per request** (`app.sync.batch-max-items`, 500) | `LogSheetService.submitBatch` |
 | An API key's `last_used_at` write is throttled so a per-minute poller does not cause a write per request | `ApiKeyService.LAST_USED_THROTTLE_MS` |
 | The four endpoints reachable **without a session** — `/api/auth/login`, `/api/auth/challenge` and both device-enrolment calls — are limited **per client address** by the PWA's Docker nginx (since `mfdcs-pwa:1.0.2`: `PWA_AUTH_RATE` 60/min, `PWA_AUTH_BURST` 30, then `429` with a Persian JSON message). Measured: 45 rapid sign-ins → 33 answered, 12 refused, the rest of `/api` and signed-in calls unaffected | the PWA's `docker/nginx/templates/default.conf.template`, [issue.md](issue.md) B-06 |
@@ -1383,7 +1383,7 @@ sixty times.
 **Getting it to the ERP is §11's question, with the same answer.** Approval is the trigger, and
 *pull* is the cheap correct option: the ERP polls for approved filings — no outbound network from
 the plant, no delivery problem, no outbox. `/integration/v1/log-sheets` already does this for
-finished rounds. It does **not** publish a form filing. That resource is [§52](#52-the-integration-api-also-publishes-finished-form-filings--not-built-planned-2026-11-23);
+finished rounds. It does **not** publish a form filing. That resource is [§52](#52-the-integration-api-also-publishes-finished-form-filings--built-v68-2026-12-13-with-five-decisions-amended);
 until it is built, a filing has no third-party read. Push only if latency genuinely demands
 it, and then never from inside the approval transaction.
 The handoff must be idempotent, and the export document should be a **flat, versioned contract**
@@ -2826,7 +2826,7 @@ Taken from the operational database on 2026-10-21.
 | Distinct asset types within one sheet | **22** |
 | Snapshot cost | 440 KB logical / 126 KB stored for 158 sheets → **~253 bytes per field definition** |
 | Whole database | 53 MB |
-| `server.compression` | **unset — Spring's default is off**, so the bundle goes to the tablet uncompressed |
+| `server.compression` | unset when this was measured, so the bundle went uncompressed unless nginx stood in front; **on since 2026-12-22** |
 
 All eight numeric pump fields also carry the same placeholder band, `-100..100`, with `danger`
 identical to `warning` — the bands have never been real, which is why this was raised.
@@ -2846,8 +2846,8 @@ The measurements kill it:
 | A private class per *asset* (47) | 517 | **135 KB** |
 | Per-asset **delta** (1–2 overridden fields each) | — | **~11 KB** |
 
-The snapshot is stored on every sheet **and** sent in every bundle fetch, and compression is off,
-so 135 KB crosses plant wifi per fetch per tablet. The 12× is bought entirely by duplication:
+The snapshot is stored on every sheet **and** sent in every bundle fetch (compressed
+since 2026-12-22), so 135 KB of JSON is built, stored and parsed per fetch per tablet. The 12× is bought entirely by duplication:
 47 near-identical copies of the same 11 definitions differing in two numbers.
 
 Two further costs, independent of bytes:
@@ -2944,9 +2944,9 @@ already does the right thing and says why in its comment; the `SCOPE` branch has
 
 ## An unrelated finding, worth taking anyway
 
-`server.compression` is unset, so every mobile bundle is sent uncompressed. The payload is highly
-repetitive JSON — the same column compresses 3.5× under TOAST on disk. Three lines in
-`application.properties` shrink every bundle fetch, independently of this feature.
+**Done on 2026-12-22.** `server.compression` was unset, so everything the application sent without nginx in
+front went uncompressed. It is on for HTML, JSON, CSS, JavaScript and SVG over 2 KB
+([performance.md](performance.md), «Compressed pages»).
 
 ---
 
@@ -8038,7 +8038,7 @@ These extend a path that already exists. Each names the performance consequence 
 
 **Maker, model and serial.** Document §2, nameplate. Already designed in [§37](#37-position-and-equipment--what-is-installed-where-and-what-a-swap-must-carry): attributes of the equipment, recorded once, not a class per maker and not a field answered on every round. Medium, because a swap is retire-plus-new and the columns have to follow that, including Excel. The asset row grows by a few strings. At the counted plant (10,900 assets) that is master data, not the entry table. No report should join nameplate text into a breach count.
 
-**The band beside a filled reading.** Document §8 and §12.2, the display half. [§50](#50-showing-a-parameters-band-on-a-filled-sheet--an-info-mark-beside-each-reading--step-1-built-2026-11-22-steps-23-open) step 1 is the panel mark. The remaining steps read the sheet's own frozen snapshot, which the page already loads. Small. No extra query and no change to how severity is stored.
+**The band beside a filled reading.** Document §8 and §12.2, the display half. [§50](#50-showing-a-parameters-band-on-a-filled-sheet--an-info-mark-beside-each-reading--built) step 1 is the panel mark. The remaining steps read the sheet's own frozen snapshot, which the page already loads. Small. No extra query and no change to how severity is stored.
 
 **A data-quality flag, distinct from severity.** Document §7. Today a value outside its band is `WARNING` or `DANGER`, and a value with no band is `OK`. Neither of those means the sample was late, duplicated, or unfit to assess. The flag is a sibling of `max_severity`: stamped on the same write, never re-derived by opening `form_data` on a report. Medium. A list of suspect rows is a partial index of the same shape as `idx_log_sheet_entries_breaches`, and it stays small for the same reason — most rows are valid. Invalid and suspect samples stay out of condition assessment. That is a filter on the stamped flag, not a second evaluator.
 
@@ -8078,7 +8078,7 @@ The document's own exclusions, restated so they are not designed again:
 
 - Work orders, job planning, dispatch, spare parts, procurement, execution tracking, contractors, cost. The handoff stops at the condition event. **The maintenance need built in V58 is not a work order**: it records that a filing reported work on an asset («روانکاری», "lubrication"), with a priority, a state (`OPEN` → `IN_PROGRESS` → `DONE` or `CANCELLED`) and a note on closing. It has no planning, no assignee, no parts and no cost. If a CMMS arrives, a need is what [§48](#48-publishing-events-for-any-system-to-take--instead-of-a-handoff-built-for-the-erp--not-built-decided-2026-11-19) would publish to it, and the CMMS owns the work order from there. It is also kept apart from the condition: closing a need never declares the asset healthy.
 - Remaining useful life, prognostics, FFT and waveforms, oil analytics, thermographic image analysis, machine-learning anomaly detection, automated diagnosis, fleet models, digital twins. Document §16. They need validated models this product does not have, and they are not a report on the readings it stores.
-- A free formula on a form. [§55](#55-a-calculated-field-on-a-form--not-built) already limits a calculated field to a closed list, written by the server. That is not a CBM calculation over history.
+- A free formula on a form. [§55](#55-a-calculated-field-on-a-form--built-2026-12-17-as-64-phases-35-with-constants) already limits a calculated field to a closed list, written by the server. That is not a CBM calculation over history.
 
 ## The document's minimum list, in this product's order
 
@@ -9565,7 +9565,7 @@ A new administration page, `/outbound-actions`, beside the webhook receivers.
 | Questions | at most five inputs from a closed list — short text, long text (≤ 2,000), a choice from a fixed list, a date — e.g. «شرح کار», «تاریخ مورد نیاز» |
 | One open request | on by default: a second press while a request of the same action for the same need is queued, sent or accepted is refused with its number, unless the person chooses «ارسال دوباره» |
 | Active | an action switched off disappears from every need page; its past requests stay on the timelines |
-| Body and answer (2b) | «استاندارد» (§2) or «نگاشت‌شده» — the target's own key names, constants, the supervisors' personnel codes — and where the answer carries the number; the receiver's credentials ([§10](#10-shaping-the-request-for-the-receiving-system--credentials-key-names-constants-supervisors-and-the-answer-written-2026-12-13-not-built)) |
+| Body and answer (2b) | «استاندارد» (§2) or «نگاشت‌شده» — the target's own key names, constants, the supervisors' personnel codes — and where the answer carries the number; the receiver's credentials ([§10](#10-shaping-the-request-for-the-receiving-system--credentials-key-names-constants-supervisors-and-the-answer-written-2026-12-13-built-in-v71)) |
 
 ### 2. The request is our contract, versioned once
 

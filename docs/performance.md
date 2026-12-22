@@ -1423,6 +1423,52 @@ Not measured end to end on a tablet: the operator's own sign-in needs their devi
 password, which this review did not use. The SQL was replayed page by page against the test plant.
 
 
+### Thirty tablets and eight panel users at once (2026-12-22)
+
+40 s of mixed requests against the grown copy (22,342 rounds, 920,448 readings, 235,000 assets), a 1 GB
+heap, ten database connections, everything on one developer machine. Milliseconds, median / 95th
+percentile:
+
+| Request | Before | After |
+|---|---|---|
+| All requests | 38.8 per second | **104.6 per second** |
+| `GET /api/bootstrap` | 1232 / 2964 | 256 / 480 |
+| Round bundle | 1308 / 2812 | 334 / 578 |
+| `GET /api/forms` | 289 / 709 | 216 / 412 |
+| Inbox | 386 / 1096 | 379 / 669 |
+| Panel `/` | 1039 / 1731 | 678 / 911 |
+| `/alarms` | 1079 / 3266 | 763 / 1099 |
+| `/log-sheets` | 1147 / 1884 | 820 / 1134 |
+| `/log-sheets/{id}` | 1172 / 2287 | 1189 / 1475 |
+| `/asset-entries` | 2504 / 3523 | 1286 / 1797 |
+| `/reports/overview` | 1515 / 3804 | 1396 / 1724 |
+
+No request failed in either run. The change between them is one transaction per answer (R-39): each small
+read of bootstrap and of the bundle used to borrow a connection, begin and commit, and under load they
+queued for the ten connections. **Not all of the difference is that change**: «after» is the second run on
+a server already warm. The first run after the change gave bootstrap 389 / 882 and the bundle 505 / 1296.
+
+### Exports at the 200,000-row ceiling (2026-12-22)
+
+1 GB heap, no failure: readings outside their band over a year 21.9 s (it ran out of memory before R-36),
+audit log 13.4 s, assets 12.5 s, asset inventory 9.8 s, sub-functions 7.5 s, data quality 7.2 s, log
+sheets 1.1 s for 22,338 rows (48 s for 10,000 before R-34).
+
+### Compressed pages (2026-12-22)
+
+`server.compression.enabled=true`. The panel is usually opened without nginx, which is what compressed the
+tablet's traffic. 73 pages at two widths: 9,992 KB of HTML became 1,364 KB on the wire. The largest:
+
+| Page | Before | On the wire |
+|---|---|---|
+| `/roles` | 262 KB | 17 KB |
+| `/asset-status-requests` | 246 KB | 14 KB |
+| `/asset-entries` | 213 KB | 22 KB |
+| `/forms/{id}/fields` | 167 KB | 20 KB |
+
+First paint on the same machine stayed at 0.1–0.45 s; the gain is on the plant's Wi-Fi. Photographs, Excel
+and PDF files are not in the list: they are compressed already.
+
 ### The asset delete's field-data check (2026-12-17, §62 S-12)
 
 Deleting an asset now first asks four `EXISTS` questions (`AssetFieldRecords.existFor`): form

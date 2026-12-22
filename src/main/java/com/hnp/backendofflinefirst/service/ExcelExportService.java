@@ -387,20 +387,28 @@ public class ExcelExportService {
      * the question the file is usually opened to answer.
      */
     public void exportLogSheets(LogSheetListFilter filter, HttpServletResponse response) throws IOException {
-        List<String[]> rows = logSheetAccessService.findVisibleLogSheets(filter, exportPage()).getContent().stream()
+        // One over the ceiling, so ExcelUtils can say the file was cut. Names in two queries for
+        // the whole file, never two per row.
+        List<LogSheetAccessService.ExportRow> sheets = logSheetAccessService.findVisibleForExport(
+                filter, Math.max(1, appSettingsService.getExcelExportMaxRows()) + 1);
+        Map<Long, String> unitNames = labels.operationalUnitLabelsFor(
+                sheets.stream().map(LogSheetAccessService.ExportRow::operationalUnitId).toList());
+        Map<Long, String> userNames = labels.userDisplayNamesFor(
+                sheets.stream().map(LogSheetAccessService.ExportRow::assigneeUserId).toList());
+        List<String[]> rows = sheets.stream()
                 .map(ls -> new String[]{
-                        str(ls.getId()),
-                        ls.getTemplateName(),
-                        labels.operationalUnitLabel(ls.getOperationalUnitId()),
-                        ls.getScopeSummary(),
-                        ls.getStatus() != null ? ls.getStatus().name() : "",
-                        labels.userDisplayName(ls.getAssigneeUserId()),
-                        dateUtils.format(ls.getDueAt()),
-                        dateUtils.format(ls.getCompletedAt()),
-                        dateUtils.format(ls.getCreatedAt()),
+                        str(ls.id()),
+                        ls.templateName(),
+                        ls.operationalUnitId() == null ? "—" : unitNames.get(ls.operationalUnitId()),
+                        ls.scopeSummary(),
+                        ls.status() != null ? ls.status().name() : "",
+                        ls.assigneeUserId() == null ? "—" : userNames.get(ls.assigneeUserId()),
+                        dateUtils.format(ls.dueAt()),
+                        dateUtils.format(ls.completedAt()),
+                        dateUtils.format(ls.createdAt()),
                         // The frozen name (V19). Appended rather than inserted, so a sheet
                         // somebody already reads by column position keeps its columns.
-                        ls.getCategoryName()
+                        ls.categoryName()
                 })
                 .toList();
         write(response, "log-sheets-export.xlsx", "log-sheets",

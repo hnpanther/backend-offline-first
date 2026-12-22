@@ -32,6 +32,7 @@ import com.hnp.backendofflinefirst.repository.SubFunctionRepository;
 import com.hnp.backendofflinefirst.util.ReferenceLabelService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
 import java.util.List;
@@ -76,11 +77,13 @@ public class LogSheetBundleService {
     /** Null in a unit test that builds this service without the instruction store. */
     private final InstructionBlockService instructionBlocks;
 
+    @Transactional(readOnly = true)
     public LogSheetBundleDto buildFullBundle(Long logSheetId) {
         LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(logSheetId);
         return buildFullBundle(sheet);
     }
 
+    @Transactional(readOnly = true)
     public LogSheetBundleDto buildFullBundle(LogSheet sheet, String clientFeatures) {
         LogSheetBundleDto bundle = buildFullBundle(sheet);
         if (bundle.getLayout() != null
@@ -107,6 +110,8 @@ public class LogSheetBundleService {
         }
     }
 
+    /** One read-only transaction, so a round is read on one connection instead of one per part. */
+    @Transactional(readOnly = true)
     public LogSheetBundleDto buildFullBundle(LogSheet sheet) {
         List<LogSheetEntry> rawEntries = logSheetEntryRepository.findByLogSheetId(sheet.getId());
         Map<Long, String> fillerNames = resolveFillerNames(rawEntries);

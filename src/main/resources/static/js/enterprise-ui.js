@@ -4,8 +4,9 @@
     /**
      * The collapsible half of a list filter bar.
      *
-     * Open is the default, so a page that has never been touched behaves exactly as it did
-     * before this existed. The stored preference is per path — the log-sheet list and the asset
+     * Open is the default on a wide screen and folded on a phone, where the open bar pushed the
+     * list itself two screens down (`EnterprisePreferences.filtersFolded`, shared with the
+     * pre-paint rule). The stored preference is per path — the log-sheet list and the asset
      * list are different questions and an operator folds them away independently.
      *
      * It never folds a bar whose server-rendered `data-filters-active` says a filter is on: the
@@ -29,7 +30,7 @@
 
             var collapsed = false;
             if (!locked) {
-                try { collapsed = localStorage.getItem(key) === 'collapsed'; } catch (ignored) { /* Optional. */ }
+                collapsed = window.EnterprisePreferences.filtersFolded();
             }
             apply(collapsed);
             // Set AFTER the first apply, so the pre-paint rule stays in force until the class
@@ -294,6 +295,31 @@
         });
     }
 
+    /*
+     * Ties a visible <label> to the control it stands above when the template did not: clicking the
+     * text then reaches the field, and a screen reader says its name. Only an unmistakable pair is
+     * tied: a label with neither `for` nor a control of its own, followed by one single control.
+     * A checkbox or radio is left alone, because a click on a heading must never change an answer.
+     */
+    var CONTROL = 'input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea';
+    var labelCount = 0;
+
+    function connectLabels() {
+        document.querySelectorAll('label:not([for])').forEach(function (label) {
+            if (label.querySelector('input, select, textarea')) return;
+            for (var next = label.nextElementSibling; next && !next.matches('label'); next = next.nextElementSibling) {
+                var found = next.matches(CONTROL) ? [next] : next.querySelectorAll(CONTROL);
+                if (!found.length) continue;
+                var named = found[0].hasAttribute('aria-label') || (found[0].labels && found[0].labels.length);
+                if (found.length === 1 && !named) {
+                    if (!found[0].id) found[0].id = 'labelled-' + (++labelCount);
+                    label.htmlFor = found[0].id;
+                }
+                return;
+            }
+        });
+    }
+
     function enhanceIconButtons() {
         var labels = {
             'bi-pencil': 'ویرایش',
@@ -401,8 +427,11 @@
         var requiredFields = document.querySelectorAll('#pageContent input[required], #pageContent select[required], #pageContent textarea[required]');
         Array.prototype.forEach.call(requiredFields, function (field) {
             var group = field.closest('[class*="col-"], .mb-3, .mb-4, .form-group');
-            var label = group ? group.querySelector('.form-label') : null;
-            if (label && label.textContent.indexOf('*') === -1 && !label.querySelector('.text-danger')) {
+            // Its own label first. The group's first label may belong to another field: a form with an
+            // optional note above a required one used to put the star on «یادداشت (اختیاری)».
+            var own = field.labels && field.labels[0];
+            var label = own || (group ? group.querySelector('.form-label:not([for])') : null);
+            if (label && label.textContent.indexOf('الزامی') === -1 && label.textContent.indexOf('*') === -1 && !label.querySelector('.text-danger')) {
                 label.classList.add('enterprise-required-label');
             }
         });
@@ -468,6 +497,7 @@
         enhanceFilterBars();
         initFilterToggle();
         enhanceTables();
+        connectLabels();
         enhanceForms();
         enhanceIconButtons();
         enhanceAlerts();

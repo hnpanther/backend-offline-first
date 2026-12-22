@@ -236,10 +236,24 @@ public class ManagementReportService {
         if (isNoAccess(unitIds)) return List.of();
         Set<Long> effectiveUnits = narrowToUnit(unitIds, unitId);
         if (effectiveUnits != null && effectiveUnits.isEmpty()) return List.of();
-        List<Object[]> raw = logSheetEntryRepository.findBreachedEntries(
+        List<Long> ids = logSheetEntryRepository.findBreachedEntryIds(
                 effectiveUnits, from, to, dangerOnly, PageRequest.of(0, Math.max(1, maxEntries)));
-        return expandBreachRows(raw, dangerOnly);
+        // A piece at a time: each round carries its frozen schema, and a year of breaches held all
+        // of them at once — on a 1 GB heap the file ended in an OutOfMemoryError for everybody (R-36).
+        List<OutOfRangeRow> rows = new ArrayList<>();
+        for (int i = 0; i < ids.size(); i += BREACH_CHUNK) {
+            List<Long> chunk = ids.subList(i, Math.min(i + BREACH_CHUNK, ids.size()));
+            Map<Long, LogSheetEntry> byId = new HashMap<>();
+            logSheetEntryRepository.findAllById(chunk).forEach(e -> byId.put(e.getId(), e));
+            List<Object[]> raw = chunk.stream().map(byId::get).filter(Objects::nonNull)
+                    .map(e -> new Object[]{e, e.getLogSheetId()}).toList();
+            rows.addAll(expandBreachRows(raw, dangerOnly));
+        }
+        return rows;
     }
+
+    /** Breached readings expanded at once for the Excel file: at worst this many rounds are held. */
+    private static final int BREACH_CHUNK = 250;
 
     /**
      * Intersect, never replace: a chosen unit the caller cannot see yields an empty set, not a

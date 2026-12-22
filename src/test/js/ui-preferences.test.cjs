@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const source = fs.readFileSync('src/main/resources/static/js/ui-preferences.js', 'utf8');
-function run(entries = {}, blocked = false) {
-    const styles = [], classes = {}, window = {location: {pathname: '/my-inbox'}};
+function run(entries = {}, blocked = false, phone = false) {
+    const styles = [], classes = {}, window = {location: {pathname: '/my-inbox'}, matchMedia: () => ({matches: phone})};
     const localStorage = {
         get length() { if (blocked) throw Error('blocked'); return Object.keys(entries).length; },
         key(i) { return Object.keys(entries)[i]; },
@@ -15,7 +15,7 @@ function run(entries = {}, blocked = false) {
         createElement: tag => ({tag}), head: {appendChild: style => styles.push(style)}
     };
     vm.runInNewContext(source, {window, localStorage, document});
-    return {styles: styles.map(s => s.textContent).join('\n'), classes,
+    return {folded: window.EnterprisePreferences.filtersFolded(), styles: styles.map(s => s.textContent).join('\n'), classes,
         read: k => JSON.parse(JSON.stringify(window.EnterprisePreferences.read(k)))};
 }
 test('default and blocked storage stay usable without an API call', () => {
@@ -80,4 +80,11 @@ test('only the exact value folds the bar, and a crafted key cannot reach the sty
     // storage, so there is no crafted key to find — this asserts the absence stays true.
     const ui = run({'enterpriseFilters:/my-inbox"]{}body{display:none}': 'collapsed'});
     assert.doesNotMatch(ui.styles, /body\{display:none\}/);
+});
+test('on a phone the filters start folded until the operator opens them', () => {
+    assert.equal(run({}, false, true).folded, true);
+    assert.match(run({}, false, true).styles, /data-filter-advanced/);
+    assert.equal(run({'enterpriseFilters:/my-inbox': 'open'}, false, true).folded, false);
+    assert.equal(run({}, false, false).folded, false);
+    assert.equal(run({}, true, false).folded, false);
 });

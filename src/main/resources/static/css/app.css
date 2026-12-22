@@ -1979,7 +1979,8 @@ tr.log-sheet-entry-filled:hover > td {
     .log-detail-breadcrumb { padding: 0.55rem 0.65rem; }
     .log-detail-hero { padding: 1rem; }
     .log-detail-hero-icon { width: 44px; height: 44px; border-radius: 12px; }
-    .log-detail-hero-metric { flex: 1 1 130px; }
+    .log-detail-hero-metric { flex: 1 1 100%; min-width: 0; }
+    .log-detail-hero-metric strong { white-space: normal; overflow-wrap: anywhere; }
     .log-detail-hero-metric.is-deadline { min-width: 100%; }
     .log-detail-info-grid { grid-template-columns: 1fr; padding: 0.75rem; }
     .log-detail-info-item > div > strong { white-space: normal; }

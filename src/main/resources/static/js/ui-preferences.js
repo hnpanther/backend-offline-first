@@ -13,7 +13,14 @@
             }) : []
         };
     }
-    window.EnterprisePreferences = {read: read};
+    // Folded when the operator folded it, or when nobody chose and the screen is a phone's.
+    function filtersFolded() {
+        var chosen = null;
+        try { chosen = localStorage.getItem('enterpriseFilters:' + window.location.pathname); } catch (ignored) { /* Optional. */ }
+        if (chosen !== null) return chosen === 'collapsed';
+        return !!window.matchMedia && window.matchMedia('(max-width: 767.98px)').matches;
+    }
+    window.EnterprisePreferences = {read: read, filtersFolded: filtersFolded};
 
     try {
         document.documentElement.classList.toggle('sidebar-collapsed', localStorage.getItem('desktopSidebarCollapsed') === 'true');
@@ -41,7 +48,7 @@
         // written NOT to apply when the server marked the bar as carrying an active filter:
         // hiding a filter that is changing the rows would leave the reader with a short list
         // and nothing to explain it. The server owns that fact; storage owns only the rest.
-        if (localStorage.getItem('enterpriseFilters:' + window.location.pathname) === 'collapsed') {
+        if (filtersFolded()) {
             // `:not([data-filter-ready])` is what hands control over. This rule exists only
             // for the gap between first paint and enterprise-ui.js running; the moment the
             // toggle marks the element ready, the class it flips decides. Without that clause

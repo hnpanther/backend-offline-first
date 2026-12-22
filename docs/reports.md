@@ -150,6 +150,8 @@ One row per operational unit **that raised at least one round in the window**, b
 > the second reading and the more valuable one: a persistently non-zero figure on the landing
 > page means the scheduler is wedged or the service was down, and `/reports/overview`'s «باز و
 > گذشته از مهلت» card has exactly the same property.
+| Column (continued) | Formula |
+|---|---|
 | منقضی / لغو‌شده / ابطال‌شده | `EXPIRED` / `CANCELLED` / `VOIDED` |
 | هشدار / خطر | readings on this unit's **completed** rounds in the window whose stored `max_severity` is `WARNING` / `DANGER` |
 | **نرخ تکمیل** | **`تکمیل‌شده ÷ ساخته‌شده`** |

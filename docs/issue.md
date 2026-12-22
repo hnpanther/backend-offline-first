@@ -43,8 +43,8 @@ and the entry is marked `Fixed` with the commit, not deleted.
 | [D-03](#d-03--bases-are-pinned-by-tag-not-by-digest-low) | Low | Deployment | Base pinned by tag, not digest | **Fixed in 1.0.2** (backend; PostgreSQL image unchanged) |
 | [D-04](#d-04--apt-get-upgrade-makes-a-build-unrepeatable-low-accepted) | Low | Deployment | `apt-get upgrade` makes a build unrepeatable | Accepted |
 | [D-05](#d-05--curl-is-in-the-image-only-for-the-health-check-low) | Low | Deployment | `curl` in the image for the health check alone | **Fixed in 1.0.2** |
-| [D-06](#d-06--the-database-container-keeps-its-default-capabilities-low) | Low | Deployment | Database container keeps its capabilities | Open |
-| [D-07](#d-07--no-process-limit-low) | Low | Deployment | No process limit | Open |
+| [D-06](#d-06--the-database-container-keeps-its-default-capabilities-low) | Low | Deployment | Database container keeps its capabilities | **Fixed (2026-12-22)** |
+| [D-07](#d-07--no-process-limit-low) | Low | Deployment | No process limit | **Fixed (2026-12-22)** |
 | [D-08](#d-08--backups-are-complete-and-unencrypted-on-one-machine-low) | Low | Deployment | Backups unencrypted, on one machine | Open |
 | [D-09](#d-09--packages-the-application-never-uses-medium-for-a-scan) | Medium (scan) | Deployment | Packages and files the application never uses | **Fixed in 1.0.2** |
 | [D-10](#d-10--setuid-and-setgid-files-low) | Low | Deployment | setuid / setgid files (CIS 4.8) | **Fixed in 1.0.2** |
@@ -786,10 +786,19 @@ The app's compose file drops every capability; the database's does not. With `US
 `deploy/postgres/docker-compose.yml` — **test it on a fresh volume and on an existing one
 first**, since first initialisation is where a missing capability would show.
 
+**Fixed 2026-12-22, and the test was worth running:** with `cap_drop: [ALL]` alone the official
+image does not start, because its entrypoint is root until it has taken ownership of the data
+directory. Five are given back (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`). Verified
+with 18.7 on a fresh volume, after a restart, with a new container on an existing volume, and for
+`pg_dump`.
+
 ## D-07 — no process limit (Low)
 
 Neither compose file sets `pids_limit`. **Fix:** `pids_limit: 512` on the app (Tomcat's 200
 threads plus the pools, with room), `pids_limit: 256` on the database (`max_connections=100`).
+
+**Fixed 2026-12-22:** `deploy.resources.limits.pids`, 512 and 256, from `APP_PIDS_LIMIT` and
+`DB_PIDS_LIMIT`; 128 on the PWA's nginx (`PWA_PIDS_LIMIT`).
 
 ## D-08 — backups are complete and unencrypted, on one machine (Low)
 
@@ -2007,3 +2016,57 @@ page numbers on the panel; the first page no longer depends on the table size.
 ### Verification on 2026-12-07
 
 `mvn -o test`: 3,160 tests, no failures, errors or skips; `NoRoleCodeAuthorizationTest` included, which is why the shipped-password probe asks by permission rather than by the ADMIN role code. The three browser-side suites (`ui-preferences`, `field-editor`, `lookup-field`) pass: 6, 11 and 4 tests. V50–V52 have not been applied to any database outside the test containers, so they are still editable. The panel was not run live against the local database for this change; the password page, the login-attempts address column, the webhook allow-list notice and the device app-version column are covered by integration tests only.
+
+## December 22 review
+
+A production-readiness pass over both repositories: access, sync and data loss, leakage, performance,
+deployment settings, the database references and the look of every page. It ran on a copy of the
+development database grown to 22,342 rounds, 920,448 readings, 42,517 filings, 39,039 alarms and 235,000
+assets. The tablet half is S-17 to S-20 in the
+[PWA register](../../offline-first-pwa/docs/issue.md#december-22-review).
+
+| Id | Severity | Kind | What was wrong | Fix | Pinned by |
+|---|---|---|---|---|---|
+| R-33 | Medium | Access | A lookup answered «outside your units» still opened the permit's stages: its own check id was accepted for a stage photograph or a use | `FormVerificationService.stageTarget` refuses a hidden verdict and re-checks the caller's scope | `FormVerificationIntegrationTest.aHiddenLookupOpensNoStage` |
+| R-34 | Medium | Performance | The log-sheet export loaded each round with its frozen definitions: 48 s for 10,000 rows | A projection of the columns the file has: 22,338 rows in 1.1 s | `ExcelExportServiceTest`, `LogSheetListFilterIntegrationTest` |
+| R-35 | Medium | Failure | An export of more than 65,535 assets failed: PostgreSQL accepts no more bind parameters in one statement | Every repository's `findAllById` works in parts of 10,000 (`ChunkedIdRepository`) | `ChunkedIdRepositoryIntegrationTest` |
+| R-36 | High | Failure | The export of «تخطی از بازه مجاز» over a year exhausted a 1 GB heap; the container then restarts and everybody waits | Ids first, then 250 readings at a time | `EntrySeverityPersistenceIntegrationTest` |
+| R-37 | Medium | Contract, leakage | A path this version does not have, under `/api`, answered 302 to the panel's login page, so a newer tablet read HTML with status 200. The panel's session id could appear in an address (`;jsessionid=`) | The error dispatch is permitted in the panel's chain; the session travels in the cookie only | `ApiSessionIntegrationTest` (real HTTP) |
+| R-38 | Low | Usability | About 60 refusals reached operators in English, every attachment refusal among them | `ErrorTranslator.PLAIN` | `EveryRefusalIsInPersianTest` reads the source for a literal message without a translation |
+| R-39 | Medium | Performance | Bootstrap ran 18 separate transactions for 700 bytes, and a round's bundle one per part | One read-only transaction per answer | Load test below; `BootstrapServiceTest` |
+| R-40 | Medium | Performance | The panel is usually opened without nginx, and nothing compressed its pages: up to 262 KB each | `server.compression` on: 146 page loads went from 10.0 MB to 1.4 MB | `ApiSessionIntegrationTest` (also that the CSRF token differs on every page) |
+| R-41 | Medium | Usability | On a phone the header's «خروج» and «تغییر رمز عبور» wrapped below the bar, white on white, and the filters pushed the list two screens down | One line, the title gives way; filters start folded on a phone | `ui-preferences.test.cjs`; checked at 375 px |
+| R-42 | Low | Usability | Labels not tied to their field on about a third of the pages; a required star on an optional note; cut-off Persian text in the filters of five pages; developer wording on the filing page | `enterprise-ui.js` (`connectLabels`, `enhanceForms`), `operations-pages.css`, the template | `operations-ui.test.cjs` |
+| D-11 | Medium | Deployment | The example settings file named about a third of what the application reads; an installer could not know the rest existed | Every variable with an explanation and its default, for the application and both compose files | `DeployEnvExampleTest`; PWA `dockerEnvExample.test.ts` |
+
+D-06 and D-07 were closed in the same pass.
+
+**Checked, and nothing to fix**
+
+- **Another unit's data.** An operator of one unit asked for the other unit's round, bundle, history,
+  attachments, form, filing, reference list and operators, and tried to claim and assign it: 403 every time;
+  a submit for it stored nothing.
+  Every handler carries an authority or is on a short named list (`EveryHandlerIsAuthorisedTest`).
+- **Replay.** Six identical deliveries at once: one `SUBMITTED`, five `DUPLICATE`. A second delivery under
+  another key: `SUPERSEDED`, its answers kept in one void row.
+- **Offline.** A round and a form were filled with the server unreachable, survived a reload and
+  arrived by themselves, once, with the values typed, when it came back. With the site's own web server stopped
+  too, the installed app opened from its cache in 97 ms, font included.
+- **All 73 panel pages** at 1366 and 375 px: no script error, nothing blocked by the CSP, nothing wider
+  than the screen, first paint under half a second except the asset list (0.57 s) and the data-quality report
+  (0.75 s) over the large copy.
+
+**Left open, on purpose**
+
+- D-02 (TLS between the application and the database) and D-08 (encrypted backups) need the site's
+  certificates and keys.
+- The list of form filings filters by form and status only; [query.md §14.11](query.md) answers the
+  questions about dates and units until it has more.
+- Not tested: the APK and a real Android tablet, NFC, a real directory (LDAPS), a real S3 store.
+
+### Verification on 2026-12-22
+
+`mvn -o test`: 3,758 tests, no failures, errors or skips. The fourteen browser-side suites in `src/test/js`:
+92 tests. No migration was added. All three compose files were checked with `docker compose config`, and the
+database container's reduced capabilities with a fresh volume, a restart, an existing volume and a dump. The
+application image itself was not rebuilt.

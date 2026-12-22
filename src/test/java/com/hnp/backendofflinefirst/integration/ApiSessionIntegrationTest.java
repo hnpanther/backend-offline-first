@@ -29,6 +29,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Set;
 
@@ -224,6 +228,60 @@ class ApiSessionIntegrationTest extends AbstractPostgresIntegrationTest {
         mockMvc.perform(get("/api-sessions").param("q", "no-such-device"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(not(containsString("Tablet Zeta"))));
+    }
+
+    @org.springframework.boot.test.web.server.LocalServerPort int port;
+
+    /**
+     * Over real HTTP: MockMvc never forwards to /error, which is where this went wrong — the
+     * container's error dispatch met the panel's chain and became a redirect to its login page.
+     */
+    @Test
+    void aPathThisVersionDoesNotHaveIs404JsonAndNeverThePanelsLoginPage() throws Exception {
+        String token = login("Tablet A");
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            HttpResponse<String> unknown = http.send(HttpRequest.newBuilder(
+                            URI.create("http://localhost:" + port + "/api/added-in-a-later-version"))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .header(HttpHeaders.ACCEPT, "application/json").build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(unknown.statusCode()).isEqualTo(404);
+            assertThat(unknown.headers().firstValue("Content-Type").orElse("")).contains("json");
+            assertThat(unknown.headers().firstValue("Set-Cookie")).as("no panel session for an API call").isEmpty();
+
+            HttpResponse<String> panel = http.send(HttpRequest.newBuilder(
+                            URI.create("http://localhost:" + port + "/users")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(panel.statusCode()).isEqualTo(302);
+            assertThat(panel.headers().firstValue("Location").orElse(""))
+                    .as("the session id is never in an address").endsWith("/login");
+        }
+    }
+
+    /**
+     * The panel is often opened without nginx, so the application compresses its own pages. That is
+     * safe only while the CSRF token in them is masked differently each time (BREACH), so both
+     * facts are held together here.
+     */
+    @Test
+    void panelPagesAreCompressedAndTheirCsrfTokenIsNeverRepeated() throws Exception {
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            URI page = URI.create("http://localhost:" + port + "/login");
+            HttpResponse<byte[]> packed = http.send(HttpRequest.newBuilder(page)
+                    .header("Accept-Encoding", "gzip").build(), HttpResponse.BodyHandlers.ofByteArray());
+            assertThat(packed.headers().firstValue("Content-Encoding")).contains("gzip");
+            String cookie = packed.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+
+            Set<String> tokens = new java.util.HashSet<>();
+            for (int i = 0; i < 2; i++) {
+                String html = http.send(HttpRequest.newBuilder(page).header("Cookie", cookie).build(),
+                        HttpResponse.BodyHandlers.ofString()).body();
+                java.util.regex.Matcher token = java.util.regex.Pattern
+                        .compile("name=\"_csrf\"[^>]*(?:value|content)=\"([^\"]+)\"").matcher(html);
+                assertThat(token.find()).isTrue();
+                tokens.add(token.group(1));
+            }
+            assertThat(tokens).hasSize(2);
+        }
     }
 
     private String login(String deviceLabel) throws Exception {

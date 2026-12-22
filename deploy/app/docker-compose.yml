@@ -7,6 +7,7 @@
 #
 #   cd deploy/app
 #   cp app.env.example app.env && chmod 600 app.env    # then fill it in — the JWT secret above all
+#   cp .env.example .env                               # version, address, port, memory and CPU
 #   docker compose up -d
 #   docker compose logs -f app     # read the boot block; see "what to look for" in app.env.example
 #
@@ -32,7 +33,9 @@
 
 # An explicit project name. Without it compose derives one from the directory, which here would
 # be the useless and collision-prone "app" — and the project name is what prefixes every volume
-# and network, so two stacks that both call themselves "app" quietly share them.
+# and network, so two stacks that both call themselves "app" quietly share them.#
+# RULE: a ${VARIABLE:-default} added to this file is added to .env.example in the same commit, with
+# a comment and its «# Default:» line (DeployEnvExampleTest).
 name: logsheet-app
 
 services:
@@ -98,7 +101,7 @@ services:
     #   app.env                    root:root        0600   the JWT key and the database password. Read
     #                                                      by `docker compose` (run with sudo), never
     #                                                      by the container, so 10001 needs nothing
-    #   .env (beside this file)    root:root        0644   APP_VERSION / APP_BIND_IP / APP_PORT; no secret
+    #   .env (beside this file)    root:root        0644   version, address, port, limits; no secret
     #   docker-compose.yml         root:root        0644
     #   the four named volumes     —                —      nothing to do: a named volume takes the
     #                                                      image's ownership (10001, mode 0755)
@@ -179,13 +182,10 @@ services:
       - no-new-privileges:true
 
     # SIGTERM reaches the JVM, whose Spring shutdown hook closes the connection pool and the
-    # executors. The default 10 s is tight for a bulk import holding a transaction; 30 s lets it
-    # finish instead of being killed mid-write.
-    #
-    # This does NOT drain in-flight HTTP requests — that is `server.shutdown=graceful`, an
-    # application property this project does not set. Add it to app.env as
-    # SERVER_SHUTDOWN=graceful if you want it; it is a behaviour change, not a compose one.
-    stop_grace_period: 30s
+    # executors. The default 10 s is tight for a bulk import holding a transaction; 40 s lets it
+    # finish instead of being killed mid-write. Requests already running are drained first: that is
+    # Spring Boot's own default (server.shutdown=graceful), and it waits up to 30 s per phase.
+    stop_grace_period: 40s
 
     deploy:
       replicas: 1              # read the ONE INSTANCE PER DATABASE banner at the top of this file
@@ -206,14 +206,17 @@ services:
           # attachment files — charged to this container because it is the one reading them.
           # The ~3 GiB left outside is for the OS, dockerd, sshd and whatever copies the
           # attachments volume off this host for the backup.
-          memory: 12g
+          memory: ${APP_MEMORY_LIMIT:-12g}
           # 4 vCPU host: 3.5 leaves half a core so SSH still gets in under load. The JVM rounds
           # the quota up and sizes its GC threads and common pool for 4 processors.
-          cpus: "3.5"
+          cpus: "${APP_CPU_LIMIT:-3.5}"
+          # Threads count as processes here (issue D-07): Tomcat's 200, the pools, the JVM's own.
+          # A ceiling for a runaway, not a tuning knob.
+          pids: ${APP_PIDS_LIMIT:-512}
         reservations:
           # memory.low: a floor the kernel avoids reclaiming below. Matters on a host that runs
           # anything else; harmless on a dedicated one.
-          memory: 4g
+          memory: ${APP_MEMORY_RESERVATION:-4g}
 
     healthcheck:
       # Inherited from the image; repeated here so `docker compose ps` explains itself. Readiness,

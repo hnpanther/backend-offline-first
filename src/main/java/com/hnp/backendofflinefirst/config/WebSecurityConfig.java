@@ -14,6 +14,7 @@ import com.hnp.backendofflinefirst.security.PermissionCodes;
 import com.hnp.backendofflinefirst.security.WebAccessDeniedHandler;
 import com.hnp.backendofflinefirst.security.WebSessionMetadataStore;
 import com.hnp.backendofflinefirst.logging.UserMdcFilter;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -232,6 +233,12 @@ public class WebSecurityConfig {
                 // to name `anonymous` for a user who was plainly logged in.
                 .addFilterAfter(new UserMdcFilter(), SecurityContextHolderFilter.class)
                 .authorizeHttpRequests(auth -> auth
+                        // The container's internal forward to /error, never a request from outside:
+                        // the request itself was judged on its own path. Without this an /api path
+                        // this version does not have answered 302 → the panel's login page → 200
+                        // HTML, and a tablet newer than its server read that as a broken answer
+                        // instead of 404 (R-37).
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         // favicon.png must be public or the browser requests it on the login
                         // page, gets redirected to /login, and shows no icon at all.
                         .requestMatchers("/login", "/favicon.png", "/css/**", "/js/**", "/fonts/**", "/vendor/**", "/webjars/**").permitAll()

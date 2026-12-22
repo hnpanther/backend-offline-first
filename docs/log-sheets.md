@@ -80,7 +80,7 @@ A third reason used to come first and no longer applies: the web fill page rende
 one form and resubmitted all of them on every save, so past Tomcat's `max-parameter-count` the
 extra parameters were dropped *silently*. It now edits one asset at a time in a dialog that posts
 only that asset. Noted rather than dropped because the ceiling was set partly for it — see
-[roadmap.md §8c](roadmap.md#8c-each-dialog-save-reads-the-whole-sheet-three-times) for the cost the
+[roadmap.md §8c](roadmap.md#8c-each-dialog-save-reads-the-whole-sheet-three-times--built-2026-12-17) for the cost the
 page pays in its place.
 
 `max <= 0` disables the refusal for a site that genuinely wants one enormous sheet. The warning
@@ -1884,6 +1884,9 @@ not see answers an empty list rather than an error. The unit filter is that unit
 children. A malformed id is refused with a message naming the parameter. The pager carries the
 whole filter (`filterQuery`, AGENTS.md #105), and the «دسته» column was appended before «جزئیات»,
 because the column picker remembers hidden columns by position.
+
+**On a phone the filters start folded** (2026-12-22): up to 767.98 px the bar opens only when the operator
+opens it, and the choice is remembered per page as before. A bar with an active filter still stays open.
 
 **Status pills** (2026-12-13). The status select lives in the folded «فیلترها» panel, where it was
 not found, so a row of pills above the table — «همه» and one per status, with the status's colour —

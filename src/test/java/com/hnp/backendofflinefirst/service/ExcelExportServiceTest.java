@@ -92,19 +92,14 @@ class ExcelExportServiceTest {
     }
 
     @Test
-    void exportLogSheetsUsesPagedVisibleQuery() throws IOException {
+    void exportLogSheetsAsksForOneRowOverTheCeiling() throws IOException {
         when(appSettingsService.getExcelExportMaxRows()).thenReturn(200);
-        when(logSheetAccessService.findVisibleLogSheets(
-                any(com.hnp.backendofflinefirst.domain.LogSheetListFilter.class), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of()));
 
         excelExportService.exportLogSheets(
                 com.hnp.backendofflinefirst.domain.LogSheetListFilter.NONE, mockResponse());
 
-        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-        verify(logSheetAccessService).findVisibleLogSheets(
-                any(com.hnp.backendofflinefirst.domain.LogSheetListFilter.class), pageableCaptor.capture());
-        assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(201);
+        verify(logSheetAccessService).findVisibleForExport(
+                com.hnp.backendofflinefirst.domain.LogSheetListFilter.NONE, 201);
     }
 
     @Test
@@ -114,15 +109,12 @@ class ExcelExportServiceTest {
         when(appSettingsService.getExcelExportMaxRows()).thenReturn(200);
         var filter = com.hnp.backendofflinefirst.domain.LogSheetListFilter.of(
                 "SUBMITTED", "pump", "COMPLETED_AT", 1_000L, 2_000L);
-        when(logSheetAccessService.findVisibleLogSheets(
-                any(com.hnp.backendofflinefirst.domain.LogSheetListFilter.class), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of()));
 
         excelExportService.exportLogSheets(filter, mockResponse());
 
         ArgumentCaptor<com.hnp.backendofflinefirst.domain.LogSheetListFilter> captor =
                 ArgumentCaptor.forClass(com.hnp.backendofflinefirst.domain.LogSheetListFilter.class);
-        verify(logSheetAccessService).findVisibleLogSheets(captor.capture(), any(Pageable.class));
+        verify(logSheetAccessService).findVisibleForExport(captor.capture(), org.mockito.ArgumentMatchers.anyInt());
         assertThat(captor.getValue()).isEqualTo(filter);
     }
 

@@ -274,15 +274,24 @@ class LogSheetListFilterIntegrationTest extends AbstractPostgresIntegrationTest 
     }
 
     private List<Long> idsMatching(String term) {
-        return accessService.findVisibleLogSheets(
-                        LogSheetListFilter.of(null, term, null, null, null), PageRequest.of(0, 50))
-                .getContent().stream().map(LogSheet::getId).toList();
+        return pageAndFile(LogSheetListFilter.of(null, term, null, null, null));
     }
 
     private List<Long> ids(LogSheetDateField field, Long from, Long to) {
-        return accessService.findVisibleLogSheets(
-                        new LogSheetListFilter(null, null, field, from, to), PageRequest.of(0, 50))
+        return pageAndFile(new LogSheetListFilter(null, null, field, from, to));
+    }
+
+    /**
+     * The ids the page shows — after checking that the Excel file, which reads a projection
+     * through its own query, holds exactly the same rows.
+     */
+    private List<Long> pageAndFile(LogSheetListFilter filter) {
+        List<Long> page = accessService.findVisibleLogSheets(filter, PageRequest.of(0, 50))
                 .getContent().stream().map(LogSheet::getId).toList();
+        List<Long> file = accessService.findVisibleForExport(filter, 50).stream()
+                .map(LogSheetAccessService.ExportRow::id).toList();
+        assertThat(file).as("the Excel file and the page").containsExactlyInAnyOrderElementsOf(page);
+        return page;
     }
 
     /**

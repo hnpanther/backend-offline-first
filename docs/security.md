@@ -1151,6 +1151,10 @@ the server time, the action from the form's closed list and an optional note of 
 characters. The 30-a-minute limit is in-JVM and per person, like the login limiter; with more than
 one instance (roadmap §19) it would become per instance.
 
+**A lookup that showed nothing opens nothing** (R-33, 2026-12-22). A stage photograph and a use both name a
+check id; `FormVerificationService.stageTarget` refuses one whose verdict was `OUT_OF_SCOPE` and asks again
+whether the filing is inside the caller's scope now.
+
 **Stage photographs (V75)** are attachments owned by a lookup, with no filing or round on the
 row, so no reader of a filing's or a round's attachments — the filing page's list, the bundle, the
 integration API's `contentPath`, a reopen — ever returns one. `AttachmentService.requireAttachmentReadable`
@@ -1178,6 +1182,10 @@ uses under lock and idempotent, rate limit, API and panel), `MaintenanceNeedInte
 (needs only once approved), `FormVerificationRulesTest` (number folding, profile parsing).
 
 # 4. Adding an endpoint (mandatory)
+
+`EveryHandlerIsAuthorisedTest` fails for a controller method without `@PreAuthorize`, unless it is on the
+test's short list of handlers open on purpose, each with its reason. `/integration/**` is outside it: its
+own chain authorises an API key.
 
 Permissions are **not** auto-discovered from controllers. For every **new** authority string:
 
@@ -2459,6 +2467,19 @@ nginx's limit on the four anonymous endpoints (roadmap §2). Port 8081 reached d
 - **[roadmap.md](roadmap.md) §15** — the threat model for the delivery path: a rooted tablet, a compromised nginx, why a proxy-issued rotating identifier was declined, and what CSP and file-integrity monitoring each do and do not cover. Stages 1–3 of its CSP plan are built (below); styles, Permissions-Policy and HSTS are not
 
 ---
+
+## Errors, the session cookie and compression (2026-12-22)
+
+- **An error is not a second request to authorise.** The container's `ERROR` dispatch is permitted in the
+  panel's chain. Without it an unknown `/api/**` path answered with the panel's login page. The page or JSON
+  it shows carries a status and a general message only.
+- **The session id is never in an address** (`server.servlet.session.tracking-modes=cookie`): an address is
+  copied, logged and sent as a referrer.
+- **Compressed pages and the CSRF token.** Compressing a page that repeats a secret beside text an attacker
+  chooses can leak it (BREACH). The panel's token is masked with fresh random bytes on every page
+  (`XorCsrfTokenRequestAttributeHandler`, Spring Security's default). Do not replace that handler while
+  compression is on; `ApiSessionIntegrationTest` holds both facts together. The session cookie is not in any
+  page.
 
 ## Browser headers on the panel
 

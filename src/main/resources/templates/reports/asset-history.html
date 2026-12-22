@@ -50,7 +50,7 @@
                            th:data-suggest-url="@{/reports/options/assets}" data-min-length="3"
                            data-asset-select="#assetHistoryAsset">
                     <div class="form-text">از حرف سوم، دارایی‌ها با اولویت کد پیشنهاد می‌شوند؛ یکی را انتخاب کنید — یا کد دقیق را بنویسید و «اعمال» بزنید.</div>
-                    <select name="assetId" id="assetHistoryAsset" class="form-select form-select-sm mt-2">
+                    <select name="assetId" id="assetHistoryAsset" aria-label="دارایی" class="form-select form-select-sm mt-2">
                         <option value="" th:selected="${selectedAssetId == null}">— انتخاب از فهرست (اختیاری) —</option>
                         <option th:each="a : ${assetOptions}" th:value="${a.id}"
                                 th:selected="${selectedAssetId != null and selectedAssetId == a.id}"

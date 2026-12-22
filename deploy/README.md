@@ -74,14 +74,23 @@ Each compose file reads two kinds of variable and they do not mix:
 - **`env_file:` entries** (`app.env`, `postgres.env`) go **into the container**. The application
   and PostgreSQL read them. These hold the secrets.
 - **`${...}` substitutions inside the compose file** are read **by compose**, from the shell or
-  from a `.env` file sitting beside that compose file. These are `APP_VERSION`, `APP_BIND_IP`,
-  `APP_PORT` and `DB_BIND_IP`.
+  from a `.env` file sitting beside that compose file: the image tag, the published address and
+  port, and the memory, CPU and PostgreSQL tuning values. Copy `.env.example` in the same
+  directory; it explains each one and gives its default.
 
 Putting `APP_BIND_IP` in `app.env` does nothing whatsoever, and the symptom is a stack that
 publishes on its default — `127.0.0.1` — and is reachable from no other machine.
 
 Both `.env` and `*.env` are already in `.gitignore`; the `*.example` files are not, which is why
 they are the ones with the explanations in them.
+
+**The rule for whoever changes the application.** The example files are the only list of settings an
+installer sees. So a variable added to `application.properties` (`${NAME:default}`) is added to
+`app/app.env.example`, and one added to a compose file (`${NAME:-default}`) to the `.env.example`
+beside it, **in the same commit**: a comment that says what it is for, a `# Default:` line, and the
+variable, commented out when the default is right for almost everybody. `DeployEnvExampleTest`
+fails when one is missing, unexplained, or documented with a default the application no longer
+uses. The PWA has the same rule for its `docker/.env.example`.
 
 ## Building: two commands that do two different things
 
@@ -316,10 +325,11 @@ uploaded file. [roadmap.md §19](../docs/roadmap.md) is the full inventory.
 Everything environment-specific arrives as an environment variable; nothing is baked into the
 image. Copy `deploy/app/app.env.example` to `app.env` beside it, fill it in, `chmod 600` it —
 `*.env` is already in
-`.gitignore`. The example file documents every variable it lists, grouped as: the five settings
-the application warns about at every boot, the datasource, the four paths, `TZ`, and the optional
-knobs (`SPRING_PROFILES_ACTIVE=json-logs`, `SERVER_FORWARD_HEADERS_STRATEGY`, the scheduler
-intervals, `APP_SECURITY_TRUSTED_PROXIES`, `SERVER_SERVLET_SESSION_COOKIE_SECURE`).
+`.gitignore`. The example file holds **every** variable the application reads, each with an
+explanation and its default (since 2026-12-22, kept so by `DeployEnvExampleTest`), in nine groups:
+what must be set, paths and clock, Active Directory, sign-in and the network in front, other
+systems, file storage, sizes and limits, scheduled work, and logs and tuning. Only the first group
+needs an answer before the first start.
 
 A developer's `src/main/resources/application-local.properties` (gitignored, README «Local
 settings») **never reaches the image**: `maven-jar-plugin` leaves it out of the JAR, and the build
@@ -342,7 +352,7 @@ photographs in yesterday's folder and every log line three and a half hours out.
 
 Note the difference between the two kinds of variable in a compose setup: `env_file:` entries go
 **into the container** (the application reads them), while `${...}` substitutions inside the
-compose file itself — `APP_VERSION` is the only one here — are read **by compose**, from the
+compose file itself (`APP_VERSION`, `APP_MEMORY_LIMIT` …) are read **by compose**, from the
 shell or a `.env` file beside it. Putting `APP_VERSION` in `app.env` would do nothing.
 
 ## PostgreSQL on its own host
@@ -678,8 +688,12 @@ sudo nano postgres.env
 rather than passing it into the container:
 
 ```bash
-printf 'DB_BIND_IP=10.0.0.11\n' | sudo tee .env
+sudo cp .env.example .env
+sudo nano .env                   # DB_BIND_IP: this host's private address
 ```
+
+The same file holds the memory, CPU and tuning values. The defaults fit a dedicated host of 16 GB
+and 4 cores; `.env.example` has a ready set for 8 GB.
 
 **The database role.** Three shapes, and the middle one is what most installations want. Pick
 before the first `up`, because `initdb/` runs exactly once:
@@ -790,7 +804,8 @@ The four that must be right before the first start:
 **The address it publishes on:**
 
 ```bash
-printf 'APP_VERSION=1.0.3\nAPP_BIND_IP=10.0.0.12\nAPP_PORT=8081\n' | sudo tee .env
+sudo cp .env.example .env
+sudo nano .env                          # APP_VERSION, APP_BIND_IP; memory and CPU on a smaller host
 ```
 
 **Start it:**
