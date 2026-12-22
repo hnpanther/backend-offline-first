@@ -417,11 +417,13 @@ This project implements a periodic industrial inspection ("round") system where:
   **both** («استاندارد + کلیدهای دلخواه»: the standard envelope at the top level with the target's keys
   beside it). **What the person sees and what is sent are separate** (2026-12-22): an option «کلاس ۱»
   can send `11` or `"A-11"`, as text, number or true/false, and a field such as the priority can be
-  translated to the target's own codes. The button form is five numbered steps, a row shows only the
+  translated to the target's own codes. Any value can be sent **as text or as a number**; text that is
+  not a number is then sent as it is. The button form is five numbered steps, a row shows only the
   settings its value has, the body appears live beside the rows as they are typed, and a **sample
   answer** pasted from the target's manual shows what the need would show — nothing is sent. The request is pressed on the **maintenance need's page**, delivered after
   commit by its own outbox with retries, and followed there: its state, the number the other system
-  answered with (read from the answer's body or a header), and every step on the need's timeline.
+  answered with (read from the answer's body or a header), and every step on the need's timeline,
+  grouped under its request.
   «درخواست‌های ارسالی» lists them all with filters, Excel and «ارسال دوباره». The other system may report
   later through the integration API. Nothing that comes back ever changes the need.
 - ✅ **A form's readings in its Excel file** (2026-12-13). A form's «خروجی اکسل» has, beside the

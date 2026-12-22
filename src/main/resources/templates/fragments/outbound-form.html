@@ -62,7 +62,7 @@
             <span>کدها فرستاده شوند به‌صورت</span>
             <select name="qValueType" class="form-select form-select-sm">
                 <option th:each="t : ${valueTypes}" th:value="${t.name()}" th:selected="${q.valueType() == t.name()}"
-                        th:text="${t.name() == 'TEXT'} ? 'متن — &quot;11&quot;' : (${t.name() == 'NUMBER'} ? 'عدد — 11' : 'true / false')"></option>
+                        th:text="${t.name() == 'TEXT'} ? 'متن — &quot;11&quot;' : (${t.name() == 'NUMBER'} ? 'عدد — 11 (اگر عدد نبود: متن)' : 'true / false')"></option>
             </select>
         </label>
         <div th:replace="~{fragments/outbound-form :: pairs('qOptions', ${q.options()}, 'متن گزینه (کاربر می‌بیند)', 'کد ارسالی', 'همان متن', 'افزودن گزینه')}"></div>
@@ -109,11 +109,10 @@
                 <option th:each="f : ${timeFormats}" th:value="${f.name()}" th:text="${f.labelFa()}" th:selected="${f.name() == r.timeFormat()}"></option>
             </select>
         </label>
-        <label class="outbound-field outbound-field-inline" data-control="numberAsText">
-            <span>عدد فرستاده شود به‌صورت</span>
-            <select name="rowNumberAsText" class="form-select form-select-sm">
-                <option value="false" th:selected="${!r.numberAsText()}">عدد — 42</option>
-                <option value="true" th:selected="${r.numberAsText()}">متن — "42"</option>
+        <label class="outbound-field outbound-field-inline" data-control="sendAs">
+            <span>فرستاده شود به‌صورت</span>
+            <select name="rowSendAs" class="form-select form-select-sm">
+                <option th:each="s : ${sendAs}" th:value="${s.name()}" th:text="${s.labelFa()}" th:selected="${s.name() == r.sendAs()}"></option>
             </select>
         </label>
         <label class="outbound-field outbound-field-inline" data-control="supUnits">

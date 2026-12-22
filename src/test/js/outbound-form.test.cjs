@@ -16,15 +16,15 @@ test('a row shows only the settings its value has', () => {
         ['const:TEXT', 'CONST', undefined, ['constant']],
         ['const:BOOLEAN', 'CONST', undefined, ['boolean']],
         ['const:NULL', 'CONST', undefined, []],
-        ['asset.code', 'TEXT', undefined, ['whenEmpty', 'map']],
-        ['need.id', 'NUMBER', undefined, ['whenEmpty', 'numberAsText']],
+        ['asset.code', 'TEXT', undefined, ['whenEmpty', 'sendAs', 'map']],
+        ['need.id', 'NUMBER', undefined, ['whenEmpty', 'sendAs']],
         ['need.raisedAt', 'TIME', undefined, ['whenEmpty', 'timeFormat']],
-        ['unit.supervisors', 'SUPERVISORS', undefined, ['whenEmpty', 'supUnits', 'supCount', 'supAs']],
-        ['unit.supervisors.first', 'SUPERVISORS', undefined, ['whenEmpty', 'supUnits']],
+        ['unit.supervisors', 'SUPERVISORS', undefined, ['whenEmpty', 'supUnits', 'supCount', 'supAs', 'sendAs']],
+        ['unit.supervisors.first', 'SUPERVISORS', undefined, ['whenEmpty', 'supUnits', 'sendAs']],
         ['answers.due', 'ANSWER', 'DATE', ['whenEmpty', 'timeFormat']],
-        ['answers.qty', 'ANSWER', 'NUMBER', ['whenEmpty', 'numberAsText']],
-        ['answers.cls', 'ANSWER', 'CHOICE', ['whenEmpty']],
-        ['answers.gone', 'ANSWER', undefined, ['whenEmpty']]
+        ['answers.qty', 'ANSWER', 'NUMBER', ['whenEmpty', 'sendAs']],
+        ['answers.cls', 'ANSWER', 'CHOICE', ['whenEmpty', 'sendAs']],
+        ['answers.gone', 'ANSWER', undefined, ['whenEmpty', 'sendAs']]
     ];
     cases.forEach(([value, type, kind, expected]) => assert.deepEqual(plain(form.controlsFor(value, type, kind)), expected, value));
 });

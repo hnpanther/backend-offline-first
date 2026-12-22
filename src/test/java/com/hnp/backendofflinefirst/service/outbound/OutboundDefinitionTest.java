@@ -11,6 +11,7 @@ import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.Con
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.MappedValue;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.Question;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.QuestionKind;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.SendAs;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.ValueMap;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.ValueType;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.WhenEmpty;
@@ -70,24 +71,24 @@ class OutboundDefinitionTest {
 
     @Test
     void aBodyDefinitionIsRefusedWhenItCouldNotBeBuilt() {
-        assertThatThrownBy(() -> new BodyRow("a.b.c.d.e", "asset.code", null, null, null, false, WhenEmpty.OMIT, false, null))
+        assertThatThrownBy(() -> new BodyRow("a.b.c.d.e", "asset.code", null, null, null, null, WhenEmpty.OMIT, false, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new BodyRow("a b", "asset.code", null, null, null, false, WhenEmpty.OMIT, false, null))
+        assertThatThrownBy(() -> new BodyRow("a b", "asset.code", null, null, null, null, WhenEmpty.OMIT, false, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new BodyRow("a", "asset.secret", null, null, null, false, WhenEmpty.OMIT, false, null))
+        assertThatThrownBy(() -> new BodyRow("a", "asset.secret", null, null, null, null, WhenEmpty.OMIT, false, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new BodyRow("a", "asset.code", ConstantType.TEXT, "x", null, false, WhenEmpty.OMIT, false, null))
+        assertThatThrownBy(() -> new BodyRow("a", "asset.code", ConstantType.TEXT, "x", null, null, WhenEmpty.OMIT, false, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new BodyRow("n", null, ConstantType.NUMBER, "12a", null, false, WhenEmpty.OMIT, false, null))
+        assertThatThrownBy(() -> new BodyRow("n", null, ConstantType.NUMBER, " ", null, null, WhenEmpty.OMIT, false, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        BodyRow code = new BodyRow("A.Code", "asset.code", null, null, null, false, WhenEmpty.OMIT, true, null);
+        BodyRow code = new BodyRow("A.Code", "asset.code", null, null, null, null, WhenEmpty.OMIT, true, null);
         // Two rows writing one key, and a key that is both a value and an object, are both refused.
         assertThatThrownBy(() -> new BodyMapping(List.of(code, code), null)).isInstanceOf(IllegalArgumentException.class);
-        BodyRow parent = new BodyRow("A", null, ConstantType.TEXT, "x", null, false, WhenEmpty.OMIT, false, null);
+        BodyRow parent = new BodyRow("A", null, ConstantType.TEXT, "x", null, null, WhenEmpty.OMIT, false, null);
         assertThatThrownBy(() -> new BodyMapping(List.of(code, parent), null)).isInstanceOf(IllegalArgumentException.class);
         // A definition survives its own JSON.
         BodyMapping mapping = new BodyMapping(List.of(code,
-                new BodyRow("A.Type", null, ConstantType.TEXT, "CM, urgent", null, false, WhenEmpty.OMIT, false, null)), "raw");
+                new BodyRow("A.Type", null, ConstantType.TEXT, "CM, urgent", null, null, WhenEmpty.OMIT, false, null)), "raw");
         assertThat(BodyMapping.parse(mapping.toJson())).isEqualTo(mapping);
     }
 
@@ -104,10 +105,11 @@ class OutboundDefinitionTest {
         assertThat(asNumber.answerFor("سه").value()).isEqualTo(new BigDecimal("1.5"));
         assertThat(choice(ValueType.BOOLEAN, new Choice("بله", "TRUE")).answerFor("بله").value()).isEqualTo(true);
 
-        // A number that is not one, a text without a number, an empty text, two options with one text.
-        assertThatThrownBy(() -> choice(ValueType.NUMBER, new Choice("کلاس ۱", "A1"))).hasMessageContaining("باید عدد باشد");
-        assertThatThrownBy(() -> choice(ValueType.NUMBER, new Choice("کلاس ۱", ""))).hasMessageContaining("باید عدد باشد");
-        assertThatThrownBy(() -> choice(ValueType.NUMBER, new Choice("x", "1e999999999"))).hasMessageContaining("باید عدد باشد");
+        // Declared a number and not one: sent as the text it is, never refused (2026-12-22).
+        assertThat(choice(ValueType.NUMBER, new Choice("کلاس ۱", "A1")).answerFor("کلاس ۱").value()).isEqualTo("A1");
+        assertThat(choice(ValueType.NUMBER, new Choice("کلاس ۱", "")).answerFor("کلاس ۱").value()).isEqualTo("کلاس ۱");
+        assertThat(choice(ValueType.NUMBER, new Choice("x", "1e999999999")).answerFor("x").value()).isEqualTo("1e999999999");
+        // A true/false that is neither, an empty text, two options with one text.
         assertThatThrownBy(() -> choice(ValueType.BOOLEAN, new Choice("بله", "1"))).hasMessageContaining("true یا false");
         assertThatThrownBy(() -> choice(ValueType.TEXT, new Choice("", "11"))).hasMessageContaining("متن نمایشی");
         assertThatThrownBy(() -> choice(ValueType.TEXT, new Choice("الف", "1"), new Choice(" الف ", "2"))).hasMessageContaining("تکراری");
@@ -137,9 +139,45 @@ class OutboundDefinitionTest {
         assertThat(mapped("P", "need.id", map).valueMap()).isNull();
         assertThat(mapped("P", "need.priority", new ValueMap(List.of(), null, false)).valueMap()).isNull();
         assertThatThrownBy(() -> new ValueMap(List.of(new MappedValue("HIGH", "")), null, false)).hasMessageContaining("هر دو طرف");
-        assertThatThrownBy(() -> new ValueMap(List.of(new MappedValue("HIGH", "x")), ValueType.NUMBER, false)).hasMessageContaining("عدد");
+        assertThat(new ValueMap(List.of(new MappedValue("HIGH", "x")), ValueType.NUMBER, false).translate("HIGH")).isEqualTo("x");
         assertThatThrownBy(() -> new ValueMap(List.of(new MappedValue("A", "1"), new MappedValue("A", "2")), null, false))
                 .hasMessageContaining("دو بار");
+    }
+
+    @Test
+    void aValueIsSentAsTheTypeItsRowAsksForAndTextThatIsNoNumberStaysText() {
+        assertThat(sent("asset.code", SendAs.NUMBER, "15")).isEqualTo("15");
+        assertThat(sent("asset.code", SendAs.NUMBER, " ۱۵٫۵ ")).isEqualTo("15.5");
+        assertThat(sent("asset.code", SendAs.NUMBER, "P-15")).isEqualTo("\"P-15\"");
+        assertThat(sent("asset.code", SendAs.AS_IS, "15")).isEqualTo("\"15\"");
+        assertThat(sent("need.id", SendAs.TEXT, 42L)).isEqualTo("\"42\"");
+        assertThat(sent("need.id", SendAs.AS_IS, 42L)).isEqualTo("42");
+        assertThat(sent("answers.q", SendAs.NUMBER, "15")).isEqualTo("15");
+        assertThat(sent("answers.q", SendAs.NUMBER, "پانزده")).isEqualTo("\"پانزده\"");
+        assertThat(sent("answers.q", SendAs.TEXT, new BigDecimal("1E+2"))).isEqualTo("\"100\"");
+        assertThat(sent("answers.q", SendAs.TEXT, true)).isEqualTo("\"true\"");
+        assertThat(new BodyRow("n", null, ConstantType.NUMBER, "۱۲", null, null, null, false, null).constantNode().toString()).isEqualTo("12");
+        assertThat(new BodyRow("n", null, ConstantType.NUMBER, "12a", null, null, null, false, null).constantNode().toString()).isEqualTo("\"12a\"");
+
+        // What the value cannot use is dropped; what it can survives the stored JSON.
+        assertThat(converted("need.raisedAt", SendAs.NUMBER).sendAs()).isEqualTo(SendAs.AS_IS);
+        assertThat(converted("need.id", SendAs.NUMBER).sendAs()).isEqualTo(SendAs.AS_IS);
+        for (BodyRow row : List.of(converted("need.id", SendAs.TEXT), converted("asset.code", SendAs.NUMBER),
+                converted("unit.supervisors.first", SendAs.NUMBER))) {
+            assertThat(row.sendAs()).isNotEqualTo(SendAs.AS_IS);
+            BodyMapping mapping = new BodyMapping(List.of(row), null);
+            assertThat(BodyMapping.parse(mapping.toJson())).isEqualTo(mapping);
+        }
+        assertThat(BodyMapping.parse("{\"rows\":[{\"path\":\"n\",\"field\":\"need.id\",\"numberAsText\":true}]}").rows().getFirst().sendAs())
+                .isEqualTo(SendAs.TEXT);
+    }
+
+    private static BodyRow converted(String field, SendAs sendAs) {
+        return new BodyRow("n", field, null, null, null, sendAs, WhenEmpty.OMIT, false, null);
+    }
+
+    private static String sent(String field, SendAs sendAs, Object value) {
+        return NeedActionBodies.scalar(value, converted(field, sendAs)).toString();
     }
 
     @Test
@@ -173,7 +211,7 @@ class OutboundDefinitionTest {
     }
 
     private static BodyRow mapped(String path, String field, ValueMap map) {
-        return new BodyRow(path, field, null, null, null, false, WhenEmpty.OMIT, false, null, map);
+        return new BodyRow(path, field, null, null, null, null, WhenEmpty.OMIT, false, null, map);
     }
 
     @Test

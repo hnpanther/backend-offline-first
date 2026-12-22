@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.hnp.backendofflinefirst.domain.OutboundBodyShape;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyMapping;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyRow;
+import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.SendAs;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.SupervisorAs;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.SupervisorCount;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.SupervisorOptions;
@@ -193,10 +194,10 @@ public class NeedActionBodies {
                 value = row.constantNode();
             } else if (OutboundCatalogue.typeOf(row.field()) == OutboundCatalogue.ValueType.SUPERVISORS) {
                 UnitSupervisorResolver.Resolution resolution = supervisorResolver.resolve(facts.unitId(), row.supervisors());
-                if (resolution.note() != null) {
+                if (resolution.note() != null && !notes.contains(resolution.note())) {
                     notes.add(resolution.note());
                 }
-                value = supervisors(resolution, row.supervisors());
+                value = supervisors(resolution, row);
             } else {
                 Object fact = facts.get(row.field());
                 Object translated = fact == null || row.valueMap() == null ? null : row.valueMap().translate(fact.toString());
@@ -231,23 +232,25 @@ public class NeedActionBodies {
         return new Built(root, missing, notes.isEmpty() ? null : String.join("؛ ", notes));
     }
 
-    private static JsonNode supervisors(UnitSupervisorResolver.Resolution resolution, SupervisorOptions options) {
+    private static JsonNode supervisors(UnitSupervisorResolver.Resolution resolution, BodyRow row) {
+        SupervisorOptions options = row.supervisors();
         JsonNodeFactory f = JsonNodeFactory.instance;
         List<UnitSupervisorResolver.Supervisor> list = resolution.supervisors();
         if (list.isEmpty()) {
             return null;
         }
         if (options.count() == SupervisorCount.FIRST) {
-            return supervisorNode(list.getFirst(), options.as());
+            return supervisorNode(list.getFirst(), row);
         }
         ArrayNode array = f.arrayNode();
-        list.forEach(s -> array.add(supervisorNode(s, options.as())));
+        list.forEach(s -> array.add(supervisorNode(s, row)));
         return array;
     }
 
-    private static JsonNode supervisorNode(UnitSupervisorResolver.Supervisor s, SupervisorAs as) {
-        if (as == SupervisorAs.CODES) {
-            return JsonNodeFactory.instance.textNode(s.personnelCode());
+    private static JsonNode supervisorNode(UnitSupervisorResolver.Supervisor s, BodyRow row) {
+        if (row.supervisors().as() == SupervisorAs.CODES) {
+            return row.sendAs() == SendAs.NUMBER && s.personnelCode() != null
+                    ? OutboundActionDefinition.numberOrText(s.personnelCode()) : JsonNodeFactory.instance.textNode(s.personnelCode());
         }
         ObjectNode node = JsonNodeFactory.instance.objectNode();
         node.put("personnelCode", s.personnelCode());
@@ -270,13 +273,17 @@ public class NeedActionBodies {
         }
         if (type == OutboundCatalogue.ValueType.NUMBER) {
             BigDecimal number = number(value);
-            if (number == null || row.numberAsText()) {
+            if (number == null || row.sendAs() == SendAs.TEXT) {
                 return f.textNode(value.toString());
             }
             return OutboundActionDefinition.numberNode(number);
         }
-        // An answer: a typed number may be asked for as text; everything else keeps its own type.
-        return row.numberAsText() && value instanceof BigDecimal number ? f.textNode(number.toPlainString()) : typed(value);
+        // Text, or an answer, which has a type of its own: kept unless the row asks for another.
+        return switch (row.sendAs()) {
+            case TEXT -> f.textNode(value instanceof BigDecimal number ? number.toPlainString() : value.toString());
+            case NUMBER -> value instanceof String text ? OutboundActionDefinition.numberOrText(text) : typed(value);
+            case AS_IS -> typed(value);
+        };
     }
 
     /** A typed value (text, number, true/false) as its JSON type. */

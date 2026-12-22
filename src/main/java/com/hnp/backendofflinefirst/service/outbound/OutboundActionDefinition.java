@@ -114,7 +114,7 @@ public final class OutboundActionDefinition {
 
     /** The JSON type of a value the administrator types for the target: a choice's code, a mapped value. */
     public enum ValueType {
-        TEXT("متن"), NUMBER("عدد"), BOOLEAN("true / false");
+        TEXT("متن"), NUMBER("عدد (اگر عدد نبود: متن)"), BOOLEAN("true / false");
 
         private final String labelFa;
 
@@ -126,17 +126,17 @@ public final class OutboundActionDefinition {
             return labelFa;
         }
 
-        /** The value as the target receives it: a {@code String}, a {@code BigDecimal} or a {@code Boolean}. */
+        /**
+         * The value as the target receives it: a {@code String}, a {@code BigDecimal} or a {@code Boolean}.
+         * A value declared a number that is not one is sent as the text it is (owner's decision, 2026-12-22).
+         */
         Object typed(String raw, String what) {
             String value = raw == null ? "" : raw.trim();
             return switch (this) {
                 case TEXT -> value;
                 case NUMBER -> {
                     java.math.BigDecimal number = plainNumber(value);
-                    if (number == null) {
-                        throw new IllegalArgumentException("مقدار ارسالی «" + what + "» باید عدد باشد، ولی «" + value + "» نوشته شده است.");
-                    }
-                    yield number;
+                    yield number != null ? number : value;
                 }
                 case BOOLEAN -> {
                     if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) {
@@ -164,6 +164,12 @@ public final class OutboundActionDefinition {
             return JsonNodeFactory.instance.numberNode(plain.longValueExact());
         }
         return JsonNodeFactory.instance.numberNode(value);
+    }
+
+    /** Text that is a number as a JSON number; any other text as it is. */
+    static JsonNode numberOrText(String value) {
+        java.math.BigDecimal number = plainNumber(value);
+        return number != null ? numberNode(number) : JsonNodeFactory.instance.textNode(value);
     }
 
     // ================================================================== what it asks
@@ -379,6 +385,24 @@ public final class OutboundActionDefinition {
         }
     }
 
+    /**
+     * The JSON type a field's value is written as: its own, or converted. {@code NUMBER} turns text
+     * that is a number into one; text that is not is sent as it is, never refused.
+     */
+    public enum SendAs {
+        AS_IS("نوع خودش"), TEXT("متن — \"42\""), NUMBER("عدد — 42 (اگر عدد نبود: متن)");
+
+        private final String labelFa;
+
+        SendAs(String labelFa) {
+            this.labelFa = labelFa;
+        }
+
+        public String labelFa() {
+            return labelFa;
+        }
+    }
+
     /** The type a constant is written as. */
     public enum ConstantType { TEXT, NUMBER, BOOLEAN, NULL }
 
@@ -462,19 +486,20 @@ public final class OutboundActionDefinition {
      * or a constant. Exactly one of {@code field} and {@code constantType} is set.
      */
     public record BodyRow(String path, String field, ConstantType constantType, String constant,
-                          TimeFormat timeFormat, boolean numberAsText, WhenEmpty whenEmpty, boolean required,
+                          TimeFormat timeFormat, SendAs sendAs, WhenEmpty whenEmpty, boolean required,
                           SupervisorOptions supervisors, ValueMap valueMap) {
 
         public BodyRow(String path, String field, ConstantType constantType, String constant,
-                       TimeFormat timeFormat, boolean numberAsText, WhenEmpty whenEmpty, boolean required,
+                       TimeFormat timeFormat, SendAs sendAs, WhenEmpty whenEmpty, boolean required,
                        SupervisorOptions supervisors) {
-            this(path, field, constantType, constant, timeFormat, numberAsText, whenEmpty, required, supervisors, null);
+            this(path, field, constantType, constant, timeFormat, sendAs, whenEmpty, required, supervisors, null);
         }
 
         public BodyRow {
             path = path == null ? "" : path.trim();
             field = field == null || field.isBlank() ? null : field.trim();
             whenEmpty = whenEmpty == null ? WhenEmpty.OMIT : whenEmpty;
+            sendAs = sendAs == null ? SendAs.AS_IS : sendAs;
             List<String> segments = List.of(path.split("\\.", -1));
             if (path.isEmpty() || segments.size() > MAX_PATH_DEPTH
                     || segments.stream().anyMatch(s -> !KEY_SEGMENT.matcher(s).matches())) {
@@ -506,8 +531,15 @@ public final class OutboundActionDefinition {
                     timeFormat = null;
                 }
                 // A control the form hides still posts its value; what the field cannot use is dropped here.
-                if (type != OutboundCatalogue.ValueType.NUMBER && type != OutboundCatalogue.ValueType.ANSWER) {
-                    numberAsText = false;
+                boolean converts = switch (type) {
+                    case ANSWER -> true;
+                    case NUMBER -> sendAs == SendAs.TEXT;
+                    case TEXT -> sendAs == SendAs.NUMBER;
+                    case SUPERVISORS -> sendAs == SendAs.NUMBER && supervisors.as() == SupervisorAs.CODES;
+                    default -> false;
+                };
+                if (!converts) {
+                    sendAs = SendAs.AS_IS;
                 }
                 if (type != OutboundCatalogue.ValueType.TEXT || (valueMap != null && valueMap.values().isEmpty())) {
                     valueMap = null;
@@ -516,7 +548,7 @@ public final class OutboundActionDefinition {
                 supervisors = null;
                 valueMap = null;
                 timeFormat = null;
-                numberAsText = false;
+                sendAs = SendAs.AS_IS;
                 required = false;
                 constant = constant == null ? "" : constant.trim();
                 switch (constantType) {
@@ -526,10 +558,12 @@ public final class OutboundActionDefinition {
                         }
                     }
                     case NUMBER -> {
-                        try {
-                            new java.math.BigDecimal(constant);
-                        } catch (NumberFormatException e) {
-                            throw new IllegalArgumentException("مقدار ثابت «" + path + "» عدد نیست.");
+                        // Not a number is sent as text; nothing at all is a forgotten value.
+                        if (constant.isEmpty()) {
+                            throw new IllegalArgumentException("مقدار ثابت «" + path + "» را بنویسید.");
+                        }
+                        if (constant.length() > MAX_CONSTANT_TEXT) {
+                            throw new IllegalArgumentException("مقدار ثابت «" + path + "» حداکثر ۵۰۰ نویسه است.");
                         }
                     }
                     case BOOLEAN -> {
@@ -548,7 +582,7 @@ public final class OutboundActionDefinition {
         public JsonNode constantNode() {
             return switch (constantType) {
                 case TEXT -> JsonNodeFactory.instance.textNode(constant);
-                case NUMBER -> numberNode(new java.math.BigDecimal(constant));
+                case NUMBER -> numberOrText(constant);
                 case BOOLEAN -> JsonNodeFactory.instance.booleanNode(Boolean.parseBoolean(constant));
                 case NULL -> JsonNodeFactory.instance.nullNode();
             };
@@ -594,7 +628,7 @@ public final class OutboundActionDefinition {
                 JsonNode sup = row.get("supervisors");
                 rows.add(new BodyRow(text(row.get("path")), text(row.get("field")),
                         enumOf(ConstantType.class, text(row.get("constantType"))), text(row.get("constant")),
-                        enumOf(TimeFormat.class, text(row.get("timeFormat"))), row.path("numberAsText").asBoolean(false),
+                        enumOf(TimeFormat.class, text(row.get("timeFormat"))), sendAs(row),
                         enumOf(WhenEmpty.class, text(row.get("whenEmpty"))), row.path("required").asBoolean(false),
                         sup == null || sup.isNull() ? null : new SupervisorOptions(
                                 enumOf(SupervisorUnits.class, text(sup.get("units"))),
@@ -602,6 +636,12 @@ public final class OutboundActionDefinition {
                                 enumOf(SupervisorAs.class, text(sup.get("as")))), valueMap(row.get("valueMap"))));
             }
             return new BodyMapping(rows, text(node.get("standardAt")));
+        }
+
+        /** Stored as one flag or none, so a mapping saved before 2026-12-22 reads and writes the same. */
+        private static SendAs sendAs(JsonNode row) {
+            return row.path("numberAsText").asBoolean(false) ? SendAs.TEXT
+                    : row.path("textAsNumber").asBoolean(false) ? SendAs.NUMBER : SendAs.AS_IS;
         }
 
         private static ValueMap valueMap(JsonNode node) {
@@ -628,8 +668,8 @@ public final class OutboundActionDefinition {
                 if (row.timeFormat() != null) {
                     r.put("timeFormat", row.timeFormat().name());
                 }
-                if (row.numberAsText()) {
-                    r.put("numberAsText", true);
+                if (row.sendAs() != SendAs.AS_IS) {
+                    r.put(row.sendAs() == SendAs.TEXT ? "numberAsText" : "textAsNumber", true);
                 }
                 r.put("whenEmpty", row.whenEmpty().name());
                 r.put("required", row.required());

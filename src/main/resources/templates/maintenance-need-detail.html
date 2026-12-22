@@ -215,15 +215,43 @@
 
     <div class="card shadow-sm border-0">
         <div class="card-body">
-            <h2 class="h6 mb-3">تاریخچه</h2>
-            <ol class="list-unstyled small mb-0" data-need-timeline>
-                <li th:each="e : ${events}" class="mb-2" th:attr="data-event=${e.eventType.name()}">
-                    <strong th:text="${e.eventType.labelFa()}"></strong>
-                    <span class="text-muted" th:text="'— ' + ${@dateUtils.format(e.occurredAt)}"></span>
-                    <span class="text-muted" th:if="${e.actorUserId == null}">— سامانه</span>
-                    <span class="text-muted" th:if="${e.actorUserId != null and userNames.get(e.actorUserId) != null}"
-                          th:text="'— ' + ${userNames.get(e.actorUserId)}"></span>
-                    <div th:if="${e.note != null}" class="text-break" th:text="${e.note}"></div>
+            <h2 class="h6 mb-3"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>تاریخچه</h2>
+            <!--/* The need's own steps, and one card per request to another system with its steps inside
+                 (NeedTimeline). In the order they happened; a request stands where it was made. */-->
+            <ol class="need-timeline" data-need-timeline>
+                <li th:each="e : ${timeline}" class="need-timeline-item" th:classappend="${e.request()} ? 'is-request' : ''" th:attr="data-event=${e.event()}">
+                    <span class="need-timeline-marker" th:classappend="${'tone-' + (e.request() ? e.last().tone() : e.tone())}">
+                        <i class="bi" th:classappend="${e.icon()}" aria-hidden="true"></i></span>
+                    <div class="need-timeline-body">
+                        <div class="need-timeline-head">
+                            <strong th:text="${e.title()}"></strong>
+                            <span class="need-timeline-sub" th:if="${e.request()}">به <bdi th:text="${e.target()}"></bdi></span>
+                            <span class="need-timeline-pill" th:if="${e.request()}" th:classappend="${'tone-' + e.last().tone()}" th:text="${e.last().label()}"></span>
+                            <span class="need-timeline-move" th:if="${e.stateAfter() != null}">
+                                <span th:text="${e.stateBefore()}"></span><i class="bi bi-arrow-left" aria-label="به"></i><b th:text="${e.stateAfter()}"></b></span>
+                            <span class="need-timeline-sub" th:if="${e.request()}">درخواست <bdi th:text="${e.requestId()}"></bdi></span>
+                            <span class="need-timeline-when" th:unless="${e.request()}">
+                                <span th:if="${e.actor() != null}"><i class="bi bi-person" aria-hidden="true"></i><bdi th:text="${e.actor()}"></bdi></span>
+                                <time th:text="${@dateUtils.format(e.at())}"></time>
+                            </span>
+                        </div>
+                        <p class="need-timeline-note" dir="auto" th:if="${e.note() != null and e.note() != ''}" th:text="${e.note()}"></p>
+                        <ul class="need-timeline-steps" th:if="${e.request()}">
+                            <li th:each="s : ${e.steps()}" th:attr="data-event=${s.event()}">
+                                <i class="bi need-timeline-dot" th:classappend="${s.icon() + ' tone-' + s.tone()}" aria-hidden="true"></i>
+                                <div>
+                                    <strong th:text="${s.label()}"></strong>
+                                    <span class="need-timeline-number" th:if="${s.externalId() != null}">شماره <bdi th:text="${s.externalId()}"></bdi></span>
+                                    <span class="need-timeline-sub" th:if="${s.reporter() != null}">گزارش <bdi th:text="${s.reporter()}"></bdi></span>
+                                    <p dir="auto" th:if="${s.detail() != null}" th:text="${s.detail()}"></p>
+                                </div>
+                                <span class="need-timeline-when">
+                                    <span th:if="${s.actor() != null and s.reporter() == null}"><i class="bi bi-person" aria-hidden="true"></i><bdi th:text="${s.actor()}"></bdi></span>
+                                    <time th:text="${@dateUtils.format(s.at())}"></time>
+                                </span>
+                            </li>
+                        </ul>
+                    </div>
                 </li>
             </ol>
         </div>

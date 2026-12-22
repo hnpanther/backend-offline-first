@@ -26,6 +26,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import com.hnp.backendofflinefirst.service.OperationalListExportService;
 import jakarta.servlet.http.HttpServletResponse;
+import com.hnp.backendofflinefirst.web.support.NeedTimeline;
+
 import java.io.IOException;
 
 import java.util.Collection;
@@ -137,10 +139,10 @@ public class MaintenanceNeedWebController {
         List<AssetMaintenanceNeedEvent> events = needService.timeline(id);
         model.addAttribute("activePage", "maintenance-needs");
         model.addAttribute("need", need);
-        model.addAttribute("events", events);
         model.addAttribute("unitById", units(List.of(need)));
-        model.addAttribute("formTitleBySubmission", formFilingLabels.titlesBySubmission(
-                java.util.Collections.singletonList(need.getFormSubmissionId())));
+        Map<Long, String> formTitles = formFilingLabels.titlesBySubmission(
+                java.util.Collections.singletonList(need.getFormSubmissionId()));
+        model.addAttribute("formTitleBySubmission", formTitles);
         Set<Long> userIds = new HashSet<>();
         events.forEach(event -> addIfPresent(userIds, event.getActorUserId()));
         addIfPresent(userIds, need.getRaisedByUserId());
@@ -165,6 +167,9 @@ public class MaintenanceNeedWebController {
                 .filter(r -> targetPolicy.isListedLink(r.getExternalUrl()))
                 .map(com.hnp.backendofflinefirst.entity.NeedActionRequest::getId).collect(java.util.stream.Collectors.toSet()));
         model.addAttribute("userNames", userNames);
+        String formTitle = need.getFormSubmissionId() == null ? null : formTitles.get(need.getFormSubmissionId());
+        model.addAttribute("timeline", NeedTimeline.of(events, need.getAlarmId() != null ? "از آلارم #" + need.getAlarmId()
+                : "از فرم " + (formTitle == null ? "" : "«" + formTitle + "» ") + "#" + need.getFormSubmissionId(), userNames));
         return "maintenance-need-detail";
     }
 

@@ -604,7 +604,8 @@ class MaintenanceNeedIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(content().string(containsString("data-asset-filter")));
         mvc.perform(get("/maintenance-needs/" + need.getId()))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("data-need-timeline")));
+                .andExpect(content().string(containsString("data-need-timeline")))
+                .andExpect(content().string(containsString("از فرم «" + form.getTitle() + "» #" + filing)));
         mvc.perform(post("/maintenance-needs/" + need.getId() + "/transition").with(csrf())
                         .param("action", "START"))
                 .andExpect(redirectedUrl("/maintenance-needs/" + need.getId()));

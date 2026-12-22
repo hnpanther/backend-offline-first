@@ -263,7 +263,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                         constant("WorkOrder.Class", ConstantType.TEXT, "MECH"),
                         field("WorkOrder.Description", "answers.desc", true),
                         field("WorkOrder.ReportedBy", "requestedBy.personnelCode", true),
-                        new BodyRow("WorkOrder.Supervisor", "unit.supervisors", null, null, null, false, WhenEmpty.OMIT,
+                        new BodyRow("WorkOrder.Supervisor", "unit.supervisors", null, null, null, null, WhenEmpty.OMIT,
                                 true, new SupervisorOptions(SupervisorUnits.OWN, SupervisorCount.FIRST, SupervisorAs.CODES))),
                         null),
                 new AnswerMapping("/result/woNumber", "/result/link", "/result/message", null, null, null));
@@ -609,9 +609,9 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     void supervisorsFollowTheChosenRule() throws Exception {
         OutboundAction action = action("سرپرستان", OutboundBodyShape.MAPPED, false, Filters.none(), List.of(),
                 new BodyMapping(List.of(
-                        new BodyRow("own", "unit.supervisors", null, null, null, false, WhenEmpty.OMIT, false,
+                        new BodyRow("own", "unit.supervisors", null, null, null, null, WhenEmpty.OMIT, false,
                                 new SupervisorOptions(SupervisorUnits.OWN, SupervisorCount.ALL, SupervisorAs.CODES)),
-                        new BodyRow("up", "unit.supervisors", null, null, null, false, WhenEmpty.OMIT, false,
+                        new BodyRow("up", "unit.supervisors", null, null, null, null, WhenEmpty.OMIT, false,
                                 new SupervisorOptions(SupervisorUnits.OWN_AND_ANCESTORS, SupervisorCount.ALL, SupervisorAs.OBJECTS))),
                         null), AnswerMapping.defaults());
         // An edit of the unit that does not post the primary keeps it.
@@ -635,7 +635,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         // The row asks for «all, as objects»; the field pins «the first, as a code» and keeps only the units.
         OutboundAction action = action("نخستین سرپرست", OutboundBodyShape.MAPPED, false, Filters.none(), List.of(),
                 new BodyMapping(List.of(new BodyRow("WorkOrder.Supervisor", OutboundCatalogue.FIRST_SUPERVISOR, null, null,
-                        null, false, WhenEmpty.OMIT, true,
+                        null, null, WhenEmpty.OMIT, true,
                         new SupervisorOptions(SupervisorUnits.OWN, SupervisorCount.ALL, SupervisorAs.OBJECTS))), null),
                 AnswerMapping.defaults());
         BodyRow stored = BodyMapping.parse(action.getBodyMapping()).rows().getFirst();
@@ -722,7 +722,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                         .param("rowPath", "Item.Asset", "Item.Note", "")
                         .param("rowSource", "asset.code", "const:TEXT", "")
                         .param("rowConstant", "", "Pump, main", "")
-                        .param("rowTimeFormat", "", "", "").param("rowNumberAsText", "false", "false", "false")
+                        .param("rowTimeFormat", "", "", "").param("rowSendAs", "AS_IS", "AS_IS", "AS_IS")
                         .param("rowWhenEmpty", "REQUIRED", "OMIT", "OMIT")
                         .param("rowSupUnits", "OWN", "OWN", "OWN").param("rowSupCount", "ALL", "ALL", "ALL")
                         .param("rowSupAs", "CODES", "CODES", "CODES"))
@@ -745,6 +745,12 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(body.at("/Item/Asset").asText()).isEqualTo(asset.getAssetCode());
         assertThat(body.at("/Item/Note").asText()).isEqualTo("Pump, main");
 
+        // The history: one card for the request, «ثبت شد» and «ارسال شد» as its two steps.
+        String history = mvc.perform(get("/maintenance-needs/" + need.getId()).with(user(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(history).containsOnlyOnce("data-event=\"REQUEST\"").containsOnlyOnce("data-event=\"ACTION_REQUESTED\"")
+                .containsOnlyOnce("data-event=\"ACTION_SENT\"").contains("tone-info\">ارسال شد<");
+
         String list = mvc.perform(get("/outbound-requests").param("needId", String.valueOf(need.getId())).with(user(admin)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(list).contains("درخواست کالا " + suffix).contains("data-request-state=\"SENT\"");
@@ -764,7 +770,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                         .param("label", "هر دو " + suffix).param("targetId", String.valueOf(targetId))
                         .param("active", "true").param("bodyShape", "BOTH").param("standardAt", "logsheetEvent")
                         .param("rowPath", "Item.Asset").param("rowSource", "asset.code").param("rowConstant", "")
-                        .param("rowTimeFormat", "").param("rowNumberAsText", "false").param("rowWhenEmpty", "OMIT")
+                        .param("rowTimeFormat", "").param("rowSendAs", "AS_IS").param("rowWhenEmpty", "OMIT")
                         .param("rowSupUnits", "OWN").param("rowSupCount", "ALL")
                         .param("rowSupAs", "CODES"))
                 .andExpect(status().is3xxRedirection());
@@ -790,7 +796,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                         .param("rowPath", "WO.Asset", "WO.When")
                         .param("rowSource", "asset.code", "")
                         .param("rowConstant", "", "").param("rowTimeFormat", "", "JALALI_DATE")
-                        .param("rowNumberAsText", "false", "false").param("rowWhenEmpty", "REQUIRED", "NULL")
+                        .param("rowSendAs", "AS_IS", "AS_IS").param("rowWhenEmpty", "REQUIRED", "NULL")
                         .param("rowSupUnits", "OWN", "OWN")
                         .param("rowSupCount", "ALL", "ALL").param("rowSupAs", "CODES", "CODES")
                         .param("ansExternalId", "/result/woNumber"))
@@ -843,6 +849,8 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(body.at("/WO/ClassName").asText()).isEqualTo("کلاس ۱");
         assertThat(body.at("/WO/Qty").toString()).isEqualTo("\"100\"");
         assertThat(body.at("/WO/Priority").toString()).isEqualTo("5");
+        // Asked for as a number: a personnel code that is not one goes out as the text it is.
+        assertThat(body.at("/WO/Boss").asText()).isEqualTo(supervisorPrimary.getPersonnelCode());
         assertThat(body.at("/WO/Place").asText()).isNotBlank();
         // The envelope carries both: the code under answers, the text under answerLabels.
         assertThat(body.at("/data/answers/cls").toString()).isEqualTo("11");
@@ -885,7 +893,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     void aValueNotInTheMap() throws Exception {
         for (boolean keep : List.of(true, false)) {
             OutboundAction action = action("تبدیل " + keep, OutboundBodyShape.MAPPED, false, Filters.none(), List.of(),
-                    new BodyMapping(List.of(new BodyRow("P", "need.priority", null, null, null, false, WhenEmpty.OMIT, true, null,
+                    new BodyMapping(List.of(new BodyRow("P", "need.priority", null, null, null, null, WhenEmpty.OMIT, true, null,
                             new OutboundActionDefinition.ValueMap(List.of(new OutboundActionDefinition.MappedValue("نیست", "1")),
                                     OutboundActionDefinition.ValueType.NUMBER, keep))), null), AnswerMapping.defaults());
             if (keep) {
@@ -904,7 +912,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     void everyCatalogueFieldBuilds() throws Exception {
         List<BodyRow> rows = new ArrayList<>();
         for (OutboundCatalogue.Entry entry : OutboundCatalogue.entries()) {
-            rows.add(new BodyRow("F" + rows.size(), entry.key(), null, null, null, false, WhenEmpty.NULL, false, null));
+            rows.add(new BodyRow("F" + rows.size(), entry.key(), null, null, null, null, WhenEmpty.NULL, false, null));
         }
         for (int from = 0; from < rows.size(); from += OutboundActionDefinition.MAX_ROWS) {
             List<BodyRow> part = rows.subList(from, Math.min(rows.size(), from + OutboundActionDefinition.MAX_ROWS));
@@ -999,13 +1007,13 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         }
         String map = "[[\"" + need.getPriority().name() + "\",\"5\"]]";
         String[][] rows = {
-                {"WO.Class", "answers.cls", "false", "[]"}, {"WO.ClassName", "answers.cls.label", "false", "[]"},
-                {"WO.Qty", "answers.qty", "true", "[]"}, {"WO.Priority", "need.priority", "false", map},
-                {"WO.Place", "asset.location.name", "false", "[]"}};
+                {"WO.Class", "answers.cls", "AS_IS", "[]"}, {"WO.ClassName", "answers.cls.label", "NUMBER", "[]"},
+                {"WO.Qty", "answers.qty", "TEXT", "[]"}, {"WO.Priority", "need.priority", "AS_IS", map},
+                {"WO.Place", "asset.location.name", "AS_IS", "[]"}, {"WO.Boss", OutboundCatalogue.FIRST_SUPERVISOR, "NUMBER", "[]"}};
         for (String[] r : rows) {
             form.add("rowPath", r[0]);
             form.add("rowSource", r[1]);
-            form.add("rowNumberAsText", r[2]);
+            form.add("rowSendAs", r[2]);
             form.add("rowMap", r[3]);
             form.add("rowMapType", "NUMBER");
             form.add("rowMapKeep", "false");
@@ -1026,11 +1034,11 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     private static BodyRow field(String path, String field, boolean required) {
-        return new BodyRow(path, field, null, null, null, false, WhenEmpty.OMIT, required, null);
+        return new BodyRow(path, field, null, null, null, null, WhenEmpty.OMIT, required, null);
     }
 
     private static BodyRow constant(String path, ConstantType type, String value) {
-        return new BodyRow(path, null, type, value, null, false, WhenEmpty.OMIT, false, null);
+        return new BodyRow(path, null, type, value, null, null, WhenEmpty.OMIT, false, null);
     }
 
     private static String url(String path) {

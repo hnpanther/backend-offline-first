@@ -297,7 +297,7 @@ public class OutboundWebController {
         for (int i = 0; i < paths.length && i < 2 * OutboundActionDefinition.MAX_ROWS; i++) {
             rows.add(new RowSlot(text(paths[i]), text(at(values(request, "rowSource"), i)),
                     text(at(values(request, "rowConstant"), i)), text(at(values(request, "rowTimeFormat"), i)),
-                    "true".equals(at(values(request, "rowNumberAsText"), i)), or(at(values(request, "rowWhenEmpty"), i), "OMIT"),
+                    or(at(values(request, "rowSendAs"), i), "AS_IS"), or(at(values(request, "rowWhenEmpty"), i), "OMIT"),
                     or(at(values(request, "rowSupUnits"), i), "OWN"), or(at(values(request, "rowSupCount"), i), "ALL"),
                     or(at(values(request, "rowSupAs"), i), "CODES"), text(at(values(request, "rowMap"), i)),
                     or(at(values(request, "rowMapType"), i), "TEXT"), "true".equals(at(values(request, "rowMapKeep"), i))));
@@ -326,6 +326,7 @@ public class OutboundWebController {
         model.addAttribute("answerOptions", answerOptions(questionSlots));
         model.addAttribute("blankQuestion", QuestionSlot.BLANK);
         model.addAttribute("blankRow", RowSlot.BLANK);
+        model.addAttribute("sendAs", OutboundActionDefinition.SendAs.values());
         model.addAttribute("valueTypes", OutboundActionDefinition.ValueType.values());
         model.addAttribute("knownValues", knownValues(needService.needTypeChoices(List.of())));
         model.addAttribute("maxQuestions", OutboundActionDefinition.MAX_QUESTIONS);
@@ -495,7 +496,7 @@ public class OutboundWebController {
                 }
                 rows.add(new BodyRow(paths[i], field, constantType, at(values(request, "rowConstant"), i),
                         OutboundActionDefinition.enumOf(TimeFormat.class, at(values(request, "rowTimeFormat"), i)),
-                        "true".equals(at(values(request, "rowNumberAsText"), i)),
+                        OutboundActionDefinition.enumOf(OutboundActionDefinition.SendAs.class, at(values(request, "rowSendAs"), i)),
                         REQUIRED.equals(at(values(request, "rowWhenEmpty"), i)) ? WhenEmpty.OMIT
                                 : OutboundActionDefinition.enumOf(WhenEmpty.class, at(values(request, "rowWhenEmpty"), i)),
                         REQUIRED.equals(at(values(request, "rowWhenEmpty"), i)),
@@ -603,10 +604,10 @@ public class OutboundWebController {
     }
 
     /** One mapping row slot; {@code source} is a catalogue key or {@code const:TYPE}. */
-    public record RowSlot(String path, String source, String constant, String timeFormat, boolean numberAsText,
+    public record RowSlot(String path, String source, String constant, String timeFormat, String sendAs,
                           String whenEmpty, String supUnits, String supCount, String supAs,
                           String map, String mapType, boolean mapKeep) {
-        static final RowSlot BLANK = new RowSlot("", "", "", "", false, "OMIT", "OWN", "ALL", "CODES", "", "TEXT", false);
+        static final RowSlot BLANK = new RowSlot("", "", "", "", "AS_IS", "OMIT", "OWN", "ALL", "CODES", "", "TEXT", false);
     }
 
     static List<RowSlot> rowSlots(BodyMapping mapping) {
@@ -616,7 +617,7 @@ public class OutboundWebController {
                 SupervisorOptions s = r.supervisors() == null ? SupervisorOptions.defaults() : r.supervisors();
                 slots.add(new RowSlot(r.path(), r.field() != null ? r.field() : "const:" + r.constantType().name(),
                         r.constant() == null ? "" : r.constant(), r.timeFormat() == null ? "" : r.timeFormat().name(),
-                        r.numberAsText(), r.required() ? REQUIRED : r.whenEmpty().name(), s.units().name(), s.count().name(),
+                        r.sendAs().name(), r.required() ? REQUIRED : r.whenEmpty().name(), s.units().name(), s.count().name(),
                         s.as().name(),
                         r.valueMap() == null ? "" : pairsJson(r.valueMap().values().stream()
                                 .map(v -> new String[]{v.from(), v.to()}).toList()),

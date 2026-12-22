@@ -133,7 +133,7 @@ Per row the plant can also choose:
 | Option | Effect |
 |---|---|
 | Time format | `ISO_UTC` (default), `EPOCH_MS` (a number), `DATE` / `DATE_TIME` (plant time, `yyyy-MM-dd[ HH:mm]`), `JALALI_DATE` (`1405/09/23`) |
-| Number as text | `"42"` instead of `42` |
+| Sent as (since 2026-12-22) | its own type (default), text (`"42"` instead of `42`) or a number: a text value whose content is a number — an asset code, a personnel code, an answer — goes out as `42`. **Text that is not a number is sent as the text it is**, never refused, so a key asked for as a number can still arrive as a string; leading zeros are lost (`"0012"` → `12`). The same fallback applies to an option's code, a mapped value and a constant declared a number |
 | When empty | omit the key (default), send `null`, or send `""` |
 | Required («جلوی ارسال گرفته شود», the fourth choice of «when empty») | an empty value **refuses the press** in the panel with the field's name, so you never receive a request without it |
 | Value map (since 2026-12-22; text fields only) | our value → your code, e.g. `HIGH` → `1`, `MEDIUM` → `2`; the codes are sent as text, numbers or `true`/`false`. A value not in the map is either sent as it is or counts as empty — and then «when empty» decides, «required» naming the value nobody mapped |
@@ -147,7 +147,7 @@ Per row the plant can also choose:
 | `need.priority` (`LOW`/`MEDIUM`/`HIGH`), `need.priority.label` (Persian), `need.state` (`OPEN`/`IN_PROGRESS`) | |
 | `need.raisedAt`, `need.raisedBy.personnelCode` | When and by whom it was raised |
 | `unit.code`, `unit.name`, `unit.supervisors` | The need's operational unit, and its supervisors' personnel codes |
-| `unit.supervisors.first` | **One** personnel code as text (since 2026-12-14): the unit's «سرپرست اصلی», or the lowest code when none is marked. The same as `unit.supervisors` with «the first» and «codes» — fixed, so only «which units» applies. Empty when the unit has no supervisor with a code |
+| `unit.supervisors.first` | **One** personnel code as text (since 2026-12-14): the unit's «سرپرست اصلی», or the lowest code when none is marked. The same as `unit.supervisors` with «the first» and «codes» — fixed, so only «which units» and «sent as» apply. Empty when the unit has no supervisor with a code |
 | `asset.id`, `asset.code`, `asset.name`, `asset.nameFa`, `asset.criticality`, `asset.class.name` | The asset |
 | `asset.subFunction.code`, `asset.subFunction.tag`, `asset.mainFunction.code`, `asset.system.code`, `asset.location.code` | Where it sits in the plant's hierarchy — e.g. whether your system wants the asset, its location or its system |
 | `source.kind`, `source.alarm.id`, `source.parameter.key`, `source.parameter.label`, `source.value`, `source.unit`, `source.severity`, `source.expectedAction` | The alarm the need came from |
@@ -299,7 +299,7 @@ On the need's page, a card «ارتباط با سامانه‌های دیگر» 
 and every request made from it: the button, the system, the state, your number or link, the last
 error, and «ارسال دوباره» for a failed or refused one. A button marked «one open request» refuses a
 second press while one is `QUEUED`, `SENT` or `ACCEPTED`, naming it. Every step is a line on the
-need's timeline. The panel's «درخواست‌های ارسالی» lists every request with filters and an Excel file,
+need's timeline, shown under its request: what was pressed, sent, answered and reported, with times. The panel's «درخواست‌های ارسالی» lists every request with filters and an Excel file,
 and the need list shows each need's latest request and number.
 
 ## 8. Checklist for a receiver

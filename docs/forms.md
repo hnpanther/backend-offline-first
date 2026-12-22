@@ -175,7 +175,7 @@ those. A need a person has started, finished or cancelled is never touched by th
 
 **The need's own life** is on «نیازهای نگهداری» (`/maintenance-needs`): `OPEN` → `IN_PROGRESS` →
 `DONE`, or `CANCELLED` from either live state. Finishing and cancelling require a note; a closed
-need is final. Every step is a line in the need's timeline. Who may see and move a need is
+need is final. Every step is a line in the need's timeline; on the need's page every step of one request to another system stands under that request, as one card with its latest state (`NeedTimeline`, 2026-12-22). Who may see and move a need is
 [security.md](security.md) §7b. «خروجی اکسل» on the list (`GET /maintenance-needs/export`, reusing
 `GET:/maintenance-needs`) writes the list's rows — the same `state` and `assetId`, scope and order,
 every page of them — with the need's type, description, unit, who raised it and when, its state,

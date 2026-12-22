@@ -22,16 +22,15 @@
             return [source === 'const:BOOLEAN' ? 'boolean' : 'constant'];
         }
         if (type === 'TIME') return ['whenEmpty', 'timeFormat'];
-        if (type === 'NUMBER') return ['whenEmpty', 'numberAsText'];
-        if (type === 'TEXT') return ['whenEmpty', 'map'];
+        if (type === 'NUMBER') return ['whenEmpty', 'sendAs'];
+        if (type === 'TEXT') return ['whenEmpty', 'sendAs', 'map'];
         if (type === 'SUPERVISORS') {
-            return source === 'unit.supervisors.first' ? ['whenEmpty', 'supUnits']
-                : ['whenEmpty', 'supUnits', 'supCount', 'supAs'];
+            return source === 'unit.supervisors.first' ? ['whenEmpty', 'supUnits', 'sendAs']
+                : ['whenEmpty', 'supUnits', 'supCount', 'supAs', 'sendAs'];
         }
-        // An answer: its question decides. A choice's code already has its own type there.
+        // An answer: a date has a format, anything else may be converted.
         if (answerKind === 'DATE') return ['whenEmpty', 'timeFormat'];
-        if (answerKind === 'NUMBER') return ['whenEmpty', 'numberAsText'];
-        return ['whenEmpty'];
+        return ['whenEmpty', 'sendAs'];
     }
 
     /** The scalar values of a sample answer with the JSON Pointer of each; at most `limit`. */
@@ -184,6 +183,9 @@
             var select = row.querySelector('[data-row-source]');
             var option = select.selectedOptions[0];
             var controls = controlsFor(select.value, option && option.dataset.type, option && option.dataset.kind);
+            if (row.querySelector('[name="rowSupAs"]').value === 'OBJECTS' && controls.indexOf('supAs') !== -1) {
+                controls = controls.filter(function (c) { return c !== 'sendAs'; });
+            }
             each(row, '[data-control]', function (control) {
                 show(control, controls.indexOf(control.dataset.control) !== -1);
             });
