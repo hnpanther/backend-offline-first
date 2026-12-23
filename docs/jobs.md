@@ -526,6 +526,21 @@ resends after the lease, and the target deduplicates on `X-Event-Id`. One instan
 like every job here; a second instance's pass would skip the rows the first holds (`SKIP LOCKED`)
 rather than send them twice, but the rule is not relaxed for it.
 
+## Report views and published reports (V78)
+
+`ReportReviewService.nudge` — only when `app.sql-reports.enabled`; every `app.sql-reports.view-check-ms` (5 min; first after
+5 s), and only a nudge: the work runs on its own single thread, `report-views`. A pass compares the forms, classes and
+templates with the views (`ReportSchemaService`) and rebuilds those whose text changed. If anything changed, every published
+report is planned again without being run; one that no longer runs, or whose column changed its type, is closed to its readers with a note for
+its author. It then deletes runs older than `app.sql-reports.run-log-days`. With nothing changed a pass is a few
+short reads (0.2–0.5 s on the plant's copy).
+
+A lock it cannot take at once postpones that view to the next pass, so saving a form never waits. A report the database could
+not judge (a full server, a lost connection) is asked again next time and never closed for it. The same comparison runs before every
+report run, so a stopped timer delays nothing a reader sees.
+
+Two instances would repeat the work and not harm it: the build holds an advisory lock.
+
 # 2. Startup runners
 
 These implement `ApplicationRunner` and run once, after the context is ready. Two have a fixed
@@ -1104,6 +1119,8 @@ synchronisation active) the refresh runs immediately.
 | `app.alarm.webhook.max-attempts` | `10` | Then `FAILED`; the default only — «تنظیمات» → «تعداد تلاش برای هر ارسال» (`alarm.webhook.max_attempts`, V70) overrides it when set |
 | `app.alarm.webhook.poll-ms` | `15000` | The scheduled webhook nudge, and the requests-to-other-systems nudge (V71) |
 | `app.alarm.webhook.initial-delay-ms` | `20000` | Its first run after startup (both) |
+| `app.sql-reports.view-check-ms` | `300000` | The report-views nudge (only while `app.sql-reports.enabled`) |
+| `app.sql-reports.run-log-days` | `180` | How long the list of report runs is kept |
 | `app.outbound.secrets-key` | *(empty)* | `APP_OUTBOUND_SECRETS_KEY`: the AES-256 key sealing target credentials (V71). Required at boot once any is stored |
 
 ## Debugging checklist

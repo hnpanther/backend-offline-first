@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org">
+<head><title>اجراهای گزارش</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page">
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{/report-builder}">ساخت گزارش</a></li>
+            <li class="active" aria-current="page">اجراها</li>
+        </ol>
+    </nav>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 page-header enterprise-page-header">
+        <div><h1 class="h4 page-title mb-0"><i class="bi bi-clock-history me-2" aria-hidden="true"></i>اجراهای گزارش</h1>
+            <p class="text-muted small mb-0 mt-1">چه کسی، کی و با چه فیلتری. نتیجهٔ گزارش نگه داشته نمی‌شود. <span th:text="${shownLimit}">200</span> اجرای آخر.</p></div>
+        <div class="d-flex align-items-center gap-2">
+            <a data-export-link class="btn btn-outline-secondary btn-sm" th:href="@{/report-builder/runs/export(reportId=${reportId})}"><i class="bi bi-download me-1" aria-hidden="true"></i>خروجی اکسل</a>
+            <a class="btn btn-outline-secondary btn-sm" th:if="${reportId != null}" th:href="@{/report-builder/runs}">همهٔ گزارش‌ها</a>
+        </div>
+    </div>
+    <div class="card shadow-sm border-0 enterprise-data-card"><div class="card-body">
+        <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+        <div class="enterprise-table-viewport">
+            <table class="table table-sm table-hover align-middle mb-0 enterprise-data-table" data-enterprise-table-key="0">
+                <thead><tr><th scope="col">شناسه</th><th scope="col">گزارش</th><th scope="col">کاربر</th><th scope="col">زمان</th><th scope="col">نتیجه</th><th scope="col">نوع</th><th scope="col">محدوده</th>
+                    <th scope="col">فیلترها</th><th scope="col">ردیف</th><th scope="col">ثانیه</th></tr></thead>
+                <tbody>
+                <tr th:each="r : ${runs}">
+                    <td class="small" th:text="${r.id()}">1</td>
+                    <td class="small" th:text="${#strings.defaultString(r.reportTitle(), 'آزمایش ذخیره‌نشده')}">گزارش</td>
+                    <td class="small"><bdi th:text="${r.username()}">admin</bdi></td>
+                    <td class="small text-nowrap"><bdi th:text="${@dateUtils.format(r.startedAt())}">1405/10/02</bdi></td>
+                    <td class="small"><span class="badge" th:classappend="${r.outcome() == 'OK'} ? 'bg-success' : 'bg-danger'" th:text="${r.outcomeLabel()}">موفق</span>
+                        <div class="report-run-error" th:unless="${#strings.isEmpty(r.error())}"><bdi th:text="${r.error()}">error</bdi></div></td>
+                    <td class="small" th:text="${r.purposeLabel()}">صفحه</td>
+                    <td class="small text-nowrap" th:text="${r.allUnits()} ? 'همهٔ واحدها' : ${r.unitCount() + ' واحد'}">۱ واحد</td>
+                    <td class="small text-wrap" th:text="${#strings.isEmpty(r.filters()) ? '—' : r.filters()}">—</td>
+                    <td class="small" th:text="${r.rowCount()}">10</td>
+                    <td class="small"><bdi th:text="${#numbers.formatDecimal(r.durationMs() / 1000.0, 1, 1)}">0.2</bdi></td>
+                </tr>
+                <tr th:if="${#lists.isEmpty(runs)}"><td colspan="10" class="text-center text-muted py-4">هنوز گزارشی اجرا نشده است.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div></div>
+</div>
+</body>
+</html>

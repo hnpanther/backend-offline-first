@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* The pieces of the standard print page. A file of their own: a fragment inside the page would be drawn there too. */-->
+<!--/* One place in a list. A record-level signature stands at the end of the page, not here. */-->
+<th:block th:fragment="item(item, atRecord)">
+    <p class="note" th:if="${item.note() != null}" th:text="${item.note()}">راهنما</p>
+    <th:block th:if="${item.answer() != null and !(atRecord and item.answer().signed())}" th:with="answer=${item.answer()}">
+        <div class="answer" th:classappend="${(answer.longText() or answer.grouped() ? 'is-wide ' : '') + 'tone-' + #strings.toLowerCase(answer.tone().name())}">
+            <div class="answer-label" th:text="${answer.label()}">پرسش</div>
+            <div class="answer-value"><th:block th:insert="~{print/pieces :: value(${answer}, true)}"></th:block></div>
+        </div>
+    </th:block>
+</th:block>
+
+<!--/* An answer's value. «—» is «nothing was recorded», said the same way everywhere. */-->
+<th:block th:fragment="value(answer, withUnit)">
+    <span class="empty" th:if="${answer.blank()}">—</span>
+    <th:block th:unless="${answer.blank()}">
+        <span class="sign" th:unless="${#strings.isEmpty(answer.tone().sign())}" th:title="${answer.tone().label()}" th:text="${answer.tone().sign()}">▲</span>
+        <bdi class="text" th:unless="${#strings.isEmpty(answer.text())}" th:text="${answer.text()}">12</bdi>
+        <bdi class="unit" th:if="${withUnit and !#strings.isEmpty(answer.unit()) and !#strings.isEmpty(answer.text())}" th:text="${answer.unit()}">bar</bdi>
+        <span th:if="${answer.media()}" th:text="${answer.mediaText()}">۲ تصویر</span>
+        <th:block th:if="${answer.signed()}" th:insert="~{print/pieces :: signature(${answer})}"></th:block>
+        <th:block th:if="${answer.grouped()}" th:with="group=${answer.group()}">
+            <table class="grid">
+                <thead><tr><th class="number">ردیف</th>
+                    <th:block th:if="${group.parameters()}"><th>پارامتر</th><th>مقدار</th><th>محدوده مجاز</th></th:block>
+                    <th th:each="column : ${group.columns()}" th:text="${column.label()}">ستون</th></tr></thead>
+                <tbody>
+                <tr th:each="line, row : ${group.rows()}">
+                    <td class="number" th:text="${row.count}">1</td>
+                    <th:block th:if="${group.parameters()}">
+                        <td><bdi th:text="${line.parameter()}">فشار</bdi></td>
+                        <td th:classappend="${'tone-' + #strings.toLowerCase(line.tone().name())}">
+                            <span class="sign" th:unless="${#strings.isEmpty(line.tone().sign())}" th:title="${line.tone().label()}" th:text="${line.tone().sign()}">▲</span>
+                            <bdi class="text" th:text="${#strings.isEmpty(line.value()) ? '—' : line.value()}">12</bdi>
+                            <bdi class="unit" th:text="${line.unit()}">bar</bdi></td>
+                        <td><bdi th:text="${line.band()}">۱ تا ۵</bdi></td>
+                    </th:block>
+                    <td th:each="cell : ${line.cells().values()}" th:classappend="${'tone-' + #strings.toLowerCase(cell.tone().name())}">
+                        <th:block th:insert="~{print/pieces :: value(${cell}, true)}"></th:block></td>
+                </tr>
+                </tbody>
+            </table>
+        </th:block>
+    </th:block>
+</th:block>
+
+<th:block th:fragment="signature(answer)">
+    <div class="signature-box" th:if="${answer.signature() == null}"></div>
+    <th:block th:if="${answer.signature() != null}" th:with="signed=${answer.signature()}">
+        <div class="signature-box">
+            <th:block th:each="drawing : ${signed.drawings()}">
+                <img th:if="${drawing.image()}" th:src="@{${recordUrl + '/attachments/' + drawing.attachmentId()}}" alt="" data-print-image>
+                <span class="empty" th:unless="${drawing.image()}">فایل امضا در دسترس نیست</span>
+            </th:block>
+        </div>
+        <span class="signature-who" th:text="${signed.signer()}">نام</span>
+        <span class="signature-when"><bdi th:text="${signed.signedAt()}">زمان</bdi></span>
+        <span class="signature-warning" th:unless="${#strings.isEmpty(signed.warning())}" th:text="${'▲ ' + signed.warning()}">هشدار</span>
+    </th:block>
+</th:block>
+</body>
+</html>

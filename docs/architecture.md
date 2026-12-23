@@ -209,6 +209,19 @@ file that arrives after submit is accepted only when that attachment id is alrea
 
 Detail: [`docs/security.md`](security.md) and [`docs/schema.md`](schema.md) (V29–V32).
 
+## Two modules read what the rest recorded (V78)
+
+`printing` and `reporting` are packages of their own, each with its entities, repositories, services and one switch in
+`application.properties`. They depend on the core; nothing in the core depends on them beyond the two small template beans
+that decide whether a button or menu entry is shown.
+
+- **Printing** turns one finished record into a document model and writes that model as a page or into a Word
+  template. It reads only what the record froze.
+- **Reporting** runs an administrator's SQL over views in the schema `report`, as a second database role with a
+  second pool. The application owns the views: they follow forms and classes, and are dropped before a migration.
+
+Detail: [printing.md](printing.md), [sql-reports.md](sql-reports.md).
+
 ---
 
 # 3. How a round actually flows
@@ -395,6 +408,8 @@ question — it keeps it only as its store key.
 | Ad-hoc forms: units, draft/final, review, panel fill | [security.md](security.md), [schema.md](schema.md) (V29–V32) |
 | Schedulers, runners, async pools | [jobs.md](jobs.md) |
 | Every report and the formula behind each number | [reports.md](reports.md) |
+| Printing a form or a round, Word templates | [printing.md](printing.md) |
+| Reports written in SQL, the views under them | [sql-reports.md](sql-reports.md) |
 | Running native services, certificates | [deployment.md](deployment.md) |
 | Docker deployment and recovery | [Container runbook](../deploy/README.md), [backup and restore](backup.md) |
 | Designs that are deliberately not built | [roadmap.md](roadmap.md) |
@@ -418,6 +433,8 @@ Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table
 | `service.alarm` | `AlarmEvaluationProcessor` consumes queued work. `AlarmEvaluationService` evaluates readings, `AlarmLifecycle` records transitions, `AlarmWebhookDispatcher` delivers queued notifications. |
 | `service.outbound` | Requests to other systems (V71). `NeedActionRequestService` takes a press, `NeedActionBodies` builds the body from `NeedActionFacts` and the closed `OutboundCatalogue`, `NeedActionDelivery` delivers the outbox on its own thread and reads the answer (the form's trial of a sample answer calls the same reader), `OutboundSecretCipher` seals credentials, `NeedRequestStatusService` takes a target's later report. |
 | `service.importjob` | `ImportJobRunner`, `ImportFileStorageService` and `ImportJobWatchdog` manage asynchronous imports, input files and abandoned jobs. |
+| `printing`, `web.printing` | Print formats (V78). `PrintDocumentAssembler` reads the frozen record, `WordTemplateInspector` checks an upload, `WordFiller` fills it, `PrintService` opens the record through its own access service first. |
+| `reporting`, `web.reporting` | SQL reports (V78). `ReportViewFactory` writes the views, `ReportSchemaService` applies them, `ReportRunner` is the only way to run a statement, `ReportReadService` serves readers, `ReportBuilderService` authors. |
 | `domain` | Workflow enums and reusable calculations. `AssetFieldResolver`, `TemplateParameterPlan` and `IssuedEntrySchema` resolve, select and freeze definitions. Keep these calculations independent of HTTP. |
 | `entity`, `repository` | JPA persistence types such as `LogSheetEntry` and Spring Data queries such as `LogSheetEntryRepository`. Put joins, pagination and atomic update predicates close to the data. Flyway under `resources/db/migration` owns DDL. |
 | `dto`, `dto.device`, `dto.integration` | Transfer models for mobile, panel and reports, device enrolment messages (`DeviceDtos`), and the separately versioned external surface (`IntegrationLogSheetDetail`, `IntegrationPage`). |

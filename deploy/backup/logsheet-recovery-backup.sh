@@ -97,7 +97,8 @@ else
   trap 'systemctl start "$APP_UNIT" || exit 1' EXIT
   systemctl stop "$APP_UNIT"
 fi
-pg_dump -w -Fc --file="$run/db.dump" --dbname="$PGDATABASE"
+# The schema «report» holds only views the application rebuilds, granted to a role a new server may lack.
+pg_dump -w -Fc --exclude-schema=report --file="$run/db.dump" --dbname="$PGDATABASE"
 for i in "${!s3uris[@]}"; do
   # Copy the namespace's folder into the run, archive it like a directory, and drop the copy.
   stage="$run/.${s3names[i]}"

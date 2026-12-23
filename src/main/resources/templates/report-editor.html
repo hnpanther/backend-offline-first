@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>ویرایش گزارش</title></head>
+<body>
+<div id="pageContent" class="report-editor-page" data-report-editor
+     th:with="newTitle=${typed != null ? typed.title() : (report != null ? report.title : (sample != null ? sample.title() : ''))}">
+    <link rel="stylesheet" th:href="@{/css/custom-reports.css}">
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{/report-builder}">ساخت گزارش</a></li>
+            <li class="active" aria-current="page" th:text="${report == null} ? 'گزارش تازه' : ${report.title}">گزارش</li>
+        </ol>
+    </nav>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3 page-header enterprise-page-header">
+        <h1 class="h4 page-title mb-0 me-auto"><i class="bi bi-code-square me-2" aria-hidden="true"></i><span th:text="${report == null} ? 'گزارش تازه' : ${report.title}">گزارش</span>
+            <span class="badge fs-6 ms-1" th:if="${report != null}" th:classappend="${report.state.name() == 'PUBLISHED' ? 'bg-success' : 'bg-secondary'}" th:text="${report.state.labelFa()}">پیش‌نویس</span></h1>
+        <a class="btn btn-sm btn-outline-secondary" th:if="${report != null and report.state.name() == 'PUBLISHED'}" th:href="@{/custom-reports/{id}(id=${report.id})}"><i class="bi bi-eye me-1" aria-hidden="true"></i>صفحهٔ کاربران</a>
+    </div>
+    <div class="alert alert-danger report-lines" role="alert" th:if="${reportError != null}" th:text="${reportError}" data-report-error>خطا</div>
+    <div class="alert" role="alert" th:if="${report != null and report.reviewNote != null}" th:classappend="${report.reviewBlocking} ? 'alert-danger' : 'alert-warning'" th:text="${report.reviewNote}">بررسی</div>
+    <div class="alert alert-danger" role="alert" th:if="${schemaProblem != null}" th:text="${schemaProblem}">نماها آماده نیستند</div>
+
+    <form method="post" data-report-form th:action="${report == null} ? @{/report-builder} : @{/report-builder/{id}(id=${report.id})}">
+        <input type="hidden" name="parametersJson" data-parameters-json>
+        <input type="hidden" name="chartJson" data-chart-json>
+        <div class="report-editor-grid">
+            <div class="report-editor-main">
+                <section class="card shadow-sm border-0 mb-3"><div class="card-body row g-3">
+                    <div class="col-md-8"><label class="form-label small fw-semibold" for="reportTitle">عنوان</label>
+                        <input id="reportTitle" name="title" required maxlength="150" class="form-control form-control-sm" th:value="${newTitle}"></div>
+                    <div class="col-md-4"><label class="form-label small fw-semibold" for="reportCategory">دسته</label>
+                        <input id="reportCategory" name="category" maxlength="80" class="form-control form-control-sm" placeholder="اختیاری" th:value="${typed != null ? typed.category() : report?.category}"></div>
+                    <div class="col-12"><label class="form-label small fw-semibold" for="reportDescription">توضیح برای کاربران</label>
+                        <input id="reportDescription" name="description" maxlength="1000" class="form-control form-control-sm" placeholder="این گزارش به چه پرسشی جواب می‌دهد؟"
+                               th:value="${typed != null ? typed.description() : (report != null ? report.description : sample?.description())}"></div>
+                </div></section>
+
+                <section class="card shadow-sm border-0 mb-3"><div class="card-body">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <h2 class="h6 mb-0 me-auto">متن گزارش</h2>
+                        <span class="small text-muted">Ctrl+Enter آزمایش می‌کند</span>
+                    </div>
+                    <div class="sql-editor" dir="ltr">
+                        <pre class="sql-colours" aria-hidden="true" data-sql-colours></pre>
+                        <textarea name="queryText" class="sql-text" spellcheck="false" autocomplete="off" autocapitalize="off" wrap="off" required maxlength="50000"
+                                  aria-label="متن SQL گزارش" data-sql-text th:text="${version?.queryText}"></textarea>
+                    </div>
+                    <p class="small text-muted mt-2 mb-0">فقط یک SELECT. عنوان ستون را با <code dir="ltr">AS "نام فارسی"</code> بنویسید. هر جا <code dir="ltr">:name</code> بنویسید، پایین یک فیلتر ساخته می‌شود.
+                        محدودیت واحد لازم نیست؛ خودکار اعمال می‌شود. <code dir="ltr">:current_user_id</code> شناسهٔ کاربری است که گزارش را باز کرده.</p>
+                </div></section>
+
+                <section class="card shadow-sm border-0 mb-3"><div class="card-body">
+                    <h2 class="h6">فیلترها</h2>
+                    <p class="small text-muted mb-0" data-no-parameters>در متن گزارش هنوز فیلتری نیست.</p>
+                    <div class="report-parameters" data-parameters></div>
+                </div></section>
+
+                <section class="card shadow-sm border-0 mb-3" sec:authorize="hasAuthority('POST:/report-builder')"><div class="card-body">
+                    <div class="d-flex flex-wrap align-items-end gap-2">
+                        <h2 class="h6 mb-0 me-auto align-self-center">آزمایش</h2>
+                        <div><label class="form-label small mb-1" for="testUnit">با دید چه کسی</label>
+                            <select id="testUnit" class="form-select form-select-sm" data-test-unit><option value="">همهٔ واحدها</option>
+                                <option th:each="u : ${units}" th:value="${u.id}" th:text="${'کاربر واحد ' + u.name}">کاربر واحد یک</option></select></div>
+                        <button type="button" class="btn btn-sm btn-success" data-test-run><i class="bi bi-play-fill me-1" aria-hidden="true"></i>اجرا</button>
+                    </div>
+                    <div class="mt-3" data-test-result aria-live="polite"></div>
+                </div></section>
+
+                <section class="card shadow-sm border-0 mb-3"><div class="card-body row g-3 align-items-end">
+                    <h2 class="h6 col-12 mb-0">نمودار</h2>
+                    <div class="col-md-4"><label class="form-label small" for="chartKind">نوع</label><select id="chartKind" class="form-select form-select-sm" data-chart-kind>
+                        <option value="">بدون نمودار</option><option value="bar">میله‌ای</option><option value="line">خطی</option></select></div>
+                    <div class="col-md-4"><label class="form-label small" for="chartLabel">ستون برچسب</label><input id="chartLabel" class="form-control form-control-sm" list="chartColumns" data-chart-label></div>
+                    <div class="col-md-4"><label class="form-label small" for="chartValue">ستون عدد</label><input id="chartValue" class="form-control form-control-sm" list="chartColumns" data-chart-value></div>
+                    <datalist id="chartColumns" data-chart-columns></datalist>
+                </div></section>
+
+                <div class="d-flex gap-2 mb-4" sec:authorize="hasAuthority('POST:/report-builder')">
+                    <button type="submit" class="btn btn-primary"><i class="bi bi-save me-1" aria-hidden="true"></i>ذخیره</button>
+                    <a class="btn btn-outline-secondary" th:href="@{/report-builder}">بازگشت</a>
+                </div>
+            </div>
+
+            <aside class="report-guide card shadow-sm border-0" data-guide>
+                <div class="card-body">
+                    <h2 class="h6 mb-2">جدول‌ها و ستون‌ها</h2>
+                    <input type="search" class="form-control form-control-sm mb-2" placeholder="جستجوی فارسی یا لاتین" aria-label="جستجو در جدول‌ها" data-guide-search>
+                    <div class="report-guide-list" data-guide-list></div>
+                    <details class="small mt-2"><summary>تابع‌های تاریخ</summary>
+                        <ul class="mt-2 mb-0 ps-0 list-unstyled" dir="ltr">
+                            <li><button type="button" class="guide-insert" data-insert="jalali_date(submitted_at)">jalali_date(…)</button> <bdi>1405/10/02</bdi></li>
+                            <li><button type="button" class="guide-insert" data-insert="jalali_month(submitted_at)">jalali_month(…)</button> <bdi>1405/10</bdi></li>
+                            <li><button type="button" class="guide-insert" data-insert="jalali_year(submitted_at)">jalali_year(…)</button> <bdi>1405</bdi></li>
+                            <li><button type="button" class="guide-insert" data-insert="jalali_datetime(submitted_at)">jalali_datetime(…)</button> <bdi>1405/10/02 08:30</bdi></li>
+                        </ul></details>
+                </div>
+            </aside>
+        </div>
+    </form>
+
+    <div class="row g-3" th:if="${report != null}" sec:authorize="hasAuthority('POST:/report-builder')">
+        <div class="col-lg-6"><section class="card shadow-sm border-0 h-100"><div class="card-body">
+            <h2 class="h6">چه کسانی ببینند</h2>
+            <form th:action="@{/report-builder/{id}/share(id=${report.id})}" method="post" data-share-form>
+                <div class="report-roles"><label class="form-check" th:each="r : ${roles}"><input type="checkbox" class="form-check-input" name="roleIds" th:value="${r.id}" th:checked="${#sets.contains(roleIds, r.id)}"><span th:text="${r.name}">سرپرست</span>
+                    <small class="d-block text-danger" th:unless="${#sets.contains(rolesWithPage, r.id)}">صفحهٔ گزارش‌ها برای این نقش باز نیست</small></label></div>
+                <p class="small text-muted mb-0 mt-2">گزارش را فقط نقشی می‌بیند که در «نقش‌ها و دسترسی‌ها» اجازهٔ «گزارش‌های سفارشی — مشاهده و اجرا» را هم دارد.</p>
+                <label class="form-check mt-3 report-all-units"><input type="checkbox" class="form-check-input" name="allUnits" value="true" th:checked="${report.allUnits}" data-all-units>
+                    <strong>همهٔ واحدها برای همهٔ این نقش‌ها</strong>
+                    <span class="d-block small text-muted">با این تیک، هر کسی که گزارش را می‌بیند اطلاعات کل کارخانه را می‌بیند، نه فقط واحد خودش را.</span></label>
+                <button type="submit" class="btn btn-sm btn-primary mt-2">ذخیرهٔ دسترسی</button>
+            </form>
+        </div></section></div>
+        <div class="col-lg-6"><section class="card shadow-sm border-0 h-100"><div class="card-body">
+            <div class="d-flex align-items-center gap-2 mb-2"><h2 class="h6 mb-0 me-auto">نسخه‌ها</h2>
+                <form th:if="${report.state.name() == 'PUBLISHED'}" th:action="@{/report-builder/{id}/withdraw(id=${report.id})}" method="post" data-confirm="این گزارش از فهرست کاربران برداشته شود؟">
+                    <button type="submit" class="btn btn-sm btn-outline-danger">جمع‌کردن گزارش</button></form>
+                <form th:if="${report.state.name() != 'PUBLISHED'}" th:action="@{/report-builder/{id}/delete(id=${report.id})}" method="post" data-confirm="این گزارش با همهٔ نسخه‌هایش حذف شود؟ این کار برگشت ندارد.">
+                    <button type="submit" class="btn btn-sm btn-outline-danger">حذف</button></form></div>
+            <p class="small text-warning-emphasis" th:if="${#sets.isEmpty(roleIds)}">هنوز هیچ نقشی این گزارش را نمی‌بیند.</p>
+            <ul class="report-versions">
+                <li th:each="v : ${versions}" th:with="live=${report.state.name() == 'PUBLISHED' and report.publishedVersionId == v.id}">
+                    <a th:href="@{/report-builder/{id}(id=${report.id},version=${v.id})}" th:text="${'نسخهٔ ' + v.versionNo}" th:classappend="${version != null and version.id == v.id} ? 'fw-bold'">نسخهٔ ۱</a>
+                    <span class="small text-muted"><bdi th:text="${@dateUtils.format(v.createdAt)}">1405/10/02</bdi></span>
+                    <span class="badge bg-success" th:if="${live}">کاربران این را می‌بینند</span>
+                    <form class="ms-auto" th:unless="${live}" th:action="@{/report-builder/{id}/publish(id=${report.id})}" method="post"
+                          th:attr="data-confirm=${report.allUnits} ? 'این گزارش اطلاعات همهٔ واحدها را به همهٔ نقش‌های انتخاب‌شده نشان می‌دهد. منتشر شود؟' : null">
+                        <input type="hidden" name="versionId" th:value="${v.id}">
+                        <button type="submit" class="btn btn-sm" th:classappend="${vStat.first} ? 'btn-success' : 'btn-outline-secondary'" th:text="${vStat.first} ? 'انتشار' : 'انتشار این نسخه'">انتشار</button></form>
+                </li></ul>
+        </div></section></div>
+    </div>
+
+    <script type="application/json" data-editor-data th:utext="${editorDataJson}"></script>
+    <script th:src="@{/js/report-editor.js}"></script>
+</div>
+</body>
+</html>

@@ -2572,3 +2572,9 @@ a.asset-status-mark:focus-visible,
     box-shadow: 0 0 0 .1rem #fff;
 }
 .log-sheet-status-dot.bg-success-dark { background-color: #15803d; }
+
+/* The print entry of a filing's or a log sheet's page (V78). */
+.log-detail-print { position: relative; z-index: 2; flex: 0 0 auto; margin-inline-start: auto; }
+.log-detail-print-list { min-width: 250px; max-height: 60vh; overflow-y: auto; }
+.log-detail-print-list .dropdown-item { display: flex; align-items: center; gap: 0.55rem; }
+.log-detail-print-list small { margin-inline-start: auto; padding-inline-start: 1rem; color: var(--bs-secondary-color); }

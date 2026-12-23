@@ -769,6 +769,12 @@ record in the app with the camera or microphone and upload when «پایان ض�
 of the same filing keeps what was entered and the photographs, so an answer that went stale or a
 connection that dropped does not cost them; nothing of a stage is stored on the device.
 
+## Printing a filing (V78)
+
+A filing prints with the formats an administrator added to its form («فرمت چاپ» on the form's card); a form with none has no print
+button. The rules — what a draft says, line groups, signatures, which version an old filing uses — are in
+[printing.md](printing.md).
+
 ## Filing-unit enforcement
 
 FormAccessService checks the form's eligible filing units and the actor's current unit scope

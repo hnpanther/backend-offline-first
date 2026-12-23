@@ -229,7 +229,7 @@
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <scope>runtime</scope>
+            <!-- compile scope: ReportRunner reads where in the author's SQL the error is (PSQLException). -->
         </dependency>
         <dependency>
             <groupId>org.projectlombok</groupId>

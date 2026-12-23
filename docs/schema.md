@@ -95,7 +95,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V76 | `V76__form_filing_place_and_filer_approval.sql` | **Where a form is filed, and whether its filer may approve it** (2026-12-20, roadmap §60). Two booleans on `form_definitions`, both `NOT NULL DEFAULT TRUE`: `tablet_filing_allowed` («محل ثبت»: false = panel only; the mobile API refuses a **new** filing, a draft the server already holds still saves and submits) and `approval_by_filer_allowed` (true = whoever filed or last edited a `REQUIRED` filing may approve it, still as a supervisor of its unit; false = four eyes, V74's only behaviour). Read at the moment of filing and of approval, never frozen onto a filing. The one data change: every form that already has a `verification_profile` becomes panel-only, because a permit was never meant to be issued from a handheld; an administrator switches one back in the form's settings. Behaviour in [forms.md](forms.md#where-a-form-is-filed-and-who-approves-it-v76). |
 | V77 | `V77__device_data_age_ceiling.sql` | **A hard age ceiling for data on the tablet, and what it deleted** (2026-12-22, roadmap §42 Option 2). Two `app_settings` rows, `device.max_data_age_enabled` (**`false`**) and `device.max_data_age_days` (`30`, 7–365), delivered on bootstrap inside `deviceRetention`; the table [`device_data_purges`](#device_data_purges), one row per piece of **undelivered** work a tablet removed; and two derived permissions, `POST:/api/sync/purges` (from `POST:/api/sync/backlog`) and `GET:/device-data-purges` (from `GET:/api-sessions`). Nothing changes on an existing installation until an administrator switches it on. Behaviour in [log-sheets.md](log-sheets.md#data-age-ceiling). |
 
-**The next new change is `V78__*.sql`.** Which of V4–V77 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+| V78 | `V78__print_formats_and_sql_reports.sql` | **Print formats, and reports an administrator writes in SQL** (2026-12-23, roadmap §74, §75). Nine tables in two groups, [printing](#print-formats-v78) and [reporting](#sql-reports-v78), and three permissions: `GET:/custom-reports` (derived from `GET:/reports`), `GET:/report-builder` and `POST:/report-builder` (ADMIN). No existing table changes. Nothing appears in the panel until an administrator adds a format, or reports are switched on. |
+
+**The next new change is `V79__*.sql`.** Which of V4–V78 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -3239,6 +3241,37 @@ changed number applies to each pending row at its next attempt and never resends
 failed. «ارسال‌های وب‌هوک» (`/alarm-deliveries`) reads the table newest first, filtered by state
 (`idx_alarm_webhook_deliveries_state_id (state, id)`), receiver
 (`idx_alarm_webhook_deliveries_endpoint`) and alarm.
+
+## Print formats (V78)
+
+Behaviour: [printing.md](printing.md). The entities are in `printing.entity`.
+
+| Table | Holds |
+|---|---|
+| `print_formats` | one format of one owner. `owner_type` is `FORM` (`form_definition_id`), `TEMPLATE` (`template_id`) or `CUSTOM_SHEET` (neither: every round without a template) and `ck_print_formats_owner` holds the three shapes. `kind` is `STANDARD` or `WORD`; one `STANDARD` per owner (`ux_print_formats_one_standard`), one name per owner (`ux_print_formats_owner_name`). Deleting the form or template deletes its formats |
+| `print_format_versions` | settings, and for Word the file's name, size, SHA-256, markers and fonts. **Never updated.** `effective_from` decides which records print with it: the newest version in force at the record's own finishing time |
+| `print_format_files` | the bytes of a Word template, apart so that no list reads them; `STORAGE EXTERNAL`, since a `.docx` is compressed already |
+| `print_letterhead` | one row (`ck_print_letterhead_one_row`): the organisation's name and logo |
+
+The bytes are in the database on purpose, see [printing.md](printing.md#storage-and-backup). The audit trail records the
+rows and never the bytes.
+
+## SQL reports (V78)
+
+Behaviour: [sql-reports.md](sql-reports.md). The entities are in `reporting.entity`.
+
+| Table | Holds |
+|---|---|
+| `custom_reports` | title (unique without case), description, category, `state` (`DRAFT` / `PUBLISHED` / `WITHDRAWN`), `published_version_id`, `all_units`, the review note, and `published_columns`: «view.column» → type of what the published statement read when it was published |
+| `custom_report_versions` | the statement, its filters and its chart. **Never updated** |
+| `custom_report_roles` | the roles a report was given to |
+| `custom_report_runs` | who ran what, when, with which filters, how many rows, how long. Never a result. Kept `app.sql-reports.run-log-days`; deleting a report keeps its rows under its title |
+| `custom_report_scopes` | the units a running report may read, by the SHA-256 of its token; the row is deleted when the run ends and expires by itself otherwise |
+
+**The schema `report` is not in this file, and not in any migration.** Its views and functions are built by
+`ReportSchemaService` from the forms and classes, and dropped before every migration. The schema itself is created
+once by `deploy/postgres/report-role.sql`.
+
 ## Changing the schema
 
 1. **Write a new `V{n}__short_description.sql`.** Never edit an applied file.
@@ -4490,6 +4523,88 @@ CREATE INDEX idx_audit_log_entity ON audit_log USING btree (entity_type, entity_
 CREATE INDEX idx_audit_log_recorded_at ON audit_log USING btree (recorded_at DESC);
 COMMENT ON COLUMN audit_log.actor_user_id IS 'Who made the change, as a historical fact — deliberately NOT a foreign key. Audit rows are written asynchronously and can land after the account is deleted; a foreign key makes that write fail and the row is lost. actor_username is denormalised alongside and is the field to read: it survives deletion and rename, and it is what the audit screen shows.';
 
+CREATE TABLE custom_report_roles (
+    report_id bigint NOT NULL,
+    role_id   bigint NOT NULL,
+    CONSTRAINT custom_report_roles_pkey PRIMARY KEY (report_id, role_id),
+    CONSTRAINT custom_report_roles_report_id_fkey FOREIGN KEY (report_id) REFERENCES custom_reports(id) ON DELETE CASCADE,
+    CONSTRAINT custom_report_roles_role_id_fkey FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_custom_report_roles_role ON custom_report_roles USING btree (role_id);
+
+CREATE TABLE custom_report_runs (
+    id           bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    report_id    bigint,
+    report_title character varying(150),
+    version_id   bigint,
+    purpose      character varying(10) NOT NULL,
+    user_id      bigint,
+    username     character varying(255),
+    all_units    boolean NOT NULL,
+    unit_count   integer,
+    filters      jsonb,
+    started_at   bigint NOT NULL,
+    duration_ms  bigint NOT NULL,
+    row_count    integer,
+    outcome      character varying(12) NOT NULL,
+    error_text   character varying(1000),
+    CONSTRAINT custom_report_runs_pkey PRIMARY KEY (id),
+    CONSTRAINT custom_report_runs_report_id_fkey FOREIGN KEY (report_id) REFERENCES custom_reports(id) ON DELETE SET NULL,
+    CONSTRAINT ck_custom_report_runs_outcome CHECK (((outcome)::text = ANY ((ARRAY['OK'::character varying, 'BUSY'::character varying, 'TIMEOUT'::character varying, 'FAILED'::character varying])::text[]))),
+    CONSTRAINT ck_custom_report_runs_purpose CHECK (((purpose)::text = ANY ((ARRAY['SCREEN'::character varying, 'EXCEL'::character varying, 'PRINT'::character varying, 'TEST'::character varying])::text[])))
+);
+CREATE INDEX idx_custom_report_runs_report ON custom_report_runs USING btree (report_id, started_at DESC);
+CREATE INDEX idx_custom_report_runs_started ON custom_report_runs USING btree (started_at);
+
+CREATE TABLE custom_report_scopes (
+    token_hash bytea NOT NULL,
+    all_units  boolean NOT NULL,
+    unit_ids   bigint[] NOT NULL,
+    expires_at bigint NOT NULL,
+    CONSTRAINT custom_report_scopes_pkey PRIMARY KEY (token_hash)
+);
+CREATE INDEX idx_custom_report_scopes_expiry ON custom_report_scopes USING btree (expires_at);
+COMMENT ON TABLE custom_report_scopes IS 'V78: the unit scope of a running report, by the SHA-256 of its token; deleted when the run ends';
+
+CREATE TABLE custom_report_versions (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    report_id          bigint NOT NULL,
+    version_no         integer NOT NULL,
+    query_text         text NOT NULL,
+    parameters         jsonb NOT NULL,
+    chart              jsonb,
+    created_by_user_id bigint,
+    created_at         bigint NOT NULL,
+    CONSTRAINT custom_report_versions_pkey PRIMARY KEY (id),
+    CONSTRAINT ux_custom_report_versions_no UNIQUE (report_id, version_no),
+    CONSTRAINT custom_report_versions_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT custom_report_versions_report_id_fkey FOREIGN KEY (report_id) REFERENCES custom_reports(id) ON DELETE CASCADE
+);
+
+CREATE TABLE custom_reports (
+    id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    title                character varying(150) NOT NULL,
+    description          character varying(1000),
+    category             character varying(80),
+    state                character varying(12) DEFAULT 'DRAFT'::character varying NOT NULL,
+    all_units            boolean DEFAULT false NOT NULL,
+    published_version_id bigint,
+    published_columns    jsonb DEFAULT '{}'::jsonb NOT NULL,
+    review_note          character varying(1000),
+    review_blocking      boolean DEFAULT false NOT NULL,
+    created_by_user_id   bigint,
+    created_at           bigint NOT NULL,
+    updated_at           bigint NOT NULL,
+    CONSTRAINT custom_reports_pkey PRIMARY KEY (id),
+    CONSTRAINT custom_reports_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_custom_reports_published_version FOREIGN KEY (published_version_id) REFERENCES custom_report_versions(id),
+    CONSTRAINT ck_custom_reports_published CHECK ((((state)::text <> 'PUBLISHED'::text) OR (published_version_id IS NOT NULL))),
+    CONSTRAINT ck_custom_reports_state CHECK (((state)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'WITHDRAWN'::character varying])::text[])))
+);
+CREATE UNIQUE INDEX ux_custom_reports_title ON custom_reports USING btree (lower((title)::text));
+COMMENT ON COLUMN custom_reports.all_units IS 'V78: true = every reader gets the plant-wide rows; false (default) = only the reader''s own units';
+COMMENT ON COLUMN custom_reports.published_columns IS 'V78: «view.column» -> type of every column the published statement names, as it was when its author published it; a report whose column changed type is closed until the author looks';
+
 CREATE TABLE device_auth_challenges (
     nonce      character varying(64) NOT NULL,
     device_id  bigint NOT NULL,
@@ -5631,6 +5746,69 @@ CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON plant_systems REFEREN
 CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON plant_systems REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
 CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON plant_systems FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
 CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON plant_systems REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE print_format_files (
+    version_id bigint NOT NULL,
+    content    bytea NOT NULL,
+    CONSTRAINT print_format_files_pkey PRIMARY KEY (version_id),
+    CONSTRAINT print_format_files_version_id_fkey FOREIGN KEY (version_id) REFERENCES print_format_versions(id) ON DELETE CASCADE
+);
+
+CREATE TABLE print_format_versions (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    print_format_id    bigint NOT NULL,
+    version_no         integer NOT NULL,
+    effective_from     bigint NOT NULL,
+    document_code      character varying(60),
+    document_revision  character varying(30),
+    landscape          boolean DEFAULT false NOT NULL,
+    include_photos     boolean DEFAULT true NOT NULL,
+    file_name          character varying(255),
+    size_bytes         bigint,
+    sha256             character varying(64),
+    markers            jsonb,
+    fonts              jsonb,
+    created_by_user_id bigint,
+    created_at         bigint NOT NULL,
+    CONSTRAINT print_format_versions_pkey PRIMARY KEY (id),
+    CONSTRAINT ux_print_format_versions_no UNIQUE (print_format_id, version_no),
+    CONSTRAINT print_format_versions_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT print_format_versions_print_format_id_fkey FOREIGN KEY (print_format_id) REFERENCES print_formats(id) ON DELETE CASCADE
+);
+COMMENT ON COLUMN print_format_versions.effective_from IS 'V78: records finished from this instant on print with this version; a correction takes the instant of the version it corrects';
+
+CREATE TABLE print_formats (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    owner_type         character varying(20) NOT NULL,
+    form_definition_id bigint,
+    template_id        bigint,
+    kind               character varying(10) NOT NULL,
+    name               character varying(120) NOT NULL,
+    sort_order         integer DEFAULT 0 NOT NULL,
+    active             boolean DEFAULT true NOT NULL,
+    created_by_user_id bigint,
+    created_at         bigint NOT NULL,
+    updated_at         bigint NOT NULL,
+    CONSTRAINT print_formats_pkey PRIMARY KEY (id),
+    CONSTRAINT print_formats_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT print_formats_form_definition_id_fkey FOREIGN KEY (form_definition_id) REFERENCES form_definitions(id) ON DELETE CASCADE,
+    CONSTRAINT print_formats_template_id_fkey FOREIGN KEY (template_id) REFERENCES log_sheet_templates(id) ON DELETE CASCADE,
+    CONSTRAINT ck_print_formats_kind CHECK (((kind)::text = ANY ((ARRAY['STANDARD'::character varying, 'WORD'::character varying])::text[]))),
+    CONSTRAINT ck_print_formats_owner CHECK (((((owner_type)::text = 'FORM'::text) AND (form_definition_id IS NOT NULL) AND (template_id IS NULL)) OR (((owner_type)::text = 'TEMPLATE'::text) AND (form_definition_id IS NULL) AND (template_id IS NOT NULL)) OR (((owner_type)::text = 'CUSTOM_SHEET'::text) AND (form_definition_id IS NULL) AND (template_id IS NULL))))
+);
+CREATE UNIQUE INDEX ux_print_formats_one_standard ON print_formats USING btree (owner_type, COALESCE(form_definition_id, template_id, (0)::bigint)) WHERE ((kind)::text = 'STANDARD'::text);
+CREATE UNIQUE INDEX ux_print_formats_owner_name ON print_formats USING btree (owner_type, COALESCE(form_definition_id, template_id, (0)::bigint), lower((name)::text));
+COMMENT ON TABLE print_formats IS 'V78: how a filing or a log sheet is printed; no active row for an owner means no print button';
+
+CREATE TABLE print_letterhead (
+    id                smallint DEFAULT 1 NOT NULL,
+    organisation_name character varying(200),
+    logo              bytea,
+    logo_type         character varying(40),
+    updated_at        bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT print_letterhead_pkey PRIMARY KEY (id),
+    CONSTRAINT ck_print_letterhead_one_row CHECK ((id = 1))
+);
 
 CREATE TABLE reference_document_links (
     id          bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,

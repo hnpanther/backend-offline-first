@@ -25,6 +25,16 @@
         </div>
     </div>
 
+    <div class="card mb-4" th:if="${@printMenu.enabled}" sec:authorize="hasAuthority('POST:/settings')">
+        <div class="card-body d-flex flex-wrap align-items-center gap-3">
+            <div class="me-auto">
+                <div class="fw-semibold"><i class="bi bi-printer me-1" aria-hidden="true"></i>تنظیمات چاپ</div>
+                <div class="small text-muted">نام و نشان سازمان در سربرگ، و فرمت چاپ لاگ‌شیت‌های بدون قالب. فرمت هر فرم و هر قالب در فهرست خودش است.</div>
+            </div>
+            <a class="btn btn-sm btn-outline-primary" th:href="@{/print-formats(ownerType='CUSTOM_SHEET')}">باز کردن</a>
+        </div>
+    </div>
+
     <form th:action="@{/settings}" method="post" class="enterprise-long-form">
         <div class="card mb-4">
             <div class="card-header fw-semibold">خروجی اکسل</div>

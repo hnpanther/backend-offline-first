@@ -166,7 +166,8 @@ try {
             Stop-Service -Name $ServiceName
             (Get-Service $ServiceName).WaitForStatus('Stopped',[timespan]::FromMinutes(2))
         }
-        Run "$PgBin\pg_dump.exe" @('-w','-Fc',"--file=$run\db.dump","--dbname=$env:PGDATABASE")
+        # The schema "report" holds only views the application rebuilds, granted to a role a new server may lack.
+        Run "$PgBin\pg_dump.exe" @('-w','-Fc','--exclude-schema=report',"--file=$run\db.dump","--dbname=$env:PGDATABASE")
         foreach ($name in $s3Sources.Keys) {
             # Copy the namespace's folder into the run, archive it like a directory, and drop the copy.
             $stage = (New-Item -ItemType Directory -Path (Join-Path $run ".$name")).FullName

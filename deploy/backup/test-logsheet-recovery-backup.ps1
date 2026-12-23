@@ -20,6 +20,7 @@ $module = New-Module -Name RecoveryFixture -ScriptBlock {
     function psql.exe { $global:LASTEXITCODE = 0; 'test database' }
     function pg_restore.exe { $global:LASTEXITCODE = 0 }
     function pg_dump.exe {
+        if ($args -notcontains '--exclude-schema=report') { throw 'The rebuilt report views must stay out of the dump' }
         $file = $args | Where-Object { $_ -like '--file=*' }
         [IO.File]::WriteAllText($file.Substring(7),'test dump')
         $global:LASTEXITCODE = 0

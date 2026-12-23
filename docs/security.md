@@ -2276,6 +2276,35 @@ link and message, and writes a timeline line naming the key's client; it can nev
 The request id is a random UUID only the target it was sent to has seen; a key allowed to report
 can report on any request whose id it holds — which is the target's own.
 
+## Print formats and SQL reports (V78)
+
+**Printing adds no permission.** Printing a record needs the permission and the scope of that record's own detail page
+(`GET:/form-submissions/{id}`, `GET:/log-sheets/{id}`): the record is opened by the same access service, then the
+format is looked up under its owner, so another form's format id finds nothing. Managing formats needs the edit
+permission of what they belong to: `POST:/forms/{id}`, `POST:/log-sheet-templates/{id}` with that template's own edit
+rule, or `POST:/settings` for rounds without a template and for the letterhead.
+
+| Code | What | Granted (derived) to |
+|---|---|---|
+| `GET:/custom-reports` | the list of reports given to one of the reader's roles, running them, Excel, print, filter pickers | every role holding `GET:/reports` |
+| `GET:/report-builder` | the editor (read), versions, the run log and their Excel files | ADMIN |
+| `POST:/report-builder` | write, test, share, publish, withdraw, delete | ADMIN, derived for no other role |
+
+**Writing a report is a decision about what everybody sees**, so it is given by name only. What the author's text can
+reach is not trusted to the author: the statement runs as a second PostgreSQL role with no right on any table, over
+views that hold the unit scope of the *reader*, in a read-only transaction with a time limit, on a pool of its own.
+The five walls are in [sql-reports.md](sql-reports.md#the-walls-from-the-inside-out). Two things remain the author's
+to weigh, and the editor says both: «همهٔ واحدها» lifts the unit limit for every reader of that report, and the scope
+hides rows, not columns, so a name shown is shown to every role given the report.
+
+The views leave out what no report may hold: password and key hashes, credentials, tokens, phone numbers, national
+codes, sessions and the audit trail. A reader who asks for a report not given to them, or not published, gets the
+same «not found» as for one that does not exist.
+
+**A Word template comes from outside and is opened on other people's computers.** The upload refuses macros, embedded
+objects, an outside link to a picture or file, and fields that fetch content; the archive is bounded in entries and
+unpacked size and its XML is read with external entities off. An answer is written as text and can never become markup or a marker.
+
 # 8. When a change to a user takes effect
 
 The two kinds of session answer this differently, and the difference is the whole section.

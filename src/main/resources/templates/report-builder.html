@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>ساخت گزارش</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page">
+    <link rel="stylesheet" th:href="@{/css/custom-reports.css}">
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li class="active" aria-current="page">ساخت گزارش</li>
+        </ol>
+    </nav>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 page-header enterprise-page-header">
+        <div>
+            <h1 class="h4 page-title mb-0"><i class="bi bi-code-square me-2" aria-hidden="true"></i>ساخت گزارش</h1>
+            <p class="text-muted small mb-0 mt-1">گزارش را با SQL بنویسید، آزمایش کنید، به نقش‌ها بدهید و منتشر کنید.</p>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <a data-export-link class="btn btn-outline-secondary btn-sm" th:href="@{/report-builder/export}"><i class="bi bi-download me-1" aria-hidden="true"></i>خروجی اکسل</a>
+            <a class="btn btn-outline-secondary btn-sm" th:href="@{/report-builder/runs}"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>فهرست اجراها</a>
+            <a class="btn btn-sm btn-primary" sec:authorize="hasAuthority('POST:/report-builder')" th:href="@{/report-builder/new}"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>گزارش تازه</a>
+        </div>
+    </div>
+    <div class="alert alert-danger" role="alert" th:if="${schemaProblem != null}" th:text="${schemaProblem}" data-schema-problem>نماها آماده نیستند</div>
+
+    <div class="card shadow-sm border-0 enterprise-data-card mb-3">
+        <div class="card-body">
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="enterprise-table-viewport">
+                <table class="table table-sm table-hover align-middle mb-0 enterprise-data-table" data-enterprise-table-key="0">
+                    <thead><tr><th scope="col">شناسه</th><th scope="col">گزارش</th><th scope="col">دسته</th><th scope="col">وضعیت</th><th scope="col">محدوده</th>
+                        <th scope="col">نقش‌ها</th><th scope="col">آخرین تغییر</th><th scope="col" class="text-center enterprise-operation-column">عملیات</th></tr></thead>
+                    <tbody>
+                    <tr th:each="r : ${reports}">
+                        <td class="small" th:text="${r.id}">1</td>
+                        <td><a class="fw-semibold" th:href="@{/report-builder/{id}(id=${r.id})}" th:text="${r.title}">گزارش</a>
+                            <span class="badge ms-1" th:if="${r.reviewNote != null}" th:classappend="${r.reviewBlocking} ? 'text-bg-danger' : 'text-bg-warning'" th:title="${r.reviewNote}">نیازمند بررسی</span></td>
+                        <td class="small" th:text="${#strings.defaultString(r.category, '—')}">—</td>
+                        <td><span class="badge" th:classappend="${r.state.name() == 'PUBLISHED' ? 'bg-success' : (r.state.name() == 'DRAFT' ? 'bg-secondary' : 'bg-dark')}" th:text="${r.state.labelFa()}">منتشرشده</span></td>
+                        <td class="small text-nowrap"><span th:text="${r.allUnits} ? 'همهٔ واحدها' : 'واحدهای هر کاربر'" th:classappend="${r.allUnits} ? 'fw-semibold text-warning-emphasis'">واحدهای هر کاربر</span></td>
+                        <td class="small" th:text="${#strings.isEmpty(roleNames[r.id]) ? '—' : roleNames[r.id]}">سرپرست</td>
+                        <td class="small text-nowrap"><bdi th:text="${@dateUtils.format(r.updatedAt)}">1405/10/02</bdi></td>
+                        <td class="text-center enterprise-operation-column"><div class="d-inline-flex gap-1">
+                            <a class="btn btn-sm btn-outline-primary" th:href="@{/report-builder/{id}(id=${r.id})}" title="ویرایش" aria-label="ویرایش"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+                            <a class="btn btn-sm btn-outline-secondary" th:href="@{/report-builder/runs(reportId=${r.id})}" title="اجراها" aria-label="اجراها"><i class="bi bi-clock-history" aria-hidden="true"></i></a>
+                        </div></td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(reports)}"><td colspan="8" class="text-center text-muted py-4">هنوز گزارشی ساخته نشده است. یکی از نمونه‌های پایین را باز کنید.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <section sec:authorize="hasAuthority('POST:/report-builder')">
+        <h2 class="h6">نمونه‌های آماده</h2>
+        <div class="report-samples">
+            <a class="report-sample" th:each="s : ${samples}" th:href="@{/report-builder/new(sample=${s.id()})}" data-report-sample>
+                <strong th:text="${s.title()}">نمونه</strong><span th:text="${s.description()}">توضیح</span></a>
+        </div>
+    </section>
+</div>
+</body>
+</html>

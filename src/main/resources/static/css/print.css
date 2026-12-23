@@ -1,0 +1,159 @@
+/*
+ * The standard printed page (V78): one sheet on screen, the same sheet on paper. Independent of the
+ * panel's styles so that a change there never moves a document people sign. Colour is never the only
+ * sign of a breach: ▲ and ■ stand beside the value, because many plant printers have no colour.
+ */
+:root {
+    --app-font-sans: 'Vazirmatn', sans-serif;
+    --ink: #101828;
+    --muted: #475467;
+    --line: #98a2b3;
+    --soft: #f2f4f7;
+    --accent: #1d4ed8;
+    --warning: #8a4b00;
+    --warning-soft: #fff4e0;
+    --danger: #9b1c1c;
+    --danger-soft: #fdecec;
+}
+
+@page {
+    size: A4 portrait;
+    margin: 11mm 11mm 13mm;
+    @bottom-center {
+        content: 'صفحه ' counter(page) ' از ' counter(pages);
+        font-family: 'Vazirmatn', sans-serif;
+        font-size: 8pt;
+        color: #475467;
+    }
+}
+
+* { box-sizing: border-box; }
+html { background: #e4e7ec; }
+body { margin: 0; color: var(--ink); font-family: var(--app-font-sans); font-size: 9.5pt; line-height: 1.6;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+h1, h2, h3, p, dl, dd, figure { margin: 0; }
+
+/* ---- the bar above the sheet, never printed */
+.toolbar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    padding: 10px 18px; background: #101828; color: #fff; }
+.toolbar-title { display: flex; flex-direction: column; margin-inline-end: auto; line-height: 1.5; }
+.toolbar-title span { color: #cbd5e1; font-size: 8.5pt; }
+.toolbar-status { color: #cbd5e1; font-size: 8.5pt; }
+.toolbar-status.is-problem { color: #fecaca; }
+.button { display: inline-block; padding: 7px 16px; border: 1px solid #475467; border-radius: 8px; background: transparent;
+    color: #fff; font: inherit; text-decoration: none; cursor: pointer; }
+.button:hover, .button:focus-visible { background: rgba(255, 255, 255, .12); }
+.button.is-primary { border-color: #2563eb; background: #2563eb; font-weight: 700; }
+.button.is-primary:hover, .button.is-primary:focus-visible { background: #1d4ed8; }
+.button:disabled { opacity: .55; cursor: progress; }
+
+.paper { width: 210mm; max-width: 100%; margin: 18px auto; padding: 11mm; background: #fff; box-shadow: 0 6px 28px rgba(16, 24, 40, .18); }
+.is-landscape .paper { width: 297mm; }
+
+/* ---- one table around everything: its head repeats on each printed page */
+.frame { width: 100%; border-collapse: collapse; }
+.frame > * > tr > td { padding: 0; }
+
+.letterhead { display: grid; grid-template-columns: 30mm 1fr 42mm; align-items: center; gap: 4mm; padding-bottom: 3mm;
+    margin-bottom: 4mm; border-bottom: 2px solid var(--ink); }
+.letterhead-logo img { max-width: 28mm; max-height: 18mm; }
+.letterhead-title { text-align: center; }
+.organisation { color: var(--muted); font-size: 9pt; font-weight: 600; }
+h1 { font-size: 14pt; font-weight: 800; line-height: 1.5; }
+.letterhead-code { font-size: 8.5pt; }
+.letterhead-code div { display: flex; justify-content: space-between; gap: 2mm; border-bottom: 1px dotted var(--line); }
+.letterhead-code div:last-child { border-bottom: 0; }
+dt { color: var(--muted); }
+dd { font-weight: 600; }
+
+.notice { margin-bottom: 4mm; padding: 2mm 4mm; border: 1.5px solid var(--danger); border-radius: 4px; color: var(--danger); text-align: center; }
+
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.is-landscape .facts { grid-template-columns: repeat(4, 1fr); }
+.facts div { display: flex; gap: 2mm; padding: 1.4mm 2.5mm; box-shadow: 0 0 0 .5px #d0d5dd; font-size: 8.8pt; }
+.facts dt { white-space: nowrap; }
+.facts dt::after { content: ':'; }
+.facts dd { overflow-wrap: anywhere; }
+
+section { margin-top: 5mm; }
+h2 { margin-bottom: 2mm; padding-inline-start: 2.5mm; border-inline-start: 3px solid var(--accent); font-size: 11pt; font-weight: 700; break-after: avoid; }
+h2 small, h3 small { color: var(--muted); font-size: 8.5pt; font-weight: 500; }
+
+.answers { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.is-landscape .answers { grid-template-columns: 1fr 1fr 1fr; }
+.answer { display: grid; grid-template-columns: 42% 1fr; box-shadow: 0 0 0 .5px #d0d5dd; break-inside: avoid; }
+.answer.is-wide { grid-column: 1 / -1; grid-template-columns: 1fr; break-inside: auto; }
+.answer-label { padding: 1.4mm 2.5mm; background: var(--soft); color: #344054; font-size: 8.8pt; overflow-wrap: anywhere; }
+.answer-value { padding: 1.4mm 2.5mm; font-weight: 600; overflow-wrap: anywhere; }
+.is-wide .answer-value { white-space: normal; }
+.text { white-space: pre-wrap; }
+.unit { color: var(--muted); font-size: 8.2pt; font-weight: 500; }
+.empty { color: #98a2b3; font-weight: 400; }
+.note { grid-column: 1 / -1; margin: 0 0 2mm; padding: 1.6mm 3mm; border-inline-start: 3px solid #98a2b3; background: #f9fafb;
+    color: #344054; font-size: 8.8pt; white-space: pre-wrap; }
+.answers .note { margin: 0; }
+
+.tone-warning > .answer-value, td.tone-warning { background: var(--warning-soft); }
+.tone-danger > .answer-value, td.tone-danger { background: var(--danger-soft); }
+.tone-warning .sign, .verdict.tone-warning { color: var(--warning); }
+.tone-danger .sign, .verdict.tone-danger { color: var(--danger); }
+.sign { font-size: 8pt; }
+
+.grid { width: 100%; border-collapse: collapse; font-size: 8.6pt; }
+.grid th, .grid td { padding: 1.2mm 1.8mm; border: 1px solid var(--line); text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
+/* A narrow column keeps a whole word («Running») as long as the page has room for every column so;
+   the asset tables always do (AssetTables), another table does up to ten columns. */
+.grid:not(:has(th:nth-child(11))) :is(th, td):not(.number) { min-width: 14mm; }
+.assets .grid th, .assets .grid td { min-width: 17mm; }
+.grid thead { display: table-header-group; }
+.grid thead th { background: var(--soft); color: #344054; font-weight: 700; }
+.grid th small, .grid td small { display: block; color: var(--muted); font-size: 7.6pt; font-weight: 500; }
+.grid tr { break-inside: avoid; }
+.grid .number, .assets .grid .number { width: 11mm; min-width: 0; white-space: nowrap; color: var(--muted); }
+.assets .grid .asset-name { min-width: 32mm; text-align: start; font-weight: 600; }
+.answer-value .grid { margin: 1mm 0; font-weight: 500; }
+
+.asset { margin-top: 3mm; }
+.asset h3 { display: flex; align-items: center; gap: 2mm; margin-bottom: 1.2mm; font-size: 9.8pt; break-after: avoid; }
+.asset h3 .number { min-width: 6mm; padding: 0 1.5mm; border-radius: 4px; background: var(--soft); font-size: 8.4pt; text-align: center; }
+.verdict { margin-inline-start: auto; font-size: 8.6pt; font-weight: 700; color: var(--muted); }
+
+.photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; }
+.is-landscape .photo-grid { grid-template-columns: repeat(4, 1fr); }
+.photo-grid figure { padding: 1.5mm; border: 1px solid #d0d5dd; border-radius: 4px; break-inside: avoid; text-align: center; }
+.photo-grid img { width: 100%; height: 48mm; object-fit: contain; background: #f9fafb; }
+.photo-grid figcaption { margin-top: 1mm; font-size: 8pt; color: var(--muted); }
+img.is-missing { display: none; }
+.missing-image { display: block; padding: 6mm 2mm; color: #98a2b3; font-size: 8.4pt; }
+
+.signatures { break-inside: avoid; }
+.signature-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(48mm, 1fr)); gap: 4mm; }
+.signature { display: flex; flex-direction: column; align-items: center; padding: 2mm; border: 1px solid var(--line); border-radius: 4px; text-align: center; break-inside: avoid; }
+.signature-box { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 18mm; }
+.signature-box img { max-width: 44mm; max-height: 20mm; }
+.signature-who { font-weight: 600; }
+.signature-when { color: var(--muted); font-size: 8.4pt; }
+.signature-warning { display: block; color: var(--danger); font-size: 8.4pt; font-weight: 700; }
+
+.colophon { display: flex; flex-wrap: wrap; gap: 5mm; margin-top: 5mm; padding-top: 1.5mm; border-top: 1px solid var(--line); color: var(--muted); font-size: 8pt; }
+.colophon .legend { margin-inline-start: auto; }
+
+.watermark { position: fixed; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.watermark span { transform: rotate(-32deg); color: rgba(155, 28, 28, .13); font-size: 72pt; font-weight: 800; white-space: nowrap; }
+
+@media print {
+    html { background: #fff; }
+    .toolbar { display: none; }
+    .paper, .is-landscape .paper { width: auto; margin: 0; padding: 0; box-shadow: none; }
+    /* The foot stands once after the last line; the page number is the browser's own margin box. */
+    .frame > tfoot { display: table-row-group; }
+}
+
+@media screen and (max-width: 720px) {
+    .paper { margin: 0; padding: 14px; }
+    .letterhead { grid-template-columns: 1fr; text-align: center; }
+    .facts, .is-landscape .facts, .answers, .is-landscape .answers, .photo-grid { grid-template-columns: 1fr; }
+    .assets { overflow-x: auto; }
+}
+
+.letterhead.is-plain { display: block; }

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>فرمت‌های چاپ</title></head>
+<body>
+<!--/*
+  The print formats of one owner (V78): a form, a template, or every log sheet without a template —
+  that last page also holds the letterhead. Nothing here is active until somebody makes it so: an
+  owner without a format shows no print button on its records.
+*/-->
+<div id="pageContent" class="enterprise-list-page print-formats-page" data-print-formats>
+    <link rel="stylesheet" th:href="@{/css/print-formats.css}">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{${backUrl}}" th:text="${owner.type().name() == 'CUSTOM_SHEET'} ? 'تنظیمات برنامه' : ${owner.type().labelFa()}">فرم</a></li>
+            <li class="active" aria-current="page">فرمت‌های چاپ</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 page-header enterprise-page-header">
+        <h1 class="h4 page-title mb-0"><i class="bi bi-printer me-2" aria-hidden="true"></i><span>فرمت‌های چاپ — <bdi th:text="${ownerName}">پرمیت کار</bdi></span></h1>
+        <div class="d-flex align-items-center gap-2">
+            <a data-export-link class="btn btn-outline-secondary btn-sm"
+               th:href="@{/print-formats/export(ownerType=${owner.type().name()},ownerId=${owner.id()})}">
+                <i class="bi bi-download me-1" aria-hidden="true"></i>خروجی اکسل</a>
+            <a th:href="@{${backUrl}}" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>بازگشت</a>
+        </div>
+    </div>
+
+    <div class="alert alert-danger" role="alert" th:if="${printProblems != null}" data-print-problems>
+        <strong>فایل ورد ثبت نشد. این موارد را در Word اصلاح و دوباره بارگذاری کنید:</strong>
+        <ul class="mb-0 mt-2"><li th:each="problem : ${printProblems}" th:text="${problem}">نشانه شناخته نشد</li></ul>
+    </div>
+    <div class="alert alert-warning" role="alert" th:if="${printWarnings != null}" data-print-warnings>
+        <strong>فایل ثبت شد؛ این نکته‌ها را ببینید:</strong>
+        <ul class="mb-0 mt-2"><li th:each="warning : ${printWarnings}" th:text="${warning}">پرسش غیرفعال است</li></ul>
+    </div>
+
+    <section class="card shadow-sm border-0 mb-3" th:if="${owner.type().name() == 'CUSTOM_SHEET' and letterheadEditable}" data-letterhead>
+        <div class="card-body">
+            <h2 class="h6 mb-1">سربرگ سازمان</h2>
+            <p class="small text-muted">بالای همهٔ برگه‌های استاندارد چاپ می‌شود و در قالب ورد با <code dir="ltr">{{org.name}}</code> و <code dir="ltr">{{org.logo}}</code> می‌آید.</p>
+            <form th:action="@{/print-formats/letterhead}" method="post" enctype="multipart/form-data" class="row g-3 align-items-end">
+                <div class="col-md-5">
+                    <label for="organisationName" class="form-label small fw-semibold">نام سازمان</label>
+                    <input id="organisationName" name="organisationName" maxlength="200" class="form-control form-control-sm" th:value="${organisationName}">
+                </div>
+                <div class="col-md-4">
+                    <label for="organisationLogo" class="form-label small fw-semibold">نشان سازمان · PNG یا JPG تا ۱ مگابایت</label>
+                    <input id="organisationLogo" type="file" name="logo" accept="image/png,image/jpeg" class="form-control form-control-sm">
+                </div>
+                <div class="col-md-3 d-flex align-items-center gap-3">
+                    <img th:if="${hasLogo}" th:src="@{/print-formats/logo}" alt="نشان فعلی" class="print-logo-preview">
+                    <label class="form-check small mb-0" th:if="${hasLogo}">
+                        <input type="checkbox" class="form-check-input" name="removeLogo" value="true">حذف نشان</label>
+                    <button type="submit" class="btn btn-sm btn-primary ms-auto">ذخیره</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card shadow-sm border-0 mb-3">
+        <div class="card-body">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <h2 class="h6 mb-0 me-auto">فرمت‌های تعریف‌شده</h2>
+                <button type="button" class="btn btn-sm btn-outline-primary" th:unless="${hasStandard}"
+                        data-bs-toggle="collapse" data-bs-target="#newStandard" aria-expanded="false" aria-controls="newStandard">
+                    <i class="bi bi-file-earmark-text me-1" aria-hidden="true"></i>فعال‌کردن برگهٔ استاندارد</button>
+                <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="collapse" data-bs-target="#newWord"
+                        th:attr="aria-expanded=${printProblems != null}" aria-controls="newWord">
+                    <i class="bi bi-file-earmark-word me-1" aria-hidden="true"></i>قالب ورد تازه</button>
+            </div>
+
+            <div class="collapse" id="newStandard" th:unless="${hasStandard}">
+                <form th:action="@{/print-formats/standard}" method="post" class="print-panel mb-3">
+                    <input type="hidden" name="ownerType" th:value="${owner.type().name()}">
+                    <input type="hidden" name="ownerId" th:value="${owner.id()}">
+                    <p class="small text-muted mb-2">خود برنامه صفحه را با سربرگ، پاسخ‌ها، جدول‌ها، تصویرها و امضاها می‌چیند. نیاز به هیچ فایلی ندارد.</p>
+                    <div class="row g-3">
+                        <div class="col-md-4"><label class="form-label small fw-semibold" for="standardName">نام در منوی چاپ</label>
+                            <input id="standardName" name="name" required maxlength="120" class="form-control form-control-sm" value="برگهٔ استاندارد"></div>
+                        <th:block th:replace="~{::printSettings(${null}, 'standardNew', true)}"></th:block>
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-primary mt-3">فعال‌کردن</button>
+                </form>
+            </div>
+
+            <div class="collapse" id="newWord" th:classappend="${printProblems != null} ? 'show'">
+                <div class="print-panel mb-3">
+                    <ol class="print-steps">
+                        <li><strong>قالب آماده را بگیرید</strong>
+                            <span>همهٔ پرسش‌های همین مورد از قبل در جای خود نوشته شده‌اند.</span>
+                            <a class="btn btn-sm btn-outline-primary" data-starter
+                               th:href="@{/print-formats/starter(ownerType=${owner.type().name()},ownerId=${owner.id()})}">
+                                <i class="bi bi-download me-1" aria-hidden="true"></i>دریافت فایل ورد</a></li>
+                        <li><strong>در Word آن را بیارایید</strong>
+                            <span>جابه‌جا کنید، فونت و سربرگ خودتان را بگذارید؛ فقط متن داخل <code dir="ltr">{{ }}</code> را عوض نکنید.</span></li>
+                        <li><strong>همین‌جا بارگذاری کنید</strong>
+                            <span>فایل بررسی می‌شود و اگر نشانه‌ای اشتباه باشد همان‌جا گفته می‌شود.</span></li>
+                    </ol>
+                    <form th:action="@{/print-formats/word}" method="post" enctype="multipart/form-data" class="row g-3">
+                        <input type="hidden" name="ownerType" th:value="${owner.type().name()}">
+                        <input type="hidden" name="ownerId" th:value="${owner.id()}">
+                        <div class="col-md-4"><label class="form-label small fw-semibold" for="wordName">نام در منوی چاپ</label>
+                            <input id="wordName" name="name" required maxlength="120" class="form-control form-control-sm" placeholder="مثلاً: فرم پرمیت HSE-14"></div>
+                        <div class="col-md-4"><label class="form-label small fw-semibold" for="wordFile">فایل ورد · docx تا <span th:text="${maxTemplateMb}">5</span> مگابایت</label>
+                            <input id="wordFile" type="file" name="file" required accept=".docx" class="form-control form-control-sm"></div>
+                        <th:block th:replace="~{::printSettings(${null}, 'wordNew', false)}"></th:block>
+                        <div class="col-12"><button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-upload me-1" aria-hidden="true"></i>بررسی و ثبت</button></div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="print-empty" th:if="${#lists.isEmpty(formats)}" data-no-formats>
+                <i class="bi bi-printer" aria-hidden="true"></i>
+                <strong>هنوز فرمتی تعریف نشده است</strong>
+                <span>تا وقتی فرمتی فعال نباشد، روی سندهای این مورد دکمهٔ چاپ دیده نمی‌شود.</span>
+            </div>
+
+            <div class="enterprise-table-viewport" th:unless="${#lists.isEmpty(formats)}">
+                <table class="table table-sm align-middle mb-0 enterprise-data-table" data-enterprise-table-key="0" data-print-format-table>
+                    <thead><tr>
+                        <th scope="col">شناسه</th><th scope="col">نام</th><th scope="col">نوع</th><th scope="col">نسخهٔ جاری</th>
+                        <th scope="col">کد و بازنگری</th><th scope="col">وضعیت</th>
+                        <th scope="col" class="text-center enterprise-operation-column">عملیات</th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="f : ${formats}" th:attr="data-print-format=${f.format().id}">
+                        <td class="small" th:text="${f.format().id}">1</td>
+                        <td class="fw-semibold" th:text="${f.format().name}">برگهٔ استاندارد</td>
+                        <td class="small text-nowrap"><i class="bi me-1" th:classappend="${f.word()} ? 'bi-file-earmark-word' : 'bi-file-earmark-text'" aria-hidden="true"></i>
+                            <span th:text="${f.word()} ? 'قالب ورد' : 'صفحهٔ چاپ'">قالب ورد</span></td>
+                        <td class="small text-nowrap"><span th:text="${f.current().versionNo}">1</span> · از <bdi th:text="${@dateUtils.format(f.current().effectiveFrom)}">1405/10/02</bdi></td>
+                        <td class="small"><bdi th:text="${#strings.defaultString(f.current().documentCode, '—')}">—</bdi>
+                            <bdi th:if="${f.current().documentRevision != null}" th:text="${'· ' + f.current().documentRevision}">· 02</bdi></td>
+                        <td><span class="badge" th:classappend="${f.format().active} ? 'bg-success' : 'bg-secondary'"
+                                  th:text="${f.format().active} ? 'فعال' : 'کنار گذاشته‌شده'">فعال</span></td>
+                        <td class="text-center enterprise-operation-column">
+                            <div class="d-inline-flex gap-1">
+                                <a th:if="${f.word() and newestRecord != null}" class="btn btn-sm btn-outline-primary" title="امتحان روی تازه‌ترین سند"
+                                   aria-label="امتحان روی تازه‌ترین سند" data-print-preview
+                                   th:href="@{/print-formats/{id}/preview(id=${f.format().id},recordId=${newestRecord})}"><i class="bi bi-eye" aria-hidden="true"></i></a>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" title="ویرایش و نسخه‌ها" aria-label="ویرایش و نسخه‌ها"
+                                        th:attr="data-bs-target='#printFormat' + ${f.format().id},aria-controls='printFormat' + ${f.format().id}" aria-expanded="false">
+                                    <i class="bi bi-pencil" aria-hidden="true"></i></button>
+                                <form th:action="@{/print-formats/{id}/active(id=${f.format().id})}" method="post"
+                                      th:attr="data-confirm=${f.format().active} ? 'این فرمت از منوی چاپ برداشته شود؟ نسخه‌هایش می‌ماند و هر وقت بخواهید برمی‌گردد.' : null">
+                                    <input type="hidden" name="active" th:value="${!f.format().active}">
+                                    <button type="submit" class="btn btn-sm" th:classappend="${f.format().active} ? 'btn-outline-danger' : 'btn-outline-success'"
+                                            th:title="${f.format().active} ? 'کنار گذاشتن' : 'فعال‌کردن'" th:attr="aria-label=${f.format().active} ? 'کنار گذاشتن' : 'فعال‌کردن'">
+                                        <i class="bi" th:classappend="${f.format().active} ? 'bi-x-circle' : 'bi-check-circle'" aria-hidden="true"></i></button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="collapse mt-3" th:each="f : ${formats}" th:id="'printFormat' + ${f.format().id}" th:with="pid=${f.format().id}">
+                <div class="print-panel">
+                    <h3 class="h6" th:text="${f.format().name}">برگهٔ استاندارد</h3>
+                    <form th:action="@{/print-formats/{id}/details(id=${pid})}" method="post" class="row g-2 align-items-end mb-3">
+                        <div class="col-md-5"><label class="form-label small fw-semibold" th:for="'pfName' + ${pid}">نام در منوی چاپ</label>
+                            <input name="name" required maxlength="120" class="form-control form-control-sm" th:id="'pfName' + ${pid}" th:value="${f.format().name}"></div>
+                        <div class="col-md-2"><label class="form-label small fw-semibold" th:for="'pfOrder' + ${pid}">ترتیب</label>
+                            <input type="number" min="0" max="9999" name="sortOrder" class="form-control form-control-sm" th:id="'pfOrder' + ${pid}" th:value="${f.format().sortOrder}"></div>
+                        <div class="col-md-auto"><button type="submit" class="btn btn-sm btn-outline-primary">ذخیرهٔ نام</button></div>
+                    </form>
+                    <form th:action="@{/print-formats/{id}/versions(id=${pid})}" method="post" enctype="multipart/form-data" class="row g-3 border-top pt-3">
+                        <div class="col-md-4" th:if="${f.word()}"><label class="form-label small fw-semibold" th:for="'pfFile' + ${pid}">فایل ورد تازه · خالی بماند، فایل فعلی می‌ماند</label>
+                            <input type="file" name="file" accept=".docx" class="form-control form-control-sm" th:id="'pfFile' + ${pid}"></div>
+                        <th:block th:replace="~{::printSettings(${f.current()}, ${'pf' + pid}, ${!f.word()})}"></th:block>
+                        <fieldset class="col-12">
+                            <legend class="form-label small fw-semibold mb-1">این تغییر از کی اعمال شود؟</legend>
+                            <label class="form-check"><input class="form-check-input" type="radio" name="inForce" value="now" checked>
+                                از الان — سندهای قبلی همان‌طور که بودند چاپ می‌شوند</label>
+                            <label class="form-check"><input class="form-check-input" type="radio" name="inForce" value="correction">
+                                اصلاح اشتباه نسخهٔ جاری — سندهایی که با آن نسخه چاپ می‌شدند هم عوض می‌شوند</label>
+                        </fieldset>
+                        <div class="col-12"><button type="submit" class="btn btn-sm btn-primary">ثبت نسخهٔ تازه</button></div>
+                    </form>
+                    <div class="border-top pt-3 mt-3">
+                        <h4 class="small fw-semibold">نسخه‌ها</h4>
+                        <ul class="print-versions">
+                            <li th:each="v : ${f.versions()}">
+                                <span class="badge text-bg-light border" th:text="${'نسخهٔ ' + v.versionNo}">نسخهٔ ۱</span>
+                                <span class="small">از <bdi th:text="${@dateUtils.format(v.effectiveFrom)}">1405/10/02</bdi></span>
+                                <a th:if="${f.word()}" class="small" th:href="@{/print-formats/{id}/versions/{v}/file(id=${pid},v=${v.id})}"><bdi th:text="${v.fileName}">form.docx</bdi></a>
+                                <span class="small text-muted" th:if="${f.word() and vStat.first and !#lists.isEmpty(v.fonts)}">فونت‌ها:
+                                    <th:block th:each="font : ${v.fonts}"><bdi class="print-font" th:classappend="${#strings.startsWith(font, '+')} ? 'is-carried'"
+                                        th:title="${#strings.startsWith(font, '+')} ? 'همراه فایل است' : 'باید روی رایانهٔ کاربر نصب باشد'"
+                                        th:text="${#strings.startsWith(font, '+') ? #strings.substring(font, 1) + ' ✓' : font}">B Nazanin</bdi></th:block></span>
+                            </li>
+                        </ul>
+                        <p class="small text-muted mb-0" th:if="${f.word()}">فونتی که کنارش ✓ نیست باید روی رایانهٔ هر کاربر نصب باشد، وگرنه Word فونت دیگری می‌گذارد.
+                            برای همراه‌کردن فونت با فایل: در Word از File ← Options ← Save گزینهٔ «Embed fonts in the file» را بزنید.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="card shadow-sm border-0" data-marker-guide>
+        <div class="card-body">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <div class="me-auto">
+                    <h2 class="h6 mb-0">نشانه‌های قابل استفاده در فایل ورد</h2>
+                    <span class="small text-muted">روی هر نشانه بزنید تا کپی شود.</span>
+                </div>
+                <input type="search" class="form-control form-control-sm print-guide-search" placeholder="جستجو در نشانه‌ها" aria-label="جستجو در نشانه‌ها" data-marker-search>
+            </div>
+            <div class="print-guide" data-marker-list>
+                <th:block th:each="entry, i : ${guide}">
+                    <h3 class="print-guide-group" th:if="${i.first or guide[i.index - 1].group() != entry.group()}" th:text="${entry.group()}">پرسش‌ها</h3>
+                    <button type="button" class="print-marker" th:attr="data-marker=${entry.marker()},data-marker-text=${entry.meaning() + ' ' + entry.group()}">
+                        <code dir="ltr" th:text="${entry.marker()}">{{key}}</code><span th:text="${entry.meaning()}">عنوان پرسش</span></button>
+                </th:block>
+            </div>
+            <p class="small text-muted mb-0 d-none" data-marker-none>نشانه‌ای با این عبارت نیست.</p>
+        </div>
+    </section>
+
+    <!--/* The settings a version freezes; used by the three forms above. */-->
+    <th:block th:remove="all">
+        <th:block th:fragment="printSettings(version, prefix, standard)">
+            <div class="col-md-2"><label class="form-label small fw-semibold" th:for="${prefix + 'Code'}">کد سند</label>
+                <input name="documentCode" maxlength="60" class="form-control form-control-sm" placeholder="اختیاری" th:id="${prefix + 'Code'}" th:value="${version?.documentCode}"></div>
+            <div class="col-md-2"><label class="form-label small fw-semibold" th:for="${prefix + 'Revision'}">بازنگری</label>
+                <input name="documentRevision" maxlength="30" class="form-control form-control-sm" placeholder="اختیاری" th:id="${prefix + 'Revision'}" th:value="${version?.documentRevision}"></div>
+            <div class="col-12 d-flex flex-wrap gap-4" th:if="${standard}">
+                <label class="form-check mb-0"><input type="checkbox" class="form-check-input" name="landscape" value="true" th:checked="${version != null and version.landscape}">کاغذ افقی</label>
+                <label class="form-check mb-0"><input type="checkbox" class="form-check-input" name="includePhotos" value="true" th:checked="${version == null or version.includePhotos}">چاپ تصویرها در پایان سند</label>
+            </div>
+        </th:block>
+    </th:block>
+
+    <script th:src="@{/js/print-formats.js}"></script>
+</div>
+</body>
+</html>

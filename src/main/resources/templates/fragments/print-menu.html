@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/*
+  The print entry of a record's page (V78). No format, or printing switched off: nothing is drawn. One
+  format: one button. Several: one button that opens the list, so the page never fills with choices.
+*/-->
+<div th:fragment="menu(options, recordUrl)" th:if="${!#lists.isEmpty(options)}" class="log-detail-print" data-print-menu>
+    <a th:if="${#lists.size(options) == 1}" th:with="option=${options[0]}" class="btn btn-sm btn-light"
+       th:href="@{${recordUrl + '/print/' + option.id() + (option.word() ? '/word' : '')}}"
+       th:target="${option.word()} ? null : '_blank'" th:title="${option.name()}" data-print-option>
+        <i class="bi bi-printer me-1" aria-hidden="true"></i>چاپ
+    </a>
+    <div th:if="${#lists.size(options) > 1}" class="dropdown">
+        <button type="button" class="btn btn-sm btn-light dropdown-toggle" data-bs-toggle="dropdown"
+                data-bs-strategy="fixed" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false">
+            <i class="bi bi-printer me-1" aria-hidden="true"></i>چاپ
+        </button>
+        <ul class="dropdown-menu log-detail-print-list">
+            <li th:each="option : ${options}">
+                <a class="dropdown-item" data-print-option
+                   th:href="@{${recordUrl + '/print/' + option.id() + (option.word() ? '/word' : '')}}"
+                   th:target="${option.word()} ? null : '_blank'">
+                    <i class="bi" th:classappend="${option.word()} ? 'bi-file-earmark-word' : 'bi-file-earmark-text'" aria-hidden="true"></i>
+                    <span th:text="${option.name()}">برگهٔ استاندارد</span>
+                    <small th:text="${option.word()} ? 'فایل ورد' : 'صفحهٔ چاپ'">صفحهٔ چاپ</small>
+                </a>
+            </li>
+        </ul>
+    </div>
+</div>
+</body>
+</html>

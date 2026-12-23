@@ -60,6 +60,9 @@
                     </div>
                 </div>
             </div>
+            <th:block th:with="printOptions=${@printMenu.forRound(logSheet)}">
+                <th:block th:replace="~{fragments/print-menu :: menu(${printOptions}, ${'/log-sheets/' + logSheet.id})}"></th:block>
+            </th:block>
             <div class="log-detail-hero-metrics">
                 <div class="log-detail-hero-metric">
                     <i class="bi bi-diagram-3" aria-hidden="true"></i>

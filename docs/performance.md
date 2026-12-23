@@ -1195,6 +1195,30 @@ unclaimed photographs is an index scan of `idx_attachments_verification_unclaime
 buffers), so it does not read the attachments of rounds and filings. A photograph is compressed on
 the tablet before upload, as every attachment is.
 
+# 4q. Measured: SQL reports and print formats (V78, 2026-12-23)
+
+On a copy of the operational database (about 45,000 readings, 26 views), PostgreSQL 18, one run at a time:
+
+| | Time |
+|---|---|
+| First build of all views | 6.3 s, once, on its own thread |
+| Comparing them again with nothing changed | 0.2–0.5 s; before a run only a revision is compared |
+| `SELECT *` of `readings`, whole plant | 19.2 s with JIT, **4.5 s without** |
+| `SELECT *` of `assets`, whole plant | 10.9 s with JIT, **3.5 s without** |
+| Most other views, whole | under 0.7 s |
+| `count(*)` of `assets` for one unit | about 3 s: the unit's places and past rounds are resolved first |
+| A report over `rounds`, through the page | 0.1–0.25 s |
+
+**JIT is off for a report** (`ReportRunner.begin`). A view is hundreds of small expressions, and compiling them cost four
+times what running them did. The scope functions are called as `(SELECT report.scope_units())`, which PostgreSQL evaluates
+once a statement and not once a row.
+
+A plant with years of data meets the time limit on a report that reads every reading; a date filter is what keeps it
+short. Nothing is indexed for reports until a real one needs it.
+
+Printing: a filing 0.1 s; a round of 47 assets and 14 photographs 0.7–1 s for the page and 0.5–0.9 s for the Word file, most of it reading
+the round as its own page does. Word files are built two at a time.
+
 # 5. Standing limits recorded elsewhere
 
 | Subject | Where |

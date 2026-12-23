@@ -329,6 +329,19 @@ public class FormDataViewHelper {
         return rows;
     }
 
+    /**
+     * One field's row, worded exactly as {@link #allRows} words it — for the printed document, which
+     * places fields one at a time and must never say anything the record's own page does not.
+     *
+     * @param formData the answers of the same entry or filing: a gated band is judged against them
+     */
+    public FormFieldRow fieldRow(FieldDefinition field, Object formData, List<FieldDefinition> fieldDefs,
+                                 Map<String, Attachment> attachmentsById, Long logSheetId, String breachCause) {
+        Map<String, Object> data = asMap(formData);
+        return withRateBreach(row(field.getKey(), data.get(field.getKey()), field, attachmentsById, Set.of(), data,
+                fieldDefs, logSheetId, null), breachCause);
+    }
+
     /** What the cell says when the reading jumped further than its rate limit allows. */
     static final String RATE_BREACH_MESSAGE = "تغییر نسبت به قرائت قبلی بیش از حد مجاز است.";
 

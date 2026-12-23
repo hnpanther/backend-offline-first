@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org">
+<head><title th:text="${report.title}">گزارش</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page custom-report-page">
+    <link rel="stylesheet" th:href="@{/css/custom-reports.css}">
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{/custom-reports}">گزارش‌های سفارشی</a></li>
+            <li class="active" aria-current="page" th:text="${report.title}">گزارش</li>
+        </ol>
+    </nav>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 page-header enterprise-page-header">
+        <div>
+            <h1 class="h4 page-title mb-0"><i class="bi bi-file-earmark-bar-graph me-2" aria-hidden="true"></i><span th:text="${report.title}">گزارش</span></h1>
+            <p class="text-muted small mb-0 mt-1" th:unless="${#strings.isEmpty(report.description)}" th:text="${report.description}">توضیح</p>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <th:block th:if="${result != null}">
+                <a class="btn btn-outline-secondary btn-sm" data-export-link th:href="@{${excelUrl}}"><i class="bi bi-download me-1" aria-hidden="true"></i>خروجی اکسل</a>
+                <a class="btn btn-outline-secondary btn-sm" target="_blank" th:href="@{${printUrl}}"><i class="bi bi-printer me-1" aria-hidden="true"></i>چاپ</a>
+            </th:block>
+            <a th:if="${author}" class="btn btn-outline-primary btn-sm" th:href="@{/report-builder/{id}(id=${report.id})}"><i class="bi bi-code-square me-1" aria-hidden="true"></i>ویرایش گزارش</a>
+        </div>
+    </div>
+
+    <div class="alert alert-warning" role="alert" th:if="${report.reviewBlocking}">این گزارش پس از تغییر فرم‌ها باید بازبینی شود. به سازندهٔ گزارش خبر دهید.</div>
+    <div class="alert alert-danger" role="alert" th:if="${reportError != null}" th:text="${reportError}" data-report-error>خطا</div>
+
+    <div class="card shadow-sm border-0 report-filter-card mb-3" th:unless="${#lists.isEmpty(parameters) or report.reviewBlocking}">
+        <div class="card-body">
+            <form th:action="@{/custom-reports/{id}(id=${report.id})}" method="get" class="row g-3 align-items-end" data-report-filters>
+                <input type="hidden" name="run" value="1">
+                <div class="col-sm-6 col-lg-3" th:each="p : ${parameters}" th:with="type=${p.type().name()},field=${'f_' + p.name()},value=${filled[p.name()]}">
+                    <label class="form-label small fw-semibold" th:for="${field}"><span th:text="${p.label()}">از تاریخ</span><span class="text-danger" th:if="${p.required()}" aria-hidden="true"> *</span></label>
+                    <div class="persian-datetime" data-day-only="true" th:if="${type == 'DATE_FROM' or type == 'DATE_TO'}" th:attr="data-required=${p.required()} ? 'true' : 'false'">
+                        <input type="text" class="form-control form-control-sm persian-datetime-text" readonly autocomplete="off" placeholder="انتخاب تاریخ…">
+                        <input type="hidden" class="persian-datetime-value" th:name="${field}" th:value="${value}">
+                    </div>
+                    <input th:if="${type == 'TEXT'}" type="text" maxlength="500" class="form-control form-control-sm" th:id="${field}" th:name="${field}" th:value="${value}" th:required="${p.required()}">
+                    <input th:if="${type == 'NUMBER'}" type="text" inputmode="decimal" class="form-control form-control-sm" th:id="${field}" th:name="${field}" th:value="${value}" th:required="${p.required()}">
+                    <select th:if="${type == 'BOOLEAN'}" class="form-select form-select-sm" th:id="${field}" th:name="${field}" th:required="${p.required()}">
+                        <option value="">همه</option><option value="true" th:selected="${value == 'true'}">بله</option><option value="false" th:selected="${value == 'false'}">خیر</option></select>
+                    <select th:if="${type == 'CHOICE'}" class="form-select form-select-sm" th:id="${field}" th:name="${field}" th:required="${p.required()}">
+                        <option value="">همه</option><option th:each="o : ${p.options()}" th:value="${o}" th:text="${o}" th:selected="${value == o}">زیاد</option></select>
+                    <select th:if="${p.type().picked()}" class="form-select form-select-sm remote-select" th:id="${field}" th:name="${field}" th:required="${p.required()}"
+                            th:attr="data-remote-url=@{/custom-reports/{id}/choices/{p}(id=${report.id},p=${p.name()})},data-empty-label=${p.required()} ? 'انتخاب…' : 'همه'">
+                        <option value="" th:text="${p.required()} ? 'انتخاب…' : 'همه'">همه</option>
+                        <option th:if="${pickedLabels[p.name()] != null}" th:value="${value}" th:text="${pickedLabels[p.name()]}" selected>واحد یک</option></select>
+                </div>
+                <div class="col-auto"><button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-play-fill me-1" aria-hidden="true"></i>نمایش گزارش</button></div>
+            </form>
+        </div>
+    </div>
+
+    <p class="custom-report-scope" data-report-scope>
+        <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>
+        <span th:if="${report.allUnits}">این گزارش شامل همهٔ واحدهاست.</span>
+        <span th:if="${!report.allUnits and scope.allUnits()}">شما به همهٔ واحدها دسترسی دارید؛ هر کاربر دیگر فقط واحدهای خودش را می‌بیند.</span>
+        <span th:if="${scope.nothing()}">شما عضو هیچ واحدی نیستید، پس این گزارش برای شما ردیفی ندارد.</span>
+        <span th:if="${!scope.allUnits() and !scope.nothing()}">فقط اطلاعات واحدهای شما.</span>
+    </p>
+
+    <div class="card shadow-sm border-0" th:if="${result == null and reportError == null and !report.reviewBlocking}">
+        <div class="card-body text-center text-muted py-5"><i class="bi bi-funnel fs-3 d-block mb-2" aria-hidden="true"></i>فیلترها را انتخاب کنید و «نمایش گزارش» را بزنید.</div>
+    </div>
+
+    <th:block th:if="${result != null}">
+        <div class="card shadow-sm border-0 mb-3" th:if="${chart != null}">
+            <div class="card-body">
+                <div class="custom-report-chart"><canvas data-report-chart role="img" th:attr="aria-label=${'نمودار ' + chart.title}"></canvas></div>
+                <p class="small text-muted mb-0 mt-2" th:if="${chart.cut}">نمودار فقط ۶۰ ردیف اول را نشان می‌دهد.</p>
+                <script type="application/json" data-report-chart-data th:utext="${chartJson}"></script>
+            </div>
+        </div>
+        <div class="card shadow-sm border-0 enterprise-data-card">
+            <div class="card-body">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2 small text-muted">
+                    <span data-report-count th:text="${#lists.size(rows) + ' ردیف'}">۱۰ ردیف</span>
+                    <span>· <bdi th:text="${#numbers.formatDecimal(result.millis() / 1000.0, 1, 1)}">0.2</bdi> ثانیه</span>
+                    <strong class="text-warning-emphasis" th:if="${result.more()}" data-report-more>· ردیف‌های بیشتری هست که اینجا نیامده؛ برای دیدن همه، خروجی اکسل بگیرید یا بازه را کوتاه‌تر کنید.</strong>
+                </div>
+                <div class="enterprise-table-viewport custom-report-viewport">
+                    <!-- «live»: no column picker. It remembers columns by position, and the author's next version may put
+                         another column there; a column hidden by an old choice would be missing without a word. -->
+                    <table class="table table-sm table-hover align-middle mb-0 enterprise-data-table" data-enterprise-live="true" data-report-table>
+                        <thead><tr><th scope="col" th:each="c : ${result.columns()}" th:text="${c}">ستون</th></tr></thead>
+                        <tbody>
+                        <tr th:each="row : ${rows}"><td th:each="cell, i : ${row}" th:classappend="${result.numeric()[i.index]} ? 'is-number'"><bdi th:text="${cell}">12</bdi></td></tr>
+                        <tr th:if="${#lists.isEmpty(rows)}"><td class="text-center text-muted py-4" th:colspan="${#lists.size(result.columns())}">با این فیلترها ردیفی نیست.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </th:block>
+
+    <script th:if="${chart != null}" th:src="@{/webjars/chart.js/4.4.1/dist/chart.umd.js}"></script>
+    <script th:if="${chart != null}" th:src="@{/js/report-chart.js}"></script>
+</div>
+</body>
+</html>

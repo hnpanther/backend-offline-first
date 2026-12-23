@@ -11,6 +11,18 @@ public final class ErrorTranslator {
 
     /** Refusals with no variable part, word for word. {@code EveryRefusalIsInPersianTest} names a missing one. */
     private static final Map<String, String> PLAIN = Map.ofEntries(
+            Map.entry("Report not found.", "این گزارش پیدا نشد یا به شما داده نشده است."),
+            Map.entry("You may not change the print formats of this owner.", "اجازهٔ تغییر فرمت‌های چاپ این مورد را ندارید."),
+            Map.entry("This report is waiting for its author.", "این گزارش پس از تغییر فرم‌ها باید بازبینی شود. به سازندهٔ گزارش خبر دهید."),
+            Map.entry("Withdraw the report before deleting it.", "گزارش منتشرشده حذف نمی‌شود؛ اول آن را جمع کنید."),
+            Map.entry("This filter has no list.", "این فیلتر فهرست انتخاب ندارد."),
+            Map.entry("The report filters could not be read.", "فیلترهای گزارش خوانده نشد. صفحه را تازه کنید."),
+            Map.entry("Print format not found.", "این فرمت چاپ پیدا نشد یا دیگر فعال نیست."),
+            Map.entry("Print format owner is invalid.", "فرم یا قالب این فرمت چاپ مشخص نیست."),
+            Map.entry("This owner already has a standard print format.", "برگهٔ استاندارد برای این مورد از قبل وجود دارد."),
+            Map.entry("The Word template of this format is missing.", "فایل ورد این فرمت چاپ پیدا نشد. نسخهٔ تازه‌ای از آن را ثبت کنید."),
+            Map.entry("Another print file is being built.", "فایل دیگری در حال ساخته شدن است. چند ثانیه بعد دوباره امتحان کنید."),
+            Map.entry("This record does not belong to the format's owner.", "این سند از همین فرم یا قالب نیست."),
             Map.entry("A revoked API key cannot be changed.", "این کلید باطل شده و دیگر قابل تغییر نیست."),
             Map.entry("A class cannot be its own parent.", "یک کلاس نمی‌تواند والد خودش باشد."),
             Map.entry("A state condition must read another parameter, not the field it is on.", "شرط وضعیت باید پارامتر دیگری را بخواند، نه همین فیلد را."),

@@ -2,6 +2,8 @@ package com.hnp.backendofflinefirst.web;
 
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.entity.LogSheet;
+import com.hnp.backendofflinefirst.reporting.ReportingProperties;
+import com.hnp.backendofflinefirst.reporting.service.ReportMenu;
 import com.hnp.backendofflinefirst.util.DateUtils;
 import com.hnp.backendofflinefirst.util.LogSheetViewHelper;
 import org.junit.jupiter.api.Test;
@@ -113,6 +115,7 @@ class UiFirstPaintTemplateTest {
         try (StaticApplicationContext beans = new StaticApplicationContext()) {
             beans.getBeanFactory().registerSingleton("logSheetView", VIEW);
             beans.getBeanFactory().registerSingleton("dateUtils", new DateUtils());
+            beans.getBeanFactory().registerSingleton("reportMenu", new ReportMenu(new ReportingProperties()));
             context.setVariable(ThymeleafEvaluationContext.THYMELEAF_EVALUATION_CONTEXT_CONTEXT_VARIABLE_NAME,
                     new ThymeleafEvaluationContext(beans, null));
             context.setVariable("logSheets", sheets);

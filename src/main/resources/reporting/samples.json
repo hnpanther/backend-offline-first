@@ -1,0 +1,405 @@
+[
+ {
+  "id": "missed-rounds",
+  "title": "لاگ‌شیت‌های انجام‌نشده به تفکیک واحد",
+  "description": "چه تعداد لاگ‌شیت در هر واحد به‌موقع، دیر یا اصلاً انجام نشده است. لغوشده در درصد حساب نمی‌شود.",
+  "lines": [
+   "SELECT unit_name AS \"واحد\",",
+   "       count(*) FILTER (WHERE status <> 'CANCELLED') AS \"صادرشده\",",
+   "       count(*) FILTER (WHERE is_completed AND NOT coalesce(is_late, false)) AS \"به‌موقع\",",
+   "       count(*) FILTER (WHERE is_completed AND is_late) AS \"با تأخیر\",",
+   "       count(*) FILTER (WHERE status = 'EXPIRED') AS \"منقضی\",",
+   "       count(*) FILTER (WHERE status = 'VOIDED') AS \"باطل‌شده\",",
+   "       count(*) FILTER (WHERE NOT is_completed AND status NOT IN ('EXPIRED', 'CANCELLED', 'VOIDED')) AS \"در جریان\",",
+   "       count(*) FILTER (WHERE status = 'CANCELLED') AS \"لغوشده\",",
+   "       round(100.0 * count(*) FILTER (WHERE is_completed AND NOT coalesce(is_late, false))",
+   "             / nullif(count(*) FILTER (WHERE is_completed OR status = 'EXPIRED'), 0), 1) AS \"درصد به‌موقع\"",
+   "FROM rounds",
+   "WHERE created_at >= :from_date AND created_at < :to_date",
+   "  AND (:unit_ids IS NULL OR unit_id = ANY (:unit_ids))",
+   "GROUP BY unit_id, unit_name",
+   "ORDER BY \"درصد به‌موقع\" NULLS LAST, unit_name"
+  ],
+  "parameters": [
+   {
+    "name": "from_date",
+    "label": "از تاریخ",
+    "type": "DATE_FROM",
+    "required": true,
+    "defaultValue": "today-30",
+    "options": []
+   },
+   {
+    "name": "to_date",
+    "label": "تا تاریخ",
+    "type": "DATE_TO",
+    "required": true,
+    "defaultValue": "today",
+    "options": []
+   },
+   {
+    "name": "unit",
+    "label": "واحد با زیرمجموعه",
+    "type": "UNIT",
+    "required": false,
+    "defaultValue": null,
+    "options": []
+   }
+  ],
+  "chart": {
+   "kind": "bar",
+   "labelColumn": "واحد",
+   "valueColumn": "درصد به‌موقع"
+  }
+ },
+ {
+  "id": "breaching-assets",
+  "title": "تجهیزهای پرتکرار در خروج از محدوده",
+  "description": "تجهیز و پارامتری که در بازه بیشتر از همه از محدوده بیرون رفته است.",
+  "lines": [
+   "SELECT asset_code AS \"کد\", asset_name AS \"تجهیز\", class_name AS \"کلاس\",",
+   "       parameter_label AS \"پارامتر\",",
+   "       count(*) AS \"تعداد قرائت\",",
+   "       count(*) FILTER (WHERE is_breach) AS \"خارج از محدوده\",",
+   "       round(100.0 * count(*) FILTER (WHERE is_breach) / count(*), 1) AS \"درصد\",",
+   "       max(read_at) FILTER (WHERE is_breach) AS \"آخرین بار\"",
+   "FROM readings",
+   "WHERE read_at >= :from_date AND read_at < :to_date",
+   "  AND (:unit_ids IS NULL OR unit_id = ANY (:unit_ids))",
+   "  AND (:asset_class IS NULL OR class_id = :asset_class)",
+   "GROUP BY asset_id, asset_code, asset_name, class_name, parameter_key, parameter_label",
+   "HAVING count(*) FILTER (WHERE is_breach) > 0",
+   "ORDER BY \"خارج از محدوده\" DESC, \"درصد\" DESC",
+   "LIMIT 200"
+  ],
+  "parameters": [
+   {
+    "name": "from_date",
+    "label": "از تاریخ",
+    "type": "DATE_FROM",
+    "required": true,
+    "defaultValue": "today-30",
+    "options": []
+   },
+   {
+    "name": "to_date",
+    "label": "تا تاریخ",
+    "type": "DATE_TO",
+    "required": true,
+    "defaultValue": "today",
+    "options": []
+   },
+   {
+    "name": "unit",
+    "label": "واحد با زیرمجموعه",
+    "type": "UNIT",
+    "required": false,
+    "defaultValue": null,
+    "options": []
+   },
+   {
+    "name": "asset_class",
+    "label": "کلاس تجهیز",
+    "type": "ASSET_CLASS",
+    "required": false,
+    "defaultValue": null,
+    "options": []
+   }
+  ],
+  "chart": null
+ },
+ {
+  "id": "parameter-trend",
+  "title": "روند یک تجهیز در زمان",
+  "description": "همهٔ قرائت‌های یک پارامتر از یک تجهیز، به ترتیب زمان.",
+  "lines": [
+   "SELECT read_at AS \"زمان\", value_number AS \"مقدار\", parameter_unit AS \"یکا\",",
+   "       CASE WHEN is_breach THEN breach_cause END AS \"هشدار\",",
+   "       read_by_name AS \"ثبت‌کننده\", round_id AS \"شمارهٔ لاگ‌شیت\"",
+   "FROM readings",
+   "WHERE asset_id = :asset",
+   "  AND strpos(lower(parameter_label || ' ' || parameter_key), lower(:parameter)) > 0",
+   "  AND value_number IS NOT NULL",
+   "  AND read_at >= :from_date AND read_at < :to_date",
+   "ORDER BY read_at"
+  ],
+  "parameters": [
+   {
+    "name": "asset",
+    "label": "تجهیز",
+    "type": "ASSET",
+    "required": true,
+    "defaultValue": null,
+    "options": []
+   },
+   {
+    "name": "parameter",
+    "label": "نام پارامتر",
+    "type": "TEXT",
+    "required": true,
+    "defaultValue": null,
+    "options": []
+   },
+   {
+    "name": "from_date",
+    "label": "از تاریخ",
+    "type": "DATE_FROM",
+    "required": true,
+    "defaultValue": "today-30",
+    "options": []
+   },
+   {
+    "name": "to_date",
+    "label": "تا تاریخ",
+    "type": "DATE_TO",
+    "required": true,
+    "defaultValue": "today",
+    "options": []
+   }
+  ],
+  "chart": {
+   "kind": "line",
+   "labelColumn": "زمان",
+   "valueColumn": "مقدار"
+  }
+ },
+ {
+  "id": "operator-work",
+  "title": "کارکرد هر نفر",
+  "description": "تعداد لاگ‌شیت و تجهیز قرائت‌شدهٔ هر نفر در بازه.",
+  "lines": [
+   "SELECT read_by_name AS \"نفر\",",
+   "       count(DISTINCT round_id) AS \"لاگ‌شیت\",",
+   "       count(*) FILTER (WHERE is_read) AS \"تجهیز قرائت‌شده\",",
+   "       count(*) FILTER (WHERE NOT is_read) AS \"تجهیز خالی\",",
+   "       count(*) FILTER (WHERE asset_status IN ('WARNING', 'DANGER')) AS \"خارج از محدوده\",",
+   "       max(read_at) AS \"آخرین کار\"",
+   "FROM round_assets",
+   "WHERE read_at >= :from_date AND read_at < :to_date",
+   "  AND (:unit_ids IS NULL OR unit_id = ANY (:unit_ids))",
+   "GROUP BY read_by_id, read_by_name",
+   "ORDER BY \"تجهیز قرائت‌شده\" DESC"
+  ],
+  "parameters": [
+   {
+    "name": "from_date",
+    "label": "از تاریخ",
+    "type": "DATE_FROM",
+    "required": true,
+    "defaultValue": "today-30",
+    "options": []
+   },
+   {
+    "name": "to_date",
+    "label": "تا تاریخ",
+    "type": "DATE_TO",
+    "required": true,
+    "defaultValue": "today",
+    "options": []
+   },
+   {
+    "name": "unit",
+    "label": "واحد با زیرمجموعه",
+    "type": "UNIT",
+    "required": false,
+    "defaultValue": null,
+    "options": []
+   }
+  ],
+  "chart": {
+   "kind": "bar",
+   "labelColumn": "نفر",
+   "valueColumn": "تجهیز قرائت‌شده"
+  }
+ },
+ {
+  "id": "alarm-response",
+  "title": "سرعت رسیدگی به آلارم‌ها",
+  "description": "میانگین ساعت تا دیده‌شدن و تا بسته‌شدن آلارم در هر واحد.",
+  "lines": [
+   "SELECT unit_name AS \"واحد\", severity_label AS \"شدت\",",
+   "       count(*) AS \"آلارم\",",
+   "       count(*) FILTER (WHERE is_live) AS \"هنوز باز\",",
+   "       round(avg(extract(epoch FROM acknowledged_at - raised_at)) / 3600, 1) AS \"ساعت تا دیده‌شدن\",",
+   "       round(avg(extract(epoch FROM closed_at - raised_at)) / 3600, 1) AS \"ساعت تا بسته‌شدن\"",
+   "FROM alarms",
+   "WHERE raised_at >= :from_date AND raised_at < :to_date",
+   "  AND (:unit_ids IS NULL OR unit_id = ANY (:unit_ids))",
+   "GROUP BY unit_id, unit_name, severity, severity_label",
+   "ORDER BY \"آلارم\" DESC"
+  ],
+  "parameters": [
+   {
+    "name": "from_date",
+    "label": "از تاریخ",
+    "type": "DATE_FROM",
+    "required": true,
+    "defaultValue": "today-30",
+    "options": []
+   },
+   {
+    "name": "to_date",
+    "label": "تا تاریخ",
+    "type": "DATE_TO",
+    "required": true,
+    "defaultValue": "today",
+    "options": []
+   },
+   {
+    "name": "unit",
+    "label": "واحد با زیرمجموعه",
+    "type": "UNIT",
+    "required": false,
+    "defaultValue": null,
+    "options": []
+   }
+  ],
+  "chart": null
+ },
+ {
+  "id": "open-needs",
+  "title": "نیازهای نگهداری باز و سن آن‌ها",
+  "description": "هر نیازی که هنوز بسته نشده، قدیمی‌ترین در بالا.",
+  "lines": [
+   "SELECT need_id AS \"شماره\", asset_code AS \"کد\", asset_name AS \"تجهیز\", unit_name AS \"واحد\",",
+   "       need_type AS \"نوع\", priority_label AS \"اولویت\", state_label AS \"وضعیت\",",
+   "       raised_at AS \"زمان ثبت\",",
+   "       floor(extract(epoch FROM now() - raised_at) / 86400) AS \"سن · روز\"",
+   "FROM maintenance_needs",
+   "WHERE is_live",
+   "  AND (:unit_ids IS NULL OR unit_id = ANY (:unit_ids))",
+   "  AND (:priority IS NULL OR priority_label = :priority)",
+   "ORDER BY raised_at"
+  ],
+  "parameters": [
+   {
+    "name": "unit",
+    "label": "واحد با زیرمجموعه",
+    "type": "UNIT",
+    "required": false,
+    "defaultValue": null,
+    "options": []
+   },
+   {
+    "name": "priority",
+    "label": "اولویت",
+    "type": "CHOICE",
+    "required": false,
+    "defaultValue": null,
+    "options": [
+     "زیاد",
+     "متوسط",
+     "کم"
+    ]
+   }
+  ],
+  "chart": null
+ },
+ {
+  "id": "filings-by-month",
+  "title": "فرم‌های ثبت‌شده در هر ماه",
+  "description": "تعداد هر فرم به تفکیک واحد و ماه شمسی.",
+  "lines": [
+   "SELECT form_title AS \"فرم\", unit_name AS \"واحد\",",
+   "       jalali_month(submitted_at) AS \"ماه\",",
+   "       count(*) AS \"تعداد\",",
+   "       count(*) FILTER (WHERE is_accepted) AS \"پذیرفته‌شده\"",
+   "FROM filings",
+   "WHERE submitted_at >= :from_date AND submitted_at < :to_date",
+   "  AND (:form IS NULL OR form_id = :form)",
+   "  AND (:unit_ids IS NULL OR unit_id = ANY (:unit_ids))",
+   "GROUP BY form_id, form_title, unit_id, unit_name, jalali_month(submitted_at)",
+   "ORDER BY \"ماه\" DESC, \"تعداد\" DESC"
+  ],
+  "parameters": [
+   {
+    "name": "from_date",
+    "label": "از تاریخ",
+    "type": "DATE_FROM",
+    "required": true,
+    "defaultValue": "today-30",
+    "options": []
+   },
+   {
+    "name": "to_date",
+    "label": "تا تاریخ",
+    "type": "DATE_TO",
+    "required": true,
+    "defaultValue": "today",
+    "options": []
+   },
+   {
+    "name": "form",
+    "label": "فرم",
+    "type": "FORM",
+    "required": false,
+    "defaultValue": null,
+    "options": []
+   },
+   {
+    "name": "unit",
+    "label": "واحد با زیرمجموعه",
+    "type": "UNIT",
+    "required": false,
+    "defaultValue": null,
+    "options": []
+   }
+  ],
+  "chart": null
+ },
+ {
+  "id": "expired-permits",
+  "title": "پرمیت‌های منقضی که بسته نشده‌اند",
+  "description": "فرم‌هایی که شماره و مهلت اعتبار دارند، مهلتشان گذشته و پایان کار برایشان ثبت نشده است.",
+  "lines": [
+   "SELECT permit_number AS \"شماره\", form_title AS \"فرم\", unit_name AS \"واحد\",",
+   "       reported_by_name AS \"ثبت‌کننده\", valid_until AS \"اعتبار تا\",",
+   "       round(extract(epoch FROM now() - valid_until) / 3600) AS \"ساعت از پایان\"",
+   "FROM filings",
+   "WHERE is_accepted AND valid_until < now() AND work_ended_at IS NULL",
+   "  AND (:unit_ids IS NULL OR unit_id = ANY (:unit_ids))",
+   "ORDER BY valid_until"
+  ],
+  "parameters": [
+   {
+    "name": "unit",
+    "label": "واحد با زیرمجموعه",
+    "type": "UNIT",
+    "required": false,
+    "defaultValue": null,
+    "options": []
+   }
+  ],
+  "chart": null
+ },
+ {
+  "id": "asset-conditions",
+  "title": "تجهیزهای نیازمند توجه",
+  "description": "وضعیت امروز تجهیزها، به‌جز نرمال.",
+  "lines": [
+   "SELECT asset_code AS \"کد\", asset_name AS \"تجهیز\", class_name AS \"کلاس\",",
+   "       condition_label AS \"وضعیت\", is_reviewed AS \"تأیید کارشناس\", changed_at AS \"آخرین تغییر\"",
+   "FROM asset_conditions",
+   "WHERE condition <> 'NORMAL'",
+   "  AND (:condition IS NULL OR condition_label = :condition)",
+   "ORDER BY changed_at DESC NULLS LAST"
+  ],
+  "parameters": [
+   {
+    "name": "condition",
+    "label": "وضعیت",
+    "type": "CHOICE",
+    "required": false,
+    "defaultValue": null,
+    "options": [
+     "تحت پایش",
+     "هشدار",
+     "خطر",
+     "بحرانی",
+     "نامشخص"
+    ]
+   }
+  ],
+  "chart": null
+ }
+]

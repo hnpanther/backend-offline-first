@@ -232,7 +232,7 @@ class ListExportIntegrationTest extends AbstractPostgresIntegrationTest {
             "GET:/audit-logs", "GET:/nfc-fault-reports", "GET:/asset-status-requests", "GET:/alarm-rules",
             "GET:/alarm-webhooks", "GET:/devices", "GET:/tablets", "GET:/web-sessions", "GET:/api-sessions",
             "GET:/device-data-purges", "GET:/login-attempts", "GET:/integration-keys", "GET:/lookup-lists", "GET:/log-sheet-categories",
-            "GET:/forms", "GET:/batch-import"})
+            "GET:/forms", "GET:/batch-import", "POST:/settings"})
     void everyListFileOpensWithItsIdFirst() throws Exception {
         Map<String, String> firstHeader = Map.ofEntries(
                 Map.entry("/audit-logs/export", "شناسه"),
@@ -251,6 +251,7 @@ class ListExportIntegrationTest extends AbstractPostgresIntegrationTest {
                 Map.entry("/lookup-lists/export", "شناسه"),
                 Map.entry("/log-sheet-categories/export", "شناسه"),
                 Map.entry("/forms/export", "شناسه"),
+                Map.entry("/print-formats/export?ownerType=CUSTOM_SHEET", "شناسه"),
                 Map.entry("/batch-import/export", "شناسه"));
         for (Map.Entry<String, String> e : firstHeader.entrySet()) {
             byte[] xlsx = mvc.perform(get(e.getKey())).andExpect(status().isOk()).andReturn().getResponse()

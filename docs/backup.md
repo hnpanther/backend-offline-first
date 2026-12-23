@@ -24,6 +24,11 @@ The job runs on the **application host**. Native cases 1–2 retain their servic
 
 [Which case](#topology) · [Prepare](#prepare) · [Case 1](#case-native-native) · [Case 2](#case-native-docker) · [Case 3](#case-docker-native) · [Case 4](#case-docker-docker) · [Attachments in S3](#s3-attachments) · [Restore](#restore) · [Older Docker job](#legacy) · [Retention](#retention) · [Debug a run](#debug) · [Notable notes](#notes)
 
+**Print formats are in the dump.** The Word templates and the letterhead logo of V78 are rows of the database, whether
+the other files are on disk or in S3, so there is no extra archive or setting for them. **The schema `report` is left out**
+(`--exclude-schema=report`): it holds only views the application builds again, and with them a restore
+would need the report role to exist first. After a restore, see [step 4a of §7](#restore).
+
 <a id="topology"></a>
 
 ## 1. Pick the case that matches this site
@@ -592,6 +597,12 @@ SELECT storage_key, size_bytes, sha256 FROM reference_documents ORDER BY id;
 ```
 
 For each `storage_key`, the file is under the matching root, and the length and SHA-256 match. A missing file means the restore is not finished. With attachments in S3, open «تنظیمات» after the start: «رکورد بدون فایل» (rows without a file) is counted against the drill's store and must be 0. Start one application against this database and these directories. Check `/actuator/health/readiness`, sign in, open a real photo, and upload a new file. Read the Flyway lines in the log.
+
+**4a. If SQL reports are used** (`APP_SQL_REPORTS_ENABLED=true`), run [report-role.sql](../deploy/postgres/report-role.sql) on the restored
+database before starting the application, with the same password as `APP_SQL_REPORTS_DATASOURCE_PASSWORD`: the schema
+`report` is not in the dump and the application may not create it. The application then builds the views by itself.
+A dump made before 2026-12-23's script on a database that already had reports does hold the schema: create the role first, or
+restore with `pg_restore --exclude-schema=report`.
 
 **5. Return to service.** Tell the shift lead the backup time and what happened after it. Stop writers. Switch the database and all three directories together. Start one application, repeat the checks, then allow traffic. Keep the previous database and files until rollback is no longer needed. If you stop before anyone has written, put the old pair back. If anyone has written, keep those writes and reconcile them. Leave tablet queues in place. On the next connection, reconcile receipts and sheets created after the backup.
 

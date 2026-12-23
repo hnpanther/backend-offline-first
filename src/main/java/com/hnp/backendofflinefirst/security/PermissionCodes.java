@@ -34,6 +34,7 @@ public final class PermissionCodes {
 
     // ── Settings (admin) ───────────────────────────────────────────────────────
     public static final String GET_SETTINGS = code("GET", "/settings");
+    public static final String POST_SETTINGS = code("POST", "/settings");
 
     // ── Mobile API sessions (admin) ────────────────────────────────────────────
     public static final String GET_API_SESSIONS = code("GET", "/api-sessions");
@@ -210,6 +211,10 @@ public final class PermissionCodes {
     public static final String POST_LOG_SHEETS_REOPEN = code("POST", "/log-sheets/{id}/reopen");
     public static final String POST_LOG_SHEETS_CANCEL = code("POST", "/log-sheets/{id}/cancel");
     public static final String GET_REPORTS = code("GET", "/reports");
+    /** V78: opening and running a report somebody wrote in SQL; which ones is decided per report. */
+    public static final String GET_CUSTOM_REPORTS = code("GET", "/custom-reports");
+    public static final String GET_REPORT_BUILDER = code("GET", "/report-builder");
+    public static final String POST_REPORT_BUILDER = code("POST", "/report-builder");
 
     // ── NFC fault reports ──────────────────────────────────────────────────────
     public static final String GET_NFC_FAULT_REPORTS = code("GET", "/nfc-fault-reports");

@@ -3,6 +3,8 @@ package com.hnp.backendofflinefirst.web;
 import com.hnp.backendofflinefirst.domain.FieldDataTypes;
 import com.hnp.backendofflinefirst.entity.AssetClass;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.reporting.ReportingProperties;
+import com.hnp.backendofflinefirst.reporting.service.ReportMenu;
 import com.hnp.backendofflinefirst.util.DateUtils;
 import com.hnp.backendofflinefirst.util.FieldValidationViewHelper;
 import org.junit.jupiter.api.DisplayName;
@@ -118,6 +120,7 @@ class SubClassInheritedFieldsRenderTest {
 
         try (StaticApplicationContext beans = new StaticApplicationContext()) {
             beans.getBeanFactory().registerSingleton("dateUtils", new DateUtils());
+            beans.getBeanFactory().registerSingleton("reportMenu", new ReportMenu(new ReportingProperties()));
             beans.getBeanFactory().registerSingleton("fieldValidation", new FieldValidationViewHelper());
             context.setVariable(ThymeleafEvaluationContext.THYMELEAF_EVALUATION_CONTEXT_CONTEXT_VARIABLE_NAME,
                     new ThymeleafEvaluationContext(beans, null));

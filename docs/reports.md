@@ -723,6 +723,11 @@ characters cut with «…[بریده شد]», dates in the panel's Jalali format
 | `/web-sessions`, `/api-sessions`, `/login-attempts` | `…/export` | one each; a web session's «شناسه» is the first 12 characters of its digest, never the session id; a login attempt has no id of its own (its identity is user + address) |
 | `/device-data-purges` | `/device-data-purges/export` | one; the page's search and kinds. Undelivered work tablets removed under the age ceiling (V77) — what and whose, never a reading |
 | `/integration-keys` | `/integration-keys/export` | «کلیدها» (with the log-sheet scope and, last, «فرم‌های مجاز»), «درخواست‌ها»; the prefix only, never the key, its hash or its key id |
+| `/print-formats?ownerType=` (V78) | `/print-formats/export?ownerType=&ownerId=` | the formats of one form, template or of the rounds without a template, with the current version; never a file's bytes |
+| `/custom-reports` (V78) | `/custom-reports/export` | the reports given to the reader |
+| `/custom-reports/{id}` (V78) | `/custom-reports/{id}/export` | the result of one report with the page's filters, as the reader: their units only; numbers and dates as typed cells, up to the ceiling, with its own longer time limit. Its columns are the author's, so there is no «شناسه» |
+| `/report-builder` (V78) | `/report-builder/export` | every report with its state, version and roles; not the statement |
+| `/report-builder/runs` (V78) | `/report-builder/runs/export` | who ran which report, when, with which filters, rows, seconds and result |
 | `/lookup-lists`, `/log-sheet-categories`, `/forms`, `/reference-documents`, `/batch-import` | `…/export` | the list of lists; a list's items keep their own import-template export |
 | `/form-submissions?formId=` | `/form-submissions/export?formId=` | «ارسال‌ها» (one column per question, typed by the question since 2026-12-20: a date and time in Jalali, a number as a numeric cell, yes/no as «بله»/«خیر»; a permit's «شماره», «شروع اعتبار», «پایان اعتبار», «تأییدکننده», «زمان تأیید», «بسته شده در» after «آخرین تغییر») and, since 2026-12-13, **one sheet per line group**, one row per line — for an asset-parameter group the asset, parameter, reading (a number cell), unit, verdict and breach cause; [forms.md](forms.md) «The filing list as an Excel file». Without `formId`: «ارسال‌ها» only |
 
@@ -735,6 +740,13 @@ remembers hidden columns by position, so a user who had hidden a column sees the
 (AGENTS.md #287). The condition list's file gained «شناسهٔ تجهیز» as its last column. The tests are
 `ListExportIntegrationTest`: the scoped and plant-wide readers, the ceiling note, the cut cell, the
 id first in every file, the page's authority, and a scan of every cell for a planted secret.
+
+## 11. Reports an administrator writes (V78)
+
+«گزارش‌های سفارشی» is not one of the reports above: its numbers are whatever its author's SQL says. What is guaranteed is
+the ground it stands on: views that count finished work only, with the panel's own words, day limits and unit scope
+([sql-reports.md](sql-reports.md)). The two sets agree where they answer the same question: the example «لاگ‌شیت‌های انجام‌نشده
+به تفکیک واحد» uses §2's formula, on time ÷ (submitted + expired), and was compared with the compliance page.
 
 ## Report performance at scale
 

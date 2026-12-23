@@ -65,6 +65,10 @@
                             <a th:href="@{/reference-documents(ownerType='FORM',ownerId=${f.id})}"
                                class="btn btn-sm btn-outline-secondary me-1" title="اسناد مرجع">
                                 <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i></a>
+                            <a th:if="${@printMenu.enabled}" sec:authorize="hasAuthority('POST:/forms/{id}')"
+                               th:href="@{/print-formats(ownerType='FORM',ownerId=${f.id})}"
+                               class="btn btn-sm btn-outline-secondary me-1" title="فرمت‌های چاپ" aria-label="فرمت‌های چاپ">
+                                <i class="bi bi-printer" aria-hidden="true"></i></a>
                             <a sec:authorize="hasAuthority('POST:/forms/{id}')"
                                th:href="@{/forms(editId=${f.id})} + (${listStateQuery} ?: '')"
                                class="btn btn-sm btn-outline-secondary me-1" title="ویرایش">

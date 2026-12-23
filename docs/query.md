@@ -4,12 +4,15 @@
 does not have](#14-reports-the-panel-does-not-have-read-only)**, each with filters. Bulk maintenance
 that writes: §4–§8 and parts of §11–§12, each ending in `ROLLBACK` until you decide otherwise.
 
-These examples use PostgreSQL 16 or newer and the schema through V77. §4–§9 were run against V69 on
+These examples use PostgreSQL 16 or newer and the schema through V78. §4–§9 were run against V69 on
 2026-12-13, §10–§11 against V70 the same day, §12 against V71 on 2026-12-14, §13 against V74, V75 and
 V76 on 2026-12-19 and 20, §14 against V76 and its 14.21 against V77 on 2026-12-22, each inside a transaction that was rolled
 back. No migration since a block was run changes what that block reads or writes: V70 and V72–V73 add
 columns, wider CHECKs and an index none of them uses differently, V71 only widens the need-event types
-§6 writes, V74–V76 touch form filings, which only §13 and §14 read, and V77 adds a table only §14.21 reads.
+§6 writes, V74–V76 touch form filings, which only §13 and §14 read, V77 adds a table only §14.21 reads, and V78 adds tables no block reads.
+
+**A report that users should run themselves** belongs in «گزارش‌های سفارشی» ([sql-reports.md](sql-reports.md)), over views that
+already hold the unit limit, rather than here.
 
 See [schema.md](schema.md) for tables, timestamps and frozen form definitions and [reports.md](reports.md) for report clocks. Direct SQL bypasses application role and unit scoping. Use a read-only reporting account, restrict results to authorized units and protect CSVs containing personnel data.
 

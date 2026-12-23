@@ -20,6 +20,11 @@ public class RoleService {
     private final RolePermissionRepository rolePermissionRepository;
     private final UserRoleRepository userRoleRepository;
 
+    /** The roles whose people hold this permission. */
+    public Set<Long> rolesWithPermission(String code) {
+        return rolePermissionRepository.findRoleIdsByPermissionCode(code);
+    }
+
     public List<Role> findAllRoles() {
         return roleRepository.findAllByOrderByIdDesc();
     }

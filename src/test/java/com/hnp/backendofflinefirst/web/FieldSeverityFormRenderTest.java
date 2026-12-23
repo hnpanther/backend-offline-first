@@ -5,6 +5,8 @@ import com.hnp.backendofflinefirst.domain.FieldGateOperators;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.entity.AssetClass;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
+import com.hnp.backendofflinefirst.reporting.ReportingProperties;
+import com.hnp.backendofflinefirst.reporting.service.ReportMenu;
 import com.hnp.backendofflinefirst.util.DateUtils;
 import com.hnp.backendofflinefirst.util.FieldValidationViewHelper;
 import org.junit.jupiter.api.DisplayName;
@@ -228,6 +230,7 @@ class FieldSeverityFormRenderTest {
         FieldValidationViewHelper helper = new FieldValidationViewHelper();
         try (StaticApplicationContext beans = new StaticApplicationContext()) {
             beans.getBeanFactory().registerSingleton("dateUtils", new DateUtils());
+            beans.getBeanFactory().registerSingleton("reportMenu", new ReportMenu(new ReportingProperties()));
             beans.getBeanFactory().registerSingleton("fieldValidation", helper);
             context.setVariable(ThymeleafEvaluationContext.THYMELEAF_EVALUATION_CONTEXT_CONTEXT_VARIABLE_NAME,
                     new ThymeleafEvaluationContext(beans, null));

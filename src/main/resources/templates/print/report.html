@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${report.title}">گزارش</title>
+    <link rel="icon" type="image/png" th:href="@{/favicon.png}">
+    <link rel="stylesheet" th:href="@{/css/vazirmatn.css}">
+    <link rel="stylesheet" th:href="@{/css/print.css}">
+    <link rel="stylesheet" th:if="${#lists.size(result.columns()) > 7}" th:href="@{/css/print-landscape.css}">
+</head>
+<body th:classappend="${#lists.size(result.columns()) > 7} ? 'is-landscape'">
+<div class="toolbar">
+    <div class="toolbar-title"><strong th:text="${report.title}">گزارش</strong><span th:text="${#lists.size(rows) + ' ردیف'}">۱۰ ردیف</span></div>
+    <span class="toolbar-status" role="status" data-print-status></span>
+    <a class="button" th:href="@{${backUrl}}">بازگشت به گزارش</a>
+    <button type="button" class="button is-primary" data-print-now disabled>چاپ یا ذخیرهٔ PDF</button>
+</div>
+<main class="paper">
+    <header class="letterhead is-plain"><div class="letterhead-title"><h1 th:text="${report.title}">گزارش</h1>
+        <div class="organisation" th:unless="${#strings.isEmpty(report.description)}" th:text="${report.description}">توضیح</div></div></header>
+    <dl class="facts" th:unless="${#maps.isEmpty(shown)}"><div th:each="f : ${shown}"><dt th:text="${f.key}">از تاریخ</dt><dd><bdi th:text="${f.value}">1405/01/01</bdi></dd></div></dl>
+    <p class="notice" th:if="${result.more()}">فقط <bdi th:text="${#lists.size(rows)}">1000</bdi> ردیف اول چاپ شده است. نتیجه ردیف‌های بیشتری دارد.</p>
+    <section><table class="grid">
+        <thead><tr><th class="number">ردیف</th><th th:each="c : ${result.columns()}" th:text="${c}">ستون</th></tr></thead>
+        <tbody>
+        <tr th:each="row, n : ${rows}"><td class="number" th:text="${n.count}">1</td><td th:each="cell : ${row}"><bdi th:text="${cell}">12</bdi></td></tr>
+        <tr th:if="${#lists.isEmpty(rows)}"><td th:colspan="${#lists.size(result.columns()) + 1}">با این فیلترها ردیفی نیست.</td></tr>
+        </tbody></table></section>
+    <footer class="colophon">
+        <span>چاپ: <bdi th:text="${@dateUtils.format(printedAt)}">1405/10/02 10:00</bdi></span><span th:text="${printedBy}">کاربر</span>
+        <span th:text="${scope.allUnits()} ? 'شامل همهٔ واحدها' : 'فقط واحدهای این کاربر'">محدوده</span>
+    </footer>
+</main>
+<script th:src="@{/js/print-page.js}"></script>
+</body>
+</html>

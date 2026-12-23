@@ -6649,10 +6649,10 @@ in every required field, or any value at all. An asset-less round (V10) is unaff
 
 ---
 
-# 45. A reports page with custom queries — **not built; raw SQL in the panel is not recommended**
+# 45. A reports page with custom queries — **built as §75 (V78); raw SQL on the application's own connection stays declined**
 
-*Decided 2026-12-23: it is to be built, in the panel, for an administrator who writes SQL and users who only run
-the report. The design is [§75](#sql-reports), which replaces the recommendation at the end of this section and
+*Built 2026-12-23 (V78), in the panel, for an administrator who writes SQL and users who only run
+the report: [sql-reports.md](sql-reports.md). The design was [§75](#sql-reports), which replaces the recommendation at the end of this section and
 point 5 of the list (a session setting for the units can be changed by the query itself). The reasons below stand.*
 
 Asked on 2026-11-18: a page where a report is built from a custom query and kept.
@@ -10770,7 +10770,35 @@ both READMEs updated; and an operator's offline round unaffected in a live run w
 
 <a id="print-formats"></a>
 
-# 74. Printing a form or a log sheet in its own format — **not built; designed 2026-12-23**
+# 74. Printing a form or a log sheet in its own format — **built (V78, 2026-12-23)**
+
+**How it works today is [printing.md](printing.md); this section keeps the reasons.** Decided differently while building:
+
+1. **No format, no button.** Layer 1 was to appear on every record without setup. The owner asked that a form with nothing defined
+   show nothing, so the standard page is itself a format an administrator adds.
+2. **A round without a template has formats too**, one set shared by all of them.
+3. **Several Word templates per owner**, not one, chosen from a drop-down.
+4. **The files are in the database**, not in the file store's namespaces: small, administrative, saved and backed up with
+   their row.
+5. **No Word library.** The template is read and written with the JDK's zip and XML, so a part that holds no
+   marker is written back byte for byte; XWPF rewrote parts it did not need to.
+
+**Left — photographs of the tablet in a Word file** (deferred by the owner 2026-12-23). The tablet stores photographs as
+WebP. Word cannot be relied on to show WebP, so the file needs a JPEG or PNG, and the JDK has no WebP reader; a Word file
+therefore carries a note in the photograph's place. The standard page is not affected: the browser shows them, and it is
+the format to choose where photographs matter.
+
+- *The change:* add `com.twelvemonkeys.imageio:imageio-webp` to `pom.xml`. It registers itself with `ImageIO`, which is
+  the only thing `WordImages` asks, so the conversion to JPEG or PNG and the size limits already there should apply
+  unchanged. It is downloaded once when the application is built; nothing is fetched at runtime.
+- *Check before calling it done:* a real photograph of a tablet, one with transparency and one taken in portrait, in a
+  file opened in Word; the memory of a round with `APP_PRINT_MAX_PHOTOS` photographs; that the reader is found from the
+  packaged JAR and not only from the tests; and the library's licence.
+- *Then remove* the known gap from [printing.md](printing.md) and its mention in CLAUDE.md.
+- *Declined:* storing JPEG on the tablet instead. It makes every photograph larger to send and to keep, and does nothing
+  for those already stored.
+
+A server-made PDF stays out.
 
 *Asked as: a printed format for the forms, and perhaps each kind of form or each log-sheet template has
 its own.* Two layers. One **standard print page** that every form and round has without any setup, and a
@@ -10907,7 +10935,17 @@ and the README updated.
 
 <a id="sql-reports"></a>
 
-# 75. Custom reports an administrator writes in SQL and users run — **not built; designed 2026-12-23**
+# 75. Custom reports an administrator writes in SQL and users run — **built (V78, 2026-12-23)**
+
+**How it works today is [sql-reports.md](sql-reports.md); this section keeps the reasons.** Decided differently while building:
+
+1. **Five tables**, with one for the scope of a running report, and the types of the columns a published report reads.
+2. **A question whose type changed closes the reports that read it** until their author has looked, beside those that no longer run.
+3. **«همهٔ واحدها» can be ticked per report** at the owner's request, with a warning; the default stays each reader's own units.
+4. **The plan's cost is not shown.** Rows and seconds of a test run said more than a number in the planner's own unit.
+5. **Nine ready examples**, not the 21 of query.md §14, rewritten over the views.
+
+**Left:** a report sent on a schedule, and a report on the tablet; neither was asked for.
 
 *Asked as: custom reports; the administrator builds them and gives them to the users; some need several
 joins and different filters.* The administrator here writes SQL (confirmed by the owner). This replaces the

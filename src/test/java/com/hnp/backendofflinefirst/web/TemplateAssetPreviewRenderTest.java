@@ -2,6 +2,8 @@ package com.hnp.backendofflinefirst.web;
 
 import com.hnp.backendofflinefirst.dto.ScopedAssetPreviewRow;
 import com.hnp.backendofflinefirst.entity.LogSheetTemplate;
+import com.hnp.backendofflinefirst.reporting.ReportingProperties;
+import com.hnp.backendofflinefirst.reporting.service.ReportMenu;
 import com.hnp.backendofflinefirst.util.DateUtils;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -94,6 +96,7 @@ class TemplateAssetPreviewRenderTest {
 
         try (StaticApplicationContext beans = new StaticApplicationContext()) {
             beans.getBeanFactory().registerSingleton("dateUtils", new DateUtils());
+            beans.getBeanFactory().registerSingleton("reportMenu", new ReportMenu(new ReportingProperties()));
             context.setVariable(ThymeleafEvaluationContext.THYMELEAF_EVALUATION_CONTEXT_CONTEXT_VARIABLE_NAME,
                     new ThymeleafEvaluationContext(beans, null));
             context.setVariable("homePath", "/");

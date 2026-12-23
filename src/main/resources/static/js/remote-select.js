@@ -167,6 +167,9 @@
         document.querySelectorAll('select.remote-select').forEach(initRemoteSelect);
     });
 
+    /** For fields a page's script adds after it was opened. */
+    window.initRemoteSelects = (root) => root.querySelectorAll('select.remote-select').forEach(initRemoteSelect);
+
     document.addEventListener('shown.bs.modal', (ev) => {
         ev.target.querySelectorAll('select.remote-select').forEach(initRemoteSelect);
     });

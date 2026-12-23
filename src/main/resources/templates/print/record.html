@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns:th="http://www.thymeleaf.org">
+<!--/*
+  The standard printed page of a filing or a log sheet (V78). It stands alone — no panel layout — and
+  shows a PrintDocument and nothing else: no lookup, no permission, no judgement is made here.
+*/-->
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${doc.title() + ' - ' + doc.id()}">چاپ</title>
+    <link rel="icon" type="image/png" th:href="@{/favicon.png}">
+    <link rel="stylesheet" th:href="@{/css/vazirmatn.css}">
+    <link rel="stylesheet" th:href="@{/css/print.css}">
+    <link rel="stylesheet" th:if="${page.version().landscape}" th:href="@{/css/print-landscape.css}">
+</head>
+<body th:classappend="${page.version().landscape} ? 'is-landscape'">
+
+<div class="toolbar" data-print-toolbar>
+    <div class="toolbar-title">
+        <strong th:text="${page.format().name}">برگهٔ استاندارد</strong>
+        <span th:text="${doc.title() + ' · ' + doc.id()}">عنوان</span>
+    </div>
+    <span class="toolbar-status" role="status" data-print-status>در حال آماده‌سازی تصویرها…</span>
+    <a class="button" th:href="@{${recordUrl}}">بازگشت به سند</a>
+    <button type="button" class="button is-primary" data-print-now disabled>چاپ یا ذخیرهٔ PDF</button>
+</div>
+
+<div class="watermark" th:if="${doc.notice() != null}" aria-hidden="true"><span th:text="${doc.notice()}">پیش‌نویس</span></div>
+
+<main class="paper">
+    <table class="frame">
+        <thead>
+        <tr><td>
+            <header class="letterhead">
+                <div class="letterhead-logo"><img th:if="${page.logo()}" th:src="@{/print-formats/logo}" alt="" data-print-image></div>
+                <div class="letterhead-title">
+                    <div class="organisation" th:unless="${#strings.isEmpty(page.organisation())}" th:text="${page.organisation()}">سازمان</div>
+                    <h1 th:text="${doc.title()}">عنوان سند</h1>
+                </div>
+                <dl class="letterhead-code">
+                    <div><dt>شماره</dt><dd><bdi th:text="${doc.id()}">1</bdi></dd></div>
+                    <div th:unless="${#strings.isEmpty(page.version().documentCode)}"><dt>کد سند</dt><dd><bdi th:text="${page.version().documentCode}"></bdi></dd></div>
+                    <div th:unless="${#strings.isEmpty(page.version().documentRevision)}"><dt>بازنگری</dt><dd><bdi th:text="${page.version().documentRevision}"></bdi></dd></div>
+                </dl>
+            </header>
+        </td></tr>
+        </thead>
+        <tbody>
+        <tr><td>
+            <p class="notice" th:if="${doc.notice() != null}">
+                <strong th:text="${doc.notice()}">پیش‌نویس</strong> — این نسخه سند نهایی نیست.
+            </p>
+
+            <dl class="facts">
+                <th:block th:each="fact : ${doc.facts()}">
+                    <div th:unless="${fact.value.blank() or #strings.endsWith(fact.key, '.title') or #strings.endsWith(fact.key, '.id')}">
+                        <dt th:text="${fact.value.label()}">واحد</dt><dd><bdi th:text="${fact.value.value()}">—</bdi></dd>
+                    </div>
+                </th:block>
+            </dl>
+
+            <section th:if="${!#lists.isEmpty(doc.items())}" th:with="only=${#lists.size(signatures) == #lists.size(doc.items())}">
+                <h2 th:unless="${only}" th:text="${doc.round()} ? 'پرسش‌های لاگ‌شیت' : 'پاسخ‌ها'">پاسخ‌ها</h2>
+                <div class="answers" th:unless="${only}">
+                    <th:block th:each="item : ${doc.items()}" th:insert="~{print/pieces :: item(${item}, true)}"></th:block>
+                </div>
+            </section>
+
+            <section th:each="section : ${sections}" class="assets">
+                <h2><span>تجهیزها</span><span th:unless="${#strings.isEmpty(section.className())}"> — <bdi th:text="${section.className()}">پمپ</bdi></span>
+                    <small th:text="${#lists.size(section.assets()) + ' مورد'}">۳ مورد</small></h2>
+                <p class="note" th:each="note : ${section.notes()}" th:text="${note}">راهنما</p>
+
+                <table class="grid" th:if="${section.table()}">
+                    <thead><tr>
+                        <th class="number">ردیف</th><th class="asset-name">تجهیز</th>
+                        <th th:each="column : ${section.columns()}"><bdi th:text="${column.label()}">فشار</bdi>
+                            <small th:unless="${#strings.isEmpty(column.unit())}"><bdi th:text="${column.unit()}">bar</bdi></small></th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="asset, row : ${section.assets()}">
+                        <td class="number" th:text="${row.count}">1</td>
+                        <td class="asset-name"><bdi th:text="${asset.name()}">پمپ</bdi>
+                            <small th:unless="${#strings.isEmpty(asset.code())}"><bdi th:text="${asset.code()}">P-101</bdi></small></td>
+                        <td th:each="answer : ${asset.answers()}" th:classappend="${'tone-' + #strings.toLowerCase(answer.tone().name())}">
+                            <th:block th:insert="~{print/pieces :: value(${answer}, false)}"></th:block></td>
+                    </tr>
+                    </tbody>
+                </table>
+
+                <article class="asset" th:unless="${section.table()}" th:each="asset, row : ${section.assets()}">
+                    <h3><span class="number" th:text="${row.count}">1</span><bdi th:text="${asset.name()}">پمپ</bdi>
+                        <small th:unless="${#strings.isEmpty(asset.code())}"><bdi th:text="${asset.code()}">P-101</bdi></small>
+                        <span class="verdict" th:classappend="${'tone-' + #strings.toLowerCase(asset.tone().name())}"
+                              th:text="${asset.tone().sign() + ' ' + asset.statusLabel()}">عادی</span></h3>
+                    <div class="answers" th:if="${asset.read()}">
+                        <th:block th:each="item : ${asset.items()}" th:insert="~{print/pieces :: item(${item}, false)}"></th:block>
+                    </div>
+                </article>
+            </section>
+
+            <section class="photos" th:if="${!#lists.isEmpty(photos)}">
+                <h2>تصویرها</h2>
+                <div class="photo-grid">
+                    <figure th:each="photo : ${photos}">
+                        <img th:src="@{${recordUrl + '/attachments/' + photo.attachmentId()}}" alt="" data-print-image>
+                        <figcaption th:text="${photo.caption()}">تصویر</figcaption>
+                    </figure>
+                </div>
+            </section>
+
+            <section class="signatures" th:if="${!#lists.isEmpty(signatures)}">
+                <h2>امضاها</h2>
+                <div class="signature-row">
+                    <div class="signature" th:each="answer : ${signatures}">
+                        <strong th:text="${answer.label()}">امضا</strong>
+                        <th:block th:insert="~{print/pieces :: signature(${answer})}"></th:block>
+                    </div>
+                </div>
+            </section>
+        </td></tr>
+        </tbody>
+        <tfoot><tr><td>
+            <footer class="colophon">
+                <span>چاپ: <bdi th:text="${page.printedAt()}">1405/10/02 10:00</bdi></span>
+                <span th:text="${page.printedBy()}">کاربر</span>
+                <span class="legend">▲ هشدار · ■ خطر</span>
+            </footer>
+        </td></tr></tfoot>
+    </table>
+</main>
+
+<script th:src="@{/js/print-page.js}"></script>
+</body>
+</html>

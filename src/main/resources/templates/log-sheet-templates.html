@@ -85,6 +85,9 @@
                             <a th:href="@{/reference-documents(ownerType='TEMPLATE',ownerId=${t.id})}"
                                class="btn btn-sm btn-outline-secondary me-1" title="اسناد مرجع">
                                 <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i></a>
+                            <a th:if="${canEditTemplates and @printMenu.enabled}" th:href="@{/print-formats(ownerType='TEMPLATE',ownerId=${t.id})}"
+                               class="btn btn-sm btn-outline-secondary me-1" title="فرمت‌های چاپ" aria-label="فرمت‌های چاپ">
+                                <i class="bi bi-printer" aria-hidden="true"></i></a>
                             <a th:if="${canEditTemplates}" th:href="@{/log-sheet-templates(editId=${t.id})} + (${listStateQuery} ?: '')" class="btn btn-sm btn-outline-secondary me-1"><i class="bi bi-pencil"></i></a>
                             <form th:if="${canEditTemplates}" th:action="@{/log-sheet-templates/{id}/delete(id=${t.id})}" method="post" class="d-inline"
                                   data-confirm="آیا از حذف اطمینان دارید؟">

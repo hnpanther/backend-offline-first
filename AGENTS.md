@@ -114,6 +114,8 @@ service/    LogSheetScheduler → generation + expiry
 | `entity/`, `repository/`, `domain/`, `dto/` | Yes |
 | `security/`, `config/`, `aspect/`, `audit/`, `logging/` | Yes |
 | `ui/`, `util/`, `mapper/` | Yes |
+| `printing/`, `web/printing/` | Yes — print formats (V78, [docs/printing.md](docs/printing.md)); a module with its own entities and repositories, switched by `app.print.enabled` |
+| `reporting/`, `web/reporting/` | Yes — SQL reports (V78, [docs/sql-reports.md](docs/sql-reports.md)); the same, switched by `app.sql-reports.enabled`. Repositories outside `repository/` are named in `JpaRepositoriesConfig` |
 | `src/main/resources/db/migration/V1__*.sql` | **No — closed baseline.** Historically the baseline + every feature folded in (`api_sessions`, ops/monitoring permissions, log-sheet cancel, `nfc_fault_reports`, `asset_entries.status`, user contact-field uniqueness, the custom-log-sheet unit picker permission, `nfc_serial`, `log_sheet_action_log.comment`), all folded in while still greenfield — see §2 |
 | `templates/`, `static/` | Yes — Thymeleaf UI |
 | Separate frontend SPA / mobile app in this repo | **No** |
@@ -345,6 +347,8 @@ Every change keeps both files true **in the same change**, not afterwards.
 | `service/MasterDataUniquenessValidator.java` | Shared uniqueness |
 | `service/OperationalUnitScopeService.java` | Unit RBAC |
 | `service/importjob/*` | Async Excel |
+| `printing/document/PrintDocumentAssembler.java`, `printing/word/WordFiller.java` | What a print holds, and how a Word template is filled |
+| `reporting/schema/ReportViewFactory.java`, `reporting/query/ReportRunner.java` | What a report may read, and the only way to run one |
 | `ui/ErrorTranslator.java` | Persian mapping |
 | `application.properties` | Ports, JWT, LDAP, scheduler, import |
 | `support/AbstractPostgresIntegrationTest.java` | IT base |
@@ -1242,3 +1246,13 @@ memory, but the callers still gather every row first, which is why the export ce
 328. **A native `INSERT … ON CONFLICT` with a nullable bind is a type guess in PostgreSQL.** `could not determine data type of parameter` appears only for the row whose optional ids are null. `DeviceDataPurgeService` asks which client ids are stored and saves the rest through JPA; the UNIQUE index still settles a race.
 329. **`@WithAppUser` answers for the mobile API too.** In one test that posts as a tablet and then reads the panel, the test security context wins over the JWT and the API call is a 403 that looks like a missing grant. Seed the rows through the repository, or split the test (`DeviceDataPurgeIntegrationTest`).
 330. **A rate with nothing to measure is not zero.** With cancelled rounds out of the denominator, a unit whose rounds were all cancelled divides by nothing, and a red 0 % calls it the worst unit in the plant. Ask `hasComplianceRate()` and show «—»; the Excel cell stays empty.
+331. **A bean call inside the parameters of `th:replace` is refused, and a fragment written inside a page is also drawn there.** Thymeleaf evaluates fragment parameters in a restricted context, so `~{fragments/print-menu :: menu(${@printMenu.forRound(sheet)})}` was a 500 on every round and filing. Put the call in an outer `th:block th:with`. And a `th:fragment` declared inside the page that uses it is rendered once in place, with no parameters: keep fragments in a file of their own (`print/pieces.html`).
+332. **A view stops every later change of a column it reads, so no migration may create one over a table that will change.** PostgreSQL answers «cannot alter type of a column used by a view». The views of SQL reports are built by the application and dropped before each migration by `DropReportViewsBeforeMigration`, which is registered even while the feature is off: the views may be left from when it was on.
+333. **`DROP … CASCADE` in a loop over the catalogue turns the names still to come into numbers.** The loop's cursor casts an oid to a name as it goes; what CASCADE already dropped has no name, and the statement becomes `DROP VIEW 18837`. Collect every name into an array before the first drop.
+334. **A plain session setting is not a security boundary for SQL somebody else wrote.** A report's text could call `set_config` and give itself every unit. The run holds a random token instead, the scope is a row found by the token's hash, and the function that reads it belongs to another role.
+335. **A report that still runs can still be wrong: a question that changed its type.** Text answers read as numbers become NULL and a sum gets quietly smaller. The types a statement read are stored when it is published and compared before each run; a mismatch closes the report until its author has looked. An in-memory comparison missed it, because the reader's own run had already rebuilt the view.
+336. **JIT makes a view of many small expressions slower, not faster.** `readings` over the whole plant took 19.2 s with JIT and 4.5 s without. It is off for reports only.
+337. **Word reorders digits in a right-to-left run.** `1405/09/26` is drawn as `26/09/1405` and `-5` as `5-`: another date and another sign, on a document people sign, while the text in the file is right, so no test on the XML sees it. Dates, times and signed numbers get left-to-right marks (`WordFiller.isolate`). Look at a real file in Word after touching how a value is written.
+338. **Several assets carry one name.** The plant has 507 distinct names for 1,555 pumps. Three photographs captioned «Naphtha Pumparound Pump · تصویر» say nothing about which pump. Anything printed or exported about an asset needs its code beside the name.
+339. **A column picker remembers columns by position.** On a table whose columns an author may change, a choice made yesterday would hide a different column today, and nobody would be told. Such a table is `data-enterprise-live="true"`.
+340. **Compile with Maven before calling a change done.** A quick `javac` over the full runtime classpath accepted a class of the PostgreSQL driver, which `pom.xml` offered at `runtime` scope only; the real build failed. The driver is a compile dependency since V78 because `ReportRunner` reads where in the author's SQL an error is.

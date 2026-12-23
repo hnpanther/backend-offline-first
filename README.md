@@ -30,6 +30,8 @@ the same commit.
 | **[docs/log-sheets.md](docs/log-sheets.md)** | The core business object: how a sheet is created, its seven states, every transition, every endpoint, and the asset-status request workflow. |
 | **[docs/jobs.md](docs/jobs.md)** | Every scheduler, startup runner and async pool — what it does, where it lives, how it is configured, and how it fails. |
 | [docs/deployment.md](docs/deployment.md) | Native JAR deployment, PostgreSQL, TLS, upgrades and service troubleshooting on Linux and Windows. |
+| [docs/printing.md](docs/printing.md) | Print formats of forms and log sheets (V78): the standard page, Word templates and their markers, versions, who may print, limits. |
+| [docs/sql-reports.md](docs/sql-reports.md) | Reports an administrator writes in SQL (V78): turning them on, the views they read, how the unit limit is enforced, filters, publishing. |
 | [docs/aws-s3-client.md](docs/aws-s3-client.md) | Using the AWS CLI against the plant's own S3 store: the endpoint, `domain/s3/bucket` instead of `bucket.domain`, profiles, the nginx rule and what each error means. |
 | [docs/backup.md](docs/backup.md) | Operator procedures for scheduled backups, off-host copies, paired restores and recovery drills across native and Docker installations. |
 | **[deploy/README.md](deploy/README.md)** | The container artefacts themselves — the image, the two compose stacks, what `initdb/` is and what must never go in it, and which variables compose reads about itself rather than passing into the container. |
@@ -319,6 +321,19 @@ This project implements a periodic industrial inspection ("round") system where:
   while the server answers, with an open draft still saved on the device. The form's Excel file
   writes a date and time in Jalali and a number as a number, and a permit's number, window and
   approval as columns of their own.
+- ✅ **Print formats** «فرمت‌های چاپ» (`V78`, 2026-12-23; [docs/printing.md](docs/printing.md)). An administrator adds
+  formats to a form, to a log-sheet template, or to every round without a template: one standard page the system lays out, and
+  any number of **Word templates** with markers. A record with no format shows no print button; with one it shows a
+  button, with several a drop-down. Repeated lines, a round's own questions, several signatures (with a warning when the answers
+  changed after signing) and photographs are placed; a draft or voided record says so in red. Settings
+  and files are versioned, so an old permit prints as it did. The letterhead is in «تنظیمات».
+  `APP_PRINT_ENABLED=false` removes every trace.
+- ✅ **Reports written in SQL** «ساخت گزارش» and «گزارش‌های سفارشی» (`V78`, 2026-12-23;
+  [docs/sql-reports.md](docs/sql-reports.md)). An administrator writes a `SELECT` over views made from the plant's own forms and
+  classes, tries it as the whole plant or as one unit, gives it Jalali date filters and searchable pickers, chooses the
+  roles and publishes; users get a table, a chart, Excel and a print page. The unit limit is applied by the database, so
+  an author cannot forget it. Off by default: it needs one script run by the database administrator
+  ([docs/deployment.md](docs/deployment.md#print-formats-and-sql-reports-upgrade-v78)).
 - ✅ **A calculated field** «محاسباتی (فرمول)» (roadmap §64, 2026-12-17, no migration) on a class
   parameter, a round question and a form field: one operation (جمع، تفریق، ضرب، تقسیم، کمینه،
   بیشینه) over number fields of the same owner **and constants** — `p_out − p_in`, `A × 0.38 ×

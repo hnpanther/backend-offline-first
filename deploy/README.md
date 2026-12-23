@@ -17,6 +17,7 @@ For a first installation follow the [Linux runbook](#docker-on-linux--the-comple
 | `postgres/docker-compose.yml` | the **database** host | PostgreSQL 18.7 — the **official** image unless `DB_IMAGE` says otherwise — tuned for a 4 vCPU / 16 GB host, every setting a commented `-c` flag |
 | `postgres/postgres.env.example` | the **database** host | Copy to `postgres.env`, `chmod 600` |
 | `postgres/initdb/` | the **database** host | One-time cluster initialisation — see below |
+| `postgres/report-role.sql` | the **database** host | Only for «گزارش‌های سفارشی» (V78): creates the read-only role and the empty schema its reports use. Run once as the superuser, and again after a restore into a new database — [deployment.md](../docs/deployment.md) |
 | `postgres/image/` | the **build** machine — **optional** | The derived PostgreSQL image (`Dockerfile` + `logsheet-entrypoint.sh`): the official image plus a non-root `USER`, a `HEALTHCHECK`, Debian's newer security updates and a major-version guard. **Prefer the official image**; build this only when an audit requires it — see the derived-image section below |
 | `backup/` | the application host | The recovery-set job — `logsheet-recovery-backup.sh` with its systemd `.service` and `.timer`, `logsheet-recovery-backup.ps1` for Windows, the settings template `logsheet-recovery.env` and the two tests; each file is named after where it is installed. Procedure for all four cases, restore and drills in [backup.md](../docs/backup.md) |
 

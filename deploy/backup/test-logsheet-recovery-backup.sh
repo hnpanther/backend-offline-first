@@ -21,6 +21,7 @@ echo "service $1" >> "$fixture/order"
 STUB
 cat > "$fixture/bin/pg_dump" <<'STUB'
 #!/usr/bin/env bash
+[[ " $* " == *" --exclude-schema=report "* ]] || { echo "the rebuilt report views must stay out of the dump" >&2; exit 1; }
 for arg do case $arg in --file=*) echo sample > "${arg#--file=}";; esac; done
 STUB
 cat > "$fixture/bin/docker" <<'STUB'

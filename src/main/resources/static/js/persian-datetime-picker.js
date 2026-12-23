@@ -88,10 +88,12 @@
         textInput.id = uid;
 
         var initial = parseInitialValue(hidden.value);
+        // A filter that means a whole day offers no hour (V78).
+        var dayOnly = container.getAttribute('data-day-only') === 'true';
         var options = {
             targetTextSelector: '#' + uid,
-            enableTimePicker: true,
-            textFormat: 'yyyy/MM/dd HH:mm',
+            enableTimePicker: !dayOnly,
+            textFormat: dayOnly ? 'yyyy/MM/dd' : 'yyyy/MM/dd HH:mm',
             persianNumber: true,
             placement: 'bottom'
         };

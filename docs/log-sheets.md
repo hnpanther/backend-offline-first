@@ -2357,6 +2357,12 @@ filter chain, the usage log, the error shape — and needs its own switch on the
 request and writes a line on the need's timeline; it never changes the need, and nothing about a
 round. The contract is [integration-api.md](integration-api.md) §18.
 
+## Printing a round (V78)
+
+A round prints with the formats of its template, and a round without a template (a custom one, or one raised from an alarm) with
+the shared formats set in «تنظیمات». With none there is no button. Addresses: `GET /log-sheets/{id}/print/{formatId}`
+(page) and `…/word`, under `GET:/log-sheets/{id}` and the round's own scope. Everything else is in [printing.md](printing.md).
+
 # 8. Access control
 
 Scope is the **reporting** scope — responsibility through a log sheet — not location ownership.

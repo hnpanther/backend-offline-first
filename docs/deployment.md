@@ -1016,7 +1016,35 @@ a panel-only form and its new filing is refused by the server (kept on the devic
 tablet offered a stage field of a new type (a reference list, an asset, a signature, a video, a sound)
 shows a text box whose answer the server refuses, online and with nothing stored.
 
-The same release moves the backend to **Spring Boot 4.2.1** (Spring Framework 7.1.1, Spring Security
+## Print formats and SQL reports upgrade (V78)
+
+V78 adds tables only, and nothing an operator sees changes. **Print formats** are on
+(`APP_PRINT_ENABLED=true`) and invisible until an administrator adds one to a form or template; the first
+step is the letterhead in «تنظیمات». **SQL reports** are off. To use them, once per database:
+
+1. Take a backup, deploy, and let Flyway apply V78.
+2. Run [report-role.sql](../deploy/postgres/report-role.sql) as the PostgreSQL superuser. On a native server:
+
+   ```bash
+   psql -U postgres -d offline_first_db -v app=offline_first_app -v password='…' -f report-role.sql
+   ```
+
+   With PostgreSQL in Docker:
+
+   ```bash
+   docker exec -i <postgres-container> psql -U postgres -d offline_first_db -v app=offline_first_app -v password='…' < report-role.sql
+   ```
+
+   `app` is the role the application connects as. The script is safe to repeat, and is repeated after a restore into a new
+   database ([backup.md](backup.md)).
+3. Set `APP_SQL_REPORTS_ENABLED=true` and `APP_SQL_REPORTS_DATASOURCE_PASSWORD` in `app.env` and restart. The
+   log says how many views were built. `pg_hba.conf` must let the new role connect from the application's address,
+   as it does the application's own.
+
+`APP_SQL_REPORTS_CONCURRENT_RUNS` connections are added to the application's own pool; count them against
+`max_connections`. Turning either feature off again needs only its variable: tables and definitions stay.
+
+The same release as V76 moves the backend to **Spring Boot 4.2.1** (Spring Framework 7.1.1, Spring Security
 7.2.1, Hibernate 7.4.18, PostgreSQL driver 42.7.15, Tomcat 11.0.30, Jackson 3.1.9; Flyway unchanged
 at 12.11.0). A machine that builds offline needs these artefacts in its Maven repository first.
 

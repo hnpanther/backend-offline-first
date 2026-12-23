@@ -82,6 +82,7 @@ class EveryPanelPageRendersIntegrationTest extends AbstractPostgresIntegrationTe
             "/nfc-fault-reports",
             "/operational-units",
             "/plant-systems",
+            "/print-formats?ownerType=CUSTOM_SHEET",
             "/reports",
             "/reports/actions",
             "/reports/asset-history",
@@ -108,7 +109,7 @@ class EveryPanelPageRendersIntegrationTest extends AbstractPostgresIntegrationTe
             "GET:/log-sheet-templates", "GET:/log-sheet-categories", "GET:/login-attempts", "GET:/lookup-lists",
             "GET:/main-functions",
             "GET:/my-inbox", "GET:/nfc-fault-reports", "GET:/operational-units",
-            "GET:/plant-systems", "GET:/reports", "GET:/roles", "GET:/settings", "GET:/devices", "GET:/device-data-purges", "GET:/tablets",
+            "GET:/plant-systems", "GET:/reports", "GET:/roles", "GET:/settings", "POST:/settings", "GET:/devices", "GET:/device-data-purges", "GET:/tablets",
             "GET:/sub-functions", "GET:/users", "GET:/web-sessions",
     })
     void thePageOpensAndIsFullyRendered(String path) throws Exception {
