@@ -11,7 +11,7 @@
 
 **The current priority (decided 2026-12-08): [§62, one review of sync, offline work and data loss for log sheets and forms](#sync-review-priority).** Nothing else here is started before its data-loss findings are closed. Recorded the same day, after it: [§63, every stored file through one path](#one-storage-path) (**built 2026-12-12**), [§64, the read-only and calculated field delivery plan](#read-only-calculated-plan) and [§65, an asset's history from another system](#external-asset-history).
 
-**Implementation plans added on 2026-12-03.** [Plant-wide online asset search](#global-asset-picker), [field hints](#field-hints), [read-only instructions](#form-instructions), [calculated fields](#calculated-field-delivery), [local and S3 attachment storage](#attachment-store-delivery), and [future online backup design](#online-backup-followup).
+**Implementation plans added on 2026-12-03.** [Plant-wide online asset search](#global-asset-picker), [field hints](#field-hints), [read-only instructions](#form-instructions), [calculated fields](#calculated-field-delivery), [local and S3 attachment storage](#attachment-store-delivery), and [future online backup design](#online-backup-followup). Hints, instructions, calculated fields and the storage are built since; each section says so.
 
 **Mobile fleet management.** [Physical devices, unit custody, installed versions and enrolment history](#mobile-fleet-register).
 
@@ -21,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §55, §57, §61, §64, §65, §73 — a one-time code or the organisation's identity provider at sign-in, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1) and C (S3 for attachments) are built**; §61 B and phase 2 of A are not. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §57, §65, §73 — a one-time code or the organisation's identity provider at sign-in, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -7957,7 +7957,7 @@ The [implementation plan](#calculated-field-delivery) specifies publication, ari
 
 Asked as: can a form compute a value from the other answers, and is that worth having.
 
-**Nothing here is built.** A form field today stores what the operator entered. A line group stores one parameter reading per row. There is no formula, and there must not be a free-text formula box.
+**Built; [§64](#read-only-calculated-plan) says what and where it differs.** The rest of this section is the reasoning from before it was built. Still true of it: there is no free-text formula box, and there must not be one. Not built from it: a formula inside a line row.
 
 ## Why a free formula is the wrong shape
 
@@ -8167,7 +8167,7 @@ than drag-and-drop. See [forms.md](forms.md).
 
 ## D. Calculated fields under the closed formula model in §55
 
-*Superseded in one point by [§64](#read-only-calculated-plan) D3 (2026-12-08): the server's result is stored inside `form_data` as a typed `calculated` value, following the signature's precedent, not in a separate derived-results snapshot as step 4 proposes. §64 also extends the plan to rounds.*
+*Superseded in one point by [§64](#read-only-calculated-plan) D3 (2026-12-08): the server's result is stored inside `form_data` as a typed `calculated` value, following the signature's precedent, not in a separate derived-results snapshot as step 4 proposes. §64 also extends the plan to rounds. Built 2026-12-17, except on a line row.*
 
 1. **Authoring and schema.** Provide a read-only numeric result with a stable output key, label, unit, scale and a versioned formula object. Example: outlet pressure minus inlet pressure in bar. The builder chooses a closed operation (`sum`, `subtract`, `multiply`, `divide`, `min`, `max`) and numeric siblings from the same header or same repeated row. Validate arity, operand identity, compatible units for addition/comparison, result scale and explicit units for products/ratios. For v1 accept only directly entered numeric operands, which prevents cycles and ambiguous evaluation order. Reject removed operands on publication; retain their references in earlier snapshots. No expression language, scripts, live catalogue lookups or references across rows/filings.
 2. **Define arithmetic before building the UI.** Publish decimal-string test vectors shared by Java and TypeScript. Proposed v1: bound input precision, compute using decimal arithmetic, specify an intermediate precision and HALF_UP rounding, then round once to the configured output scale. Define division at the specified intermediate precision. Normalize localized digits in the input layer; exchange canonical decimals. Missing operands, zero divisor and overflow yield an unavailable result with a reason; true zero is a value. Include negative values, ties, high precision, and unit changes in tests.
@@ -8419,7 +8419,7 @@ wants gas readings in the alarm queue and its reports; until then phase 1's mark
 
 <a id="documents-readonly-storage"></a>
 
-# 61. Reference documents (PDF) on a template, a form and an asset; read-only fields; S3 storage — **the recommended path; A (reference documents, phase 1) and C (S3 for attachments) built, B not (2026-12-08)**
+# 61. Reference documents (PDF) on a template, a form and an asset; read-only fields; S3 storage — **the recommended path; A (reference documents, phase 1) and C (S3 for attachments) built, B built since as [§64](#read-only-calculated-plan)**
 
 *Asked on 2026-12-08: attach PDF files to a log-sheet template, a form or an asset so an operator
 can read them when the network is up; read-only fields (descriptions, calculated values); and
@@ -8524,7 +8524,7 @@ in the PWA (1–2), documentation and an offline test of the operator flow (1).
 | **A value computed from other answers** (outlet − inlet pressure) | A **closed formula** — sum, subtract, multiply, divide, min, max over sibling numeric fields of the same header or the same line row — previewed on both clients and **computed and stamped by the server only** | §55 and §58 D. Never a free formula box: two clients and a server would each need the same parser and rounding |
 | **A reference value shown beside a reading** (the motor's rated current from its nameplate) | Not a field at all: an asset attribute shown read-only on the asset card and beside the reading, as the band already is (§50) | Needs asset attributes (§37, §51); until then the field hint (V54) carries a fixed text |
 
-**The delivery plan, phase by phase and for rounds as well as forms, is [§64](#read-only-calculated-plan).**
+**The first two rows are built, for rounds as well as forms: [§64](#read-only-calculated-plan).** A formula inside a line row and the third row are not.
 
 The order matters: the layout item first (the safety instruction is the common request and needs
 no arithmetic), then the calculated field's preview, then its stamp. A tablet build that does not
@@ -8960,7 +8960,7 @@ Any one of:
 
 <a id="read-only-calculated-plan"></a>
 
-# 64. Read-only instructions and calculated fields — the delivery plan for forms **and rounds**
+# 64. Read-only instructions and calculated fields, on forms **and rounds** — **built (V62–V63; 2026-12-17)**
 
 **Instructions are built (V62 for a form, V63 for a class, an asset's own parameters, a template and a custom sheet).** A read-only text is a layout item, published for a form in `form_schema_versions.layout` and frozen onto a filing, and frozen onto a round in `log_sheets.layout_snapshot`. A tablet that does not send `X-Client-Features: layout-v1` cannot start a new filing or a new round that carries one. Behaviour is in [forms.md](forms.md), [log-sheets.md](log-sheets.md) and [schema.md](schema.md).
 
@@ -8991,7 +8991,7 @@ then type by hand; `AssetFieldQueryService` no longer offers them ([alarms.md](a
 The behaviour is in [forms.md](forms.md) «A calculated field», [log-sheets.md](log-sheets.md),
 [schema.md](schema.md) and AGENTS.md #305. The plan below is kept as the reasoning.
 
-This is the plan §61 B asks for. It builds on §58 C (instruction blocks on a form) and §58 D (the
+**From here on, the plan as it was written, before anything was built.** It is the one §61 B asks for. It builds on §58 C (instruction blocks on a form) and §58 D (the
 closed formula of §55), **extends both to log-sheet rounds**, and **amends one decision of §58 D**
 (D3 below: where the computed value is stored).
 
@@ -9171,7 +9171,8 @@ As §61 «What would make each urgent» says:
 
 *Asked on 2026-12-13: "a precise plan for the calculated field".* D2–D8 above stay the decisions;
 this section turns phases 3–5 into the exact work, with one scenario walked through first so that
-every screen and every stored byte is settled before any code. Nothing here is built.
+every screen and every stored byte is settled before any code. Built on 2026-12-17; the four differences are
+listed at the top of this section.
 
 ### The scenario
 
@@ -9697,7 +9698,8 @@ into the CMMS.
 
 *Asked on 2026-12-13: "a precise plan for the work-order-style buttons, with the whole scenario".*
 Everything below is phase 2 and phase 3 as designed above, walked through once with real values,
-so that each screen, row, header and failure is decided before any code. Nothing here is built.
+so that each screen, row, header and failure is decided before any code. Built since as V71 («Phases 2, 2b
+and 3» above says what differs).
 
 **The people.** An administrator (configures once). An operator (walks the round). The supervisor
 of unit «تولید ۱» (sees the alarm, raises the need, presses the button). An adapter written by the
@@ -10602,10 +10604,11 @@ review flag. The wire change is additive, so an older tablet keeps working.
 
 # 73. Signing in with a one-time code, or with the organisation's identity provider (OIDC) — **not built; recorded 2026-12-22**
 
-*Asked for as a possibility for later.* Two different things that are often named together. **OTP** adds
-a second proof to the sign-in this system already has. **OIDC** (OpenID Connect) hands the sign-in to
-another server, which may ask for its own second factor. A plant with an identity provider wants the
-second and then needs little of the first.
+*Asked for as a possibility for later. Rewritten on 2026-12-23, when the owner said what the code should
+be: made here and handed to a webhook, not an authenticator app.* Two different things that are often
+named together. **OTP** adds a second proof to the sign-in this system already has. **OIDC** (OpenID
+Connect) hands the sign-in to another server, which may ask for its own second factor. A plant with an
+identity provider wants the second and then needs little of the first.
 
 ## What exists today, and what both must fit
 
@@ -10621,37 +10624,71 @@ second and then needs little of the first.
   the middle of a round. The offline lock (V28, V55) already sends them back to an online sign-in.
 - **Tablets are shared**, some operators have no phone in the plant, and in some areas none may be
   carried.
-- **There is no public internet.** An SMS gateway or a cloud identity provider is not assumed.
+- **There is no public internet.** Whatever sends a message to a phone is a system on the plant's own
+  network, or one it can reach; this application never talks to an SMS or mail service itself.
+- **A phone number is optional and an e-mail address does not exist.** `users.phone_number` may be blank
+  and is unique when given. There is no e-mail column, and Active Directory is not asked for one.
 - With **device enrolment** on (V13), a sign-in from a tablet already needs something you have: that
   tablet's non-extractable key.
 
-## Phase 1 — a one-time code for the panel (recommended first)
+## Phase 1 — a one-time code sent through a webhook (recommended first)
 
-A time-based code (TOTP, RFC 6238) from an authenticator app. It needs no SMS, no internet and no new
-server: the phone and the server only share a secret and roughly the same clock.
+**Decided by the owner (2026-12-23):** the application makes the code and posts it, with the user's phone
+number and e-mail address where they exist, to one configured URL. The receiver decides how the person gets
+it: SMS, e-mail or anything else. No authenticator app, no QR code, no recovery codes.
 
-- **For the panel, and for the roles that can do harm there** — required per role (administrators first),
-  optional for others, off by default. A tablet with enrolment on already has its second factor.
-- **Setup at the next sign-in**: a QR code drawn by our own server, one code typed back to prove it
-  works, then ten single-use recovery codes, shown once. The path is the one the forced password change
-  already takes (`PasswordChangeRequiredInterceptor`).
-- **Two steps, one session.** After a right password the session may open only the code page. Nothing is
-  authenticated until the code is right, and the session id changes then.
-- **Storage**: `user_otp_factors` — the secret encrypted with an environment key like the outbound
-  credentials (V71), `confirmed_at`, `last_used_step` so that a code works once, and recovery codes as
-  hashes. No secret and no code in a log or an audit row.
-- **The rules around it**: one step of clock tolerance; wrong codes counted by `LoginAttemptService`
-  beside wrong passwords; an administrator with a permission of its own may remove somebody's factor,
-  audited, and the owner sees it at the next sign-in; a last administrator who lost the phone goes back
-  in with a recovery code, or by a documented SQL statement on the server.
-- **On the tablet**, only if a plant asks: one additive field on `POST /api/auth/login` and an answer
-  `OTP_REQUIRED`, which an older app shows as a plain message. Not recommended on shared tablets.
+1. The person types the username and password, on the panel or the tablet.
+2. After a **right** password the server makes a six-digit code from a secure random source, stores only
+   a keyed hash of it with an expiry (a plain hash of six digits is guessed in a moment), and posts it.
+3. The page asks for the code. A right code signs the person in; the code then never works again.
 
-A code by **SMS** is the weaker form (it can be read on a locked screen, and a SIM can be taken over) and
-depends on a gateway. If it is wanted, `users.phone_number` exists and is unique, and the sender should
-be a target of «ارتباط با سامانه‌های دیگر» rather than a second HTTP client.
+```json
+{
+  "event": "auth.code.requested.v1",
+  "username": "ali",
+  "phone": "09120000000",
+  "email": "ali@example.ir",
+  "code": "482913",
+  "expiresInSeconds": 120
+}
+```
 
-**Size:** medium; the backend and the panel only, one migration.
+`phone` or `email` is `null` when the account has none. The receiver answers 2xx for «accepted»; that is
+not proof that the person received it, so the page offers «ارسال دوباره» ("send again").
+
+- **Nothing is signed in before the code.** The panel allows one session per user, and a new sign-in ends
+  the previous one. If a right password alone made a session, somebody who knows only the password could
+  throw the owner out. The first step therefore leaves a pending challenge and no authenticated session.
+- **The tablet uses the same two steps.** `POST /api/auth/login` answers `OTP_REQUIRED` with a challenge
+  id, and a second call with the id and the code returns today's JWT. An older app shows the answer as a
+  plain message and cannot sign in, so tablets are updated before the switch is turned on for operators.
+  Only a sign-in asks for a code: never an offline unlock, never a sync.
+- **The code is never stored or logged in the clear.** So it is posted directly and does **not** go through
+  the alarm outbox, whose rows keep the payload. The receiver necessarily sees it: HTTPS, the
+  `X-Webhook-Signature` of `SignedWebhookPost` and the address guard of `AlarmWebhookTargetPolicy` apply,
+  and the receiver's own log must not keep the body. A failed post is reported to the person at once; it
+  is not retried in the background, because a late code is useless.
+- **Limits.** A short life (120 s proposed), five wrong codes end the challenge, a new code ends the one
+  before it, and there is a pause between two sends and a ceiling per user per hour, so nobody's phone can
+  be flooded. Wrong codes count in `LoginAttemptService` beside wrong passwords.
+- **What must be added.** One migration: `users.email` (optional, on the user pages and in the Excel import
+  and export), a table of pending codes, and the settings — the URL, the signing secret (encrypted, as in
+  V71), the switch and the roles it applies to. Off by default.
+
+**Proposed, and still the owner's to decide:**
+
+| Question | Proposal | Why |
+|---|---|---|
+| After the password, or instead of it? | After it | With a username alone, anybody could make the system message anybody else, and the sign-in would rest on the phone only |
+| An account with neither phone nor e-mail | Refused, with a message that an administrator must record one. The panel lists such accounts before the switch is turned on | Letting it in without a code makes a missing number the way around the rule |
+| The webhook does not answer | At least one named local administrator signs in without a code, and that sign-in is audited | Otherwise a dead receiver locks everybody out, the person who could fix it included |
+| Who must use it | Chosen per role; the panel's powerful roles first | On a shared tablet with operators who carry no phone, a code stops the work |
+
+**Size:** medium; backend, panel and tablet, one migration.
+
+*Weighed and set aside:* a time-based code from an authenticator app (TOTP, RFC 6238), which was this
+section's first proposal. It needs no message at all and works with the receiver down, but every person
+must set up an app and keep recovery codes. It stays the fallback if no receiver can be offered.
 
 ## Phase 2 — sign-in through the organisation's identity provider (OIDC)
 
@@ -10663,7 +10700,8 @@ For a plant that runs AD FS, Keycloak or similar **on its own network**.
 - **The account must exist here already**, linked by the provider's `iss` + `sub`, first matched on one
   claim chosen by the administrator (personnel code or username) and only when exactly one active user
   has it. **Never create an account, and never take a role or a unit from a token** — the rule Active
-  Directory follows today. Not by e-mail: this system does not hold one.
+  Directory follows today. Not by e-mail: this system holds
+  none today, and the one phase 1 would add is typed by hand and proves nothing.
 - **Local sign-in stays** for at least one administrator. With the provider down nobody else gets into the
   panel, and somebody must.
 - **Sign-out and removal.** Signing out here ends this session, and optionally the provider's. An account
@@ -10673,14 +10711,36 @@ For a plant that runs AD FS, Keycloak or similar **on its own network**.
   `form-action 'self'` also covers redirects after a form is submitted in Chromium, so the button is a
   plain link and the policy stays as it is.
 
-**The tablet is a separate step, and the harder one.** The app would open the provider in the system
-browser with PKCE and come back through an app link; its own server then exchanges the result for the
-**same JWT and `api_sessions` row** as now, so sync, revocation, the offline lock and wipe do not change.
-Open questions: the return address on the APK and in the browser app, a shared tablet whose browser is
-still signed in at the provider as the previous operator (it must ask again: `prompt=login`), and a
-provider reachable from the tablets' network at all. The provider's tokens are not kept on the tablet.
+**The tablet is a separate step, and the backend leads it** (corrected 2026-12-23: the first version made
+this look harder than it is). The tablet asks its own server how to sign in, and that server does the
+OIDC work; the tablet holds no client secret and no provider token.
 
-**Size:** the panel medium, the tablet large.
+1. The tablet asks the backend and gets either «username and password», as today, or a start address.
+2. It opens that address; the backend redirects to the provider with PKCE and `prompt=login`.
+3. The person types the password **on the provider's page**. This is the difference from today: with a
+   local or Active Directory account the tablet hands the password to the backend, which checks it. In
+   OIDC neither of them may see it, so a page of the provider has to open.
+4. The provider returns to the **backend**, which checks the answer, finds the `users` row and hands the app
+   a one-time, short-lived ticket.
+5. The app exchanges the ticket for the **same JWT and `api_sessions` row** as now. Sync, revocation, the
+   offline lock, device enrolment and wipe do not change.
+
+What is left to the tablet:
+
+- **Out of the APK and back.** The app's files are inside the APK, so it opens the system browser and
+  returns through an address registered in `AndroidManifest.xml`, which has none today. The ticket is
+  bound to the app that started the sign-in, because another app can claim the same address. Delivered by
+  a browser, this is an ordinary redirect.
+- **A shared tablet.** The provider's cookie may remember the previous operator; `prompt=login` asks for
+  the password every time, and whether the plant's provider honours it has to be tried.
+- **The network.** The tablet itself must reach the provider and trust its certificate, not only the
+  backend.
+
+*Weighed and declined:* the backend passing the typed password on to the provider (the resource owner
+password grant). It would need no page at all, but the OAuth security guidance forbids it (RFC 9700), OAuth
+2.1 drops it, and it does not work with a second factor.
+
+**Size:** the panel medium; the tablet medium once the panel's part exists, plus a test on a real tablet.
 
 ## What not to do
 
@@ -10694,10 +10754,10 @@ provider reachable from the tablets' network at all. The provider's tokens are n
 
 Phase 1: administrators who sign in from outside the control room, a security review asking for a second
 factor, or a shared password found in use. Phase 2: an identity provider on the plant network and a rule
-that people sign in only there. To decide: which roles must use a code; whether SMS is wanted at all; and,
-for OIDC, which provider and which claim names a person.
+that people sign in only there. To decide: the four questions in phase 1's table; and, for OIDC, which
+provider and which claim names a person.
 
-**Done means**: tests for a replayed, late, wrong and throttled code, for recovery codes and removal by an
-administrator; for OIDC, an unknown or doubly matched person refused without revealing which, and a
-provider that is down; `security.md`, `schema.md`, `query.md`, `deployment.md`, the example file and
+**Done means**: tests for a replayed, late, wrong and throttled code, a receiver that is down, an account
+with no phone or e-mail, and no readable code in any log or table; for OIDC, an unknown or doubly matched
+person refused without revealing which, and a provider that is down; `security.md`, `schema.md`, `query.md`, `deployment.md`, the example file and
 both READMEs updated; and an operator's offline round unaffected in a live run with each switched on.
