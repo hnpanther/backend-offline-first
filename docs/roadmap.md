@@ -21,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §57, §65, §73 — a one-time code or the organisation's identity provider at sign-in, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §57, §65, §73 — a one-time code or the organisation's identity provider at sign-in, §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -6651,6 +6651,10 @@ in every required field, or any value at all. An asset-less round (V10) is unaff
 
 # 45. A reports page with custom queries — **not built; raw SQL in the panel is not recommended**
 
+*Decided 2026-12-23: it is to be built, in the panel, for an administrator who writes SQL and users who only run
+the report. The design is [§75](#sql-reports), which replaces the recommendation at the end of this section and
+point 5 of the list (a session setting for the units can be changed by the query itself). The reasons below stand.*
+
 Asked on 2026-11-18: a page where a report is built from a custom query and kept.
 
 **Why not raw SQL on the application's own connection:**
@@ -10462,7 +10466,7 @@ The mobile side needs nothing: the JWT carries only *who*, sessions are in `api_
 | Order | Candidate | Why it is cheap |
 |---|---|---|
 | 1 | **Integration hub** — the delivery engine (HTTP, Kafka), `/integration/v1/**`, the outbound buttons' sending | already asynchronous, reads the outbox, talks to the rest only through events and an API |
-| 2 | **Reports / BI** — read-only on a replica, over report views (§45) | writes nothing |
+| 2 | **Reports / BI** — read-only on a replica, over report views (§75) | writes nothing |
 | 3 | **Files** | already behind `BlobStore` and S3 |
 | never | log sheets, sync, attachments, alarm evaluation, unit scope | they share one transaction; cutting them loses field data |
 
@@ -10761,3 +10765,294 @@ provider and which claim names a person.
 with no phone or e-mail, and no readable code in any log or table; for OIDC, an unknown or doubly matched
 person refused without revealing which, and a provider that is down; `security.md`, `schema.md`, `query.md`, `deployment.md`, the example file and
 both READMEs updated; and an operator's offline round unaffected in a live run with each switched on.
+
+---
+
+<a id="print-formats"></a>
+
+# 74. Printing a form or a log sheet in its own format — **not built; designed 2026-12-23**
+
+*Asked as: a printed format for the forms, and perhaps each kind of form or each log-sheet template has
+its own.* Two layers. One **standard print page** that every form and round has without any setup, and a
+**Word template** an administrator uploads for a kind of form or round whose paper form is prescribed.
+
+Decided by the owner: a format per form and per log-sheet template. The rest below is the proposed design.
+
+## What exists today
+
+- **There is no print format.** No stylesheet has a print rule and no page has a print button. Printing a
+  detail page from the browser prints the panel around it.
+- **What a print must show is already frozen.** A filing keeps `field_definitions_snapshot`,
+  `layout_snapshot` and `form_data`; a round keeps its field, override, sheet-field and layout snapshots.
+  A print reads those and never today's definition.
+- **One place turns an answer into text:** `AnswerText`, shared by the filing export and the parameter
+  report. A print must use it, or the paper and the Excel file will disagree. It writes a signature as
+  «امضا» and media as a count; a print needs the pictures themselves, so that part is new.
+- **Files have one path** ([§63](#one-storage-path)), with a namespace for each kind of file.
+- **Writing `.docx` needs no new dependency.** `poi-ooxml` is here for Excel, and its Word half (XWPF) and
+  the schema classes for tables, rows and right-to-left runs are in the jars we ship (checked 2026-12-23).
+- **The tablet has nothing to print with.** This is a panel feature and needs the server.
+
+## Layer 1 — the standard print page
+
+`GET /form-submissions/{id}/print` and `GET /log-sheets/{id}/print`: a page without the panel's chrome,
+opened in a new tab, printed or saved as PDF by the browser.
+
+| Part | Content |
+|---|---|
+| Header, repeated on every page | logo, organisation name, title, document code and its revision, filing or round number, date |
+| Particulars | unit, person, filed / completed / approved at, all Jalali in the plant's zone |
+| Body of a filing | the fields in their frozen order with instruction blocks between them; a line group as a table whose heading repeats on each page |
+| Body of a round | the round's own questions, then one table per asset class, because classes have different parameters. A value outside its band is marked by a sign as well as a colour: most plant printers are black and white |
+| Photographs | scaled, a few to a row; video and audio as a name and a length |
+| Signatures | the image, the signer and the time, and «پس از امضا تغییر کرده» when the check says so |
+| Footer | the approver, who printed it and when, page *n* of *m* |
+
+- **A state that is not final is printed across the page:** «پیش‌نویس», «در انتظار تأیید», «ابطال‌شده». A
+  void or unapproved permit must not pass for a valid one on paper.
+- **Settings.** Logo and organisation name in «تنظیمات»; document code and revision on the form and on the
+  template.
+- **CSP.** The print button is a file under `/js`, never an inline handler (AGENTS.md §7). The font is the
+  bundled Vazirmatn.
+- **Page numbers** come from CSS page-margin boxes, which only recent Chromium draws. The plant's browser is
+  checked first; without them the browser's own footer is used.
+
+## Layer 2 — a Word template per form and per log-sheet template
+
+The administrator writes the paper form in Word, puts markers where the answers go, and uploads it on the
+form's or the template's page. «چاپ» then offers the templates by name beside the standard page, and
+answers with a filled `.docx`.
+
+- **Several templates per owner,** each named («نسخهٔ پیمانکار», «نسخهٔ بایگانی»), one the default. With none,
+  the standard page is the only choice. A custom round has no template of its own and uses the standard page.
+- **Every upload is a version,** and an old filing prints as it did. The version is the one in force when
+  the filing was finally submitted (a round: completed); for a filing older than the first version, the
+  first. A reopened filing takes the version in force at its next submission. A draft uses the newest.
+
+### The markers — a closed list, not a language
+
+| Marker | Gives |
+|---|---|
+| `{{temp}}` | the answer to the question whose key is `temp`, as `AnswerText` writes it |
+| `{{temp.label}}`, `{{temp.unit}}` | its label and unit, from the frozen definition |
+| `{{form.number}}`, `{{form.title}}`, `{{form.unit}}`, `{{form.filedBy}}`, `{{form.filedAt}}`, `{{form.approvedBy}}`, `{{form.status}}` … | what the system knows of a filing; `{{round.…}}` for a round, `{{org.name}}`, `{{print.at}}` |
+| `{{kind.is:hot}}` | ☑ when the answer is, or contains, the option `hot`, otherwise ☐ — the tick boxes of a permit |
+| `{{photo.image}}`, `{{photo.image:6cm}}` | the pictures of a media or signature field, at that width |
+| `{{works.qty}}` in a table row | the column `qty` of the line group `works`; the row is repeated for each line |
+| `{{asset.name}}`, `{{asset.code}}` in a table row | the row is repeated for each asset of the round; the other markers in it are that asset's readings |
+| `{{assets:Pump}}` in the same row | only the assets of that class; it prints nothing itself |
+
+There are no conditions, sums or expressions. A sum is a calculated field
+([§64](#read-only-calculated-plan)), whose value the system keeps and judges.
+
+### Checked at upload, not at the first print
+
+- **A marker that matches nothing is refused,** naming it and the nearest key. A question no marker uses is
+  listed as information.
+- **Only `.docx`.** A macro file, an embedded object and a link to an outside file or picture are refused: the
+  last would make Word fetch an address when a printed form is opened. Size, unpacked size and compression
+  ratio are bounded (POI's `ZipSecureFile`).
+- **A preview** with the newest filing or with sample values, before the version is made the default.
+- **A later change of the form.** A disabled question prints «—». The form's page warns when a template names
+  a question the current version no longer has.
+
+### Traps the code must hold
+
+- **Word splits a marker into several runs** as it is typed (`{{te` + `mp}}`). Runs are joined within a
+  paragraph before anything is searched, keeping the first run's format.
+- **Right to left.** The inserted run keeps the marker's `rtl` and complex-script font settings, or a
+  Persian answer appears in the wrong order in a font with no Persian letters. A code or number inside
+  Persian text needs its own direction.
+- **An answer is text, never markup.** It is written through the document model, a new line becomes a Word
+  line break, and characters XML does not allow are dropped. An answer containing `{{…}}` is not read again.
+- **Memory.** A round of 50 assets with photographs is the large case: pictures are scaled one at a time, the
+  number and total size are capped with a note in the file, and two documents at most are built at once.
+
+### Storage, access and PDF
+
+- `print_templates` (owner `FORM` / `TEMPLATE`, name, default, active) and `print_template_versions` (file key,
+  hash, the markers found, uploader, in force from), and a namespace of its own in the blob store. Backup and
+  the storage sweep must know it.
+- **Printing is reading:** the authority and the scope of the detail page, nothing wider. Uploading belongs to
+  whoever may edit the form or the template. A print is written to the audit log: it is a copy that leaves
+  the system.
+- **PDF from the server is not part of this.** The standard page saves as PDF from the browser and Word saves
+  its own. If a plant needs it, LibreOffice runs as a separate process with a time limit and its own profile,
+  switched on by a path in the settings and never in the default image, which it would make several times
+  larger.
+
+## Order, size and what is left out
+
+1. The standard page for a filing, then for a round. 2. Word templates for forms. 3. Word templates for
+rounds (the asset rows). **Size:** 1 small, 2 medium, 3 small once 2 exists. One migration.
+
+Left out until asked for: printing many filings at once, an empty form to fill by hand, printing from the
+tablet, a scannable code on the paper (nothing in the backend draws one today).
+
+*Weighed and declined:* JasperReports or BIRT (a designer to learn, and joined Persian letters and
+right-to-left tables need work in both); an HTML template typed in the panel (it is code inside our pages,
+and the CSP and every later change of the page would depend on it).
+
+## What the owner provides, and done means
+
+One real paper form of each kind that matters, and the document-code rule if there is one.
+
+**Done means:** the owner's own form reproduced and accepted by eye on the plant's printer; tests for a split
+marker, a marker that matches nothing, a refused macro and outside link, a reprint after both the form and
+the template changed, a void and a draft, a line group and a two-class round, and a user of another unit
+refused; `forms.md`, `log-sheets.md`, `schema.md`, `query.md`, `security.md`, `backup.md`, `deployment.md`
+and the README updated.
+
+---
+
+<a id="sql-reports"></a>
+
+# 75. Custom reports an administrator writes in SQL and users run — **not built; designed 2026-12-23**
+
+*Asked as: custom reports; the administrator builds them and gives them to the users; some need several
+joins and different filters.* The administrator here writes SQL (confirmed by the owner). This replaces the
+recommendation of §45, which preferred an outside BI tool; its safety rules stay and are made precise here.
+
+**Why in the panel and not Metabase or Superset.** The reports are run by users who may see only their own
+units. In Metabase, limiting rows per user is a paid feature; Superset has it, but as rules kept a second time
+outside this system. Neither knows our units, roles or accounts, and Metabase's users report no Jalali date
+picker. A BI tool can still be added later for a few plant-wide managers, on the same views.
+
+**A tick-box report builder is not planned:** it would serve somebody who does not write SQL, and there is
+nobody in that position today.
+
+## How it is used
+
+1. The administrator writes a query, with a list of the available tables and columns beside the editor.
+2. The panel finds the parameters (`:from`, `:to`, `:class`) and asks for a label and a kind for each.
+3. A test run shows the rows, the time taken and the plan's cost, **as the administrator or as a chosen
+   unit**, so a report that would be empty or wrong for a supervisor is seen before it is published.
+4. The administrator picks the roles that see it, and publishes.
+5. A user opens it under «گزارش‌ها», sets the filters and gets a table, a simple chart, an Excel file or the
+   print layout of [§74](#print-formats).
+
+```sql
+SELECT a.name AS "تجهیز", a.unit_name AS "واحد",
+       count(DISTINCT al.id) AS "تعداد آلارم", count(DISTINCT n.id) AS "نیاز باز"
+FROM report.assets a
+LEFT JOIN report.alarms al ON al.asset_id = a.id AND al.raised_at >= :from AND al.raised_at < :to
+LEFT JOIN report.maintenance_needs n ON n.asset_id = a.id AND n.is_open
+WHERE (:class IS NULL OR a.class_name = :class)
+GROUP BY a.id, a.name, a.unit_name
+ORDER BY 3 DESC
+```
+
+**Parameter kinds:** date (a Jalali picker), text, number, yes/no, unit, asset, person, class, form, template,
+a fixed list, and a list filled by a second query. Each is required or optional and may have a default. The
+last day a user picks is included: `:to` is bound to the midnight after it. `:current_user_id` is filled by the
+server and never asked.
+
+## The views — schema `report`
+
+The query sees only views, never a base table. They leave out password and key hashes, secrets, sessions,
+devices, national codes and phone numbers, and the lookup lists, which may hold personal data.
+
+| View | One row per |
+|---|---|
+| `units`, `assets`, `people` (id, name, unit; nothing private) | unit, asset, person |
+| `rounds`, `readings` | round; asset, parameter and round (key, label, unit, number, text, severity) |
+| `class_<id>` | asset and round, with **one column per parameter** of that class |
+| `filings` | filing of any form: number, form, unit, person, times, status, validity |
+| `form_<id>` | filing of that form, with **one column per question** |
+| `form_<id>__<group>` | line of that line group, with the filing's id |
+| `alarms`, `maintenance_needs`, `asset_conditions` | as named |
+
+- **Answers are JSON today;** the per-form and per-class views are what makes a join bearable. The editor lists
+  them by the form's title and puts the exact name into the query on a click.
+- **A column is named by the question's key**, which is an identity that is never reused, and shows the label in
+  the list. A disabled question keeps its column, so a report over last year still works. A key whose type
+  changed between versions becomes text.
+- **Types.** A number that cannot be read becomes `NULL`, never an error that stops the report. A lookup and an
+  asset give the text and a second column with the code or the id. A date and time is a real timestamp. A
+  calculated field gives its number. Media gives a count.
+- **Time.** Times are stored as milliseconds. A view offers `raised_at` for reading and `raised_ms` for speed,
+  because a condition on the converted time does not use the index on the stored one. The editor's plan shows
+  which happened. An index on the expression is possible and waits for a measurement.
+- **Jalali.** A timestamp column is shown in Jalali by the page and the file. Grouping by month needs it inside
+  the query, so the schema has `report.jalali_date(…)` and `report.jalali_month(…)` («1405/10»), held equal to
+  `DateUtils` by a test.
+
+### The application builds the views; a migration does not
+
+A view blocks a change to a column it reads (`cannot alter type of a column used by a view or rule`, tried on
+PostgreSQL 18.7), so a view made by Flyway would stop a later migration on a server that has it. The schema holds
+nothing of its own. It is therefore **dropped before pending migrations and rebuilt at start**, and one form's
+views are rebuilt when that form is published. The base definitions live in the code, tested against the
+migrated schema.
+
+## Safety — four layers
+
+1. **A database role that can only read the views.** `offline_first_report`, created once by whoever installs, as
+   the application's own role may not create roles. Without its connection settings the feature is off and its
+   page says what is missing. The restore procedure must create the role before the dump is loaded.
+2. **Its own small pool** (two connections). A full pool answers «گزارش دیگری در حال اجراست» at once instead of
+   queueing. A tablet's sync never waits for a report.
+3. **Every run** is one `SELECT` or `WITH`, in a read-only transaction, with a time limit (15 s, adjustable),
+   parameters bound by the driver and never joined into the text, a row limit for the page and
+   `excel.export.max-rows` for the file, read in pieces.
+4. **The unit scope is applied by the views**, from the same `visibleUnitIds()` as every page, whether or not the
+   author thought of it. With no scope set a view gives **no rows**, not all of them.
+
+**How the scope reaches the database matters.** The obvious way, a session setting such as `app.unit_ids`, does
+not hold: a `SELECT` may call `set_config` and widen it, also in a read-only transaction (tried on 18.7: three rows
+became nine). So the setting carries only a **random token for this run**; the units are in a table the report
+role cannot read, and the views ask for them through a function that runs with its owner's rights. A changed token
+matches nothing and gives no rows.
+
+Each view follows the rule of its own page, not one rule for all: a filing by its subject unit, a round by its
+responsible unit, a maintenance need by its `operational_unit_id`, an asset and its condition by location, an alarm
+as `AlarmService` decides ([hierarchy.md](hierarchy.md), [security.md](security.md)). So the example above shows a
+supervisor their own assets with only the alarms and needs their pages show, and the count may be lower than the
+plant's. **A test per view compares its rows with that page's
+for a plant-wide, a unit-scoped and a unit-less user.**
+
+## What is stored, and who may
+
+- `custom_reports` (title, description, category, state draft / published / withdrawn), `custom_report_versions`
+  (query, parameters, columns, chart; any earlier one can be made current again), `custom_report_roles`, and
+  `custom_report_runs` (who, when, which filters, rows, time, how it ended), kept as long as the audit log.
+- **Writing and publishing is ADMIN's**, by a permission of its own that is not derived for any other role: the
+  author chooses what everybody else sees, and a wrong formula is a wrong decision about a plant. **Running**
+  needs the page's permission and one of the report's roles.
+- A report that shows people's names or a personal answer says so on its publishing page. The unit scope limits
+  units, not columns.
+
+## Keeping a report true
+
+- **After a form or a class is changed and after an upgrade**, every published report is planned again without
+  being run. One that no longer plans, or names a question now disabled, is marked «نیازمند بررسی» for the
+  administrator, and its users see a message instead of a database error.
+- **The formulas already decided.** The editor's help repeats the rules people get wrong: what counts as completed,
+  which clock a number follows, that a cancelled round is no failure ([reports.md](reports.md)). The 21 reports of
+  [query.md §14](query.md) become ready-made examples to copy, rewritten over the views.
+
+## Traps the code must hold
+
+- An optional parameter bound as an untyped null is refused (`could not determine data type of parameter`): each
+  is bound with the type of its kind.
+- `::` casts and a `:` inside a text are not parameters.
+- Two tables joined to one asset multiply each other's rows, as alarms and needs do above; the example counts
+  `DISTINCT`, and the help says why.
+- A database error is shown to the author with its position, and to a user only as «گزارش اجرا نشد».
+- A leading `=`, `+`, `-` or `@` in a text cell is written to the Excel file as text, never as a formula.
+
+## Order, size and done means
+
+1. The role, the pool, the scope token and the fixed views. 2. The per-form and per-class views. 3. The editor,
+versions, test run and roles. 4. The user's page: filters, table, Excel, print. 5. The simple chart, the check
+after a change, the examples. **Size:** large; one migration for the four tables, one manual step at
+installation. Before 2 is accepted, a view of a form with many questions is measured on representative data and
+the numbers go to `performance.md`.
+
+**The owner provides** the two or three reports needed most, and they are the acceptance test.
+
+**Done means:** those reports built by the administrator without help; tests for the scope of every view, a changed
+token, a missing scope, a second statement, a write, a base table, a report over its time limit while a tablet
+syncs, a disabled question, and a form published while a report runs; a later migration altering a column a view
+reads; `security.md`, `schema.md`, `query.md`, `reports.md`, `deployment.md`, `backup.md`, `performance.md`, the
+example file and the README updated.
