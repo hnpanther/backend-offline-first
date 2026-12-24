@@ -274,6 +274,17 @@ public final class FaMessages {
         return "پرسش فعال شد و از این پس در لاگ شیت‌های جدید پرسیده می‌شود.";
     }
 
+    public static String logSheetSubmissionAccepted() {
+        return "ثبت انتخاب‌شده ثبت اصلی این لاگ شیت شد. مقدارهای قبلی در «مقادیر پیشین» مانده‌اند.";
+    }
+
+    /** V79: whether leaving a required round-level question empty stops a completion. */
+    public static String roundCompletionRuleSaved(boolean required) {
+        return required
+                ? "از این پس لاگ شیت بدون پاسخ پرسش‌های اجباری تکمیل نمی‌شود."
+                : "از این پس لاگ شیت بدون پاسخ پرسش‌های اجباری هم تکمیل می‌شود.";
+    }
+
     public static String logSheetFieldNotInTemplate() {
         return "این پرسش متعلق به این قالب نیست.";
     }
@@ -459,6 +470,10 @@ public final class FaMessages {
     public static String attachmentFrozenByApproval() {
         return "این لاگ‌شیت تأیید شده است و پیوست‌های آن قابل حذف نیستند. "
              + "برای حذف، ابتدا تأیید لاگ‌شیت را لغو کنید.";
+    }
+
+    public static String logSheetCompletedUnfinished() {
+        return "لاگ شیت «ناتمام» ثبت شد و دلیل آن منتظر تصمیم سرپرست است.";
     }
 
     public static String logSheetCompleted() {

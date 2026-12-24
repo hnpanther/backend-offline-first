@@ -274,7 +274,7 @@ class DeviceRetentionSettingsIntegrationTest extends AbstractPostgresIntegration
                         .param("_deviceUnsyncedPurgeEnabled", "on")
                         .param("deviceUnsyncedPurgeEnabled", "true"))
                 // The panel answers a refused action by sending the user home, as every page does.
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/my-inbox"));
 
         assertThat(appSettingsService.getDeviceRetention().unsyncedPurgeEnabled()).isFalse();
     }

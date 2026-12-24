@@ -894,6 +894,17 @@ Open drafts, conflicts, pending or syncing finals, and validation refusals await
 
 `POST /api/forms/drafts/discard` checks the filing author and locks the draft. Send the last observed `expectedUpdatedAt`, or the matching `draftClientActionId` when the first save response was lost. Stale and unversioned requests return `CONFLICT`. A reopened filing retains its prior submission, attachments and review history even when the version matches.
 
+### A draft whose answer was lost (2026-12-24)
+
+A save can land while its answer does not. The tablet then does not know which version the server holds, and its next
+save, final submission or cancel used to be refused as «نسخهٔ سرور تغییر کرده است», although nobody else had touched
+the draft. So the tablet names what it sent and never got an answer to: `unansweredActionIds` on
+`POST /api/forms/drafts` and `POST /api/forms/drafts/discard` (at most 20 action ids, additive). When the stored draft was
+last written by one of them, or by the request's own id, the version check is passed: what the server holds is what this device
+sent. When anybody else has saved since, the last writer's id is different and the request is a `CONFLICT` as before.
+The tablet re-saves the draft first in this state, and holds back file deletions until the version is known.
+`FormSubmissionConcurrencyIntegrationTest`, PWA `formLostAnswer.test.ts`.
+
 For a numeric line with a rate limit, the baseline is the last accepted reading strictly before the observation, excluding the current filing. Missing, invalid or excessively future observation times use the server time. Approval and withdrawal of approval retain the sample IDs, values and original units. Void or reopen deactivates the samples. Restoring a void reactivates the frozen revision. A revised final schedules evaluation for its new pairs and the pairs removed from the previous revision.
 
 ### Recovering mobile input

@@ -139,7 +139,7 @@
                         </td>
                         <td class="text-nowrap" th:text="${d.attempts}"></td>
                         <td class="text-nowrap" th:text="${d.lastAttemptAt != null} ? ${@dateUtils.format(d.lastAttemptAt)} : '—'"></td>
-                        <td class="small" dir="auto" th:text="${d.lastError} ?: (${d.lastStatusCode} ?: '—')"></td>
+                        <td class="small" dir="auto" th:text="${@deliveryErrors.toFa(d.lastError)} ?: (${d.lastStatusCode} ?: '—')"></td>
                         <td class="text-nowrap" th:text="${d.deliveredAt != null} ? ${@dateUtils.format(d.deliveredAt)} : '—'"></td>
                         <td class="text-center enterprise-operation-column">
                             <form th:if="${d.state.name() == 'FAILED' and d.endpointId != null}" sec:authorize="hasAuthority('POST:/alarm-deliveries/{id}/retry')"

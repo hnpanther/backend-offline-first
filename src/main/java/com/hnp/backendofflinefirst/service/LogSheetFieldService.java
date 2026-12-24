@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * The round's own questions: captured when a sheet is raised, resolved when it is rendered,
@@ -192,6 +193,28 @@ public class LogSheetFieldService {
         }
         return format(FormDataValidationSupport.validatePartialEntry(submitted, questions));
     }
+
+    /**
+     * The required questions these answers leave open, as a refusal that names them by their
+     * label, or {@code null} when there are none (V79).
+     *
+     * <p>Asked at completion, and only for a round whose {@code requireRoundAnswers} is on. The
+     * test for «answered» is {@link FormDataValidationSupport#validate}'s own, so this rule and
+     * the round-level save button cannot disagree about what counts as an answer.
+     */
+    public String missingRequiredMessage(List<FieldDefinition> questions, Map<String, Object> answers) {
+        List<String> missing = questions.stream()
+                .filter(q -> q != null && q.isRequired())
+                .filter(q -> FormDataValidationSupport.validate(answers, List.of(q)).stream()
+                        .anyMatch(ValidationIssue::isMissing))
+                .map(q -> q.getLabel() == null || q.getLabel().isBlank() ? q.getKey() : q.getLabel())
+                .toList();
+        return missing.isEmpty() ? null
+                : MISSING_REQUIRED_PREFIX + missing.stream().map(l -> "«" + l + "»").collect(Collectors.joining("، "));
+    }
+
+    /** What {@link #missingRequiredMessage} starts with; {@code ErrorTranslator} words it in Persian. */
+    public static final String MISSING_REQUIRED_PREFIX = "Required round questions are not answered: ";
 
     private static String format(List<ValidationIssue> issues) {
         if (issues.isEmpty()) {

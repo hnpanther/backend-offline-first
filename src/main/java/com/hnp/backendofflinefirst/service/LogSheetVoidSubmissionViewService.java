@@ -8,6 +8,7 @@ import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetVoidSubmission;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
+import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.util.FormDataViewHelper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -41,6 +42,100 @@ public class LogSheetVoidSubmissionViewService {
     private final AttachmentService attachmentService;
     /** The round's own questions — resolved by the one rule every client uses (AGENTS.md #177). */
     private final LogSheetFieldService sheetFieldService;
+    private final com.hnp.backendofflinefirst.repository.LogSheetEntryRepository entryRepository;
+    private final KeptSubmissionPlanner planner;
+
+    /** One parameter whose value would change: what the round holds now, and what it would hold. */
+    public record ComparedField(String label, FormDataViewHelper.FormFieldRow current,
+                                FormDataViewHelper.FormFieldRow next) {
+    }
+
+    /**
+     * One asset whose reading would change if this submission were accepted (V79).
+     *
+     * @param unchanged how many of its parameters are the same in both
+     * @param problem   why its value cannot be stored, or null
+     */
+    public record ComparedAsset(Long assetId, String assetCode, String assetName, List<ComparedField> fields,
+                                int unchanged, Long currentAt, Long currentByUserId, Long nextAt, String problem) {
+    }
+
+    /** What accepting a kept submission would change; {@code round} is empty when it changes nothing there. */
+    public record Comparison(List<ComparedAsset> assets, List<ComparedField> round, String roundProblem) {
+        public boolean isEmpty() {
+            return assets.isEmpty() && round.isEmpty() && roundProblem == null;
+        }
+    }
+
+    /** The round as it stands beside this submission, only where they differ. */
+    public Comparison compare(LogSheet sheet, LogSheetVoidSubmission submission) {
+        KeptSubmissionPlanner.Plan plan = planner.plan(sheet, entryRepository.findByLogSheetId(sheet.getId()), submission);
+        Map<String, Attachment> files = filesOf(sheet.getId());
+        Map<Long, AssetEntry> assets = plan.assets().isEmpty() ? Map.of() : assetEntryRepository
+                .findAllById(plan.assets().stream().map(change -> change.entry().getAssetId()).toList()).stream()
+                .collect(Collectors.toMap(AssetEntry::getId, a -> a));
+        List<ComparedAsset> compared = plan.assets().stream().map(change -> {
+            var entry = change.entry();
+            AssetEntry asset = assets.get(entry.getAssetId());
+            List<ComparedField> fields = differences(entry.getFormData(), change.next(), change.fields(), files);
+            Set<String> keys = new java.util.HashSet<>(change.next().keySet());
+            if (entry.getFormData() != null) {
+                keys.addAll(entry.getFormData().keySet());
+            }
+            return new ComparedAsset(entry.getAssetId(), asset == null ? null : asset.getAssetCode(),
+                    asset == null ? entry.getAssetName() : asset.getAssetName(), fields, keys.size() - fields.size(),
+                    entry.getUpdatedAt(), entry.getFilledByUserId(),
+                    asLong(change.element().get(KeptPayload.UPDATED_AT)), inPersian(change.problem()));
+        }).toList();
+        KeptSubmissionPlanner.RoundChange round = plan.round();
+        return new Comparison(compared,
+                round == null ? List.of() : differences(sheet.getSheetFormData(), round.next(),
+                        sheetFieldService.resolveForSheet(sheet), files),
+                round == null ? null : inPersian(round.problem()));
+    }
+
+    /** No problem stays no problem: the translator answers a missing message with a sentence of its own. */
+    private static String inPersian(String problem) {
+        return problem == null ? null : ErrorTranslator.toFa(problem);
+    }
+
+    /** The parameters whose values differ, in the order the round's own schema asks them. */
+    private List<ComparedField> differences(Map<String, Object> current, Map<String, Object> next,
+                                            List<FieldDefinition> defs, Map<String, Attachment> files) {
+        Map<String, FormDataViewHelper.FormFieldRow> before = rowsByKey(current, defs, files);
+        Map<String, FormDataViewHelper.FormFieldRow> after = rowsByKey(next, defs, files);
+        Set<String> keys = new LinkedHashSet<>();
+        defs.forEach(def -> keys.add(def.getKey()));
+        keys.addAll(before.keySet());
+        keys.addAll(after.keySet());
+        List<ComparedField> out = new ArrayList<>();
+        for (String key : keys) {
+            var left = before.get(key);
+            var right = after.get(key);
+            if ((left != null || right != null) && !Objects.equals(
+                    current == null ? null : current.get(key), next == null ? null : next.get(key))) {
+                out.add(new ComparedField((left != null ? left : right).label(), left, right));
+            }
+        }
+        return out;
+    }
+
+    private Map<String, FormDataViewHelper.FormFieldRow> rowsByKey(Map<String, Object> data, List<FieldDefinition> defs,
+                                                                   Map<String, Attachment> files) {
+        Map<String, FormDataViewHelper.FormFieldRow> out = new LinkedHashMap<>();
+        if (data != null && !data.isEmpty()) {
+            // One row per key, in the map's own order (FormDataViewHelper.rows).
+            Map<String, Object> ordered = new LinkedHashMap<>(data);
+            var keys = ordered.keySet().iterator();
+            formDataViewHelper.rows(ordered, defs, files).forEach(row -> out.put(keys.next(), row));
+        }
+        return out;
+    }
+
+    private Map<String, Attachment> filesOf(Long sheetId) {
+        return attachmentService.findForLogSheet(sheetId).stream()
+                .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a, LinkedHashMap::new));
+    }
 
     /** One payload entry, resolved for display. */
     public record VoidedEntryRow(Long assetId,
@@ -71,10 +166,7 @@ public class LogSheetVoidSubmissionViewService {
 
         // Attachments belong to the sheet, not to the submission, so a voided payload's photos
         // are still resolvable — which is exactly what makes comparing the two versions useful.
-        Map<String, Attachment> attachmentsById =
-                attachmentService.findForLogSheet(submission.getLogSheetId()).stream()
-                        .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a,
-                                LinkedHashMap::new));
+        Map<String, Attachment> attachmentsById = filesOf(submission.getLogSheetId());
 
         Set<Long> assetIds = payload.stream()
                 .map(m -> asLong(m.get("assetId")))
@@ -123,10 +215,7 @@ public class LogSheetVoidSubmissionViewService {
         }
         LogSheet sheet = logSheetRepository.findById(submission.getLogSheetId()).orElse(null);
         List<FieldDefinition> questions = sheet != null ? sheetFieldService.resolveForSheet(sheet) : List.of();
-        Map<String, Attachment> attachmentsById =
-                attachmentService.findForLogSheet(submission.getLogSheetId()).stream()
-                        .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a,
-                                LinkedHashMap::new));
+        Map<String, Attachment> attachmentsById = filesOf(submission.getLogSheetId());
         return formDataViewHelper.rows(CalculatedValues.stamp(answers, questions), questions, attachmentsById);
     }
 

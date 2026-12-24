@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web.support;
 
+import com.hnp.backendofflinefirst.ui.DeliveryErrorText;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedEventType;
 import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeedEvent;
 
@@ -85,17 +86,7 @@ public final class NeedTimeline {
         }
         MaintenanceNeedEventType type = event.getEventType();
         return new Step(type.name(), stepLabel(type), icon(type), tone(type), event.getOccurredAt(), actor, reporter, number,
-                detail.isBlank() ? null : inWords(detail));
-    }
-
-    /** The two network failures an operator meets, in words; the technical name stays beside them. */
-    private static String inWords(String detail) {
-        return switch (detail) {
-            case "ConnectException" -> "اتصال به سامانهٔ مقصد برقرار نشد (ConnectException)";
-            case "HttpTimeoutException", "HttpConnectTimeoutException" ->
-                    "سامانهٔ مقصد در زمان تعیین‌شده پاسخ نداد (" + detail + ")";
-            default -> detail;
-        };
+                detail.isBlank() ? null : DeliveryErrorText.wordingOf(detail));
     }
 
     private static String stepLabel(MaintenanceNeedEventType type) {

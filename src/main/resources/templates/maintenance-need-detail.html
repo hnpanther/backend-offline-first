@@ -195,7 +195,7 @@
                             <span th:if="${r.externalId != null and !outboundLinkable.contains(r.id)}" th:text="${r.externalId}"></span>
                             <span th:if="${r.externalId == null}">—</span>
                         </td>
-                        <td class="small text-break" dir="auto" th:text="${r.externalMessage} ?: (${r.lastError} ?: (${r.note} ?: ''))"></td>
+                        <td class="small text-break" dir="auto" th:text="${r.externalMessage} ?: (${@deliveryErrors.toFa(r.lastError)} ?: (${r.note} ?: ''))"></td>
                         <td>
                             <form th:if="${r.state.isResendable() and r.targetId != null}"
                                   sec:authorize="hasAuthority('POST:/maintenance-needs/{id}/actions/{actionId}')"

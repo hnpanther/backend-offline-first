@@ -40,6 +40,41 @@ class WebRedirectSupportTest {
         assertThat(WebRedirectSupport.backUrl(request)).isEqualTo("/log-sheets/42");
     }
 
+    // --- A refused page is never sent to itself (found live 2026-12-24) -------------------------
+
+    @Test
+    void aRefusedPageFallsBackToAHomeTheReaderMayOpen() {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/users");
+
+        assertThat(WebRedirectSupport.backUrl(request, "/my-inbox", "/account/password")).isEqualTo("/my-inbox");
+    }
+
+    @Test
+    void aPageRefusedOnReloadOrAsHomeItselfDoesNotLoop() {
+        MockHttpServletRequest reload = new MockHttpServletRequest("GET", "/reports/overview");
+        reload.setQueryString("days=30");
+        reload.setServerPort(8081);
+        reload.addHeader("Referer", "http://localhost:8081/reports/overview?days=30");
+        assertThat(WebRedirectSupport.backUrl(reload, "/my-inbox")).isEqualTo("/my-inbox");
+
+        MockHttpServletRequest home = new MockHttpServletRequest("GET", "/my-inbox");
+        assertThat(WebRedirectSupport.backUrl(home, "/my-inbox", "/account/password")).isEqualTo("/account/password");
+    }
+
+    @Test
+    void aRefusedFilterReturnsToThePageWithoutItAndAPostToItsOwnPage() {
+        MockHttpServletRequest filter = new MockHttpServletRequest("GET", "/log-sheets");
+        filter.setQueryString("from=nonsense");
+        filter.setServerPort(8081);
+        filter.addHeader("Referer", "http://localhost:8081/log-sheets");
+        assertThat(WebRedirectSupport.backUrl(filter, "/")).isEqualTo("/log-sheets");
+
+        MockHttpServletRequest post = new MockHttpServletRequest("POST", "/integration-keys");
+        post.setServerPort(8081);
+        post.addHeader("Referer", "http://localhost:8081/integration-keys");
+        assertThat(WebRedirectSupport.backUrl(post, "/")).isEqualTo("/integration-keys");
+    }
+
     // --- Issue B-11: returnTo may only point inside this application ------------------------
 
     @Test

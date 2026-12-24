@@ -31,15 +31,11 @@
     <div class="alert alert-info d-flex gap-2 align-items-start" role="note">
         <i class="bi bi-info-circle mt-1" aria-hidden="true"></i>
         <div>
-            <div th:unless="${formFieldBehaviour}">این پرسش‌ها <strong>یک‌بار برای کل لاگ شیت</strong> پرسیده می‌شوند، نه برای هر دارایی —
+            <div th:if="${requireRoundAnswers != null}">این پرسش‌ها <strong>یک‌بار برای کل لاگ شیت</strong> پرسیده می‌شوند، نه برای هر دارایی —
                 مثل «آیا همه لوله‌ها بازدید شد؟». پرسش‌های هر دارایی در «فیلدهای کلاس دارایی» تعریف می‌شوند.</div>
-            <div th:if="${formFieldBehaviour}">فیلدهای این فرم. نوع عددی همان بازهٔ هشدار و خطر پارامتر کلاس را دارد، و «تاریخ و ساعت» هم یکی از نوع‌هاست و بازهٔ زمانی خودش را دارد. فهرست مرجع و تجهیز مشخص می‌کنند فقط آنلاین‌اند یا آنلاین و آفلاین.</div>
+            <div th:if="${requireRoundAnswers == null}">فیلدهای این فرم. نوع عددی همان بازهٔ هشدار و خطر پارامتر کلاس را دارد، و «تاریخ و ساعت» هم یکی از نوع‌هاست و بازهٔ زمانی خودش را دارد. فهرست مرجع و تجهیز مشخص می‌کنند فقط آنلاین‌اند یا آنلاین و آفلاین.</div>
             <div class="small text-muted mt-1" th:text="${questionsScopeNote}"></div>
-            <div class="small text-muted mt-1" th:unless="${formFieldBehaviour}">
-                پرسش «اجباری» فقط هنگام زدن دکمه‌ی «ذخیره‌ی پرسش‌ها» بررسی می‌شود —
-                نه در «تأیید نهایی» و نه در ارسال از اپ موبایل، تا هیچ‌وقت جلوی تحویل کار را نگیرد.
-            </div>
-            <div class="small text-muted mt-1" th:if="${formFieldBehaviour}">
+            <div class="small text-muted mt-1" th:if="${requireRoundAnswers == null}">
                 فیلد «اجباری» هنگام ارسال نهایی بررسی می‌شود. پیش‌نویس می‌تواند خالی بماند.
             </div>
         </div>
@@ -49,6 +45,28 @@
 
     <!--/* th:if on a wrapper: th:replace runs before th:if on the same element. */-->
     <th:block th:if="${needMappingEditor == true}"><div th:replace="~{fragments/maintenance-need-mapping :: card}"></div></th:block>
+    <!--/* V79. Not a per-question setting: which questions are required is each question's own tick;
+           this says whether leaving one of them empty stops the round from being completed. */-->
+    <section th:if="${requireRoundAnswers != null}" class="card shadow-sm border-0 mb-3" data-completion-rule>
+        <div class="card-body">
+            <h2 class="h6 mb-2"><i class="bi bi-clipboard-check me-1" aria-hidden="true"></i>شرط تکمیل لاگ شیت</h2>
+            <form th:action="${questionsBasePath + '/completion-rule'}" method="post"
+                  class="d-flex flex-wrap align-items-start justify-content-between gap-3">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="requireRoundAnswers" value="true"
+                           id="requireRoundAnswers" th:checked="${requireRoundAnswers}" th:disabled="${!canManage}">
+                    <label class="form-check-label" for="requireRoundAnswers">بدون پاسخ پرسش‌های اجباری، لاگ شیت تکمیل نشود</label>
+                    <div class="form-text">
+                        روشن: تبلت و پنل پیش از تکمیل، پرسش‌های اجباریِ بی‌پاسخ را نام می‌برند و کار تا پاسخ دادن باز می‌ماند؛
+                        «پایان ناتمام با دلیل» همیشه ممکن است. خاموش: لاگ شیت بدون پاسخ هم تکمیل می‌شود.
+                        دارایی خالی در هر دو حالت مانع تکمیل نیست.
+                    </div>
+                </div>
+                <button th:if="${canManage}" type="submit" class="btn btn-sm btn-outline-primary">ذخیره شرط تکمیل</button>
+            </form>
+        </div>
+    </section>
+
     <th:block th:if="${reviewSettingsEditor == true}"><div th:replace="~{fragments/form-review-settings :: card}"></div></th:block>
 
     <div class="card shadow-sm enterprise-data-card">
@@ -156,7 +174,7 @@
                                 <div class="form-check">
                                     <input type="checkbox" name="required" value="true" class="form-check-input" id="reqAddQ">
                                     <label class="form-check-label" for="reqAddQ">پاسخ به این پرسش اجباری است</label>
-                                    <div class="form-text">فقط هنگام ذخیره‌ی پرسش‌ها بررسی می‌شود؛ جلوی تأیید نهایی را نمی‌گیرد.</div>
+                                    <div class="form-text" th:text="${requireRoundAnswers != null} ? 'هنگام «ذخیره پرسش‌ها» بررسی می‌شود؛ اگر «شرط تکمیل» بالای صفحه روشن باشد، پیش از تکمیل هم.' : 'هنگام ارسال نهایی بررسی می‌شود؛ پیش‌نویس می‌تواند خالی بماند.'"></div>
                                 </div>
                             </div>
                             <div class="col-12 select-options-block d-none">
@@ -215,7 +233,7 @@
                                     <input type="checkbox" name="required" value="true" class="form-check-input" id="reqEditQ"
                                            th:checked="${editField.required}">
                                     <label class="form-check-label" for="reqEditQ">پاسخ به این پرسش اجباری است</label>
-                                    <div class="form-text">فقط هنگام ذخیره‌ی پرسش‌ها بررسی می‌شود؛ جلوی تأیید نهایی را نمی‌گیرد.</div>
+                                    <div class="form-text" th:text="${requireRoundAnswers != null} ? 'هنگام «ذخیره پرسش‌ها» بررسی می‌شود؛ اگر «شرط تکمیل» بالای صفحه روشن باشد، پیش از تکمیل هم.' : 'هنگام ارسال نهایی بررسی می‌شود؛ پیش‌نویس می‌تواند خالی بماند.'"></div>
                                 </div>
                             </div>
                             <div class="col-12 select-options-block d-none">

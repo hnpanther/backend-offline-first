@@ -1219,6 +1219,25 @@ short. Nothing is indexed for reports until a real one needs it.
 Printing: a filing 0.1 s; a round of 47 assets and 14 photographs 0.7–1 s for the page and 0.5–0.9 s for the Word file, most of it reading
 the round as its own page does. Word files are built two at a time.
 
+# 4r. Measured: excuses and the adjusted rate (V79, 2026-12-24)
+
+On a copy of the operational database inflated to **199,000 rounds, 40,000 of them expired and 55,000 with an excuse**,
+PostgreSQL 18, application heap 900 MB, whole pages over HTTP:
+
+| | Time |
+|---|---|
+| «عذرهای لاگ شیت», first page / filtered / page 400 | 0.21 / 0.19 / 0.31 s |
+| «رویدادهای عذر موجه» | 0.07 s |
+| «گزارش عذرها», 30 / 365 / 3,650 days (clamped to 365) | 0.10 / 0.30 / 0.28 s |
+| «نرخ تحقق و تأخیر» with the adjusted rate, 365 days | 0.26 s |
+| the dashboard, the log-sheet list, the alarm queue | 0.22 / 0.29 / 0.32 s |
+| Excel: excuses (at the row ceiling) / excuse report | 1.1 / 1.7 s |
+
+Under 26 parallel clients on one machine the same pages answered in 0.7–1.2 s at the median, 2 s at p95, with no error. The adjusted
+rate adds two sums to the grouped query that was already there. The slowest request is still the tablet inbox, about 45 ms
+**per open round** of that operator (28 open rounds: 1.3 s), unchanged by V79: a round without an excuse
+costs no extra query ([roadmap.md §3](roadmap.md)).
+
 # 5. Standing limits recorded elsewhere
 
 | Subject | Where |

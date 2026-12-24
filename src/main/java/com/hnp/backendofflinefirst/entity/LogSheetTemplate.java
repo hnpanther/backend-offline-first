@@ -53,6 +53,14 @@ public class LogSheetTemplate {
     @Column(name = "scan_mode", nullable = false)
     private AssetScanMode scanMode = AssetScanMode.NFC;
 
+    /**
+     * V79: a round raised from this template is completed only when its required round-level
+     * questions are answered. Set on the questions page, not on the template form, and frozen
+     * onto each round when it is raised.
+     */
+    @Column(name = "require_round_answers", nullable = false)
+    private boolean requireRoundAnswers;
+
     @Column(name = "operational_unit_id")
     private Long operationalUnitId;
     /**

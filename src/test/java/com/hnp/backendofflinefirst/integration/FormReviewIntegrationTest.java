@@ -140,7 +140,7 @@ class FormReviewIntegrationTest extends AbstractPostgresIntegrationTest {
     void versionedDiscardOfReopenedFilingRetainsItsEarlierFinalAndRevision() {
         Long id = submitForUnit(adminUserId, unitA.getId(), "original");
         FormSubmission reopened = formSubmissionService.reopen(id, supervisorA.getId(), ActionSource.WEB, "correction");
-        var result = formSubmissionService.discardDraft(adminUserId, id, null, reopened.getUpdatedAt(), null);
+        var result = formSubmissionService.discardDraft(adminUserId, id, null, reopened.getUpdatedAt(), null, null);
         assertThat(result.getOutcome()).isEqualTo("CONFLICT");
         assertThat(submissionRepository.findById(id).orElseThrow().getFormData()).containsEntry("note", "original");
         assertThat(revisions.findByFormSubmissionIdOrderByIdAsc(id)).isNotEmpty();

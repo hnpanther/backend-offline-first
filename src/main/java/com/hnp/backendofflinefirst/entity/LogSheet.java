@@ -20,8 +20,13 @@ import java.util.Map;
  * Milestone timestamps are stored per action; {@code completedAt} is device-
  * authoritative (recorded offline on mobile, synced later), while {@code syncedAt}
  * is the server receive time.
+ *
+ * <p>Only changed columns are written. Actions that decide from the row lock it first
+ * ({@code LogSheetRepository.lockById}); this keeps one that forgets from putting back the answers
+ * and timestamps of a round as they were before somebody else's change.
  */
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "log_sheets")
 @Data
 public class LogSheet {
@@ -51,6 +56,33 @@ public class LogSheet {
     @Enumerated(EnumType.STRING)
     @Column(name = "scan_mode", nullable = false)
     private AssetScanMode scanMode = AssetScanMode.NFC;
+
+    /**
+     * V79: whether this round is completed only when its required round-level questions are
+     * answered. Frozen from the template when the round was raised, like {@link #scanMode}. On a
+     * custom round it is set beside its questions, and like them only until the first answer.
+     *
+     * <p>Not updatable through the entity: rounds are saved whole from several paths, and a stale
+     * instance must not undo it. {@code LogSheetRepository.setRequireRoundAnswers} writes it.
+     */
+    @Column(name = "require_round_answers", nullable = false, updatable = false)
+    private boolean requireRoundAnswers;
+
+    /**
+     * The round's current excuse and its verdict (V79), for the lists and the reports. Read-only
+     * here for the same reason: only {@code ExcuseRounds} writes them. A tablet reads
+     * {@code LogSheetBundleDto.excuse} instead, which carries the reason too.
+     */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Enumerated(EnumType.STRING)
+    @Column(name = "excuse_kind", length = 12, insertable = false, updatable = false)
+    private com.hnp.backendofflinefirst.excuse.domain.ExcuseKind excuseKind;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Enumerated(EnumType.STRING)
+    @Column(name = "excuse_state", length = 12, insertable = false, updatable = false)
+    private com.hnp.backendofflinefirst.excuse.domain.ExcuseState excuseState;
+
     @Column(name = "operational_unit_id")
     private Long operationalUnitId;
 

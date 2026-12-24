@@ -75,6 +75,7 @@ class LogSheetBundleServiceTest {
     @Mock(lenient = true) com.hnp.backendofflinefirst.repository.LookupListRepository lookupListRepository;
     // Reference documents (V60): an empty list unless a test says otherwise.
     @Mock(lenient = true) ReferenceDocumentService referenceDocumentService;
+    @Mock com.hnp.backendofflinefirst.excuse.service.RoundExcuses roundExcuses;
     @InjectMocks LogSheetBundleService service;
 
     @Test

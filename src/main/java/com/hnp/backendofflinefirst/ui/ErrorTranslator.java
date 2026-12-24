@@ -11,6 +11,33 @@ public final class ErrorTranslator {
 
     /** Refusals with no variable part, word for word. {@code EveryRefusalIsInPersianTest} names a missing one. */
     private static final Map<String, String> PLAIN = Map.ofEntries(
+            Map.entry("Choose a reason for the excuse.", "یک دلیل انتخاب کنید."),
+            Map.entry("Explain the reason when it is «سایر».", "برای دلیل «سایر» توضیح لازم است."),
+            Map.entry("This log sheet is no longer assigned to you.", "این لاگ شیت دیگر به نام شما نیست."),
+            Map.entry("The supervisor has already rejected the excuse of this log sheet.", "سرپرست عذر این لاگ شیت را قبلاً رد کرده است."),
+            Map.entry("This log sheet already has an excuse. Decide that one.", "این لاگ شیت عذر ثبت‌شده دارد. همان را بپذیرید یا رد کنید."),
+            Map.entry("Write why the excuse is rejected.", "دلیل رد عذر را بنویسید."),
+            Map.entry("This excuse was already decided this way.", "این تصمیم قبلاً برای این عذر گرفته شده است."),
+            Map.entry("Excuse not found.", "این عذر پیدا نشد."),
+            Map.entry("This excuse was taken back. Open the log sheet again.", "این عذر برداشته شده است. صفحهٔ لاگ شیت را تازه کنید."),
+            Map.entry("This log sheet is already completed.", "این لاگ شیت قبلاً تکمیل شده است."),
+            Map.entry("A cancelled or voided log sheet needs no excuse.", "لاگ شیت لغوشده یا ابطال‌شده عذر نمی‌خواهد."),
+            Map.entry("Give the event a title of at most 150 characters.", "برای رویداد عنوانی تا ۱۵۰ نویسه بنویسید."),
+            Map.entry("Choose at least one unit for the event.", "دست‌کم یک واحد انتخاب کنید."),
+            Map.entry("Write why the event is cancelled.", "دلیل لغو رویداد را بنویسید."),
+            Map.entry("Event not found.", "این رویداد پیدا نشد."),
+            Map.entry("This event was cancelled.", "این رویداد لغو شده است."),
+            Map.entry("The end of the event must be after its start.", "پایان رویداد باید بعد از شروع آن باشد."),
+            Map.entry("An event may last at most 92 days.", "بازهٔ رویداد حداکثر ۹۲ روز است."),
+            Map.entry("The event must start within the last year or the next 31 days.", "شروع رویداد باید در یک سال گذشته یا ۳۱ روز آینده باشد."),
+            Map.entry("Delivery key already used.", "این درخواست با شناسهٔ تکراری فرستاده شده است."),
+            Map.entry("This submission was already accepted.", "این ثبت قبلاً به‌عنوان ثبت اصلی پذیرفته شده است."),
+            Map.entry("Withdraw the approval of this log sheet before accepting another submission.", "این لاگ شیت تأیید شده است. اول تأیید آن را پس بگیرید، بعد ثبت دیگری را بپذیرید."),
+            Map.entry("This log sheet is being filled. Release it before accepting another submission.", "این لاگ شیت در دست تکمیل است. اول آن را برگردانید (رها کنید)، بعد این ثبت را بپذیرید."),
+            Map.entry("Void submission not found.", "این ثبت پیدا نشد یا به این لاگ شیت تعلق ندارد."),
+            Map.entry("This log sheet changed after the page was opened. Compare again.", "این لاگ شیت بعد از باز شدن صفحه تغییر کرده است. صفحه را تازه کنید و دوباره مقایسه کنید."),
+            Map.entry("Choose at least one asset or the round's answers to accept.", "دست‌کم یک دارایی یا «پرسش‌های این کار» را برای پذیرش انتخاب کنید."),
+            Map.entry("A reason is required to accept a submission.", "برای پذیرش این ثبت، نوشتن دلیل لازم است."),
             Map.entry("Report not found.", "این گزارش پیدا نشد یا به شما داده نشده است."),
             Map.entry("You may not change the print formats of this owner.", "اجازهٔ تغییر فرمت‌های چاپ این مورد را ندارید."),
             Map.entry("This report is waiting for its author.", "این گزارش پس از تغییر فرم‌ها باید بازبینی شود. به سازندهٔ گزارش خبر دهید."),
@@ -994,6 +1021,10 @@ public final class ErrorTranslator {
             return "پاسخ پرسش‌های لاگ‌شیت معتبر نیست — "
                     + translateSheetFormDetail(
                             english.substring("Sheet form validation failed: ".length()));
+        }
+        if (english.startsWith("Required round questions are not answered: ")) {
+            return "این پرسش‌های اجباری لاگ‌شیت پاسخ ندارند: "
+                    + english.substring("Required round questions are not answered: ".length());
         }
         if (english.startsWith("Asset(s) not part of this log sheet (ids:")) {
             String suffix = english.substring("Asset(s) not part of this log sheet (ids:".length());

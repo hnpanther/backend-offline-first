@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.reporting.schema;
 
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseKind;
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseReason;
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseState;
 import com.hnp.backendofflinefirst.domain.AlarmCloseReason;
 import com.hnp.backendofflinefirst.domain.AlarmPriority;
 import com.hnp.backendofflinefirst.domain.AssetConditionState;
@@ -127,10 +130,17 @@ public class ReportViewFactory {
                 number("asset_count", "تعداد تجهیز", "(SELECT count(*) " + entries + ")"),
                 number("read_count", "تعداد تجهیز قرائت‌شده", "(SELECT count(*) " + entries + " AND e.max_severity IS NOT NULL)"),
                 number("breach_count", "تعداد تجهیز خارج از محدوده", "(SELECT count(*) " + entries + " AND e.max_severity IN ('WARNING', 'DANGER'))"),
-                number("source_alarm_id", "شمارهٔ آلارمی که از آن صادر شده", "s.source_alarm_id")));
+                number("source_alarm_id", "شمارهٔ آلارمی که از آن صادر شده", "s.source_alarm_id"),
+                text("excuse_kind", "نوع عذر · خالی یعنی عذری ندارد", "s.excuse_kind"),
+                text("excuse_kind_label", "نوع عذر · فارسی", labels("s.excuse_kind", ExcuseKind.values(), ExcuseKind::label)),
+                text("excuse_state", "وضعیت عذر", "s.excuse_state"),
+                text("excuse_state_label", "وضعیت عذر · فارسی", labels("s.excuse_state", ExcuseState.values(), ExcuseState::label)),
+                text("excuse_reason", "دلیل عذر", labels("x.reason_code", ExcuseReason.values(), ExcuseReason::label)),
+                text("excuse_comment", "توضیح عذر", "x.comment")));
         return new ReportView("rounds", ROUNDS, "لاگ‌شیت‌ها",
                 "هر ردیف یک لاگ‌شیت است، در هر وضعیتی. برای شمردن کار انجام‌شده is_completed را شرط کنید.",
-                columns, "FROM public.log_sheets s\nLEFT JOIN public.operational_units u ON u.id = s.operational_unit_id\nWHERE " + inScope("s.operational_unit_id"));
+                columns, "FROM public.log_sheets s\nLEFT JOIN public.operational_units u ON u.id = s.operational_unit_id\n"
+                + "LEFT JOIN public.log_sheet_excuses x ON x.log_sheet_id = s.id AND x.state <> 'WITHDRAWN'\nWHERE " + inScope("s.operational_unit_id"));
     }
 
     private static final String READ_FROM = """

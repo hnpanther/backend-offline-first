@@ -9,9 +9,8 @@ import com.hnp.backendofflinefirst.entity.LogSheetActionLog;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
 import com.hnp.backendofflinefirst.repository.UserRepository;
-import com.hnp.backendofflinefirst.security.Capabilities;
-import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.util.DateUtils;
+import com.hnp.backendofflinefirst.excuse.service.RoundExcuses;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -49,9 +48,11 @@ public class LogSheetAssignmentService {
     /** A void withdraws a round's readings and a restore returns them: both re-judge its alarms. */
     private final com.hnp.backendofflinefirst.service.alarm.AlarmQueue alarmQueue;
     private final OperationalUnitScopeService scopeService;
+    private final LogSheetSupervisorGuard supervisorGuard;
     private final LogSheetActionLogger actionLogger;
     private final UserRepository userRepository;
     private final DateUtils dateUtils;
+    private final RoundExcuses roundExcuses;
 
     /**
      * Operator picks up a pending sheet themselves. Online, atomic, first-wins:
@@ -228,7 +229,7 @@ public class LogSheetAssignmentService {
     @Transactional
     public LogSheet extend(Long sheetId, Long actorUserId, long newDueAt, ActionSource source, String comment) {
         String reason = normalizeComment(comment);
-        LogSheet sheet = require(sheetId);
+        LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         // `isCompleted()` covers APPROVED as well. Extending a finished round has never been the
         // lever — `reopen` is — and an approved one is finished twice over.
@@ -249,6 +250,7 @@ public class LogSheetAssignmentService {
         }
         sheet.setUpdatedAt(now);
         logSheetRepository.save(sheet);
+        roundExcuses.overtaken(sheetId, actorUserId, "مهلت تمدید شد");
         actionLogger.record(sheetId, LogSheetActionType.EXTEND, source, actorUserId, null, null, now, null,
                 withDeadlineChange(previousDueAt, newDueAt, reason));
         return sheet;
@@ -267,7 +269,7 @@ public class LogSheetAssignmentService {
         if (reason == null) {
             throw new IllegalArgumentException("A reason is required to cancel a log sheet.");
         }
-        LogSheet sheet = require(sheetId);
+        LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() == null || !OPEN_FOR_OWNERSHIP_CHANGE.contains(sheet.getStatus())) {
             throw new IllegalStateException("Only pending, assigned, or in-progress log sheets can be cancelled.");
@@ -277,6 +279,7 @@ public class LogSheetAssignmentService {
         sheet.setCancelledAt(now);
         sheet.setUpdatedAt(now);
         logSheetRepository.save(sheet);
+        roundExcuses.overtaken(sheetId, actorUserId, "لاگ‌شیت لغو شد");
         actionLogger.record(sheetId, LogSheetActionType.CANCEL, source, actorUserId, null, null, now, null, reason);
         return sheet;
     }
@@ -295,7 +298,7 @@ public class LogSheetAssignmentService {
     @Transactional
     public LogSheet voidSubmitted(Long sheetId, Long actorUserId, ActionSource source, String comment) {
         String reason = normalizeComment(comment);
-        LogSheet sheet = require(sheetId);
+        LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() != LogSheetStatus.SUBMITTED) {
             throw new IllegalStateException("Only submitted log sheets can be voided.");
@@ -331,7 +334,7 @@ public class LogSheetAssignmentService {
     @Transactional
     public LogSheet restoreVoided(Long sheetId, Long actorUserId, ActionSource source, String comment) {
         String reason = normalizeComment(comment);
-        LogSheet sheet = require(sheetId);
+        LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() != LogSheetStatus.VOIDED) {
             throw new IllegalStateException("Only voided log sheets can be restored to submitted.");
@@ -372,7 +375,7 @@ public class LogSheetAssignmentService {
     @Transactional
     public LogSheet approve(Long sheetId, Long actorUserId, ActionSource source, String comment) {
         String reason = normalizeComment(comment);
-        LogSheet sheet = require(sheetId);
+        LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() != LogSheetStatus.SUBMITTED) {
             throw new IllegalStateException("Only submitted log sheets can be approved.");
@@ -405,7 +408,7 @@ public class LogSheetAssignmentService {
     @Transactional
     public LogSheet unapprove(Long sheetId, Long actorUserId, ActionSource source, String comment) {
         String reason = normalizeComment(comment);
-        LogSheet sheet = require(sheetId);
+        LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() != LogSheetStatus.APPROVED) {
             throw new IllegalStateException("Only approved log sheets can have their approval withdrawn.");
@@ -437,7 +440,7 @@ public class LogSheetAssignmentService {
     public LogSheet reopenSubmittedWithExtend(Long sheetId, Long actorUserId, long newDueAt,
                                               ActionSource source, String comment) {
         String reason = normalizeComment(comment);
-        LogSheet sheet = require(sheetId);
+        LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() != LogSheetStatus.SUBMITTED) {
             throw new IllegalStateException("Only submitted log sheets can be reopened.");
@@ -463,6 +466,7 @@ public class LogSheetAssignmentService {
         sheet.setDraftSource(null);
         sheet.setUpdatedAt(now);
         logSheetRepository.save(sheet);
+        roundExcuses.overtaken(sheetId, actorUserId, "لاگ‌شیت دوباره باز شد");
         // Again, no asset status change. Re-completing the sheet will raise a fresh request if
         // the corrected reading differs from what the asset holds by then.
         actionLogger.record(sheetId, LogSheetActionType.ADMIN_REOPEN, source, actorUserId, null, null, now, null,
@@ -530,12 +534,7 @@ public class LogSheetAssignmentService {
     }
 
     private void requireSupervisorOrAdmin(Long actorUserId, LogSheet sheet) {
-        if (SecurityUtils.hasCapability(Capabilities.SUPERVISE_ANY_UNIT)) {
-            return;
-        }
-        if (!scopeService.isSupervisorOf(actorUserId, sheet.getOperationalUnitId())) {
-            throw new AccessDeniedException("You are not the supervisor of this unit.");
-        }
+        supervisorGuard.require(actorUserId, sheet);
     }
 
     private void requireSupervisorAndTarget(LogSheet sheet, Long targetOperatorId, Long supervisorId) {
@@ -554,6 +553,17 @@ public class LogSheetAssignmentService {
 
     private String fullName(Long userId) {
         return userRepository.findById(userId).map(User::getFullName).orElse(null);
+    }
+
+    /**
+     * For an action that writes the whole row. A completion arriving between the read and the write
+     * would otherwise be overwritten with the row as it was before it: the round's own answers and
+     * its completion gone, and a finished round «لغوشده». The other actions move the row with a
+     * conditional UPDATE and need no lock.
+     */
+    private LogSheet requireLocked(Long sheetId) {
+        return logSheetRepository.lockById(sheetId)
+                .orElseThrow(() -> new IllegalArgumentException("Log sheet not found."));
     }
 
     private LogSheet require(Long sheetId) {

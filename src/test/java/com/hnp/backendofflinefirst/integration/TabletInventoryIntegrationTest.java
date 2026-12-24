@@ -118,7 +118,7 @@ class TabletInventoryIntegrationTest extends AbstractPostgresIntegrationTest {
     void aCallerWithoutThePermissionIsSentHome() throws Exception {
         mockMvc.perform(get("/tablets"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/my-inbox"));
     }
 
     @Test

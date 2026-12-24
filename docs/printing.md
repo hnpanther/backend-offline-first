@@ -74,7 +74,7 @@ handled.
 
 | Marker | Becomes |
 |---|---|
-| `{{form.id}}` `{{form.status}}` `{{round.unit}}` `{{org.name}}` `{{print.at}}` `{{document.code}}` … | a fact of the record, the organisation or the print |
+| `{{form.id}}` `{{form.status}}` `{{round.unit}}` `{{round.excuse}}` (V79: kind, verdict and reason, or nothing) `{{org.name}}` `{{print.at}}` `{{document.code}}` … | a fact of the record, the organisation or the print |
 | `{{Pressure}}` · `{{Pressure.unit}}` · `{{Pressure.label}}` · `{{Pressure.status}}` | an answer, its unit, its question, «هشدار» or «خطر» |
 | `{{Photo:6}}` · `{{org.logo:3}}` | pictures, 6 cm or 3 cm wide |
 | `{{Type.is:گرم}}` | ☑ when that option was chosen, ☐ otherwise |
@@ -107,10 +107,12 @@ left-to-right marks around a date, a time or a signed number inside a text and a
 
 A picture is scaled to 1,600 pixels on its longer side before it is placed.
 
-**Known gap: photographs of the tablet in a Word file.** The tablet sends photographs as WebP, which Java cannot
-decode without an added library, and old versions of Word cannot show. Such a picture is replaced by a sentence in the Word
-file. The standard page shows it. Signatures are PNG and are placed in both. What closing it takes is in
-[roadmap.md](roadmap.md) §74.
+**Photographs of the tablet in a Word file (since 2026-12-24).** The tablet stores photographs as WebP, which old versions
+of Word cannot show, so `WordImages` reads each one and places it as JPEG, or as PNG when it has transparency. Only the
+copy in the Word file is converted: the stored file stays WebP. The reader is `com.twelvemonkeys.imageio:imageio-webp`
+(pure Java, BSD-3), part of the JAR; nothing is fetched when a file is built. Measured over 298 photographs taken with
+real tablets (up to 1,200 × 1,600): all were read, 0.26 s each on a developer machine, so a file with 60 photographs takes about
+15 seconds and grows to about 11 MB. A damaged picture is replaced by a sentence in its place.
 
 ## Storage and backup
 

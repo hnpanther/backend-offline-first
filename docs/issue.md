@@ -2070,3 +2070,35 @@ D-06 and D-07 were closed in the same pass.
 92 tests. No migration was added. All three compose files were checked with `docker compose config`, and the
 database container's reduced capabilities with a fresh volume, a restart, an existing volume and a dump. The
 application image itself was not rebuilt.
+
+## December 24 review
+
+A second pass over both repositories, with V79 («پذیرش به‌عنوان ثبت اصلی», «عذر موجه», required answers and tablet photographs in Word),
+against a copy of the operational database, the real tablet app in a browser and a local receiver of outbound requests.
+
+| # | Severity | Area | Found | Now |
+|---|---|---|---|---|
+| R-43 | High | Data loss | A supervisor's extend, cancel, void, approve or reassign that crossed a tablet's completion saved its older copy of the row over it, and a delivered round was open again | The round is locked first, then its state judged; `SupervisorActionAgainstCompletionIntegrationTest`, [AGENTS.md](../AGENTS.md) #346 |
+| R-44 | High | Sync | A form draft whose answer was lost was refused at the next save as somebody else's edit | The tablet names its unanswered saves and the server recognises them (PWA S-21), #347 |
+| R-45 | Medium | Usability | An operator refused at an address with no way back was redirected to `/`, which operators may not open either: an endless redirect | The reader's own home, and never the address just refused, #348 |
+| R-46 | Medium | Integrity | A double click on a panel button posted the form twice: three quick clicks sent three requests to the other system | `submit-once.js` holds the second press for ten seconds, #349 |
+| R-47 | Low | Reading | «-20–60» was drawn «60–20-» in Persian sentences about limits | A left-to-right mark in the text built by the server, #350 |
+
+**Checked, and nothing to fix**
+
+- **Another unit's data.** An operator and a supervisor of one unit asked for every record of another, in the panel and the
+  API: nothing visible, no row changed.
+- **A whole chain, end to end.** A reading over its limit, the alarm, a maintenance need, a request to a receiver that answered 503 and then
+  accepted the identical retry, the integration key, and a revoked key refused at once.
+- **Enrolment and wipe.** An unknown tablet refused, a wrong code refused, a revoked tablet emptied at its next contact.
+- **Load.** 199,000 rounds and 55,000 excuses, 26 clients at once, no error; the numbers are in [performance.md](performance.md) §4r.
+- **Files.** Every Excel export opens for each role that may take it, with no cell a spreadsheet would run as a formula.
+
+**Not exercised here:** the APK and a real Android tablet, NFC, a real directory (LDAPS), a real S3 store. D-02 and D-08 stay open for the
+reasons given above.
+
+### Verification on 2026-12-24
+
+`mvn -o test`: 3,924 tests, no failures, errors or skips. The sixteen browser-side suites in `src/test/js` pass. The tablet project: 1,996 tests
+passed and 14 skipped, with type check, lint and production build clean. Migration V79 ran on a copy of the operational database.
+The container images were not rebuilt.

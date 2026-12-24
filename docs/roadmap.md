@@ -21,13 +21,13 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §44, §45, §47, §48, §49, §51, §52, §57, §65, §73 — a one-time code or the organisation's identity provider at sign-in, §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — a one-time code or the organisation's identity provider at sign-in, §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
   what is unbuilt is the *change*. They are here so that somebody meeting the behaviour in the
   field can tell "known and decided against for now" from "nobody has noticed this yet".
-- **Built since** (§6, §11, §26, §27, §28, §32, §34, §35, §40, §41, §60 — a form's approval policy and looking an approved filing up by number (V74), and §31's first phase) — kept only as a pointer to where the answer now lives, and deleted
+- **Built since** (§6, §11, §26, §27, §28, §32, §34, §35, §40, §41, §44 and §47 (V79), §60 — a form's approval policy and looking an approved filing up by number (V74), and §31's first phase) — kept only as a pointer to where the answer now lives, and deleted
   the next time this file is tidied.
 
 Each section records the **facts about the current system** that the decision depends on. Those
@@ -6606,46 +6606,16 @@ parameters by the thousand.
 
 ---
 
-# 44. A setting that gates final completion — required round questions answered, every asset covered — **not built**
+# 44. A setting that gates final completion — **required round questions: built (V79, 2026-12-24); every asset covered: declined**
 
-Asked on 2026-11-18: when switched on, a round may be completed only if its round-level questions
-are answered, or only if every asset has been filled.
+**Built:** «بدون پاسخ پرسش‌های اجباری، لاگ شیت تکمیل نشود», beside the questions of a template or a custom round, off by
+default, frozen onto the round, checked on the tablet offline, in the panel and by the server. The behaviour is in
+[log-sheets.md](log-sheets.md) §2.
 
-**What happens today** (the facts the design rests on):
-
-- Web completion validates only the entries that have values (`LogSheetService.validateWebFormData`
-  → `FormDataValidationSupport.validateFilledEntry`); an empty entry passes.
-- Round-level questions are checked on completion with `validateWebSheetFormData(sheet, values,
-  false)` — `required` is **deliberately not** enforced there (V10: judged on the round-level save
-  button and nowhere else, which removed a rollout constraint at the time). The required check
-  itself already exists: `sheetFieldService.validationMessage`.
-- The tablet's `findSubmitBlockingIssues` checks only the entries that were touched.
-- Nothing in the completion path counts assets (§24's finding: `complete()` is cosmetic).
-
-**Proposed shape:**
-
-- Two independent switches **on the template** — `requireSheetForm` (every required round question
-  has an answer) and `requireAllAssets` (every entry covered) — **frozen onto the sheet** when it is
-  generated, exactly like `scan_mode` (§25), so editing a template cannot change a round being
-  walked. A migration: columns on the template and on `log_sheets`.
-- Delivered to the tablet as one additive bundle field.
-- Enforced in three places: the tablet (the complete button lists what is missing), the panel's
-  complete, and the server at sync — refused as `VALIDATION_ERROR` (correct and resubmit, like
-  `entryRange` in §40), never a silent drop; the round stays on the tablet (an undelivered round is
-  never purged, §41).
-
-**Phase 1 — round questions.** Cheap (about 1–2 days): when the frozen switch is on, completion
-calls the existing required check instead of the partial one. The V10 reason for not doing so — a
-tablet that did not know `required` — no longer exists.
-
-**Phase 2 — every asset.** Needs an escape hatch, or it does harm: an asset out of service or not
-reachable would block the round, and an operator will type a **made-up value** to pass the gate —
-worse data than an empty entry. So it needs **«skip with a reason»** (a reason from a list, recorded
-on the entry, counted as covered and visible in reports) and an override permission for a
-supervisor closing a round in the panel. About 3–5 days. Decide also what «covered» means: a value
-in every required field, or any value at all. An asset-less round (V10) is unaffected.
-
-**Docs when built:** `log-sheets.md`, `schema.md`, the PWA's `docs/sync.md` and `AGENTS.md`.
+**Declined by the owner (2026-12): requiring every asset.** A round with empty assets is ordinary work here and is never
+held back. What stands against such a gate in any case: an asset out of service or out of reach would block the
+round, and an operator types a made-up value to pass, which is worse data than an empty entry. An operator who
+*wants* to say why work was left has «پایان ناتمام با دلیل» (§47).
 
 ---
 
@@ -6732,65 +6702,23 @@ listed in the `CLAUDE.md` table; updated with the migration that changes a colum
 
 ---
 
-# 47. A missed round with a valid excuse — telling a storm from neglect — **not built; a cancellation is no longer a failure (decided 2026-12-22)**
+# 47. A missed round with a valid excuse — telling a storm from neglect — **built (V79, 2026-12-24); a cancellation is no longer a failure (2026-12-22)**
 
-Asked on 2026-11-18: a round may expire because a storm made it impossible to walk, or because the
-operator claimed it and was then stopped by the storm — and that must be told apart from a round
-missed through carelessness or poor management.
+The behaviour is in [log-sheets.md](log-sheets.md#excuses), the rates in [reports.md](reports.md#compliance). The principle
+that chose the shape: **the system cannot tell a storm from neglect.** That is a person's decision; the system makes it
+recorded, reviewed, countable and auditable, and shows the evidence it already holds. So the status never changes, the raw rate is
+never rewritten, reasons come from a closed list, the operator asks and a supervisor decides, and a report counts the excuses themselves.
 
-**What happens today** (the facts the design rests on):
+**Left, none of it started:**
 
-- `EXPIRED` counts as a **failure** in the compliance rate (`reports.md` §2:
-  `onTime / (submitted + expired)`). `CANCELLED` did too until 2026-12-22; the decision is at the
-  end of this section.
-- A supervisor can **extend** (reopening with the readings intact) or **cancel** a round, each with
-  a written comment, shown at «دلایل اقدامات» (`/reports/actions`). The comment is free text and
-  moves no number.
-- Partial readings of an expired round are kept on the server (V25), so «N of M assets, last
-  reading at …» is already known.
-
-So the missing piece is a third category: **not completed, with an accepted excuse.**
-
-**The principle.** The system cannot tell a storm from neglect by itself. The distinction is a
-human decision, and the system's job is to make it recorded, reviewed, countable and auditable —
-and to put the evidence it already holds in front of the person deciding.
-
-**Proposed shape:**
-
-1. **The status does not change; a justification sits beside it.** The round stays `EXPIRED` — a
-   fact — and an excusal is attached: reason code, comment, requested by, approved by, when. The raw
-   numbers are never rewritten.
-2. **Reasons from a closed list**, not free text, so they can be counted: weather (storm, dust,
-   heavy rain), safety stop or permit, unit or equipment shutdown, access blocked, emergency call,
-   device or system fault, and «other» with a required comment.
-3. **The operator requests, the supervisor approves.** Nobody excuses themselves. The tablet offers
-   «could not complete — reason», offline too, delivered at the next sync; the supervisor accepts or
-   refuses, the same flow as the existing asset status requests.
-4. **An event for what hits many rounds at once.** A supervisor records an event — units, a time
-   range, a reason — and every round whose deadline falls in it is marked «excused by event X»,
-   still open to review. Better still, when the storm is forecast, the same event **suspends
-   generation** in that window, so no round is raised only to expire.
-5. **Evidence beside the request**, from what the system already holds: whether and when the round
-   was claimed; how many assets were read and **when the last reading was taken** («12 of 40, last
-   at 14:05» against «the storm began at 14:00»); the tablet's last contact; and whether **other
-   units in the same area** completed their rounds in the same hours — if they did, «weather» is a
-   weak claim.
-6. **Two rates, never one:** the raw rate, unchanged, and an adjusted rate that leaves accepted
-   excusals out of the denominator. Plus a report of the excusals themselves by reason, unit,
-   operator and approver — **a high excusal rate is itself a signal**, and an excusal no event
-   corroborates is visible there. That report is what keeps the adjusted rate honest.
-7. **A round claimed and then stopped by the storm:** extend it when the work still makes sense (it
-   exists today, readings intact); excuse it when it no longer does.
-
-**Interim, until built:** a supervisor extends or cancels such a round with a written reason; the
-reason survives at «دلایل اقدامات», so these rounds can be converted to excusals later. Cancelled
-**before its deadline**, the round is not a failure. One that has already expired cannot be
-cancelled and stays a failure until it is extended.
-
-**Cost:** a migration (`V29` or later), a permission, a PWA request, report changes, docs. Phase 1 —
-supervisor excusal with a reason code and the adjusted rate: about 2–3 days. Phase 2 — events, and
-suspending generation in their window: about 2 days. Phase 3 — the request from the tablet, offline,
-and the evidence on the review page: about 2–3 days including the PWA.
+- *Other evidence.* The request shows how far the round got and when the last reading was taken. Whether **other
+  units in the same area** finished their rounds in the same hours, and when the tablet was last heard from, are not shown. The
+  first is the better test of «شرایط جوی».
+- *The integration API* does not publish excuses. A client reads the raw status only, so its own compliance figure is the raw rate. An
+  additive `excuse` object on the round is the shape, when somebody asks for it.
+- *A named permission to approve one's own request.* Today it is allowed and marked in the list.
+- *The tablet's own row after an acceptance* («پذیرش به‌عنوان ثبت اصلی») still says somebody else completed the round. The delivery
+  receipt was answered before the decision and nothing tells the tablet of it.
 
 ## Decided 2026-12-22 — a cancellation is not a failure
 
@@ -10783,20 +10711,9 @@ both READMEs updated; and an operator's offline round unaffected in a live run w
 5. **No Word library.** The template is read and written with the JDK's zip and XML, so a part that holds no
    marker is written back byte for byte; XWPF rewrote parts it did not need to.
 
-**Left — photographs of the tablet in a Word file** (deferred by the owner 2026-12-23). The tablet stores photographs as
-WebP. Word cannot be relied on to show WebP, so the file needs a JPEG or PNG, and the JDK has no WebP reader; a Word file
-therefore carries a note in the photograph's place. The standard page is not affected: the browser shows them, and it is
-the format to choose where photographs matter.
-
-- *The change:* add `com.twelvemonkeys.imageio:imageio-webp` to `pom.xml`. It registers itself with `ImageIO`, which is
-  the only thing `WordImages` asks, so the conversion to JPEG or PNG and the size limits already there should apply
-  unchanged. It is downloaded once when the application is built; nothing is fetched at runtime.
-- *Check before calling it done:* a real photograph of a tablet, one with transparency and one taken in portrait, in a
-  file opened in Word; the memory of a round with `APP_PRINT_MAX_PHOTOS` photographs; that the reader is found from the
-  packaged JAR and not only from the tests; and the library's licence.
-- *Then remove* the known gap from [printing.md](printing.md) and its mention in CLAUDE.md.
-- *Declined:* storing JPEG on the tablet instead. It makes every photograph larger to send and to keep, and does nothing
-  for those already stored.
+**Photographs of the tablet in a Word file — built 2026-12-24** (`imageio-webp`; [printing.md](printing.md) «Limits»).
+*Declined:* storing JPEG on the tablet instead. It makes every photograph larger to send and to keep, and does nothing
+for those already stored.
 
 A server-made PDF stays out.
 

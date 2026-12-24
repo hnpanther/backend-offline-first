@@ -1862,12 +1862,20 @@ public final class FieldValidationSupport {
             return null;
         }
         if (range.min() != null && range.max() != null) {
-            return formatBound(range.min()) + "–" + formatBound(range.max());
+            return boundText(range.min()) + "–" + boundText(range.max());
         }
         if (range.min() != null) {
-            return "≥ " + formatBound(range.min());
+            return "≥ " + boundText(range.min());
         }
-        return "≤ " + formatBound(range.max());
+        return "≤ " + boundText(range.max());
+    }
+
+    /**
+     * A bound inside a Persian sentence. A negative one carries a left-to-right mark: without it the
+     * text direction moves the sign to the other side and «-20–60» reads as «60–20-».
+     */
+    private static String boundText(Double value) {
+        return value < 0 ? "\u200E" + formatBound(value) : formatBound(value);
     }
 
     /** Whole numbers render without the ".0" a raw Double would show (20 rather than 20.0). */

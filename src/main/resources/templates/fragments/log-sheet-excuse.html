@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/*
+  «عذر موجه» (V79). Everything a page shows or asks about a round's excuse, written once.
+  `excuse` is ExcuseReader.RoundView; `logSheet` comes from the page.
+*/-->
+
+<!--/* A reason and its explanation. «سایر» needs the explanation; excuse-form.js says so before the server does. */-->
+<div th:fragment="fields(prefix, reasonName, commentName, reasons, native)" data-excuse-fields>
+    <div class="mb-3">
+        <label class="form-label" th:for="${prefix} + 'Reason'">دلیل <span class="text-danger">*</span></label>
+        <select class="form-select" th:id="${prefix} + 'Reason'" th:name="${reasonName}" th:required="${native}" data-excuse-reason>
+            <option value="">انتخاب دلیل…</option>
+            <option th:each="r : ${reasons}" th:value="${r.name()}" th:text="${r.label()}" th:data-needs-comment="${r.needsComment()}"></option>
+        </select>
+        <div class="invalid-feedback">یک دلیل انتخاب کنید.</div>
+    </div>
+    <div>
+        <label class="form-label" th:for="${prefix} + 'Comment'">توضیح <span class="text-muted small" data-excuse-optional>(اختیاری)</span></label>
+        <textarea class="form-control" rows="2" maxlength="1000" th:id="${prefix} + 'Comment'" th:name="${commentName}" data-excuse-comment></textarea>
+        <div class="invalid-feedback">برای «سایر» توضیح لازم است.</div>
+    </div>
+</div>
+
+<!--/* Buttons inside the page's own «عملیات» box. */-->
+<th:block th:fragment="actions">
+    <div th:if="${excuse.mayRecord()}" class="log-detail-action-item">
+        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#excuseModal">
+            <i class="bi bi-cloud-lightning-rain me-1" aria-hidden="true"></i>ثبت عذر موجه
+        </button>
+    </div>
+    <div th:if="${excuse.mayAsk()}" class="log-detail-action-item">
+        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#notDoneModal">
+            <i class="bi bi-slash-circle me-1" aria-hidden="true"></i>نتوانستم انجام دهم
+        </button>
+    </div>
+</th:block>
+
+<section th:fragment="section" class="card log-detail-section-card mb-3" id="excuse">
+    <header class="log-detail-section-header">
+        <div>
+            <span class="log-detail-section-icon"><i class="bi bi-cloud-lightning-rain" aria-hidden="true"></i></span>
+            <div>
+                <h2 class="h6 mb-0">عذر</h2>
+                <p>عذر پذیرفته‌شده وضعیت لاگ شیت را عوض نمی‌کند؛ فقط آن را از «نرخ تحقق با احتساب عذر» کنار می‌گذارد.</p>
+            </div>
+        </div>
+    </header>
+    <div class="card-body">
+        <th:block th:if="${excuse.current() != null}" th:with="x=${excuse.current()}">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <span class="badge" th:classappend="${@logSheetView.excuseBadge(x.state())}" th:text="${@logSheetView.excuseLabel(x.kind(), x.state())}"></span>
+                <strong th:text="${x.reason().label()}"></strong>
+                <span class="text-muted small" th:if="${x.eventTitle() != null}">از رویداد «<bdi th:text="${x.eventTitle()}"></bdi>»</span>
+            </div>
+            <p th:if="${x.comment() != null}" class="mb-3 excuse-comment" th:text="${x.comment()}"></p>
+            <dl class="excuse-facts">
+                <div><dt th:text="${x.source().name() == 'EVENT'} ? 'ثبت‌کنندهٔ رویداد' : 'درخواست‌دهنده'"></dt>
+                    <dd><bdi th:text="${x.requestedBy()} ?: '—'"></bdi> <span class="text-muted small" th:text="${@dateUtils.format(x.requestedAt())}"></span></dd></div>
+                <div th:if="${x.deviceAt() != null}"><dt>زمان در دستگاه</dt><dd th:text="${@dateUtils.format(x.deviceAt())}"></dd></div>
+                <div th:if="${x.assetsTotal() > 0}"><dt>دارایی خوانده‌شده در آن زمان</dt><dd th:text="${x.assetsRead()} + ' از ' + ${x.assetsTotal()}"></dd></div>
+                <div th:if="${x.lastReadingAt() != null}"><dt>آخرین قرائت</dt><dd th:text="${@dateUtils.format(x.lastReadingAt())}"></dd></div>
+                <th:block th:if="${excuse.evidence() != null}" th:with="e=${excuse.evidence()}">
+                    <div><dt>برداشتن کار</dt><dd th:text="${e.claimedAt() != null} ? ${@dateUtils.format(e.claimedAt())} : 'ثبت نشده'"></dd></div>
+                    <div th:if="${e.assignee() != null}"><dt>آخرین ارتباط <bdi th:text="${e.assignee()}"></bdi> با سرور</dt>
+                        <dd th:text="${e.lastContactAt() != null} ? ${@dateUtils.format(e.lastContactAt())} : '—'"></dd></div>
+                    <div><dt>واحدهای دیگر در همان ساعت‌ها</dt>
+                        <dd th:text="${e.othersOwed() > 0} ? ${e.othersDone()} + ' از ' + ${e.othersOwed()} + ' لاگ شیت انجام شده' : 'لاگ شیتی نداشته‌اند'"></dd></div>
+                </th:block>
+                <div th:if="${x.decidedAt() != null}"><dt>تصمیم</dt>
+                    <dd><bdi th:text="${x.decidedBy()} ?: '—'"></bdi> <span class="text-muted small" th:text="${@dateUtils.format(x.decidedAt())}"></span>
+                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle" th:if="${x.selfDecided()}">همان درخواست‌دهنده</span></dd></div>
+                <div th:if="${x.decisionComment() != null}"><dt>توضیح تصمیم</dt><dd class="excuse-comment" th:text="${x.decisionComment()}"></dd></div>
+            </dl>
+            <div th:if="${excuse.mayDecide()}" class="d-flex flex-wrap gap-2 mt-3">
+                <button type="button" class="btn btn-success btn-sm" th:if="${x.state().name() != 'APPROVED'}" data-bs-toggle="modal" data-bs-target="#excuseApproveModal">
+                    <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>پذیرش عذر</button>
+                <button type="button" class="btn btn-outline-danger btn-sm" th:if="${x.state().name() != 'REJECTED'}" data-bs-toggle="modal" data-bs-target="#excuseRejectModal">
+                    <i class="bi bi-x-circle me-1" aria-hidden="true"></i>رد عذر</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal" data-bs-target="#excuseWithdrawModal">
+                    <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>برداشتن عذر</button>
+            </div>
+        </th:block>
+        <details th:if="${!#lists.isEmpty(excuse.past())}" class="mt-3">
+            <summary class="small text-muted" th:text="'عذرهای برداشته‌شده (' + ${#lists.size(excuse.past())} + ')'"></summary>
+            <ul class="small mb-0 mt-2">
+                <li th:each="p : ${excuse.past()}">
+                    <span th:text="${p.kind().label()} + '، ' + ${p.reason().label()}"></span>
+                    <span th:if="${p.comment() != null}" th:text="'؛ ' + ${p.comment()}"></span>
+                    <span class="text-muted">(<bdi th:text="${p.requestedBy()} ?: '—'"></bdi>، <span th:text="${@dateUtils.format(p.requestedAt())}"></span>)</span>
+                </li>
+            </ul>
+        </details>
+    </div>
+</section>
+
+<!--/* Dialogs of the section and the buttons above. */-->
+<th:block th:fragment="dialogs">
+    <div th:if="${excuse.mayRecord()}" class="modal fade" id="excuseModal" tabindex="-1" aria-hidden="true" aria-labelledby="excuseModalTitle">
+        <div class="modal-dialog modal-dialog-centered"><form class="modal-content" method="post" th:action="@{/log-sheet-excuses}">
+            <input type="hidden" name="logSheetId" th:value="${logSheet.id}">
+            <div class="modal-header"><h2 class="modal-title h5" id="excuseModalTitle">ثبت عذر موجه</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button></div>
+            <div class="modal-body">
+                <p class="small text-muted" th:text="${logSheet.status.isCompleted()}
+                    ? 'این لاگ شیت «ناتمامِ موجه» ثبت می‌شود. مقدارهایش می‌مانند و وضعیتش عوض نمی‌شود.'
+                    : 'انجام نشدن این لاگ شیت با همین ثبت پذیرفته می‌شود. وضعیتش عوض نمی‌شود و اگر بعداً تکمیل شود، عذر خودش برداشته می‌شود.'"></p>
+                <th:block th:insert="~{fragments/log-sheet-excuse :: fields('excuse', 'reasonCode', 'comment', ${excuse.reasons()}, true)}"></th:block>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                <button type="submit" class="btn btn-primary">ثبت</button></div>
+        </form></div>
+    </div>
+    <div th:if="${excuse.mayAsk()}" class="modal fade" id="notDoneModal" tabindex="-1" aria-hidden="true" aria-labelledby="notDoneModalTitle">
+        <div class="modal-dialog modal-dialog-centered"><form class="modal-content" method="post" th:action="@{/log-sheets/{id}/not-done(id=${logSheet.id})}">
+            <div class="modal-header"><h2 class="modal-title h5" id="notDoneModalTitle">نتوانستم انجام دهم</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button></div>
+            <div class="modal-body">
+                <p class="small text-muted">دلیل برای سرپرست فرستاده می‌شود. لاگ شیت باز می‌ماند و اگر شرایط درست شد، تا پیش از مهلت می‌توانید تکمیلش کنید.</p>
+                <th:block th:insert="~{fragments/log-sheet-excuse :: fields('notDone', 'reasonCode', 'comment', ${excuse.reasons()}, true)}"></th:block>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                <button type="submit" class="btn btn-primary">فرستادن برای سرپرست</button></div>
+        </form></div>
+    </div>
+    <th:block th:if="${excuse.current() != null and excuse.mayDecide()}" th:with="xid=${excuse.current().id()}">
+        <div class="modal fade" id="excuseApproveModal" tabindex="-1" aria-hidden="true" aria-labelledby="excuseApproveTitle">
+            <div class="modal-dialog modal-dialog-centered"><form class="modal-content" method="post" th:action="@{/log-sheet-excuses/{id}/decide(id=${xid})}">
+                <input type="hidden" name="logSheetId" th:value="${logSheet.id}"><input type="hidden" name="approve" value="true">
+                <div class="modal-header"><h2 class="modal-title h5" id="excuseApproveTitle">پذیرش عذر</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button></div>
+                <div class="modal-body"><label class="form-label" for="excuseApproveComment">توضیح <span class="text-muted small">(اختیاری)</span></label>
+                    <textarea class="form-control" id="excuseApproveComment" name="comment" rows="2" maxlength="1000"></textarea></div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                    <button type="submit" class="btn btn-success">پذیرش عذر</button></div>
+            </form></div>
+        </div>
+        <div class="modal fade" id="excuseRejectModal" tabindex="-1" aria-hidden="true" aria-labelledby="excuseRejectTitle">
+            <div class="modal-dialog modal-dialog-centered"><form class="modal-content" method="post" th:action="@{/log-sheet-excuses/{id}/decide(id=${xid})}">
+                <input type="hidden" name="logSheetId" th:value="${logSheet.id}"><input type="hidden" name="approve" value="false">
+                <div class="modal-header"><h2 class="modal-title h5" id="excuseRejectTitle">رد عذر</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button></div>
+                <div class="modal-body"><p class="small text-muted">مقدارهای ثبت‌شده دست نمی‌خورند؛ لاگ شیت در نرخ تحقق انجام‌نشده یا ناتمام حساب می‌شود.</p>
+                    <label class="form-label" for="excuseRejectComment">دلیل رد <span class="text-danger">*</span></label>
+                    <textarea class="form-control" id="excuseRejectComment" name="comment" rows="2" maxlength="1000" required></textarea></div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                    <button type="submit" class="btn btn-danger">رد عذر</button></div>
+            </form></div>
+        </div>
+        <div class="modal fade" id="excuseWithdrawModal" tabindex="-1" aria-hidden="true" aria-labelledby="excuseWithdrawTitle">
+            <div class="modal-dialog modal-dialog-centered"><form class="modal-content" method="post" th:action="@{/log-sheet-excuses/{id}/withdraw(id=${xid})}">
+                <input type="hidden" name="logSheetId" th:value="${logSheet.id}">
+                <div class="modal-header"><h2 class="modal-title h5" id="excuseWithdrawTitle">برداشتن عذر</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button></div>
+                <div class="modal-body"><p class="small text-muted">لاگ شیت مثل زمانی حساب می‌شود که عذری نداشت. سابقهٔ این عذر در تاریخچه می‌ماند.</p>
+                    <label class="form-label" for="excuseWithdrawComment">توضیح <span class="text-muted small">(اختیاری)</span></label>
+                    <textarea class="form-control" id="excuseWithdrawComment" name="comment" rows="2" maxlength="1000"></textarea></div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                    <button type="submit" class="btn btn-primary">برداشتن عذر</button></div>
+            </form></div>
+        </div>
+    </th:block>
+</th:block>
+</body>
+</html>

@@ -123,12 +123,12 @@ class AssetHistoryPageIntegrationTest extends AbstractPostgresIntegrationTest {
     @Test
     @WithAppUser(username = "history-nobody", roles = "OPERATOR")
     void withoutTheReportsAuthorityThePageIsRefused() throws Exception {
-        // The web chain bounces a denied page to "/" with an error flash; a 403 body is the
+        // The web chain bounces a denied page to the reader's home with an error flash; a 403 body is the
         // /api/** convention, not this one (see EndpointSecurityTest for the same shape).
         mockMvc.perform(get("/reports/asset-history").param("assetId", String.valueOf(assetId)))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
-                        .redirectedUrl("/"));
+                        .redirectedUrl("/my-inbox"));
     }
 
     @Test

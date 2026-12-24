@@ -325,7 +325,7 @@
                         <td th:text="${d.state.name() == 'DELIVERED'} ? 'ارسال شد'
                                      : (${d.state.name() == 'FAILED'} ? 'ناموفق' : 'در صف')"></td>
                         <td th:text="${d.attempts}"></td>
-                        <td class="small" th:text="${d.lastError} ?: (${d.lastStatusCode} ?: '—')"></td>
+                        <td class="small" th:text="${@deliveryErrors.toFa(d.lastError)} ?: (${d.lastStatusCode} ?: '—')"></td>
                     </tr>
                 </tbody>
             </table>

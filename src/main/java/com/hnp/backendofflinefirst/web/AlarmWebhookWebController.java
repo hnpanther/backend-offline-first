@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.DeliveryErrorText;
 import com.hnp.backendofflinefirst.ui.ListExportSupport;
 import com.hnp.backendofflinefirst.util.ExcelUtils;
 import jakarta.servlet.http.HttpServletResponse;
@@ -163,7 +164,7 @@ public class AlarmWebhookWebController {
                 deliveryRepository.findAllByOrderByIdDesc(exportSupport.unsorted()), d -> new Object[]{
                         d.getId(), exportSupport.date(d.getCreatedAt()), d.getEndpointName(),
                         EVENT_LABELS.getOrDefault(d.getEventType(), d.getEventType()), d.getAlarmId(),
-                        deliveryStateLabel(d.getState()), d.getAttempts(), d.getLastStatusCode(), d.getLastError(),
+                        deliveryStateLabel(d.getState()), d.getAttempts(), d.getLastStatusCode(), DeliveryErrorText.wordingOf(d.getLastError()),
                         exportSupport.date(d.getDeliveredAt())
                 });
         exportSupport.writeSheets(response, "alarm-webhooks-export.xlsx", List.of(
@@ -376,7 +377,7 @@ public class AlarmWebhookWebController {
                 d.getId(), exportSupport.date(d.getCreatedAt()), d.getEndpointName(),
                 EVENT_LABELS.getOrDefault(d.getEventType(), d.getEventType()), d.getAlarmId(),
                 deliveryStateLabel(d.getState()), d.getAttempts(), exportSupport.date(d.getLastAttemptAt()),
-                d.getLastStatusCode(), d.getLastError(), exportSupport.date(d.getDeliveredAt())
+                d.getLastStatusCode(), DeliveryErrorText.wordingOf(d.getLastError()), exportSupport.date(d.getDeliveredAt())
         }));
     }
 

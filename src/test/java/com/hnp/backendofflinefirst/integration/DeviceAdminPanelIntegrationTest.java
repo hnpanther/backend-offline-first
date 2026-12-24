@@ -200,10 +200,10 @@ class DeviceAdminPanelIntegrationTest extends AbstractPostgresIntegrationTest {
 
         // The panel answers a missing permission by sending the user home (webAccessDeniedHandler),
         // as for every other page — what matters is that nothing behind it ran.
-        mockMvc.perform(get("/devices")).andExpect(redirectedUrl("/"));
-        mockMvc.perform(post("/devices/{id}/code", requestId).with(csrf())).andExpect(redirectedUrl("/"));
-        mockMvc.perform(post("/devices/{id}/revoke", requestId).with(csrf())).andExpect(redirectedUrl("/"));
-        mockMvc.perform(post("/devices/pending/reject").with(csrf())).andExpect(redirectedUrl("/"));
+        mockMvc.perform(get("/devices")).andExpect(redirectedUrl("/my-inbox"));
+        mockMvc.perform(post("/devices/{id}/code", requestId).with(csrf())).andExpect(redirectedUrl("/my-inbox"));
+        mockMvc.perform(post("/devices/{id}/revoke", requestId).with(csrf())).andExpect(redirectedUrl("/my-inbox"));
+        mockMvc.perform(post("/devices/pending/reject").with(csrf())).andExpect(redirectedUrl("/my-inbox"));
 
         Device untouched = deviceRepository.findById(requestId).orElseThrow();
         assertThat(untouched.getStatus()).isEqualTo(DeviceStatus.PENDING);

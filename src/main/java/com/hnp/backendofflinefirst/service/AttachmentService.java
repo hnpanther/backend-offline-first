@@ -255,7 +255,11 @@ public class AttachmentService {
             LogSheetVoidSubmission evidenceFor =
                     voidNaming(logSheetId, assetId, fieldKey, canonicalId).orElseThrow(() -> denied);
             LogSheet sheet = logSheetRepository.findById(logSheetId).orElseThrow(() -> denied);
-            return new Destination(sheet, evidenceFor);
+            // Accepted since (V79) and named by the round now: a photograph still on its way from
+            // the tablet belongs to the round, not to the record of what was once refused.
+            boolean accepted = evidenceFor.getAcceptedAt() != null
+                    && roundNames(sheet, assetId, fieldKey, canonicalId);
+            return new Destination(sheet, accepted ? null : evidenceFor);
         }
     }
 
@@ -314,6 +318,14 @@ public class AttachmentService {
                 .filter(v -> me.equals(v.getSubmittedByUserId()))
                 .filter(v -> namesFile(v, assetId, fieldKey, canonicalId))
                 .findFirst();
+    }
+
+    private boolean roundNames(LogSheet sheet, Long assetId, String fieldKey, String canonicalId) {
+        return assetId == null
+                ? referencesId(sheet.getSheetFormData(), fieldKey, canonicalId)
+                : logSheetEntryRepository.findByLogSheetId(sheet.getId()).stream()
+                        .filter(entry -> assetId.equals(entry.getAssetId()))
+                        .anyMatch(entry -> referencesId(entry.getFormData(), fieldKey, canonicalId));
     }
 
     private static boolean namesFile(LogSheetVoidSubmission v, Long assetId, String fieldKey,
@@ -571,6 +583,36 @@ public class AttachmentService {
                 .toList();
     }
 
+    /**
+     * Gives each file of a round to the submission that names it, after a supervisor accepted one
+     * kept submission over another (V79). A file the round names now is the round's; a file only
+     * the replaced submission names goes with that copy, so it takes no slot of the round and is
+     * still shown and protected there. No file is removed.
+     *
+     * @param displaced the copy of the submission that was replaced, or null when there was none
+     */
+    @Transactional
+    public void exchangeKeptFiles(LogSheet sheet, java.util.Collection<LogSheetEntry> entries,
+                                  LogSheetVoidSubmission displaced) {
+        Set<String> live = new java.util.HashSet<>();
+        entries.forEach(e -> collectIds(e.getFormData(), null, live));
+        collectIds(sheet.getSheetFormData(), null, live);
+        Set<String> replaced = new java.util.HashSet<>();
+        if (displaced != null) {
+            displaced.getPayload().forEach(row -> collectIds(row, null, replaced));
+            collectIds(displaced.getSheetFormData(), null, replaced);
+        }
+        for (Attachment file : attachmentRepository.findByLogSheetIdOrderByUploadedAtAsc(sheet.getId())) {
+            String id = storedId(file.getId());
+            if (live.contains(id)) {
+                file.setVoidSubmissionId(null);
+                file.setReclaimedAt(null);
+            } else if (file.isLive() && replaced.contains(id)) {
+                file.setVoidSubmissionId(displaced.getId());
+            }
+        }
+    }
+
     /** Every attachment id the kept (refused) work on one sheet names, canonicalised. */
     private Set<String> keptWorkIds(Long sheetId) {
         Set<String> out = new LinkedHashSet<>();
@@ -708,6 +750,9 @@ public class AttachmentService {
         if (attachment.getFormSubmissionId() != null) {
             return deleteFormAttachment(attachment);
         }
+        // Locked first: an approval that lands meanwhile must freeze this photograph, and the web
+        // form's reference is rewritten from the row read here.
+        logSheetRepository.lockById(attachment.getLogSheetId());
         LogSheet sheet = logSheetAccessService.requireWritableLogSheet(attachment.getLogSheetId());
         // A void's evidence is not the round's to tidy: it is what the review page shows a
         // supervisor about work that was refused, and the round's owner is not its author.

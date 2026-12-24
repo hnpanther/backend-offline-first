@@ -290,6 +290,7 @@ obvious cause. There are about forty such conditions across this codebase;
 The same applies to `completed_by_user_id` in the personnel report and to the entry-level
 severity and data-quality queries, all of which filter on the sheet's status.
 
+<a id="compliance"></a>
 ## 2. نرخ تحقق و تأخیر — `/reports/compliance`
 
 Grouped by operational unit, separately by template, and — since V19 — **by log-sheet category**:
@@ -307,6 +308,15 @@ groupings, over the same unit scope and window (`LogSheetRepository.complianceBy
 | منقضی / لغو / ابطال | `EXPIRED` / `CANCELLED` / `VOIDED` |
 | باز | still `PENDING` / `ASSIGNED` / `IN_PROGRESS` |
 | **نرخ تحقق** | **`onTime / (submitted + expired)`**, «—» when that denominator is zero |
+| عذر موجه | V79: rounds of the denominator whose excuse a supervisor **approved** |
+| **با احتساب عذر** | V79: **`(onTime − unfinishedOnTime) / (submitted + expired − excused)`**, «—» when every round was excused |
+
+**The two rates stand side by side and the first never changes (V79).** The raw rate says what was
+delivered on time; the adjusted one takes the reasons into account
+([log-sheets.md](log-sheets.md#excuses)). `unfinishedOnTime` counts on-time rounds finished with «پایان
+ناتمام», whatever the verdict: waiting or rejected, such a round is a failure in the adjusted rate; approved,
+it leaves both sides. A round excused by nobody counts the same in both. Rounds an event held back were never raised, so
+they are in neither; they are counted on §2b. Checked against independent SQL on a copy of a plant database.
 
 What to know about that rate:
 
@@ -333,6 +343,14 @@ What to know about that rate:
 **میانه تأخیر / صدک ۹۰** are computed over the *overshoot only* — sheets finished early are
 dropped rather than entered as negative lateness, which would let punctual work cancel out
 overdue work and hide the problem. Percentile = nearest-rank on the sorted samples.
+
+## 2b. گزارش عذرها — `/reports/excuses` (V79)
+
+How many excuses, by reason, by unit, by who asked and by who decided, for the last 1–365 days by
+`requested_at`: total, not done, unfinished, approved, rejected, waiting. A withdrawn excuse is not counted. Below
+the tables: the scheduled rounds events held back in the same window. Authority `GET:/reports`, the
+reader's units only, one Excel sheet per table. A person who asks far more often than others, or an approver
+who never rejects, is what the last two tables are for.
 
 ## 3. تخطی از بازه مجاز — `/reports/exceptions`
 
@@ -724,6 +742,9 @@ characters cut with «…[بریده شد]», dates in the panel's Jalali format
 | `/device-data-purges` | `/device-data-purges/export` | one; the page's search and kinds. Undelivered work tablets removed under the age ceiling (V77) — what and whose, never a reading |
 | `/integration-keys` | `/integration-keys/export` | «کلیدها» (with the log-sheet scope and, last, «فرم‌های مجاز»), «درخواست‌ها»; the prefix only, never the key, its hash or its key id |
 | `/print-formats?ownerType=` (V78) | `/print-formats/export?ownerType=&ownerId=` | the formats of one form, template or of the rounds without a template, with the current version; never a file's bytes |
+| `/log-sheet-excuses` (V79) | `/log-sheet-excuses/export` | one; the page's filters, the reader's units: round, unit, kind, reason, comment, who and when, evidence (read / total, last reading), verdict, and whether the approver is the requester |
+| `/log-sheet-excuse-events` (V79) | `/log-sheet-excuse-events/export` | one; range, units, reason, rounds excused, rounds held back, who cancelled it and why |
+| `/reports/excuses` (V79) | `/reports/excuses/export` | one sheet per table of §2b |
 | `/custom-reports` (V78) | `/custom-reports/export` | the reports given to the reader |
 | `/custom-reports/{id}` (V78) | `/custom-reports/{id}/export` | the result of one report with the page's filters, as the reader: their units only; numbers and dates as typed cells, up to the ceiling, with its own longer time limit. Its columns are the author's, so there is no «شناسه» |
 | `/report-builder` (V78) | `/report-builder/export` | every report with its state, version and roles; not the statement |

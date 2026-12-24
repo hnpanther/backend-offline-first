@@ -53,6 +53,8 @@ public class ManagementReportExportService {
                 row("به‌موقع", s.onTime()),
                 row("منقضی", s.expired()),
                 row("نرخ تحقق به‌موقع (٪)", percent(s.complianceRate())),
+                row("نرخ تحقق با احتساب عذر (٪)", percent(s.adjustedRate())),
+                row("عذر موجه", s.excused()),
                 row("قرائت در محدوده خطر", s.dangerReadings()),
                 row("قرائت در محدوده هشدار", s.warningReadings()),
                 row("باز و گذشته از مهلت", s.overdueNow()),
@@ -73,12 +75,12 @@ public class ManagementReportExportService {
 
     public void compliance(long from, HttpServletResponse response) throws IOException {
         String[] full = {"واحد", "کل", "ارسال‌شده", "به‌موقع", "با تأخیر", "منقضی", "لغو", "ابطال", "باز",
-                "میانه تأخیر", "صدک ۹۰", "نرخ تحقق (٪)"};
+                "میانه تأخیر", "صدک ۹۰", "نرخ تحقق (٪)", "عذر موجه", "با احتساب عذر (٪)"};
         List<Object[]> byUnit = new ArrayList<>();
         for (ComplianceRow r : reports.complianceByUnit(from, null)) {
             byUnit.add(row(r.groupLabel(), r.total(), r.submitted(), r.onTime(), r.late(), r.expired(),
                     r.cancelled(), r.voided(), r.open(), duration(r.medianLatenessMs()),
-                    duration(r.p90LatenessMs()), complianceRate(r)));
+                    duration(r.p90LatenessMs()), complianceRate(r), r.excused(), adjustedRate(r)));
         }
         write(response, "report-compliance.xlsx", List.of(
                 new ReportSheet("به تفکیک واحد", full, byUnit),
@@ -160,14 +162,15 @@ public class ManagementReportExportService {
     // ------------------------------------------------------------------ helpers
 
     private static String[] shortHeaders(String group) {
-        return new String[]{group, "کل", "ارسال‌شده", "به‌موقع", "با تأخیر", "منقضی", "باز", "نرخ تحقق (٪)", "لغو"};
+        return new String[]{group, "کل", "ارسال‌شده", "به‌موقع", "با تأخیر", "منقضی", "باز", "نرخ تحقق (٪)", "لغو",
+                "عذر موجه", "با احتساب عذر (٪)"};
     }
 
     private static List<Object[]> shortRows(List<ComplianceRow> source) {
         List<Object[]> rows = new ArrayList<>(source.size());
         for (ComplianceRow r : source) {
             rows.add(row(r.groupLabel(), r.total(), r.submitted(), r.onTime(), r.late(), r.expired(), r.open(),
-                    complianceRate(r), r.cancelled()));
+                    complianceRate(r), r.cancelled(), r.excused(), adjustedRate(r)));
         }
         return rows;
     }
@@ -175,6 +178,10 @@ public class ManagementReportExportService {
     /** The rate, or an empty cell where the page prints «—». */
     private static Object complianceRate(ComplianceRow r) {
         return r.hasComplianceRate() ? percent(r.complianceRate()) : null;
+    }
+
+    private static Object adjustedRate(ComplianceRow r) {
+        return r.hasAdjustedRate() ? percent(r.adjustedRate()) : null;
     }
 
     private static Object[] row(Object... values) {

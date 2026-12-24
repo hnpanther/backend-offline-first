@@ -71,7 +71,10 @@ class CompletedStatusConditionTest {
             // isAwaitingApproval() — the precondition for approve/void/reopen, which all mean the
             // one status and would be wrong with both. It exists precisely so templates never
             // have to name a status themselves.
-            "LogSheetViewHelper.java"
+            "LogSheetViewHelper.java",
+            // makes a kept submission the round's main one: refused outright on an APPROVED round, so
+            // «already finished» means exactly SUBMITTED here, and SUBMITTED is what it moves to
+            "LogSheetVoidAcceptanceService.java"
     );
 
     /**

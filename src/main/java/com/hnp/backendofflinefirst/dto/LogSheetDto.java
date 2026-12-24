@@ -52,4 +52,11 @@ public class LogSheetDto {
      * an older app sends nothing and the column stays NULL.
      */
     private Long clientClockOffsetMs;
+
+    /**
+     * «پایان ناتمام با دلیل» (V79): why the operator finished with work left. The readings count as
+     * always; the reason waits for the supervisor. Null — and absent from an older app — for a round
+     * finished normally.
+     */
+    private com.hnp.backendofflinefirst.excuse.dto.ExcuseDtos.Reason excuse;
 }

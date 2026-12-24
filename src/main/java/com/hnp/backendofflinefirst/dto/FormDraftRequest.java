@@ -29,6 +29,11 @@ public class FormDraftRequest {
     private String localId;
     /** Optional idempotency for the draft upsert itself. */
     private String clientActionId;
+    /**
+     * Action ids of earlier saves this device sent and got no answer to. When the draft still carries
+     * one of them, what the server holds is what this device sent, whatever expectedUpdatedAt says.
+     */
+    private List<String> unansweredActionIds;
     private Map<String, Object> formData;
     private Long deviceTimeAt;
 }

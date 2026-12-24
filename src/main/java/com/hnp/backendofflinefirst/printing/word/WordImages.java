@@ -1,10 +1,12 @@
 package com.hnp.backendofflinefirst.printing.word;
 
+import com.twelvemonkeys.imageio.plugins.webp.WebPImageReaderSpi;
 import org.springframework.stereotype.Component;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
+import javax.imageio.spi.IIORegistry;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -18,7 +20,9 @@ import java.util.Iterator;
 
 /**
  * A stored picture made fit for a Word file: JPEG or PNG, upright, and no larger than print needs.
- * Whatever {@link ImageIO} has no reader for is not guessed at — the caller writes a note in its place.
+ * The tablet stores WebP, which Word cannot be relied on to show, so it is redrawn here; the stored
+ * file is never touched. Whatever {@link ImageIO} has no reader for is not guessed at — the caller
+ * writes a note in its place.
  */
 @Component
 public class WordImages {
@@ -26,6 +30,12 @@ public class WordImages {
     static final int LONGEST_SIDE = 1_600;
     private static final int KEEP_AS_IS_BYTES = 1_500_000;
     private static final long MOST_PIXELS = 80_000_000L;
+
+    static {
+        // Registered by name: ImageIO's own discovery asks the class loader of whichever thread
+        // touches it first, and from the packaged JAR that is not always the application's.
+        IIORegistry.getDefaultInstance().registerServiceProvider(new WebPImageReaderSpi());
+    }
 
     /** @param extension {@code png} or {@code jpeg} */
     public record Prepared(byte[] content, String extension, int width, int height) {

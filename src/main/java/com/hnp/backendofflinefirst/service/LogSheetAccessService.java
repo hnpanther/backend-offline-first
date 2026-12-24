@@ -1,5 +1,7 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseKind;
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseState;
 import com.hnp.backendofflinefirst.domain.LogSheetListFilter;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.entity.LogSheet;
@@ -70,7 +72,7 @@ public class LogSheetAccessService {
      */
     public record ExportRow(Long id, String templateName, Long operationalUnitId, String scopeSummary,
                             LogSheetStatus status, Long assigneeUserId, Long dueAt, Long completedAt,
-                            Long createdAt, String categoryName) {}
+                            Long createdAt, String categoryName, ExcuseKind excuseKind, ExcuseState excuseState) {}
 
     /** The rows {@link #findVisibleLogSheets} would show, newest first, as {@link ExportRow}s. */
     public List<ExportRow> findVisibleForExport(LogSheetListFilter filter, int limit) {
@@ -84,7 +86,8 @@ public class LogSheetAccessService {
         query.select(cb.construct(ExportRow.class, root.get("id"), root.get("templateName"),
                         root.get("operationalUnitId"), root.get("scopeSummary"), root.get("status"),
                         root.get("assigneeUserId"), root.get("dueAt"), root.get("completedAt"),
-                        root.get("createdAt"), root.get("categoryName")))
+                        root.get("createdAt"), root.get("categoryName"),
+                        root.get("excuseKind"), root.get("excuseState")))
                 .where(visibleSpecification(filter, unitIds).toPredicate(root, query, cb))
                 .orderBy(cb.desc(root.get("id")));
         return entityManager.createQuery(query).setMaxResults(Math.max(1, limit)).getResultList();

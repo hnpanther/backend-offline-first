@@ -98,7 +98,7 @@
                     </td>
                     <td th:text="${r.attempts}"></td>
                     <td th:text="${r.lastStatusCode} ?: '—'"></td>
-                    <td class="small text-break" dir="auto" th:text="${r.externalMessage} ?: (${r.lastError} ?: (${r.note} ?: ''))"></td>
+                    <td class="small text-break" dir="auto" th:text="${r.externalMessage} ?: (${@deliveryErrors.toFa(r.lastError)} ?: (${r.note} ?: ''))"></td>
                     <td class="text-center enterprise-operation-column">
                         <form th:if="${r.state.isResendable() and r.targetId != null}" sec:authorize="hasAuthority('POST:/outbound-requests/{id}/retry')"
                               th:action="@{/outbound-requests/{id}/retry(id=${r.id})}" method="post" class="d-inline">

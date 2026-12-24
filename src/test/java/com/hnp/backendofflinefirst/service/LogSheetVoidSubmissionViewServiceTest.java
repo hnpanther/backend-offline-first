@@ -37,6 +37,9 @@ class LogSheetVoidSubmissionViewServiceTest {
     // The round's own questions (V14). Lenient: only the round-answer cases reach it.
     @Mock(lenient = true) LogSheetFieldService sheetFieldService;
 
+    @Mock(lenient = true) com.hnp.backendofflinefirst.repository.LogSheetEntryRepository entryRepository;
+    @Mock(lenient = true) KeptSubmissionPlanner planner;
+
     LogSheetVoidSubmissionViewService service;
 
     @BeforeEach
@@ -44,7 +47,8 @@ class LogSheetVoidSubmissionViewServiceTest {
         when(attachmentService.findForLogSheet(any())).thenReturn(List.of());
         service = new LogSheetVoidSubmissionViewService(
                 logSheetRepository, assetEntryRepository, fieldDefinitionsService,
-                new FormDataViewHelper(new ObjectMapper(), null, null, null, null), attachmentService, sheetFieldService);
+                new FormDataViewHelper(new ObjectMapper(), null, null, null, null), attachmentService, sheetFieldService,
+                entryRepository, planner);
     }
 
     // ---- the round's own answers (V14, roadmap §34) ----

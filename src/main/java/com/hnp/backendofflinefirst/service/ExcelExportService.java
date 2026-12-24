@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ExcelExportService {
 
+    private final com.hnp.backendofflinefirst.util.LogSheetViewHelper excuseWords;
     private final AppSettingsService appSettingsService;
     private final DateUtils dateUtils;
     private final ReferenceLabelService labels;
@@ -408,12 +409,13 @@ public class ExcelExportService {
                         dateUtils.format(ls.createdAt()),
                         // The frozen name (V19). Appended rather than inserted, so a sheet
                         // somebody already reads by column position keeps its columns.
-                        ls.categoryName()
+                        ls.categoryName(),
+                        excuseWords.excuseLabel(ls.excuseKind(), ls.excuseState())
                 })
                 .toList();
         write(response, "log-sheets-export.xlsx", "log-sheets",
                 new String[]{"id", "templateName", "operationalUnit", "scopeSummary", "status", "assignee",
-                        "dueAt", "completedAt", "createdAt", "category"}, rows);
+                        "dueAt", "completedAt", "createdAt", "category", "excuse"}, rows);
     }
 
     public void exportMyInbox(Long userId, HttpServletResponse response) throws IOException {

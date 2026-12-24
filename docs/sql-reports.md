@@ -111,6 +111,10 @@ and pickers for a unit, a person, an asset, a class, a template and a form.
 - `:current_user_id` is the reader, filled by the server.
 - A picker offers, and accepts, only what the reader's scope holds.
 
+**Excuses (V79).** `rounds` carries `excuse_kind`, `excuse_state`, their Persian labels, `excuse_reason` and
+`excuse_comment` of the round's current excuse, empty when there is none. The adjusted rate of the compliance page is on-time rounds
+without an `UNFINISHED` excuse ÷ (submitted + expired − rounds whose `excuse_state` is `APPROVED`).
+
 ## Life of a report
 
 Draft → published → withdrawn. Saving adds a version; readers keep the published one until another is published,

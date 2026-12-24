@@ -461,39 +461,56 @@
             return params;
         }
 
+        /**
+         * Saves the round's own answers and swaps in what the server stored. The server refuses an
+         * unanswered required question here, so this is also the check «تأیید نهایی» makes first on a
+         * round that needs its answers.
+         *
+         * @returns {Promise<boolean>} whether the answers are stored; the reason stands in the section
+         */
+        async function saveSheetForm(section) {
+            var button = section.querySelector('[data-sheet-form-save]');
+            var state = section.querySelector('[data-sheet-form-state]');
+            button.disabled = true;
+            if (state) {
+                state.textContent = 'در حال ذخیره…';
+                state.classList.remove('text-danger');
+            }
+            try {
+                var html = await postFields(section.dataset.saveUrl, collectSheetFormFields(section));
+                var replacement = document.createRange().createContextualFragment(html)
+                        .querySelector('[data-sheet-form]');
+                if (replacement) {
+                    section.replaceWith(replacement);
+                    // The new node arrived unbound, including its own save button.
+                    bindSheetForm(replacement);
+                    // And unenhanced: the search / free-entry box (choice-search.js) is
+                    // added on DOMContentLoaded, which the replacement missed.
+                    if (window.ChoiceSearch) window.ChoiceSearch.enhance(replacement);
+                    if (window.SignaturePad) window.SignaturePad.init(replacement);
+                    if (window.AppPopovers) window.AppPopovers.init(replacement);
+                    replacement.querySelectorAll('.fill-field-number').forEach(updateNumberFeedback);
+                    replacement.querySelectorAll('.fill-field-choice').forEach(updateChoiceFeedback);
+                } else if (state) {
+                    state.textContent = 'ذخیره شد.';
+                }
+                return true;
+            } catch (error) {
+                // Left as it is on purpose: re-rendering would discard what was typed, and
+                // the reason is usually something the operator can act on.
+                if (state) {
+                    state.textContent = error.message || 'ذخیره نشد.';
+                    state.classList.add('text-danger');
+                }
+                return false;
+            } finally {
+                button.disabled = false;
+            }
+        }
+
         function bindSheetForm(section) {
             var button = section.querySelector('[data-sheet-form-save]');
-            if (!button) return;
-            button.addEventListener('click', async function () {
-                var state = section.querySelector('[data-sheet-form-state]');
-                button.disabled = true;
-                if (state) state.textContent = 'در حال ذخیره…';
-                try {
-                    var html = await postFields(section.dataset.saveUrl, collectSheetFormFields(section));
-                    var replacement = document.createRange().createContextualFragment(html)
-                            .querySelector('[data-sheet-form]');
-                    if (replacement) {
-                        section.replaceWith(replacement);
-                        // The new node arrived unbound, including its own save button.
-                        bindSheetForm(replacement);
-                        // And unenhanced: the search / free-entry box (choice-search.js) is
-                        // added on DOMContentLoaded, which the replacement missed.
-                        if (window.ChoiceSearch) window.ChoiceSearch.enhance(replacement);
-                        if (window.SignaturePad) window.SignaturePad.init(replacement);
-                        if (window.AppPopovers) window.AppPopovers.init(replacement);
-                        replacement.querySelectorAll('.fill-field-number').forEach(updateNumberFeedback);
-                        replacement.querySelectorAll('.fill-field-choice').forEach(updateChoiceFeedback);
-                    } else if (state) {
-                        state.textContent = 'ذخیره شد.';
-                    }
-                } catch (error) {
-                    // Left as it is on purpose: re-rendering would discard what was typed, and
-                    // the reason is usually something the operator can act on.
-                    if (state) state.textContent = error.message || 'ذخیره نشد.';
-                } finally {
-                    button.disabled = false;
-                }
-            });
+            if (button) button.addEventListener('click', function () { saveSheetForm(section); });
         }
 
         document.querySelectorAll('[data-sheet-form]').forEach(function (section) {
@@ -641,12 +658,30 @@
                 .forEach(function (card) { setEntryExpanded(card, true); });
         });
 
+        var answersChecked = false;
+
         form.addEventListener('submit', function (event) {
             if (submitting) {
                 event.preventDefault();
                 return;
             }
             var submitter = event.submitter;
+            var questions = document.querySelector('[data-sheet-form][data-require-answers="true"]');
+            if (submitter && submitter.id === 'finalSubmitBtn' && questions && !answersChecked) {
+                // A refusal on the completion itself would answer with another page and lose what is
+                // typed in this one, so the answers are saved — and checked — before it is sent.
+                event.preventDefault();
+                saveSheetForm(questions).then(function (stored) {
+                    if (!stored) {
+                        (document.querySelector('[data-sheet-form]') || questions).scrollIntoView({ block: 'start' });
+                        return;
+                    }
+                    answersChecked = true;
+                    form.requestSubmit(submitter);
+                    answersChecked = false;
+                });
+                return;
+            }
             if (submitter && submitter.id === 'finalSubmitBtn') {
                 var confirmed = window.confirm('با تأیید نهایی، لاگ شیت ثبت قطعی می‌شود. آیا از ادامه مطمئن هستید؟');
                 if (!confirmed) {

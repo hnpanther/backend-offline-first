@@ -54,7 +54,16 @@ class LogSheetAssignmentServiceTest {
     // assertions read "از null به null" without saying why.
     @Spy DateUtils dateUtils = new DateUtils();
 
+    @Mock com.hnp.backendofflinefirst.excuse.service.RoundExcuses roundExcuses;
     @InjectMocks LogSheetAssignmentService service;
+
+    /** The real guard over the mocked scope: who may act is part of what these cases assert. */
+    @org.junit.jupiter.api.BeforeEach
+    void theRealSupervisorGuard() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "supervisorGuard", new LogSheetSupervisorGuard(scopeService));
+        // The same row, whether an action reads it or locks it.
+        lenient().when(logSheetRepository.lockById(any())).thenAnswer(inv -> logSheetRepository.findById(inv.getArgument(0)));
+    }
 
     @AfterEach
     void clearSecurityContext() {

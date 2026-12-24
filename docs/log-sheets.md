@@ -317,9 +317,9 @@ any asset on the round.
 **A correction keeps what it replaced**, in `log_sheet_revisions`, shown collapsed on the sheet's
 detail page. A first fill writes nothing there.
 
-### `required` is judged on exactly one request
+### `required`, and the switch that makes it a condition of completion (V79)
 
-The editor offers `required` and the validator honours it — on
+**By default `required` is judged on exactly one request.** The editor offers `required` and the validator honours it — on
 **`POST /log-sheets/{id}/sheet-form/draft` and nowhere else**. That is the one request a person
 makes *in order to* answer these questions, so "you have not answered this" is help: they are
 looking at the form and the fix is one field away.
@@ -341,6 +341,23 @@ small saves are `fetch` calls with `redirect: 'manual'`, so the usual flash-and-
 show them a message about an expired session. `FragmentRequestException` answers that one
 endpoint with **422 and the Persian sentence as the body**, which `log-sheet-fill.js` shows in
 place.
+
+**«بدون پاسخ پرسش‌های اجباری، لاگ شیت تکمیل نشود» (V79, roadmap §44).** A switch («شرط تکمیل لاگ شیت») beside the questions, on the
+template's questions page and on a custom round's own, off by default. With it on, a round is not
+completed while one of its required round-level questions is unanswered. It is the same rule in three places:
+
+- **Frozen like the questions**: `log_sheets.require_round_answers` is copied from the template when
+  the round is raised, so switching it later changes only rounds raised afterwards. A custom round
+  carries it itself and can change it until its first answer.
+- **The tablet checks it offline**, before the confirmation, and names the unanswered questions. The
+  bundle carries `requireRoundAnswers`; an older tablet ignores the field and learns from the server.
+- **The server is the boundary**: the panel's completion is refused with the names, and the batch
+  endpoint answers `VALIDATION_ERROR`, which the tablet shows as correct-and-send-again. Nothing is
+  lost: the round stays open with its readings on the tablet.
+
+What it never does: **an asset with no reading never blocks a completion** (the owner's decision), and
+«پایان ناتمام با دلیل» ([below](#excuses)) is let through with questions unanswered. That is the way out
+for an operator who cannot answer. `RoundCompletionRuleIntegrationTest`.
 
 ### On the mobile contract
 
@@ -1792,8 +1809,8 @@ else already submitted it, or the work genuinely finished late.
 
 **The payload is not dropped.** It is stored in `log_sheet_void_submissions` with the complete
 submission as JSONB. The operator did the work; discarding real field data over a timing
-problem would be the worst possible outcome. A supervisor reviews it and can un-void the sheet
-if the readings should stand.
+problem would be the worst possible outcome. A supervisor reviews it and, if those readings are the
+ones that should stand, makes them the round's own ([next section](#accept-submission)).
 
 **Until V25 the third case was not true** (issue B-01): a round finished after `due_at` was
 answered `EXPIRED` and stored nowhere, by both `submitOne` and `resolveFailedCompletion`'s
@@ -1802,6 +1819,75 @@ answer the device sees is unchanged (`EXPIRED`), plus `kept: true`. What makes s
 is **`extend`**: the tablet re-queues the completion with a new key, and it is then accepted on its
 own `completed_at`. A round left unfinished at the deadline is kept the same way, by the progress
 path (§3.5, «After the deadline»).
+
+<a id="accept-submission"></a>
+## A supervisor may make a kept submission the main one (V79)
+
+«پذیرش به‌عنوان ثبت اصلی» is on the page of the kept submission itself
+(`/log-sheets/{id}/void-submissions/{voidId}`), never on the round's page: the supervisor first sees
+the two side by side, asset by asset, then chooses which assets (and the round's own answers) to take,
+writes a **mandatory reason** and confirms a dialog. `LogSheetVoidAcceptanceService.accept`, one
+transaction under the round's row lock:
+
+- **Nothing is deleted.** Each replaced reading becomes a previous value of its asset
+  (`log_sheet_entry_revisions`). When the round had a finished submission, that one is also kept
+  whole as a row with `origin = DISPLACED`, which can itself be accepted, so the readings can be put
+  back. What cannot be recalled is what already left the system: a webhook, or a decision somebody
+  took on the old reading. The dialog says so.
+- **The time does not matter.** A submission finished earlier than the standing one may replace it;
+  the supervisor's reason is the authority. Readings keep their own author and their own time.
+- **All or part.** Taken whole, or onto a round nobody had finished, the round becomes the work of the
+  person who sent it, at their completion time. Taken in part, the round stays the work of whoever finished
+  it and only the chosen readings change author.
+- **Which rounds.** `EXPIRED`, `CANCELLED`, `PENDING`, `SUBMITTED` and `VOIDED` become or stay `SUBMITTED`.
+  `ASSIGNED` / `IN_PROGRESS` is refused until it is released, because a tablet is still filling it.
+  `APPROVED` is refused until the approval is withdrawn.
+- **Checked again on the server**: the values against the round's own frozen schema, and the round's
+  `updated_at` against the one the page showed. If somebody changed it meanwhile, the supervisor compares again.
+- **What follows**: severity and rate of change are recomputed, alarms are re-evaluated from the
+  readings, status requests are raised from the new readings, the media of the two submissions
+  change places (`AttachmentService.exchangeKeptFiles`), and an excuse for the old state is taken back.
+  The history line `ACCEPT_SUBMISSION` names both people, how much was taken and why.
+
+A submission can be accepted once. **Known limit:** the tablet whose submission was refused keeps saying
+«این لاگ‌شیت قبلاً توسط شخص دیگری تکمیل شده است» on its own row after the acceptance; the panel is right,
+and the row leaves the tablet with its retention. `AcceptKeptSubmissionIntegrationTest`.
+
+<a id="excuses"></a>
+## A round that was not done, or was finished in part, for a valid reason (V79, roadmap §47)
+
+**An excuse never changes a round's status or its readings.** It stands beside them, on
+`log_sheet_excuses` and as `excuse_kind` / `excuse_state` on the round, and is what the adjusted rate of
+[reports.md](reports.md#compliance) reads. Reasons are a closed list (`ExcuseReason`): «شرایط جوی»,
+«توقف ایمنی یا مجوز کار», «توقف یا تعمیرات اساسی واحد», «مسدود بودن مسیر یا محل», «شرایط اضطراری»,
+«خرابی سامانه یا دستگاه» and «سایر», which needs an explanation. The tablet receives the list on
+bootstrap (`excuseReasons`); a server that sends none switches the feature off on it.
+
+| Situation | Who says it | What happens |
+|---|---|---|
+| Nobody took the rounds: a storm | a supervisor, at «رویدادهای عذر موجه» | one event for units, a time range and a reason; every `EXPIRED` round of those units (sub-units included) whose deadline falls inside it is excused at once, and those that expire later are picked up each minute |
+| Taken, nothing done | the operator, «نتوانستم انجام دهم» on the tablet, offline too | `NOT_DONE`, waiting for the supervisor. The round stays open: if the weather clears it can still be walked, and completing it takes the excuse back |
+| 10 of 50 assets read | the operator, «پایان ناتمام با دلیل» | the round is **completed** with its 10 readings, which are ordinary valid readings, and an `UNFINISHED` excuse waits |
+| The supervisor already knows | the supervisor, on the round's page | recorded and approved in one step |
+
+- **Decided by a supervisor of the round's unit** (`LogSheetSupervisorGuard`). A rejection needs a reason. A
+  decision may be changed later, an excuse may be withdrawn, and each step is a line in the round's history
+  (`EXCUSE_REQUEST` / `_APPROVE` / `_REJECT` / `_WITHDRAW`).
+- **Evidence is stored with the request**: how many assets had a reading and when the last one was
+  taken, as the server knew them.
+- **An ordinary submission with empty assets needs no reason** and is not marked. The operator chooses to say it.
+- **Overtaken by events**: completing, extending, reopening or cancelling the round takes the excuse back, because what
+  it explained is no longer the case.
+- **Events** last at most 92 days, start within the last year or the next 31 days, and may **hold back scheduled
+  generation** in their units. A held-back round is counted in `log_sheet_excuse_skipped_runs` and is not raised
+  later. Changing the end or cancelling the event brings the rounds back in line. An event never overrides an
+  excuse a person gave or withdrew.
+- **Delivery**: `POST /api/log-sheets/excuses`, a batch of independent items keyed by
+  `clientActionId`; `RECORDED`, `DUPLICATE`, `REFUSED`, `RETRY_LATER`, `ERROR`. «پایان ناتمام» travels
+  inside the round's own submission (`excuse`), so a round is never finished with its reason
+  lost. The bundle carries the current one (`excuse`), so the operator sees the verdict. When that submission arrives too late and is only kept, the reason becomes a `NOT_DONE` request.
+
+`RoundExcuseIntegrationTest`, `RoundExcusePagesIntegrationTest`.
 
 ## A replay is answered with what it was (V25, issue B-03)
 
@@ -2026,7 +2112,11 @@ and a delivered one by the server's verdict; the two are never compared with eac
 | POST | `/log-sheets/{id}/attachments` | Upload from the web fill form. Also writes the id onto the reading — see below |
 | GET | `/log-sheets/{id}/attachments/{attachmentId}` | Stream a file — `Range` answered with `206` (issue B-15) |
 | POST | `/log-sheets/{id}/attachments/{attachmentId}/delete` | Delete, and stop the reading naming it. The attachment must be **on the sheet in the path** — the two ids otherwise answer different questions ([security.md](security.md#seeing-a-log-sheet-and-changing-it-are-two-different-permissions)) |
-| GET | `/log-sheets/{id}/void-submissions/{voidId}` | Inspect a rejected payload |
+| GET | `/log-sheets/{id}/void-submissions/{voidId}` | Inspect a kept submission beside the round as it stands |
+| POST | `/log-sheets/{id}/void-submissions/{voidId}/accept` | V79: make it the main submission ([§6](#accept-submission)); reason required |
+| POST | `/log-sheets/{id}/not-done` | V79: «نتوانستم انجام دهم» from the panel, by the round's assignee; the authority of `/complete` |
+| GET / POST | `/log-sheet-excuses`, `…/{id}/decide`, `…/{id}/withdraw` | V79: the excuses of the reader's units ([§6](#excuses)); record, approve, reject, take back |
+| GET / POST | `/log-sheet-excuse-events`, `…/{id}/end`, `…/{id}/cancel` | V79: events that stopped whole units |
 
 ## Mobile API — `/api/log-sheets`
 
@@ -2044,6 +2134,7 @@ and a delivered one by the server's verdict; the two are never compared with eac
 | POST | `/api/log-sheets/{id}/assign` | Assign (supervisor) |
 | POST | `/api/log-sheets/{id}/reassign` | Reassign (supervisor) |
 | **POST** | **`/api/log-sheets/batch`** | **The sync endpoint** — completed rounds, one call per pass |
+| POST | `/api/log-sheets/excuses` | V79: «نتوانستم انجام دهم», a batch of `{logSheetId, reasonCode, comment, deviceAt, clientActionId}` ([§6](#excuses)) |
 | **POST** | **`/api/log-sheets/progress`** | **Partial values from a round still being walked** — never completes anything (§3.5) |
 
 Supporting endpoints:
@@ -2378,6 +2469,11 @@ in a migration, or nobody but a superuser can reach it.
 ---
 
 # 9. Adding a new lifecycle action: a checklist
+
+0. **Lock the round first** (`logSheetRepository.lockById`, through `requireLocked`) and read the state
+   you judge after the lock. `extend`, `cancel`, `void`, `unvoid`, `approve`, `unapprove` and `reopen`
+   did not until 2026-12-24: a supervisor's action that crossed a tablet's completion wrote its older
+   copy of the row over it, and the completion disappeared (AGENTS.md #346).
 
 1. Add the value to `LogSheetActionType`.
 2. Implement the transition in `LogSheetAssignmentService` / `LogSheetService`, with an explicit

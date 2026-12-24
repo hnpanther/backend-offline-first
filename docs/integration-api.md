@@ -895,6 +895,11 @@ round by the time a supervisor approves or voids it. It will never see the chang
 > whatever you built on those readings has to be withdrawn too. How far back to re-read is a
 > question for the plant: it is however long a round may wait for review, plus a margin.
 
+Since V79 the same re-read covers one more case. A supervisor may make a submission the server had refused **the main one**
+(«پذیرش به‌عنوان ثبت اصلی»): the readings of a round you already hold change, its `completedAt` and completer may become those of the accepted
+submission, even an earlier one, and a round you saw as `EXPIRED` may become `SUBMITTED`. Replace the whole round by its
+`id`; do not merge it field by field. Excuses for rounds not done («عذر موجه») are not published: such a round is simply `EXPIRED` here.
+
 **2. `completedAt` is device time.** The tablet works offline; a round finished in a cellar on
 Monday may reach the server on Wednesday. It is windowed on when the work was *done*, not when it
 arrived, because that is what the record means — which also means a round can appear in a window

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}" xmlns:th="http://www.thymeleaf.org">
+<head><title>رویدادهای عذر موجه</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page operations-page">
+    <link rel="stylesheet" th:href="@{/css/operations-pages.css}">
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb enterprise-breadcrumb-card">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a th:href="@{/log-sheet-excuses}">عذرهای لاگ شیت</a></li>
+            <li aria-current="page">رویدادها</li>
+        </ol>
+    </nav>
+
+    <div class="page-header enterprise-page-header">
+        <div>
+            <h1 class="h4 page-title mb-0"><i class="bi bi-calendar-event text-primary" aria-hidden="true"></i> رویدادهای عذر موجه</h1>
+            <p class="text-muted small mb-0 mt-1">طوفان یا توقفی که چند لاگ شیت را با هم موجه می‌کند: هر لاگ شیتِ منقضی این واحدها که مهلتش در بازهٔ رویداد بوده.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-primary btn-sm" sec:authorize="hasAuthority('POST:/log-sheet-excuse-events')" data-bs-toggle="modal" data-bs-target="#eventModal">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>ثبت رویداد</button>
+            <a th:replace="~{fragments/list-toolbar :: exportLink('/log-sheet-excuse-events/export')}"></a>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 enterprise-data-card">
+        <div class="card-body p-0">
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="table-responsive enterprise-table-viewport">
+                <table class="table table-hover align-middle mb-0 enterprise-data-table" data-enterprise-table-key="log-sheet-excuse-events">
+                    <thead class="table-light">
+                    <tr><th>شناسه</th><th class="enterprise-primary-column">رویداد</th><th>بازه</th><th>واحدها</th><th>لاگ شیت موجه‌شده</th><th>تولید خودکار</th>
+                        <th>ثبت‌کننده</th><th class="text-center enterprise-operation-column">عملیات</th></tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="e : ${rows}">
+                        <td><bdi th:text="'#' + ${e.id()}"></bdi></td>
+                        <td class="enterprise-primary-cell"><strong th:text="${e.title()}"></strong>
+                            <span class="badge bg-secondary" th:if="${!e.live()}">لغوشده</span>
+                            <div class="small text-muted" th:text="${e.reason().label()} + (${e.comment() != null} ? '؛ ' + ${e.comment()} : '')"></div>
+                            <div class="small text-muted" th:if="${!e.live()}" th:text="'لغو: ' + ${e.cancelledBy()} + '، ' + ${e.cancelComment()}"></div></td>
+                        <td class="text-nowrap"><div th:text="'از ' + ${@dateUtils.format(e.fromAt())}"></div><div th:text="'تا ' + ${@dateUtils.format(e.toAt())}"></div></td>
+                        <td class="operations-description" th:text="${e.units()}"></td>
+                        <td><a th:href="@{/log-sheet-excuses(eventId=${e.id()})}" th:text="${e.excused()}"></a></td>
+                        <td><span th:if="${e.suspendGeneration()}" th:text="${e.live() and now < e.toAt()} ? 'متوقف در این بازه' : 'متوقف بود'"></span>
+                            <span th:unless="${e.suspendGeneration()}" class="text-muted">بدون تغییر</span>
+                            <div class="small text-muted" th:if="${e.skippedRuns() > 0}" th:text="${e.skippedRuns()} + ' نوبت صادر نشد'"></div></td>
+                        <td><bdi th:text="${e.createdBy()}"></bdi><div class="small text-muted text-nowrap" th:text="${@dateUtils.format(e.createdAt())}"></div></td>
+                        <td class="text-center text-nowrap enterprise-operation-column">
+                            <th:block th:if="${e.live()}"><th:block sec:authorize="hasAuthority('POST:/log-sheet-excuse-events')">
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#eventEndModal"
+                                        title="تغییر پایان" aria-label="تغییر پایان"
+                                        th:data-title="${e.title()}" th:data-action="@{/log-sheet-excuse-events/{id}/end(id=${e.id()})}"><i class="bi bi-calendar-range" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#eventCancelModal"
+                                        title="لغو رویداد" aria-label="لغو رویداد"
+                                        th:data-title="${e.title()}" th:data-action="@{/log-sheet-excuse-events/{id}/cancel(id=${e.id()})}"><i class="bi bi-x-circle" aria-hidden="true"></i></button>
+                            </th:block></th:block>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(rows)}" class="enterprise-empty-row"><td colspan="8" class="text-center text-muted py-4 enterprise-empty-cell">رویدادی ثبت نشده است</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card-footer bg-transparent"><div th:replace="~{fragments/list-toolbar :: pagination(basePath='/log-sheet-excuse-events')}"></div></div>
+    </div>
+
+    <th:block sec:authorize="hasAuthority('POST:/log-sheet-excuse-events')">
+        <div class="modal fade" id="eventModal" tabindex="-1" data-bs-focus="false" aria-hidden="true" aria-labelledby="eventModalTitle">
+            <div class="modal-dialog modal-dialog-scrollable"><form class="modal-content" method="post" th:action="@{/log-sheet-excuse-events}">
+                <div class="modal-header"><h2 class="modal-title h5" id="eventModalTitle">ثبت رویداد</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button></div>
+                <div class="modal-body">
+                    <div class="mb-3"><label class="form-label" for="eventTitle">عنوان <span class="text-danger">*</span></label>
+                        <input class="form-control" id="eventTitle" name="title" maxlength="150" required placeholder="مثال: طوفان ۳ دی"></div>
+                    <div class="mb-3"><label class="form-label">واحدهای عملیاتی <span class="text-danger">*</span></label>
+                        <div class="remote-multi-select" data-remote-url="/log-sheet-excuse-events/options/units" data-field-name="unitIds" data-item-noun="واحد"
+                             data-placeholder="جستجوی واحد (نام یا کد)…" data-required="true"></div>
+                        <div class="form-text">زیرمجموعه‌های هر واحد هم حساب می‌شوند.</div></div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-sm-6"><label class="form-label">از <span class="text-danger">*</span></label>
+                            <div th:replace="~{fragments/persian-datetime-input :: input(name='fromAt', value=${null}, required=true, extraClass=${null})}"></div></div>
+                        <div class="col-sm-6"><label class="form-label">تا <span class="text-danger">*</span></label>
+                            <div th:replace="~{fragments/persian-datetime-input :: input(name='toAt', value=${null}, required=true, extraClass=${null})}"></div></div>
+                    </div>
+                    <th:block th:insert="~{fragments/log-sheet-excuse :: fields('event', 'reasonCode', 'comment', ${reasons}, true)}"></th:block>
+                    <div class="form-check mt-3">
+                        <input class="form-check-input" type="checkbox" id="eventSuspend" name="suspendGeneration" value="true">
+                        <label class="form-check-label" for="eventSuspend">در این بازه لاگ شیت زمان‌بندی‌شده صادر نشود</label>
+                        <div class="form-text">نوبت‌های صادرنشده شمرده می‌شوند و بعداً هم صادر نمی‌شوند.</div>
+                    </div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                    <button type="submit" class="btn btn-primary">ثبت رویداد</button></div>
+            </form></div>
+        </div>
+        <div class="modal fade" id="eventEndModal" tabindex="-1" data-bs-focus="false" aria-hidden="true" aria-labelledby="eventEndTitle" data-event-dialog>
+            <div class="modal-dialog modal-dialog-centered"><form class="modal-content" method="post" th:action="@{/log-sheet-excuse-events}">
+                <div class="modal-header"><h2 class="modal-title h5" id="eventEndTitle">تغییر پایان «<bdi data-event-title></bdi>»</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button></div>
+                <div class="modal-body"><p class="small text-muted">لاگ شیتی که از بازهٔ جدید بیرون بماند عذرش برداشته می‌شود و لاگ شیتی که داخل بیاید موجه می‌شود.</p>
+                    <label class="form-label">پایان جدید <span class="text-danger">*</span></label>
+                    <div th:replace="~{fragments/persian-datetime-input :: input(name='toAt', value=${null}, required=true, extraClass=${null})}"></div></div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                    <button type="submit" class="btn btn-primary">ذخیره</button></div>
+            </form></div>
+        </div>
+        <div class="modal fade" id="eventCancelModal" tabindex="-1" aria-hidden="true" aria-labelledby="eventCancelTitle" data-event-dialog>
+            <div class="modal-dialog modal-dialog-centered"><form class="modal-content" method="post" th:action="@{/log-sheet-excuse-events}">
+                <div class="modal-header"><h2 class="modal-title h5" id="eventCancelTitle">لغو «<bdi data-event-title></bdi>»</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button></div>
+                <div class="modal-body"><p class="small text-muted">عذر همهٔ لاگ شیت‌هایی که با این رویداد موجه شده‌اند برداشته می‌شود. نوبت‌های صادرنشده دوباره صادر نمی‌شوند.</p>
+                    <label class="form-label" for="eventCancelComment">دلیل لغو <span class="text-danger">*</span></label>
+                    <textarea class="form-control" id="eventCancelComment" name="comment" rows="2" maxlength="1000" required></textarea></div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                    <button type="submit" class="btn btn-danger">لغو رویداد</button></div>
+            </form></div>
+        </div>
+    </th:block>
+    <script th:src="@{/js/excuse-form.js}"></script>
+</div>
+</body>
+</html>

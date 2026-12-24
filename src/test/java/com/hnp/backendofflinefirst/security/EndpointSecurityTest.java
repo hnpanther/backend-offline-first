@@ -99,7 +99,7 @@ class EndpointSecurityTest extends AbstractPostgresIntegrationTest {
     void bulkDeleteLocationsForbiddenWithoutDeletePermission() throws Exception {
         mockMvc.perform(post("/locations/delete-bulk").param("ids", "1").with(csrf()))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/my-inbox"));
     }
 
     @Test
@@ -121,7 +121,7 @@ class EndpointSecurityTest extends AbstractPostgresIntegrationTest {
                         .param("assetIds", "1")
                         .with(csrf()))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/log-sheets"));
     }
 
     @Test
@@ -187,7 +187,7 @@ class EndpointSecurityTest extends AbstractPostgresIntegrationTest {
     void nfcFaultReportsListForbiddenWithoutPermission() throws Exception {
         mockMvc.perform(get("/nfc-fault-reports"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/log-sheets"));
     }
 
     @Test
@@ -209,7 +209,7 @@ class EndpointSecurityTest extends AbstractPostgresIntegrationTest {
                         .param("assetId", "1")
                         .with(csrf()))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/log-sheets"));
     }
 
     @Test
@@ -225,7 +225,7 @@ class EndpointSecurityTest extends AbstractPostgresIntegrationTest {
     void deleteNfcFaultReportForbiddenWithoutDeletePermission() throws Exception {
         mockMvc.perform(post("/nfc-fault-reports/1/delete").with(csrf()))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/my-inbox"));
     }
 
     @Test
@@ -257,7 +257,7 @@ class EndpointSecurityTest extends AbstractPostgresIntegrationTest {
     void apiSessionsPageForbiddenWithoutPermission() throws Exception {
         mockMvc.perform(get("/api-sessions"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/my-inbox"));
     }
 
     @Test
@@ -274,7 +274,7 @@ class EndpointSecurityTest extends AbstractPostgresIntegrationTest {
     void revokeApiSessionForbiddenWithoutRevokePermission() throws Exception {
         mockMvc.perform(post("/api-sessions/1/revoke").with(csrf()))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/my-inbox"));
     }
 
     @Test
@@ -296,7 +296,7 @@ class EndpointSecurityTest extends AbstractPostgresIntegrationTest {
     void webSessionsPageForbiddenWithoutPermission() throws Exception {
         mockMvc.perform(get("/web-sessions"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/my-inbox"));
     }
 
     @Test
@@ -313,7 +313,7 @@ class EndpointSecurityTest extends AbstractPostgresIntegrationTest {
     void expireWebSessionForbiddenWithoutExpirePermission() throws Exception {
         mockMvc.perform(post("/web-sessions/deadbeef/expire").with(csrf()))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/my-inbox"));
     }
 
     @Test
@@ -327,7 +327,7 @@ class EndpointSecurityTest extends AbstractPostgresIntegrationTest {
     void loginAttemptsPageForbiddenWithoutPermission() throws Exception {
         mockMvc.perform(get("/login-attempts"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/my-inbox"));
     }
 
     @Test
@@ -343,7 +343,7 @@ class EndpointSecurityTest extends AbstractPostgresIntegrationTest {
     void unlockLoginAttemptForbiddenWithoutUnlockPermission() throws Exception {
         mockMvc.perform(post("/login-attempts/someuser/unlock").with(csrf()))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/"));
+                .andExpect(redirectedUrl("/my-inbox"));
     }
 
     // ---- binding a physical NFC chip to an asset is admin-only -------------------------------

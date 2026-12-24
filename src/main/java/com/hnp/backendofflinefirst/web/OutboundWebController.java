@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.DeliveryErrorText;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
 import com.hnp.backendofflinefirst.domain.NeedActionRequestState;
@@ -726,7 +727,7 @@ public class OutboundWebController {
         }, ListExportSupport.rows(rows, r -> new Object[]{
                 r.getId().toString(), exportSupport.date(r.getRequestedAt()), r.getActionLabel(), r.getTargetName(),
                 r.getNeedId(), r.getState().labelFa(), r.getExternalId(), r.getExternalMessage(), r.getAttempts(),
-                exportSupport.date(r.getLastAttemptAt()), r.getLastStatusCode(), r.getLastError(), r.getMappingVersion()
+                exportSupport.date(r.getLastAttemptAt()), r.getLastStatusCode(), DeliveryErrorText.wordingOf(r.getLastError()), r.getMappingVersion()
         }));
     }
 

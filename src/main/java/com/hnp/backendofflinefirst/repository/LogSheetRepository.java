@@ -140,7 +140,14 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
                    SUM(CASE WHEN s.status = com.hnp.backendofflinefirst.domain.LogSheetStatus.VOIDED THEN 1 ELSE 0 END),
                    SUM(CASE WHEN s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.PENDING,
                                               com.hnp.backendofflinefirst.domain.LogSheetStatus.ASSIGNED,
-                                              com.hnp.backendofflinefirst.domain.LogSheetStatus.IN_PROGRESS) THEN 1 ELSE 0 END)
+                                              com.hnp.backendofflinefirst.domain.LogSheetStatus.IN_PROGRESS) THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN s.excuseState = com.hnp.backendofflinefirst.excuse.domain.ExcuseState.APPROVED
+                             AND s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED, com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED,
+                                              com.hnp.backendofflinefirst.domain.LogSheetStatus.EXPIRED) THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN s.excuseKind = com.hnp.backendofflinefirst.excuse.domain.ExcuseKind.UNFINISHED
+                             AND s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED, com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED)
+                             AND s.dueAt IS NOT NULL
+                             AND COALESCE(s.completedAt, s.submittedAt) <= s.dueAt THEN 1 ELSE 0 END)
             FROM LogSheet s
             WHERE (:unitIds IS NULL OR s.operationalUnitId IN :unitIds)
               AND (:from IS NULL OR s.createdAt >= :from)
@@ -167,7 +174,14 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
                    SUM(CASE WHEN s.status = com.hnp.backendofflinefirst.domain.LogSheetStatus.VOIDED THEN 1 ELSE 0 END),
                    SUM(CASE WHEN s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.PENDING,
                                               com.hnp.backendofflinefirst.domain.LogSheetStatus.ASSIGNED,
-                                              com.hnp.backendofflinefirst.domain.LogSheetStatus.IN_PROGRESS) THEN 1 ELSE 0 END)
+                                              com.hnp.backendofflinefirst.domain.LogSheetStatus.IN_PROGRESS) THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN s.excuseState = com.hnp.backendofflinefirst.excuse.domain.ExcuseState.APPROVED
+                             AND s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED, com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED,
+                                              com.hnp.backendofflinefirst.domain.LogSheetStatus.EXPIRED) THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN s.excuseKind = com.hnp.backendofflinefirst.excuse.domain.ExcuseKind.UNFINISHED
+                             AND s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED, com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED)
+                             AND s.dueAt IS NOT NULL
+                             AND COALESCE(s.completedAt, s.submittedAt) <= s.dueAt THEN 1 ELSE 0 END)
             FROM LogSheet s
             WHERE (:unitIds IS NULL OR s.operationalUnitId IN :unitIds)
               AND (:from IS NULL OR s.createdAt >= :from)
@@ -200,7 +214,14 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
                    SUM(CASE WHEN s.status = com.hnp.backendofflinefirst.domain.LogSheetStatus.VOIDED THEN 1 ELSE 0 END),
                    SUM(CASE WHEN s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.PENDING,
                                               com.hnp.backendofflinefirst.domain.LogSheetStatus.ASSIGNED,
-                                              com.hnp.backendofflinefirst.domain.LogSheetStatus.IN_PROGRESS) THEN 1 ELSE 0 END)
+                                              com.hnp.backendofflinefirst.domain.LogSheetStatus.IN_PROGRESS) THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN s.excuseState = com.hnp.backendofflinefirst.excuse.domain.ExcuseState.APPROVED
+                             AND s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED, com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED,
+                                              com.hnp.backendofflinefirst.domain.LogSheetStatus.EXPIRED) THEN 1 ELSE 0 END),
+                   SUM(CASE WHEN s.excuseKind = com.hnp.backendofflinefirst.excuse.domain.ExcuseKind.UNFINISHED
+                             AND s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED, com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED)
+                             AND s.dueAt IS NOT NULL
+                             AND COALESCE(s.completedAt, s.submittedAt) <= s.dueAt THEN 1 ELSE 0 END)
             FROM LogSheet s
             WHERE (:unitIds IS NULL OR s.operationalUnitId IN :unitIds)
               AND (:from IS NULL OR s.createdAt >= :from)
@@ -808,6 +829,25 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
                                  @Param("actorUserId") Long actorUserId,
                                  @Param("now") long now,
                                  @Param("openStatuses") Collection<LogSheetStatus> openStatuses);
+
+    /**
+     * V79: sets whether a <b>custom</b> round needs its required questions answered before it can be
+     * completed — while its questions are still open to edit, which is before the first answer.
+     *
+     * @return 0 when the round is template-raised, answered or finished by now
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            UPDATE log_sheets
+               SET require_round_answers = :required, updated_at = :now
+             WHERE id = :sheetId
+               AND template_id IS NULL
+               AND sheet_field_definitions_snapshot IS NULL
+               AND status IN ('PENDING', 'ASSIGNED', 'IN_PROGRESS')
+            """, nativeQuery = true)
+    int setRequireRoundAnswers(@Param("sheetId") Long sheetId,
+                               @Param("required") boolean required,
+                               @Param("now") long now);
 
     /** V70: the rounds raised from one alarm, newest first ({@code idx_log_sheets_source_alarm}). */
     List<LogSheet> findBySourceAlarmIdOrderByIdDesc(Long sourceAlarmId, org.springframework.data.domain.Pageable pageable);

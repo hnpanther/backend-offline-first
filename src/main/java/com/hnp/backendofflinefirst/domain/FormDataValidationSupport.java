@@ -20,7 +20,14 @@ import java.util.Set;
  */
 public final class FormDataValidationSupport {
 
-    public record ValidationIssue(String fieldKey, String message) {}
+    private static final String MISSING = "required field is missing";
+
+    public record ValidationIssue(String fieldKey, String message) {
+        /** Whether this issue is about an answer that is not there, rather than one that is wrong. */
+        public boolean isMissing() {
+            return MISSING.equals(message);
+        }
+    }
 
     private FormDataValidationSupport() {}
 
@@ -322,7 +329,7 @@ public final class FormDataValidationSupport {
 
         boolean lines = LineGroups.isLines(dataType);
         if (!lines && field.isRequired() && isBlank(value, dataType)) {
-            issues.add(new ValidationIssue(display, "required field is missing"));
+            issues.add(new ValidationIssue(display, MISSING));
             return;
         }
         if (!lines && isBlank(value, dataType)) {

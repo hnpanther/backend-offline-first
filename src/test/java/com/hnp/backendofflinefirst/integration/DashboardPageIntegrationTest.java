@@ -109,7 +109,7 @@ class DashboardPageIntegrationTest extends AbstractPostgresIntegrationTest {
         // Coercing to the default would answer 200 with a window the caller did not ask for,
         // which is how somebody reads the wrong month and acts on it. The redirect goes back to
         // the dashboard with no parameter, so the reader lands on a page that works.
-        mockMvc.perform(get("/").param("period", "QUARTER"))
+        mockMvc.perform(get("/?period=QUARTER"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/"))
                 .andExpect(flash().attributeExists("errorMessage"));

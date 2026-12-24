@@ -1048,6 +1048,19 @@ The same release as V76 moves the backend to **Spring Boot 4.2.1** (Spring Frame
 7.2.1, Hibernate 7.4.18, PostgreSQL driver 42.7.15, Tomcat 11.0.30, Jackson 3.1.9; Flyway unchanged
 at 12.11.0). A machine that builds offline needs these artefacts in its Maven repository first.
 
+## Required answers, accepted submissions and excuses upgrade (V79)
+
+V79 adds tables, and columns with constant defaults, which PostgreSQL adds without rewriting the existing rows. Nothing changes for
+an operator until somebody uses it: «شرط تکمیل لاگ شیت» is off on every template, and the acceptance button and the excuse
+pages appear for the roles that could already reopen or extend a round.
+
+- Deploy the backend before, or together with, the matching tablet app. An older app goes on working: it offers no
+  excuse, and learns about an unanswered required question from the server's refusal. A newer app with an older server hides the
+  excuse buttons.
+- `APP_SCHEDULER_EXCUSE_EVENTS_MS` (60000) is the only new setting.
+- One new library is inside the JAR, `com.twelvemonkeys.imageio:imageio-webp` 3.15.3 (pure Java), for tablet photographs in Word files.
+  A machine that builds offline needs it in its Maven repository first.
+
 ## Related
 
 - [PWA deployment — nginx, certificates, tablets](../../offline-first-pwa/docs/deployment.md)

@@ -118,7 +118,8 @@ class FieldValidationSupportTest {
     @Test
     void formatRangeDropsTheTrailingZeroOnWholeNumbers() {
         assertThat(FieldValidationSupport.formatRange(new FieldValidationSupport.NumericRange(20.0, 80.0))).doesNotContain(".0");
-        assertThat(FieldValidationSupport.formatRange(new FieldValidationSupport.NumericRange(-2.5, 3.25))).isEqualTo("-2.5–3.25");
+        assertThat(FieldValidationSupport.formatRange(new FieldValidationSupport.NumericRange(-2.5, 3.25)))
+                .as("the mark keeps the sign on its own side in a Persian sentence").isEqualTo("\u200E-2.5–3.25");
     }
 
     @Test

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/*
+  «پذیرش به‌عنوان ثبت اصلی» (V79): what would change, per asset, and the confirmation with its reason.
+
+  Only what differs is listed — a round of three hundred assets is read for the few that are not the
+  same. The same plan is computed again when the form arrives (KeptSubmissionPlanner), and the round's
+  updated_at travels with it, so a round that moved in between is refused rather than overwritten.
+  Reads from the page's model: logSheet, submission, comparison.
+*/-->
+<section th:fragment="card" class="card enterprise-data-card mb-3" id="acceptance" data-void-acceptance
+         th:with="standing=${logSheet.completedByUserId != null and logSheet.completedAt != null},
+                  sender=${@labels.userDisplayName(submission.submittedByUserId)}">
+    <header class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h2 class="h6 mb-1"><i class="bi bi-arrow-left-right me-1" aria-hidden="true"></i>مقایسه با ثبت فعلی</h2>
+            <p class="small text-muted mb-0">فقط پارامترهای متفاوت آمده است. دارایی‌ای که این ثبت برایش مقداری ندارد، مقدار فعلی‌اش را نگه می‌دارد.</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#acceptModal" data-accept-open>
+            <i class="bi bi-check2-square me-1" aria-hidden="true"></i>پذیرش به‌عنوان ثبت اصلی
+        </button>
+    </header>
+    <form method="post" id="acceptForm"
+          th:action="@{/log-sheets/{id}/void-submissions/{voidId}/accept(id=${logSheet.id}, voidId=${submission.id})}">
+        <input type="hidden" name="seenUpdatedAt" th:value="${logSheet.updatedAt}">
+
+        <p th:if="${comparison.isEmpty()}" class="p-3 mb-0 small">
+            مقدارهای این ثبت با آنچه الان در لاگ شیت هست یکی است؛ با پذیرش، فقط وضعیت لاگ شیت «تکمیل‌شده» می‌شود.
+        </p>
+
+        <div th:unless="${comparison.isEmpty()}" class="table-responsive enterprise-table-viewport">
+            <table class="table table-sm align-middle mb-0 enterprise-data-table void-compare-table"
+                   data-enterprise-table-key="void-acceptance" data-enterprise-live="true">
+                <thead>
+                <tr>
+                    <th scope="col">
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" id="acceptAll" checked data-accept-all>
+                            <label class="form-check-label" for="acceptAll">دارایی</label>
+                        </div>
+                    </th>
+                    <th scope="col">پارامتر</th>
+                    <th scope="col">مقدار فعلی</th>
+                    <th scope="col">مقدار این ثبت</th>
+                </tr>
+                </thead>
+                <tbody th:if="${!#lists.isEmpty(comparison.round) or comparison.roundProblem != null}" data-accept-group>
+                <tr th:each="f, s : ${comparison.round}">
+                    <th th:if="${s.first}" scope="rowgroup" th:rowspan="${s.size}">
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" name="roundAnswers" value="true" id="acceptRound"
+                                   th:checked="${comparison.roundProblem == null}" th:disabled="${comparison.roundProblem != null}" data-accept-item>
+                            <label class="form-check-label" for="acceptRound">پرسش‌های این کار</label>
+                        </div>
+                        <div th:if="${comparison.roundProblem != null}" class="small text-danger fw-normal" th:text="${comparison.roundProblem}"></div>
+                    </th>
+                    <td th:text="${f.label}"></td>
+                    <td><th:block th:if="${f.current != null}"><th:block th:insert="~{fragments/void-field-table :: value(${f.current})}"></th:block></th:block><span th:if="${f.current == null}" class="form-data-empty">ثبت نشده</span></td>
+                    <td><th:block th:if="${f.next != null}"><th:block th:insert="~{fragments/void-field-table :: value(${f.next})}"></th:block></th:block><span th:if="${f.next == null}" class="form-data-empty">ثبت نشده</span></td>
+                </tr>
+                </tbody>
+                <tbody th:each="a : ${comparison.assets}" data-accept-group>
+                <tr th:each="f, s : ${a.fields}">
+                    <th th:if="${s.first}" scope="rowgroup" th:rowspan="${s.size}">
+                        <div class="form-check mb-1">
+                            <input class="form-check-input" type="checkbox" name="assets" th:value="${a.assetId}" th:id="'acceptAsset' + ${a.assetId}"
+                                   th:checked="${a.problem == null}" th:disabled="${a.problem != null}" data-accept-item>
+                            <label class="form-check-label" th:for="'acceptAsset' + ${a.assetId}">
+                                <bdi th:text="${a.assetName} ?: ('#' + ${a.assetId})"></bdi>
+                                <code th:if="${a.assetCode != null}" th:text="${a.assetCode}"></code>
+                            </label>
+                        </div>
+                        <div class="small text-muted fw-normal" th:if="${a.currentAt != null}"
+                             th:text="'فعلی: ' + ${@labels.userDisplayName(a.currentByUserId)} + '، ' + ${@dateUtils.format(a.currentAt)}"></div>
+                        <div class="small text-muted fw-normal" th:if="${a.nextAt != null}"
+                             th:text="'این ثبت: ' + ${@dateUtils.format(a.nextAt)}"></div>
+                        <div class="small text-muted fw-normal" th:if="${a.unchanged > 0}" th:text="${a.unchanged} + ' پارامتر دیگر یکی است'"></div>
+                        <div class="small text-danger fw-normal" th:if="${a.problem != null}" th:text="${a.problem}"></div>
+                    </th>
+                    <td th:text="${f.label}"></td>
+                    <td><th:block th:if="${f.current != null}"><th:block th:insert="~{fragments/void-field-table :: value(${f.current})}"></th:block></th:block><span th:if="${f.current == null}" class="form-data-empty">ثبت نشده</span></td>
+                    <td><th:block th:if="${f.next != null}"><th:block th:insert="~{fragments/void-field-table :: value(${f.next})}"></th:block></th:block><span th:if="${f.next == null}" class="form-data-empty">ثبت نشده</span></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="modal fade" id="acceptModal" tabindex="-1" aria-hidden="true" aria-labelledby="acceptModalTitle">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 class="modal-title h5" id="acceptModalTitle">این ثبت، ثبت اصلی شود؟</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p th:if="${standing}">
+                            ثبت فعلی (<bdi th:text="${@labels.userDisplayName(logSheet.completedByUserId)}"></bdi>، <span th:text="${@dateUtils.format(logSheet.completedAt)}"></span>)
+                            با ثبت <bdi th:text="${sender}"></bdi> (<span th:text="${@dateUtils.format(submission.completedAt)}"></span>) جایگزین می‌شود.
+                        </p>
+                        <p th:unless="${standing}">
+                            این لاگ شیت الان «<span th:text="${@logSheetView.statusLabel(logSheet.status)}"></span>» است و ثبت نهایی ندارد. با پذیرش،
+                            ثبت <bdi th:text="${sender}"></bdi> (<span th:text="${@dateUtils.format(submission.completedAt)}"></span>) ثبت اصلی آن می‌شود.
+                        </p>
+                        <p class="small mb-2" data-accept-summary></p>
+                        <ul class="small text-muted">
+                            <li>مقدارهای فعلی حذف نمی‌شوند و در «مقادیر پیشین» می‌مانند<th:block th:if="${standing}">؛ ثبت فعلی هم کامل در «سینک‌های ابطال‌شده» می‌ماند و می‌توانید دوباره آن را بپذیرید</th:block>.</li>
+                            <li>گزارش‌ها و آلارم‌ها دوباره محاسبه می‌شوند.</li>
+                            <li>پیام‌های ارسال‌شده و تصمیم‌هایی که دیگران بر اساس ثبت قبلی گرفته‌اند پس گرفته نمی‌شوند.</li>
+                        </ul>
+                        <label class="form-label" for="acceptReason">دلیل پذیرش</label>
+                        <textarea class="form-control" id="acceptReason" name="reason" rows="3" maxlength="1000" required></textarea>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                        <button type="submit" class="btn btn-primary">مطمئنم، ثبت اصلی شود</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </form>
+</section>
+</body>
+</html>

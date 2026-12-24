@@ -97,7 +97,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 
 | V78 | `V78__print_formats_and_sql_reports.sql` | **Print formats, and reports an administrator writes in SQL** (2026-12-23, roadmap §74, §75). Nine tables in two groups, [printing](#print-formats-v78) and [reporting](#sql-reports-v78), and three permissions: `GET:/custom-reports` (derived from `GET:/reports`), `GET:/report-builder` and `POST:/report-builder` (ADMIN). No existing table changes. Nothing appears in the panel until an administrator adds a format, or reports are switched on. |
 
-**The next new change is `V79__*.sql`.** Which of V4–V78 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+| V79 | `V79__required_answers_accepted_submissions_and_excuses.sql` | **Three rules about how a round ends** (2026-12-24, roadmap §44, §47). `require_round_answers` on `log_sheet_templates` and frozen onto `log_sheets` (**false** everywhere: nothing changes until it is switched on). On `log_sheet_void_submissions`, `origin`, the three `accepted_*` columns and `displaced_round`, so a supervisor can make a kept submission the main one. [Four tables of excuses](#excuses-v79), the two columns that mirror the current excuse on the round, and `idx_log_sheets_expired_due`. Five permissions, each derived from one a role already holds ([security.md](security.md#round-endings-v79)). |
+
+**The next new change is `V80__*.sql`.** Which of V4–V79 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -1784,6 +1786,13 @@ viewer may open. Every other round — template-raised, an ordinary custom round
 V70 — holds NULL and its page says nothing about alarms. `ON DELETE SET NULL` because alarms are not
 deleted by the application; a hand repair that removes one leaves the round a round.
 
+**`require_round_answers` (V79)** is copied from the template when the round is raised and never follows it
+afterwards. On a custom round it is set beside the questions until the first answer
+(`LogSheetRepository.setRequireRoundAnswers`). **`excuse_kind` / `excuse_state` (V79)** mirror the round's
+current row in [`log_sheet_excuses`](#excuses-v79), both or neither, so that lists, reports and the tablet's bundle need no
+join. Only the excuse module writes them, in the transaction that writes the row. `idx_log_sheets_expired_due`
+(`due_at, operational_unit_id`, partial on `EXPIRED`) is how an event finds its rounds.
+
 `status` ∈ `PENDING`, `ASSIGNED`, `IN_PROGRESS`, `SUBMITTED`, `APPROVED`, `VOIDED`, `EXPIRED`,
 `CANCELLED`. `origin` ∈ `MANUAL`, `SCHEDULED`. `assignment_type` ∈ `SELF_CLAIMED`,
 `SUPERVISOR_ASSIGNED`.
@@ -2252,7 +2261,8 @@ CREATE INDEX idx_lsal_log_sheet_id ON log_sheet_action_log (log_sheet_id);
 ```
 
 `action` ∈ `GENERATE`, `CLAIM`, `RELEASE`, `ASSIGN`, `REASSIGN`, `TAKEOVER`, `EXTEND`,
-`ADMIN_REOPEN`, `VOID`, `UNVOID`, `CANCEL`, `START`, `COMPLETE`, `SUBMIT`, `EXPIRE`, `SUPERSEDE`.
+`ADMIN_REOPEN`, `VOID`, `UNVOID`, `CANCEL`, `START`, `COMPLETE`, `SUBMIT`, `EXPIRE`, `SUPERSEDE`, and since V79
+`ACCEPT_SUBMISSION`, `EXCUSE_REQUEST`, `EXCUSE_APPROVE`, `EXCUSE_REJECT`, `EXCUSE_WITHDRAW`.
 `source` ∈ `WEB`, `MOBILE`, `SERVER`.
 
 **`action_at` vs `recorded_at` is the offline-first distinction that matters most here.**
@@ -2279,12 +2289,17 @@ CREATE TABLE log_sheet_void_submissions (
     late_progress        BOOLEAN NOT NULL DEFAULT FALSE,  -- V25
     payload_hash         VARCHAR(64),                     -- V26: SHA-256 of the canonical content
     completed_at_reported  BIGINT,                        -- V28: the tablet's claim, when it lay in the future
-    client_clock_offset_ms BIGINT                         -- V28: the clock correction the app applied
+    client_clock_offset_ms BIGINT,                        -- V28: the clock correction the app applied
+    origin               VARCHAR(10) NOT NULL DEFAULT 'REFUSED',  -- V79: or DISPLACED
+    accepted_at          BIGINT,                          -- V79: all three or none
+    accepted_by_user_id  BIGINT REFERENCES users(id) ON DELETE RESTRICT,
+    accept_reason        VARCHAR(1000),
+    displaced_round      JSONB                            -- V79: on a DISPLACED row only
 );
 CREATE INDEX idx_lsvs_log_sheet_id ON log_sheet_void_submissions (log_sheet_id);
--- V25: at most one late-progress row per (sheet, operator).
+-- V25: at most one late-progress row per (sheet, operator); V79: an accepted one is finished.
 CREATE UNIQUE INDEX ux_lsvs_late_progress_per_user
-    ON log_sheet_void_submissions (log_sheet_id, submitted_by_user_id) WHERE late_progress;
+    ON log_sheet_void_submissions (log_sheet_id, submitted_by_user_id) WHERE late_progress AND accepted_at IS NULL;
 -- V26: what one person left on one sheet — the dedupe and the cap read through it.
 CREATE INDEX idx_lsvs_sheet_submitter
     ON log_sheet_void_submissions (log_sheet_id, submitted_by_user_id);
@@ -2303,7 +2318,13 @@ answers arrived and were discarded; on an asset-less round that was everything t
 of `payload` — the review page and the attachment protection — iterate it as assets. Both now
 read `sheet_form_data` too: the review page shows it as «پرسش‌های این کار», and a round-level
 photo it names is never reclaimed as a leftover. A supervisor can review the submission and, if it
-should stand, un-void it.
+should stand, make it the main one (V79, [log-sheets.md](log-sheets.md#accept-submission)).
+
+**`origin` (V79).** `REFUSED` is what a tablet sent and the round did not take. `DISPLACED` is the round's own
+submission, copied here whole when a supervisor accepted another one over it; `displaced_round` holds the
+round's columns that described it (operator name, submit time, who answered the round's questions). The server writes such a row
+itself, so its authorship and signatures are trusted, and it does not count towards the per-person limit
+below. `accepted_at` is set once and never cleared.
 
 **Since V25 every refusal on the submit path lands here** (issue B-01): a round finished after
 `due_at` used to be answered `EXPIRED` and stored nowhere. The submit answer now says `kept: true`
@@ -2334,6 +2355,20 @@ server time, reason `Arrived after the deadline (unfinished round).` The partial
 fails and the device retries next pass, finding the row). Every existing reader treats it like any
 other void row: the review page (labelled «پس از مهلت رسید — راند ناتمام»), the attachment
 protection, and every exclusion from live-round readers.
+
+<a id="excuses-v79"></a>
+## Excuses of rounds (V79)
+
+Four tables; the columns are in the appendix, the behaviour in [log-sheets.md](log-sheets.md#excuses).
+
+| Table | One row is | Worth knowing |
+|---|---|---|
+| `log_sheet_excuses` | why one round was not done (`NOT_DONE`) or was finished in part (`UNFINISHED`), and the verdict | `ux_excuses_current`: one row per round that is not `WITHDRAWN`. `ux_excuses_client_action`: a repeated delivery is one request. `assets_total`, `assets_read` and `last_reading_at` are the evidence as it was when somebody asked. `withdrawn_by_user_id` is set only when a person took it back, and an event leaves such a round alone from then on |
+| `log_sheet_excuse_events` | something that stopped whole units: title, reason, `[from_at, to_at]`, whether it suspends generation | cancelled, never deleted |
+| `log_sheet_excuse_event_units` | one unit an event covers | resolved when the event is recorded, sub-units included, so a later change of the unit tree does not move an old storm |
+| `log_sheet_excuse_skipped_runs` | one scheduled round that was not raised because an event suspended generation | unique on (template, occurrence) |
+
+A round is deleted only by hand; its excuses go with it. People are `ON DELETE RESTRICT`, as everywhere a name is evidence.
 
 ---
 
@@ -5159,6 +5194,95 @@ CREATE INDEX idx_lser_sheet ON log_sheet_entry_revisions USING btree (log_sheet_
 COMMENT ON TABLE log_sheet_entry_revisions IS 'Append-only history of log-sheet entry values. One row per overwrite of a non-empty form_data, holding the value that was REPLACED; the current value lives in log_sheet_entries. Filling an empty entry writes no row.';
 COMMENT ON COLUMN log_sheet_entry_revisions.attachment_snapshot IS 'Metadata for each attachment the superseded value referenced, keyed by attachment id: kind, mimeType, sizeBytes, durationMs, width, height, uploadedAt, createdByUserId. Written at revision time because the rows it describes may be deleted afterwards. Null when the superseded value referenced no attachments.';
 
+CREATE TABLE log_sheet_excuse_event_units (
+    event_id bigint NOT NULL,
+    unit_id  bigint NOT NULL,
+    CONSTRAINT log_sheet_excuse_event_units_pkey PRIMARY KEY (event_id, unit_id),
+    CONSTRAINT log_sheet_excuse_event_units_event_id_fkey FOREIGN KEY (event_id) REFERENCES log_sheet_excuse_events(id) ON DELETE CASCADE,
+    CONSTRAINT log_sheet_excuse_event_units_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES operational_units(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_excuse_event_units_unit ON log_sheet_excuse_event_units USING btree (unit_id);
+
+CREATE TABLE log_sheet_excuse_events (
+    id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    title                character varying(150) NOT NULL,
+    reason_code          character varying(20) NOT NULL,
+    comment              character varying(1000),
+    from_at              bigint NOT NULL,
+    to_at                bigint NOT NULL,
+    suspend_generation   boolean DEFAULT false NOT NULL,
+    created_by_user_id   bigint NOT NULL,
+    created_at           bigint NOT NULL,
+    updated_at           bigint NOT NULL,
+    cancelled_at         bigint,
+    cancelled_by_user_id bigint,
+    cancel_comment       character varying(1000),
+    CONSTRAINT log_sheet_excuse_events_pkey PRIMARY KEY (id),
+    CONSTRAINT log_sheet_excuse_events_cancelled_by_user_id_fkey FOREIGN KEY (cancelled_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheet_excuse_events_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_excuse_events_cancel CHECK (((cancelled_at IS NULL) = (cancelled_by_user_id IS NULL))),
+    CONSTRAINT ck_excuse_events_range CHECK ((to_at > from_at)),
+    CONSTRAINT ck_excuse_events_reason CHECK (((reason_code)::text = ANY ((ARRAY['WEATHER'::character varying, 'SAFETY_STOP'::character varying, 'SHUTDOWN'::character varying, 'ACCESS_BLOCKED'::character varying, 'EMERGENCY'::character varying, 'SYSTEM_FAULT'::character varying, 'OTHER'::character varying])::text[]))),
+    CONSTRAINT ck_excuse_events_title CHECK ((length(btrim((title)::text)) > 0))
+);
+CREATE INDEX idx_excuse_events_live ON log_sheet_excuse_events USING btree (to_at) WHERE (cancelled_at IS NULL);
+COMMENT ON TABLE log_sheet_excuse_events IS 'V79: something that stopped the work of whole units (a storm); excuses every expired round of those units whose deadline falls inside [from_at, to_at]';
+
+CREATE TABLE log_sheet_excuse_skipped_runs (
+    id            bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    event_id      bigint NOT NULL,
+    template_id   bigint NOT NULL,
+    occurrence_at bigint NOT NULL,
+    skipped_at    bigint NOT NULL,
+    CONSTRAINT log_sheet_excuse_skipped_runs_pkey PRIMARY KEY (id),
+    CONSTRAINT ux_excuse_skipped_runs UNIQUE (template_id, occurrence_at),
+    CONSTRAINT log_sheet_excuse_skipped_runs_event_id_fkey FOREIGN KEY (event_id) REFERENCES log_sheet_excuse_events(id) ON DELETE CASCADE,
+    CONSTRAINT log_sheet_excuse_skipped_runs_template_id_fkey FOREIGN KEY (template_id) REFERENCES log_sheet_templates(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_excuse_skipped_runs_event ON log_sheet_excuse_skipped_runs USING btree (event_id);
+
+CREATE TABLE log_sheet_excuses (
+    id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    log_sheet_id         bigint NOT NULL,
+    kind                 character varying(12) NOT NULL,
+    state                character varying(12) NOT NULL,
+    reason_code          character varying(20) NOT NULL,
+    comment              character varying(1000),
+    source               character varying(10) NOT NULL,
+    event_id             bigint,
+    requested_by_user_id bigint NOT NULL,
+    requested_at         bigint NOT NULL,
+    device_at            bigint,
+    decided_by_user_id   bigint,
+    decided_at           bigint,
+    decision_comment     character varying(1000),
+    withdrawn_by_user_id bigint,
+    assets_total         integer DEFAULT 0 NOT NULL,
+    assets_read          integer DEFAULT 0 NOT NULL,
+    last_reading_at      bigint,
+    client_action_id     character varying(255),
+    updated_at           bigint NOT NULL,
+    CONSTRAINT log_sheet_excuses_pkey PRIMARY KEY (id),
+    CONSTRAINT log_sheet_excuses_decided_by_user_id_fkey FOREIGN KEY (decided_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheet_excuses_event_id_fkey FOREIGN KEY (event_id) REFERENCES log_sheet_excuse_events(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheet_excuses_log_sheet_id_fkey FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT log_sheet_excuses_requested_by_user_id_fkey FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheet_excuses_withdrawn_by_user_id_fkey FOREIGN KEY (withdrawn_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_excuses_decided CHECK ((((state)::text = ANY ((ARRAY['REQUESTED'::character varying, 'WITHDRAWN'::character varying])::text[])) OR (decided_at IS NOT NULL))),
+    CONSTRAINT ck_excuses_event CHECK ((((source)::text = 'EVENT'::text) = (event_id IS NOT NULL))),
+    CONSTRAINT ck_excuses_kind CHECK (((kind)::text = ANY ((ARRAY['NOT_DONE'::character varying, 'UNFINISHED'::character varying])::text[]))),
+    CONSTRAINT ck_excuses_reason CHECK (((reason_code)::text = ANY ((ARRAY['WEATHER'::character varying, 'SAFETY_STOP'::character varying, 'SHUTDOWN'::character varying, 'ACCESS_BLOCKED'::character varying, 'EMERGENCY'::character varying, 'SYSTEM_FAULT'::character varying, 'OTHER'::character varying])::text[]))),
+    CONSTRAINT ck_excuses_source CHECK (((source)::text = ANY ((ARRAY['MOBILE'::character varying, 'WEB'::character varying, 'EVENT'::character varying])::text[]))),
+    CONSTRAINT ck_excuses_state CHECK (((state)::text = ANY ((ARRAY['REQUESTED'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'WITHDRAWN'::character varying])::text[])))
+);
+CREATE INDEX idx_excuses_event ON log_sheet_excuses USING btree (event_id) WHERE (event_id IS NOT NULL);
+CREATE INDEX idx_excuses_requested_at ON log_sheet_excuses USING btree (requested_at);
+CREATE INDEX idx_excuses_sheet ON log_sheet_excuses USING btree (log_sheet_id, id DESC);
+CREATE INDEX idx_excuses_state ON log_sheet_excuses USING btree (state, id DESC);
+CREATE UNIQUE INDEX ux_excuses_client_action ON log_sheet_excuses USING btree (client_action_id) WHERE (client_action_id IS NOT NULL);
+CREATE UNIQUE INDEX ux_excuses_current ON log_sheet_excuses USING btree (log_sheet_id) WHERE ((state)::text <> 'WITHDRAWN'::text);
+COMMENT ON TABLE log_sheet_excuses IS 'V79: why a round was not done, or was finished incomplete, and what the supervisor decided';
+
 CREATE TABLE log_sheet_fields (
     id           bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
     template_id  bigint,
@@ -5239,6 +5363,7 @@ CREATE TABLE log_sheet_templates (
     category_id               bigint,
     parameter_rules           jsonb,
     parameter_revision        bigint DEFAULT 0 NOT NULL,
+    require_round_answers     boolean DEFAULT false NOT NULL,
     CONSTRAINT log_sheet_templates_pkey PRIMARY KEY (id),
     CONSTRAINT fk_log_sheet_templates_category FOREIGN KEY (category_id) REFERENCES log_sheet_categories(id),
     CONSTRAINT fk_log_sheet_templates_class FOREIGN KEY (class_id) REFERENCES asset_classes(id) ON DELETE RESTRICT,
@@ -5254,6 +5379,7 @@ CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON log_sheet_templates R
 CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON log_sheet_templates FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
 CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON log_sheet_templates REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed('next_run_at', 'last_run_at');
 COMMENT ON COLUMN log_sheet_templates.scan_mode IS 'How a round raised from this template identifies its assets: NFC, QR, NFC_OR_QR or NONE. Copied onto each sheet at generation (V11).';
+COMMENT ON COLUMN log_sheet_templates.require_round_answers IS 'V79: true = a round of this template is completed only when its required round-level questions are answered; frozen onto each round';
 
 CREATE TABLE log_sheet_void_submissions (
     id                     bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -5268,14 +5394,25 @@ CREATE TABLE log_sheet_void_submissions (
     payload_hash           character varying(64),
     completed_at_reported  bigint,
     client_clock_offset_ms bigint,
+    origin                 character varying(10) DEFAULT 'REFUSED'::character varying NOT NULL,
+    accepted_at            bigint,
+    accepted_by_user_id    bigint,
+    accept_reason          character varying(1000),
+    displaced_round        jsonb,
     CONSTRAINT log_sheet_void_submissions_pkey PRIMARY KEY (id),
     CONSTRAINT fk_lsvs_log_sheet FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
-    CONSTRAINT fk_lsvs_submitted_by_user FOREIGN KEY (submitted_by_user_id) REFERENCES users(id) ON DELETE RESTRICT
+    CONSTRAINT fk_lsvs_submitted_by_user FOREIGN KEY (submitted_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheet_void_submissions_accepted_by_user_id_fkey FOREIGN KEY (accepted_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_lsvs_accepted CHECK ((((accepted_at IS NULL) AND (accepted_by_user_id IS NULL) AND (accept_reason IS NULL)) OR ((accepted_at IS NOT NULL) AND (accepted_by_user_id IS NOT NULL) AND (length(btrim((accept_reason)::text)) > 0)))),
+    CONSTRAINT ck_lsvs_origin CHECK (((origin)::text = ANY ((ARRAY['REFUSED'::character varying, 'DISPLACED'::character varying])::text[])))
 );
 CREATE INDEX idx_lsvs_log_sheet_id ON log_sheet_void_submissions USING btree (log_sheet_id);
 CREATE INDEX idx_lsvs_sheet_submitter ON log_sheet_void_submissions USING btree (log_sheet_id, submitted_by_user_id);
-CREATE UNIQUE INDEX ux_lsvs_late_progress_per_user ON log_sheet_void_submissions USING btree (log_sheet_id, submitted_by_user_id) WHERE late_progress;
+CREATE UNIQUE INDEX ux_lsvs_late_progress_per_user ON log_sheet_void_submissions USING btree (log_sheet_id, submitted_by_user_id) WHERE (late_progress AND (accepted_at IS NULL));
 COMMENT ON COLUMN log_sheet_void_submissions.sheet_form_data IS 'The round''s own answers exactly as the refused submission carried them; NULL when it carried none.';
+COMMENT ON COLUMN log_sheet_void_submissions.origin IS 'V79: REFUSED = sent by a tablet and not applied; DISPLACED = the round''s own submission, kept when another was accepted over it';
+COMMENT ON COLUMN log_sheet_void_submissions.accepted_at IS 'V79: when a supervisor made this the main submission of the round; once only';
+COMMENT ON COLUMN log_sheet_void_submissions.displaced_round IS 'V79: on a DISPLACED row, the round''s own columns that described that submission (operator name, who answered the round''s questions)';
 
 CREATE TABLE log_sheets (
     id                               bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -5323,6 +5460,9 @@ CREATE TABLE log_sheets (
     entry_schema                     jsonb,
     layout_snapshot                  jsonb,
     source_alarm_id                  bigint,
+    require_round_answers            boolean DEFAULT false NOT NULL,
+    excuse_kind                      character varying(12),
+    excuse_state                     character varying(12),
     CONSTRAINT log_sheets_pkey PRIMARY KEY (id),
     CONSTRAINT fk_log_sheets_assigned_by_user FOREIGN KEY (assigned_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT fk_log_sheets_assignee_user FOREIGN KEY (assignee_user_id) REFERENCES users(id) ON DELETE RESTRICT,
@@ -5335,13 +5475,15 @@ CREATE TABLE log_sheets (
     CONSTRAINT log_sheets_sheet_form_filled_by_user_id_fkey FOREIGN KEY (sheet_form_filled_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT log_sheets_source_alarm_id_fkey FOREIGN KEY (source_alarm_id) REFERENCES alarms(id) ON DELETE SET NULL,
     CONSTRAINT ck_log_sheets_category_frozen CHECK (((category_id IS NULL) = (category_name IS NULL))),
-    CONSTRAINT ck_log_sheets_draft_source CHECK (((draft_source IS NULL) OR ((draft_source)::text = ANY ((ARRAY['WEB'::character varying, 'MOBILE'::character varying])::text[]))))
+    CONSTRAINT ck_log_sheets_draft_source CHECK (((draft_source IS NULL) OR ((draft_source)::text = ANY ((ARRAY['WEB'::character varying, 'MOBILE'::character varying])::text[])))),
+    CONSTRAINT ck_log_sheets_excuse CHECK ((((excuse_kind IS NULL) AND (excuse_state IS NULL)) OR (((excuse_kind)::text = ANY ((ARRAY['NOT_DONE'::character varying, 'UNFINISHED'::character varying])::text[])) AND ((excuse_state)::text = ANY ((ARRAY['REQUESTED'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying])::text[])))))
 );
 CREATE INDEX idx_log_sheets_assignee_user_id ON log_sheets USING btree (assignee_user_id);
 CREATE INDEX idx_log_sheets_awaiting_approval ON log_sheets USING btree (operational_unit_id, completed_at) WHERE ((status)::text = 'SUBMITTED'::text);
 CREATE INDEX idx_log_sheets_category_id ON log_sheets USING btree (category_id) WHERE (category_id IS NOT NULL);
 CREATE INDEX idx_log_sheets_created_at ON log_sheets USING btree (created_at);
 CREATE INDEX idx_log_sheets_due_at ON log_sheets USING btree (due_at);
+CREATE INDEX idx_log_sheets_expired_due ON log_sheets USING btree (due_at, operational_unit_id) WHERE ((status)::text = 'EXPIRED'::text);
 CREATE INDEX idx_log_sheets_operational_unit_id ON log_sheets USING btree (operational_unit_id);
 CREATE INDEX idx_log_sheets_source_alarm ON log_sheets USING btree (source_alarm_id, id) WHERE (source_alarm_id IS NOT NULL);
 CREATE INDEX idx_log_sheets_status ON log_sheets USING btree (status);
@@ -5362,6 +5504,8 @@ COMMENT ON COLUMN log_sheets.sheet_field_definitions_snapshot IS 'The sheet-leve
 COMMENT ON COLUMN log_sheets.sheet_form_data IS 'Answers to this round own questions, keyed by field_key. Unanswered keys are not stored.';
 COMMENT ON COLUMN log_sheets.scan_mode IS 'How THIS round identifies its assets, frozen when it was raised so a later change to the template cannot change the rules under an operator already walking it (V11).';
 COMMENT ON COLUMN log_sheets.source_alarm_id IS 'V70: the alarm this custom round was raised from («صدور لاگ‌شیت برای این تجهیز»); NULL for every other round.';
+COMMENT ON COLUMN log_sheets.require_round_answers IS 'V79: frozen from the template when the round was raised; on a custom round, set beside its questions until the first answer';
+COMMENT ON COLUMN log_sheets.excuse_state IS 'V79: verdict on the current excuse (log_sheet_excuses); APPROVED leaves the round out of the adjusted compliance rate';
 
 CREATE TABLE lookup_downloads (
     id               bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,

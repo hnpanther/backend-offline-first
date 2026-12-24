@@ -145,6 +145,7 @@ and is ISA-18.2's off-delay.
 | A round is completed on the web | `LogSheetService.completeFromWeb` | same |
 | A round is voided | `LogSheetAssignmentService.voidSubmitted` | its readings were invalidated |
 | A round is restored | `LogSheetAssignmentService.restoreVoided` | they are valid again |
+| A kept submission is accepted (V79) | `LogSheetVoidAcceptanceService.accept` | some of its readings were replaced; the alarm follows the readings that stand now |
 | A form is submitted, or a voided filing is restored | `FormParameterReadingService` | an asset-parameter line is an accepted sample |
 | A form is voided or reopened to draft | `FormParameterReadingService` | that sample leaves the history |
 

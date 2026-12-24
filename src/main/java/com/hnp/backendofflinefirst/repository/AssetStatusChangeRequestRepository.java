@@ -2,9 +2,11 @@ package com.hnp.backendofflinefirst.repository;
 
 import com.hnp.backendofflinefirst.domain.AssetStatusRequestStatus;
 import com.hnp.backendofflinefirst.entity.AssetStatusChangeRequest;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -13,6 +15,11 @@ import java.util.List;
 import java.util.Optional;
 
 public interface AssetStatusChangeRequestRepository extends JpaRepository<AssetStatusChangeRequest, Long> {
+
+    /** Locked for a decision: a second approval would record the new status as the one it replaced. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM AssetStatusChangeRequest r WHERE r.id = :id")
+    Optional<AssetStatusChangeRequest> lockById(@Param("id") Long id);
 
     /**
      * The asset's newest request, which is the <b>only</b> one whose approval may be undone.

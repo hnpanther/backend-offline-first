@@ -787,7 +787,8 @@ tr.log-sheet-entry-filled:hover > td {
     letter-spacing: 0.04em;
 }
 
-.fill-hero-title {
+/* enterprise-ui.js also marks this heading as .page-title, whose dark colour is for a light page. */
+.fill-hero .fill-hero-title {
     margin: 0;
     color: #fff;
     font-size: clamp(1.25rem, 2vw, 1.65rem);
@@ -2064,6 +2065,9 @@ tr.log-sheet-entry-filled:hover > td {
 .att-thumb i { font-size: 1.5rem; color: var(--bs-secondary-color, #6c757d); }
 
 .att-item-meta {
+    /* «120 KB» is written left to right whatever surrounds it. */
+    direction: ltr;
+    unicode-bidi: isolate;
     font-size: .7rem;
     color: var(--bs-secondary-color, #6c757d);
     line-height: 1.2;

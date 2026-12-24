@@ -58,4 +58,8 @@ public class LogSheetBundleDto {
      */
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     private com.hnp.backendofflinefirst.domain.RoundLayout layout;
+
+    /** Why the round was not done or was finished incomplete, and the verdict (V79); null when nobody said anything. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private com.hnp.backendofflinefirst.excuse.dto.ExcuseDtos.Current excuse;
 }

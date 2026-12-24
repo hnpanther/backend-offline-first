@@ -76,6 +76,11 @@ public class OperationalUnitScopeService {
         return expandDownward(getSupervisedUnitIds(userId));
     }
 
+    /** These units and every unit below them. */
+    public Set<Long> withSubUnits(Set<Long> unitIds) {
+        return new HashSet<>(expandDownward(unitIds));
+    }
+
     /** Expands a set of seed units to include every descendant unit (downward closure). */
     private Set<Long> expandDownward(Set<Long> seeds) {
         if (seeds.isEmpty()) return Set.of();

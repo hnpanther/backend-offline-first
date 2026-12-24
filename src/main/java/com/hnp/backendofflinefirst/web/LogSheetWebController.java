@@ -23,6 +23,8 @@ import com.hnp.backendofflinefirst.entity.LogSheetVoidSubmission;
 import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.dto.SelectOptionDto;
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseReason;
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseText;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetFieldRepository;
@@ -48,6 +50,8 @@ import com.hnp.backendofflinefirst.service.LogSheetRevisionService;
 import com.hnp.backendofflinefirst.service.LogSheetGenerationService;
 import com.hnp.backendofflinefirst.service.LogSheetService;
 import com.hnp.backendofflinefirst.service.LogSheetTemplateService;
+import com.hnp.backendofflinefirst.service.LogSheetSupervisorGuard;
+import com.hnp.backendofflinefirst.service.LogSheetVoidAcceptanceService;
 import com.hnp.backendofflinefirst.service.LogSheetVoidSubmissionViewService;
 import com.hnp.backendofflinefirst.service.LogSheetWebCompletionAccess;
 import com.hnp.backendofflinefirst.service.MasterDataOptionsService;
@@ -118,6 +122,9 @@ public class LogSheetWebController {
     private final MasterDataOptionsService masterDataOptionsService;
     private final DateUtils dateUtils;
     private final LogSheetVoidSubmissionViewService voidSubmissionViewService;
+    private final LogSheetVoidAcceptanceService voidAcceptanceService;
+    private final LogSheetSupervisorGuard supervisorGuard;
+    private final com.hnp.backendofflinefirst.excuse.service.ExcuseReader excuseReader;
     private final NfcFaultReportService nfcFaultReportService;
     private final LogSheetRelatedAlarms logSheetRelatedAlarms;
     private final com.hnp.backendofflinefirst.service.alarm.AlarmService alarmService;
@@ -391,6 +398,7 @@ public class LogSheetWebController {
         boolean canCompleteWeb = webCompletionAccess.canCompleteOnWeb(sheet);
         model.addAttribute("canSupervise", canSupervise);
         model.addAttribute("canCompleteWeb", canCompleteWeb);
+        model.addAttribute("excuse", excuseReader.ofRound(sheet));
         model.addAttribute("mobileOnlyCompletion", webCompletionAccess.isMobileOnlyAssignee(sheet));
         model.addAttribute("canOperate", scopeService.isOperatorOf(userId, sheet.getOperationalUnitId()) || canSupervise);
         model.addAttribute("currentUserId", userId);
@@ -480,7 +488,10 @@ public class LogSheetWebController {
             ids.add(action.getFromUserId());
             ids.add(action.getToUserId());
         });
-        voidSubmissions.forEach(submission -> ids.add(submission.getSubmittedByUserId()));
+        voidSubmissions.forEach(submission -> {
+            ids.add(submission.getSubmittedByUserId());
+            ids.add(submission.getAcceptedByUserId());
+        });
         return ids;
     }
 
@@ -613,7 +624,46 @@ public class LogSheetWebController {
         model.addAttribute("hasEmptyParameters", rows.stream()
                 .flatMap(row -> row.fields().stream())
                 .anyMatch(FormDataViewHelper.FormFieldRow::isEmpty));
+        putAcceptance(model, sheet, submission);
         return "log-sheet-void-submission";
+    }
+
+    /** What the page needs to offer «پذیرش به‌عنوان ثبت اصلی» — nothing for a viewer who may not decide it. */
+    private void putAcceptance(Model model, LogSheet sheet, LogSheetVoidSubmission submission) {
+        if (submission.getAcceptedAt() != null
+                || !SecurityUtils.hasPermission("POST:/log-sheets/{id}/void-submissions/{voidId}/accept")
+                || !supervisorGuard.supervises(SecurityUtils.currentUserId(), sheet)) {
+            return;
+        }
+        String refusal = voidAcceptanceService.refusal(sheet, submission);
+        if (refusal != null) {
+            model.addAttribute("acceptRefusal", ErrorTranslator.toFa(refusal));
+            return;
+        }
+        LogSheetVoidSubmissionViewService.Comparison comparison = voidSubmissionViewService.compare(sheet, submission);
+        // An unfinished round can be completed by a submission equal to what it already holds; a
+        // finished one has nothing to gain from it.
+        if (comparison.isEmpty() && sheet.getStatus().isCompleted()) {
+            model.addAttribute("acceptRefusal", "مقدارهای این ثبت با ثبت فعلی یکی است.");
+            return;
+        }
+        model.addAttribute("comparison", comparison);
+    }
+
+    /** Makes a kept submission the round's main one, with the supervisor's reason (V79). */
+    @PostMapping("/{id}/void-submissions/{voidId}/accept")
+    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/void-submissions/{voidId}/accept')")
+    public String acceptVoidSubmission(@PathVariable Long id, @PathVariable Long voidId,
+                                       @RequestParam(required = false) Set<Long> assets,
+                                       @RequestParam(defaultValue = "false") boolean roundAnswers,
+                                       @RequestParam(required = false) String reason,
+                                       @RequestParam(required = false) Long seenUpdatedAt,
+                                       RedirectAttributes ra) {
+        logSheetAccessService.requireVisibleLogSheet(id);
+        voidAcceptanceService.accept(id, voidId, new LogSheetVoidAcceptanceService.Decision(
+                assets == null ? Set.of() : assets, roundAnswers, reason, seenUpdatedAt), SecurityUtils.currentUserId());
+        ra.addFlashAttribute("successMessage", FaMessages.logSheetSubmissionAccepted());
+        return "redirect:/log-sheets/" + id;
     }
 
     @PostMapping("/generate")
@@ -687,6 +737,7 @@ public class LogSheetWebController {
         model.addAttribute("questionsBackLabel", "لاگ شیت");
         model.addAttribute("questionsBasePath", "/log-sheets/" + id + "/fields");
         model.addAttribute("questionsScopeNote", sheetQuestionsScopeNote(sheet));
+        model.addAttribute("requireRoundAnswers", sheet.isRequireRoundAnswers());
         model.addAttribute("instructionEditor", true);
         List<com.hnp.backendofflinefirst.entity.InstructionBlock> sheetTexts =
                 instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_LOG_SHEET, id);
@@ -747,6 +798,18 @@ public class LogSheetWebController {
         return instructionBlockEditor.retire(
                 com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_LOG_SHEET, id, blockId,
                 "/log-sheets/" + id + "/fields", ra);
+    }
+
+    /** Whether this round needs its required questions answered to be completed (V79). */
+    @PostMapping("/{id}/fields/completion-rule")
+    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/fields')")
+    public String saveSheetCompletionRule(@PathVariable Long id,
+                                          @RequestParam(defaultValue = "false") boolean requireRoundAnswers,
+                                          RedirectAttributes ra) {
+        customLogSheetService.saveRequireRoundAnswers(
+                logSheetAccessService.requireVisibleLogSheet(id), requireRoundAnswers, SecurityUtils.currentUserId());
+        ra.addFlashAttribute("successMessage", FaMessages.roundCompletionRuleSaved(requireRoundAnswers));
+        return "redirect:/log-sheets/" + id + "/fields";
     }
 
     @PostMapping("/{id}/fields")
@@ -1240,6 +1303,7 @@ public class LogSheetWebController {
         model.addAttribute("attachmentsById", attachments.stream()
                 .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a, LinkedHashMap::new)));
         model.addAttribute("attachmentLimits", appSettingsService.getAttachmentLimits());
+        model.addAttribute("excuseReasons", ExcuseReason.all());
         // The round's own questions. Free when the sheet froze them, which every sheet
         // raised from a template with questions does; one query otherwise.
         putRoundLayout(model, sheet, entries, fieldsByAsset);
@@ -1468,9 +1532,13 @@ public class LogSheetWebController {
     @PostMapping("/{id}/complete")
     @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/complete')")
     public String complete(@PathVariable Long id, HttpServletRequest request, RedirectAttributes ra) {
+        // «پایان ناتمام با دلیل» (V79): the same completion, with why work was left.
+        ExcuseText unfinished = "true".equals(request.getParameter("unfinished"))
+                ? ExcuseText.typed(request.getParameter("unfinishedReason"), request.getParameter("unfinishedComment")) : null;
         logSheetService.completeFromWeb(id, parseEntryValues(request), request.getParameter("notes"),
-                parseSheetFormValues(request));
-        ra.addFlashAttribute("successMessage", FaMessages.logSheetCompleted());
+                parseSheetFormValues(request), unfinished);
+        ra.addFlashAttribute("successMessage", unfinished == null ? FaMessages.logSheetCompleted()
+                : FaMessages.logSheetCompletedUnfinished());
         return "redirect:/log-sheets/" + id;
     }
 

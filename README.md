@@ -204,6 +204,19 @@ This project implements a periodic industrial inspection ("round") system where:
   See [docs/log-sheets.md](docs/log-sheets.md#the-band-beside-each-reading-roadmap-50-step-1).
 - ✅ **Corrections keep what they replaced.** When a supervisor reopens a completed round and edits a reading — or a second operator redoes an asset — the previous value, its severity, who recorded it and when, are kept and shown under that asset as «مقادیر پیشین». Filling an empty field records nothing, so an ordinary round carries no history at all. **A photo or voice note the correction deleted is described rather than reported missing**: the revision keeps its kind, size, duration and who captured it when, so «یک یادداشت صوتی ۲۰ ثانیه‌ای حذف شد» instead of «فایل پیوست در دسترس نیست», which could not tell a deliberate deletion from storage having lost the file. The bytes are still gone. See [docs/schema.md](docs/schema.md#log_sheet_entry_revisions).
 - ✅ **Supervisor approval.** A completed round is *delivered*, not *accepted*: a supervisor reads it and marks it «تأییدشده». **Withdrawing an approval is the system administrator's alone by default** (V8), grantable onward from the Roles page. One door in and one door out — void, reopen and extend all refuse an approved sheet until its approval is withdrawn, so the history always records who signed off and who took it back. The approver may be the person who walked the round. A tablet that has been offline since before the approval cannot overwrite it. See [docs/log-sheets.md](docs/log-sheets.md#approval--the-review-step-after-completion).
+- ✅ **A required question can be a condition of completion (V79).** One switch beside a template's or a custom
+  round's questions, off by default: with «بدون پاسخ پرسش‌های اجباری، لاگ شیت تکمیل نشود» the tablet (offline too), the
+  panel and the server name the unanswered questions and keep the round open. An asset with no reading never holds a round
+  back. See [docs/log-sheets.md](docs/log-sheets.md) §2.
+- ✅ **A refused submission can be made the main one (V79).** On the page of a kept submission a supervisor
+  compares it with the round, chooses what to take, writes a reason and presses «پذیرش به‌عنوان ثبت اصلی», even when it was
+  finished earlier. What it replaces becomes a previous value and is kept whole; nothing is deleted. See
+  [docs/log-sheets.md](docs/log-sheets.md#accept-submission).
+- ✅ **«عذر موجه»: a storm is told apart from neglect (V79).** The operator says «نتوانستم انجام دهم» or «پایان ناتمام
+  با دلیل» on the tablet, offline too; the supervisor approves or rejects. A supervisor can also record one event for whole
+  units and a time range, which excuses every round missed in it and may hold back scheduled rounds. The status and the
+  readings never change: the compliance report shows the raw rate and, beside it, the rate «با احتساب عذر», and «گزارش
+  عذرها» counts the excuses themselves. See [docs/log-sheets.md](docs/log-sheets.md#excuses).
 - ✅ **A log sheet can ask questions of its own.** Beside the readings taken per asset, a round
   can carry questions asked **once per round** — «آیا همه لوله‌ها بازدید شد؟» — edited on their
   own page with the same field types, vocabularies and bands the class fields use, **including
@@ -762,7 +775,8 @@ Bulk/async cascade is **not** implemented yet; prefer operational discipline ove
 - `log_sheet_template_assets` — the **frozen asset list** of an `EXPLICIT` template. Composite PK `(template_id, asset_id)`; `template_id` cascades on template delete, `asset_id` is `RESTRICT` so an asset that is part of a frozen list cannot be hard-deleted (guarded with a readable message in `MasterDataDeleteService.assertDeletableAssetEntry`). Empty for `SCOPE` templates.
 - `log_sheets` + `log_sheet_entries` — generated log sheets and their entries. Sheets may come from a template (`template_id` set) or be **custom** (`template_id` null, hand-picked multi-class assets via `CustomLogSheetService`).
 - `log_sheet_action_log` — immutable audit trail of lifecycle actions with an idempotency key (`client_action_id`) and an **optional** `comment` (`VARCHAR(1000)`) holding the actor's own explanation — see [Why an action was taken](#why-an-action-was-taken-optional-comments).
-- `log_sheet_void_submissions` — late offline submissions that arrived after the sheet moved on without them (completed by someone else, taken over, reassigned, released or cancelled) — voided but retained for the record: the per-asset readings and, since V14, the round's own answers («پرسش‌های این کار»), both shown on the void review page.
+- `log_sheet_void_submissions` — late offline submissions that arrived after the sheet moved on without them (completed by someone else, taken over, reassigned, released or cancelled) — voided but retained for the record: the per-asset readings and, since V14, the round's own answers («پرسش‌های این کار»), both shown on the void review page. Since V79 also the copy of a submission that a supervisor replaced by accepting another (`origin = DISPLACED`).
+- `log_sheet_excuses`, `log_sheet_excuse_events`, `log_sheet_excuse_event_units`, `log_sheet_excuse_skipped_runs` (V79) — why rounds were not done or were finished in part, the supervisor's decision, events that stopped whole units, and the scheduled rounds they held back.
 
 ### Audit
 - `audit_log` — generic field-level change history for master/operational entities, stored as JSONB.
@@ -1242,6 +1256,7 @@ PENDING  ──►  ASSIGNED  ──►  IN_PROGRESS  ──►  SUBMITTED  ─�
 | Reopen | `SUBMITTED` → `IN_PROGRESS`/`PENDING` + new `dueAt` (future/2-year window enforced) | same | `POST:/log-sheets/{id}/reopen` (web bookmark alias: `POST /log-sheets/{id}/admin-reopen`, same authority) |
 | Approve | `SUBMITTED` → `APPROVED` | same | `POST:/log-sheets/{id}/approve` |
 | Unapprove | `APPROVED` → `SUBMITTED` | **system admin only by default** (V8) | `POST:/log-sheets/{id}/unapprove` |
+| Accept a kept submission (V79) | `SUBMITTED` / `VOIDED` / `EXPIRED` / `CANCELLED` / `PENDING` → `SUBMITTED` | supervisor of the unit, with a reason | `POST:/log-sheets/{id}/void-submissions/{voidId}/accept` |
 
 Void preserves entry `formData` and completion timestamps. Reopen clears completion timestamps so the sheet can be edited again (voided sheets must be unvoided first).
 
@@ -3504,6 +3519,9 @@ reopen). The dialog identifies the asset, requested status and effect of the dec
 Cancel has initial focus. Confirm submits the original form with its existing CSRF token,
 target and permission checks. Closing the dialog sends nothing. Bootstrap is bundled locally;
 if its modal API is unavailable, the script uses the browser's confirmation dialog.
+
+A second press of any panel button that sends a form is held back for ten seconds (`submit-once.js`), so a double
+click records one request. Check: `node --test src/test/js/submit-once.test.cjs`.
 
 Status requests, alarms (queue and detail) and NFC fault reports share a small, local
 `operations-pages.css` stylesheet for labelled filters, readable descriptions and compact

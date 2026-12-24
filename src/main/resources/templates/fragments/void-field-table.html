@@ -29,7 +29,14 @@
                 <i class="bi bi-info-circle" aria-hidden="true"></i>
             </button>
         </th>
-        <td>
+        <td><th:block th:replace="~{:: value(${f})}"></th:block></td>
+    </tr>
+    </tbody>
+</table>
+</div>
+<!--/* One value: its media, or its text with unit and alert. The table above and the comparison of an
+     acceptance (void-acceptance.html) show a value the same way. */-->
+<th:block th:fragment="value(f)">
             <!-- Media the operator captured with this submission. Same web route as
                  the sheet detail page; the API chain is JWT-only and unusable here. -->
             <div th:if="${f.hasAttachments()}" class="att-items">
@@ -69,10 +76,6 @@
             <span th:if="${f.validationMessage != null}" class="badge ms-1"
                   th:classappend="${f.validationAlertClass}"
                   th:text="${f.validationMessage}"></span>
-        </td>
-    </tr>
-    </tbody>
-</table>
-</div>
+</th:block>
 </body>
 </html>

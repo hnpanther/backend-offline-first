@@ -69,6 +69,7 @@ class LogSheetGenerationServiceTest {
     // «no category» — what every round in these tests is.
     @Mock LogSheetCategoryService categoryService;
 
+    @Mock com.hnp.backendofflinefirst.excuse.service.ExcuseEvents excuseEvents;
     @InjectMocks LogSheetGenerationService service;
 
     /** A frozen-list template: no scope, no class — its assets come from the join table. */

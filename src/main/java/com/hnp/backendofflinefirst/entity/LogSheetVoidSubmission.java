@@ -19,6 +19,10 @@ import java.util.Map;
 @Table(name = "log_sheet_void_submissions")
 @Data
 public class LogSheetVoidSubmission {
+
+    /** The stored reason of a {@link Origin#DISPLACED} copy; {@code LogSheetViewHelper} words it. */
+    public static final String DISPLACED_REASON = "Replaced by another submission a supervisor accepted.";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id")
@@ -74,4 +78,38 @@ public class LogSheetVoidSubmission {
      */
     @Column(name = "payload_hash", length = 64)
     private String payloadHash;
+
+    /**
+     * Where this copy came from (V79). {@link Origin#REFUSED}: a tablet sent it and the round did
+     * not take it. {@link Origin#DISPLACED}: it <b>was</b> the round's submission until a supervisor
+     * accepted another one over it. A displaced copy is written by the server alone, so its
+     * attribution, signatures and list verdicts are put back as they are when it is accepted again.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "origin", nullable = false, length = 10)
+    private Origin origin = Origin.REFUSED;
+
+    public enum Origin { REFUSED, DISPLACED }
+
+    /** When a supervisor made this the round's submission (V79). Once only. */
+    @Column(name = "accepted_at")
+    private Long acceptedAt;
+    @Column(name = "accepted_by_user_id")
+    private Long acceptedByUserId;
+    @Column(name = "accept_reason", length = 1000)
+    private String acceptReason;
+
+    /** What only a displaced copy knows about the round it was taken from; null otherwise. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "displaced_round", columnDefinition = "jsonb")
+    private DisplacedRound displacedRound;
+
+    /** The round's own columns that describe the submission a displaced copy holds. */
+    public record DisplacedRound(String operatorName, Long submittedAt,
+                                 Long sheetFormFilledByUserId, Long sheetFormUpdatedAt, String sheetFormSource) {
+    }
+
+    public boolean isDisplaced() {
+        return origin == Origin.DISPLACED;
+    }
 }

@@ -198,6 +198,16 @@
             <version>5.4.0</version>
         </dependency>
         <dependency>
+            <groupId>com.twelvemonkeys.imageio</groupId>
+            <artifactId>imageio-webp</artifactId>
+            <!--
+                Reads the tablet's WebP photographs so a Word print can carry them (WordImages);
+                the JDK has no WebP reader. Pure Java, BSD-3. Keep it at 3.15 or later:
+                GHSA-7c3w-m9qh-j2vj (a crafted picture asks for memory without a bound).
+            -->
+            <version>3.15.3</version>
+        </dependency>
+        <dependency>
             <groupId>org.aspectj</groupId>
             <artifactId>aspectjweaver</artifactId>
         </dependency>

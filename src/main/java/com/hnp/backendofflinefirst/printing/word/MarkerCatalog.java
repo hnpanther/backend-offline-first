@@ -70,7 +70,7 @@ public record MarkerCatalog(boolean round, boolean strict, String title, List<Qu
             "round.operator", "انجام‌دهنده", "round.assignee", "مسئول انجام", "round.dueAt", "مهلت",
             "round.startedAt", "زمان شروع", "round.completedAt", "زمان تکمیل", "round.approver", "تأییدکننده",
             "round.approvedAt", "زمان تأیید", "round.assetCount", "تعداد تجهیز", "round.readCount", "تجهیز ثبت‌شده",
-            "round.notes", "یادداشت");
+            "round.excuse", "عذر", "round.notes", "یادداشت");
 
     public Map<String, String> facts() {
         Map<String, String> facts = new LinkedHashMap<>(round ? ROUND_FACTS : FORM_FACTS);

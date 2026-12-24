@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}" xmlns:th="http://www.thymeleaf.org">
+<head><title>عذرهای لاگ شیت</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page operations-page">
+    <link rel="stylesheet" th:href="@{/css/operations-pages.css}">
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb enterprise-breadcrumb-card">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li aria-current="page">عذرهای لاگ شیت</li>
+        </ol>
+    </nav>
+
+    <div class="page-header enterprise-page-header">
+        <div>
+            <h1 class="h4 page-title mb-0"><i class="bi bi-cloud-lightning-rain text-primary" aria-hidden="true"></i> عذرهای لاگ شیت</h1>
+            <p class="text-muted small mb-0 mt-1">کارهایی که انجام نشده یا ناتمام مانده و دلیل دارند. برای پذیرش یا رد، لاگ شیت را باز کنید.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a th:href="@{/log-sheet-excuse-events}" class="btn btn-outline-primary btn-sm"><i class="bi bi-calendar-event me-1" aria-hidden="true"></i>رویدادها (طوفان، توقف…)</a>
+            <a th:replace="~{fragments/list-toolbar :: exportLink('/log-sheet-excuses/export')}"></a>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 mb-4 operations-filter-card">
+        <div class="card-body">
+            <div class="operations-filter-heading"><i class="bi bi-funnel" aria-hidden="true"></i>فیلتر عذرها
+                <span><strong th:text="${waiting}">0</strong> در انتظار تصمیم، <strong th:text="${listPage.totalElements}">0</strong> نتیجه</span></div>
+            <form th:action="@{/log-sheet-excuses}" method="get" class="row g-3 align-items-end enterprise-filter-bar">
+                <input type="hidden" name="page" value="0">
+                <input type="hidden" name="eventId" th:if="${eventFilter != null}" th:value="${eventFilter}">
+                <div class="col-sm-6 col-md-3">
+                    <label for="excuseSearch" class="form-label small fw-semibold text-muted">جستجو</label>
+                    <input id="excuseSearch" type="search" name="q" class="form-control form-control-sm" th:value="${q}" placeholder="شماره یا نام لاگ شیت، شخص، توضیح…">
+                </div>
+                <div class="col-sm-6 col-md-2">
+                    <label for="excuseState" class="form-label small fw-semibold text-muted">وضعیت</label>
+                    <select id="excuseState" name="state" class="form-select form-select-sm" data-auto-submit>
+                        <option value="">همه</option>
+                        <option th:each="s : ${states}" th:value="${s.name()}" th:text="${s.label()}" th:selected="${s.name() == stateFilter}"></option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-md-2">
+                    <label for="excuseKind" class="form-label small fw-semibold text-muted">نوع</label>
+                    <select id="excuseKind" name="kind" class="form-select form-select-sm" data-auto-submit>
+                        <option value="">همه</option>
+                        <option th:each="k : ${kinds}" th:value="${k.name()}" th:text="${k.label()}" th:selected="${k.name() == kindFilter}"></option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-md-2">
+                    <label for="excuseReason" class="form-label small fw-semibold text-muted">دلیل</label>
+                    <select id="excuseReason" name="reason" class="form-select form-select-sm" data-auto-submit>
+                        <option value="">همه</option>
+                        <option th:each="r : ${reasons}" th:value="${r.name()}" th:text="${r.label()}" th:selected="${r.name() == reasonFilter}"></option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <label for="excuseSize" class="form-label small fw-semibold text-muted">تعداد در صفحه</label>
+                    <select id="excuseSize" name="size" class="form-select form-select-sm" data-auto-submit>
+                        <option th:each="sz : ${T(com.hnp.backendofflinefirst.ui.WebListSupport).PAGE_SIZES}" th:value="${sz}" th:text="${sz}" th:selected="${pageSize == sz}"></option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-search me-1" aria-hidden="true"></i>جستجو</button>
+                    <a th:href="@{/log-sheet-excuses}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-x-lg me-1" aria-hidden="true"></i>پاک‌کردن</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 enterprise-data-card">
+        <div class="card-body p-0">
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="table-responsive enterprise-table-viewport">
+                <table class="table table-hover align-middle mb-0 enterprise-data-table" data-enterprise-table-key="log-sheet-excuses">
+                    <thead class="table-light">
+                    <tr><th>شناسه</th><th class="enterprise-primary-column">لاگ شیت</th><th>واحد عملیاتی</th><th>مهلت</th><th>وضعیت</th><th>دلیل</th>
+                        <th>خوانده‌شده</th><th>درخواست‌دهنده</th><th>تصمیم‌گیرنده</th><th class="text-center enterprise-operation-column">عملیات</th></tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="r : ${rows}">
+                        <td><bdi th:text="'#' + ${r.id()}"></bdi></td>
+                        <td class="enterprise-primary-cell"><span th:text="${r.templateName()}"></span> <span class="text-muted small"><bdi th:text="'#' + ${r.logSheetId()}"></bdi></span></td>
+                        <td th:text="${r.unitName()} ?: '—'"></td>
+                        <td class="text-nowrap" th:text="${@dateUtils.format(r.dueAt())}"></td>
+                        <td><span class="badge status-badge" th:classappend="${@logSheetView.excuseBadge(r.state())}" th:text="${@logSheetView.excuseLabel(r.kind(), r.state())}"></span></td>
+                        <td class="operations-description"><span th:text="${r.reason().label()}"></span>
+                            <div class="small text-muted" th:if="${r.comment() != null}" th:text="${r.comment()}"></div>
+                            <div class="small text-muted" th:if="${r.eventTitle() != null}">رویداد: <bdi th:text="${r.eventTitle()}"></bdi></div></td>
+                        <td th:text="${r.assetsTotal() > 0} ? ${r.assetsRead()} + ' از ' + ${r.assetsTotal()} : '—'"></td>
+                        <td><bdi th:text="${r.requestedBy()} ?: '—'"></bdi><div class="small text-muted text-nowrap" th:text="${@dateUtils.format(r.requestedAt())}"></div></td>
+                        <td><bdi th:text="${r.decidedBy()} ?: '—'"></bdi>
+                            <div class="small text-muted text-nowrap" th:if="${r.decidedAt() != null}" th:text="${@dateUtils.format(r.decidedAt())}"></div>
+                            <div class="small text-muted" th:if="${r.selfDecided()}">همان درخواست‌دهنده</div></td>
+                        <td class="text-center enterprise-operation-column">
+                            <a sec:authorize="hasAuthority('GET:/log-sheets/{id}')" th:href="@{/log-sheets/{id}(id=${r.logSheetId()})} + '#excuse'"
+                               class="btn btn-sm btn-outline-primary" th:with="label=${r.state().name() == 'REQUESTED'} ? 'بررسی و تصمیم' : 'مشاهده'"
+                               th:title="${label}" th:aria-label="${label}"><i class="bi" aria-hidden="true"
+                               th:classappend="${r.state().name() == 'REQUESTED'} ? 'bi-clipboard2-check' : 'bi-eye'"></i></a>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(rows)}" class="enterprise-empty-row"><td colspan="10" class="text-center text-muted py-4 enterprise-empty-cell">عذری یافت نشد</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card-footer bg-transparent"><div th:replace="~{fragments/list-toolbar :: pagination(basePath='/log-sheet-excuses')}"></div></div>
+    </div>
+</div>
+</body>
+</html>

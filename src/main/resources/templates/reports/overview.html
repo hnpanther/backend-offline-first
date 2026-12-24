@@ -50,6 +50,8 @@
                     <div class="small text-muted mt-1">نرخ تحقق به‌موقع</div>
                     <div class="small text-muted"
                          th:text="${summary.onTime()} + ' از ' + ${summary.submitted() + summary.expired()}"></div>
+                    <div class="small text-muted" th:if="${summary.excused() > 0 or summary.unfinishedOnTime() > 0}"
+                         th:text="'با احتساب عذر: ' + ${#numbers.formatDecimal(summary.adjustedRate(), 1, 1)} + '٪'"></div>
                 </div>
             </div>
         </div>

@@ -4,12 +4,13 @@
 does not have](#14-reports-the-panel-does-not-have-read-only)**, each with filters. Bulk maintenance
 that writes: §4–§8 and parts of §11–§12, each ending in `ROLLBACK` until you decide otherwise.
 
-These examples use PostgreSQL 16 or newer and the schema through V78. §4–§9 were run against V69 on
+These examples use PostgreSQL 16 or newer and the schema through V79. §4–§9 were run against V69 on
 2026-12-13, §10–§11 against V70 the same day, §12 against V71 on 2026-12-14, §13 against V74, V75 and
 V76 on 2026-12-19 and 20, §14 against V76 and its 14.21 against V77 on 2026-12-22, each inside a transaction that was rolled
 back. No migration since a block was run changes what that block reads or writes: V70 and V72–V73 add
 columns, wider CHECKs and an index none of them uses differently, V71 only widens the need-event types
-§6 writes, V74–V76 touch form filings, which only §13 and §14 read, V77 adds a table only §14.21 reads, and V78 adds tables no block reads.
+§6 writes, V74–V76 touch form filings, which only §13 and §14 read, V77 adds a table only §14.21 reads, V78 adds tables no block reads, and V79 adds the excuse and acceptance columns that 14.1, 14.2 and 14.16 now show
+(run again against V79 on 2026-12-24).
 
 **A report that users should run themselves** belongs in «گزارش‌های سفارشی» ([sql-reports.md](sql-reports.md)), over views that
 already hold the unit limit, rather than here.
@@ -747,7 +748,8 @@ Filters: from, to, unit, template.
 
 Missed rounds by template, weekday and the hour they were raised. `/reports/compliance` says how many
 a unit missed; this says whether it is always the 03:00 round on Fridays, which is a schedule or a
-staffing question. Cancelled, voided and open rounds are left out.
+staffing question. `excused` is how many of the missed ones a supervisor approved a reason for (V79). Cancelled,
+voided and open rounds are left out.
 
 ```sql
 SELECT u.code AS unit, s.template_name,
@@ -756,6 +758,7 @@ SELECT u.code AS unit, s.template_name,
        count(*) AS rounds,
        count(*) FILTER (WHERE s.status IN ('SUBMITTED','APPROVED')) AS completed,
        count(*) FILTER (WHERE s.status = 'EXPIRED') AS missed,
+       count(*) FILTER (WHERE s.status = 'EXPIRED' AND s.excuse_state = 'APPROVED') AS excused,
        round(100.0 * count(*) FILTER (WHERE s.status = 'EXPIRED') / count(*), 1) AS missed_percent
 FROM report_filter f
 JOIN log_sheets s ON s.created_at >= f.from_ms AND s.created_at < f.until_ms
@@ -779,7 +782,7 @@ The readings are on the round's page; an administrator can extend the deadline t
 ```sql
 SELECT s.id AS log_sheet_id, u.code AS unit, s.template_name, a.full_name AS assignee,
        to_timestamp(s.due_at / 1000.0) AS due, to_timestamp(s.draft_saved_at / 1000.0) AS last_draft,
-       d.full_name AS draft_by, e.answered, e.assets
+       d.full_name AS draft_by, e.answered, e.assets, s.excuse_state
 FROM report_filter f
 JOIN log_sheets s ON s.created_at >= f.from_ms AND s.created_at < f.until_ms AND s.status = 'EXPIRED'
 CROSS JOIN LATERAL (
@@ -1208,15 +1211,17 @@ ORDER BY z.undelivered_count DESC NULLS LAST, d.last_seen_at NULLS FIRST;
 Filters: from, to, unit, template, person.
 
 Rounds that arrived after somebody else had completed them, or too late. The answers are kept and are
-on the round's page; this is the list of pages to open.
+on the round's page; this is the list of pages to open. `accepted` is set when a supervisor made one the main
+submission (V79). The copies kept of what such an acceptance replaced (`origin = 'DISPLACED'`) are left out: they did count.
 
 ```sql
 SELECT v.id AS void_id, v.log_sheet_id, s.template_name, s.status, u.code AS unit, p.full_name AS submitted_by,
        v.reason, v.late_progress, to_timestamp(v.completed_at / 1000.0) AS completed_on_tablet,
-       to_timestamp(v.synced_at / 1000.0) AS arrived,
+       to_timestamp(v.synced_at / 1000.0) AS arrived, to_timestamp(v.accepted_at / 1000.0) AS accepted,
        (SELECT count(*) FROM attachments t WHERE t.void_submission_id = v.id) AS files
 FROM report_filter f
 JOIN log_sheet_void_submissions v ON v.synced_at >= f.from_ms AND v.synced_at < f.until_ms
+ AND v.origin = 'REFUSED'
 JOIN log_sheets s ON s.id = v.log_sheet_id
 LEFT JOIN operational_units u ON u.id = s.operational_unit_id
 LEFT JOIN users p ON p.id = v.submitted_by_user_id

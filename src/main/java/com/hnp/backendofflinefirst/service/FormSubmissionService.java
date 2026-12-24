@@ -122,7 +122,8 @@ public class FormSubmissionService {
      * still hold the draft under the same author and key. A submitted filing is left alone.
      */
     @Transactional
-    public FormSubmitResult discardDraft(Long userId, Long submissionId, String localId, Long expectedUpdatedAt, String draftClientActionId) {
+    public FormSubmitResult discardDraft(Long userId, Long submissionId, String localId, Long expectedUpdatedAt,
+                                         String draftClientActionId, List<String> unansweredActionIds) {
         String key = blankToNull(localId);
         if (submissionId == null && key == null) {
             return FormSubmitResult.fail(null, null, OUTCOME_VALIDATION_ERROR, "submissionId is required.");
@@ -143,10 +144,9 @@ public class FormSubmissionService {
             if (!Objects.equals(submission.getReportedByUserId(), userId)) {
                 throw new AccessDeniedException("Only the author may discard a draft form submission.");
             }
-            boolean matchesVersion = expectedUpdatedAt != null
-                    ? Objects.equals(expectedUpdatedAt, submission.getUpdatedAt())
-                    : blankToNull(draftClientActionId) != null
-                    && Objects.equals(draftClientActionId, submission.getDraftClientActionId());
+            boolean matchesVersion = expectedUpdatedAt != null && Objects.equals(expectedUpdatedAt, submission.getUpdatedAt())
+                    || expectedUpdatedAt == null && isLastSave(submission, draftClientActionId)
+                    || holdsUnansweredSave(submission, unansweredActionIds);
             if (!matchesVersion || actionLogger.wasReopened(submission.getId())) {
                 return FormSubmitResult.fail(submission.getId(), submission.getLocalId(), OUTCOME_CONFLICT,
                         "The draft has changed or has review history.");
@@ -370,7 +370,10 @@ public class FormSubmissionService {
                     && Objects.equals(request.getDeviceTimeAt(), submission.getDeviceTimeAt())) {
                 return submission;
             }
-            checkBase(submission, request.getExpectedUpdatedAt());
+            if (!isLastSave(submission, request.getClientActionId())
+                    && !holdsUnansweredSave(submission, request.getUnansweredActionIds())) {
+                checkBase(submission, request.getExpectedUpdatedAt());
+            }
         } else {
             ClientFeatures.requireForNewFiling(source, layoutSupported, instructionBlocks.formHasInstruction(form.getId()));
             requireFilingPlace(source, form);
@@ -538,6 +541,19 @@ public class FormSubmissionService {
         if (expected != null && !Objects.equals(expected, submission.getUpdatedAt())) {
             throw new StaleSubmission(submission.getId());
         }
+    }
+
+    /**
+     * The draft is exactly what the device holding this action id sent, so saving over it buries
+     * nobody's work. Every other writer (the panel, a colleague, a reopen) replaces or clears the id.
+     */
+    private static boolean isLastSave(FormSubmission submission, String actionId) {
+        return submission.getStatus() == FormSubmissionStatus.DRAFT && blankToNull(actionId) != null
+                && actionId.equals(submission.getDraftClientActionId());
+    }
+
+    private static boolean holdsUnansweredSave(FormSubmission submission, List<String> actionIds) {
+        return actionIds != null && actionIds.stream().anyMatch(id -> isLastSave(submission, id));
     }
 
     private static final class StaleSubmission extends IllegalStateException {

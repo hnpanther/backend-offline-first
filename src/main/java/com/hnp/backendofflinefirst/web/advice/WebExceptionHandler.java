@@ -2,7 +2,9 @@ package com.hnp.backendofflinefirst.web.advice;
 
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.ui.FaMessages;
+import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.ui.WebRedirectSupport;
+import com.hnp.backendofflinefirst.web.support.PasswordChangeRequiredInterceptor;
 import com.hnp.backendofflinefirst.web.FragmentRequestException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -12,6 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import com.hnp.backendofflinefirst.storage.StorageUnavailableException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -117,6 +120,14 @@ public class WebExceptionHandler {
         return redirectBack(request);
     }
 
+    /** An address typed or bookmarked without a part it needs. The reader's mistake, not a fault here. */
+    @ExceptionHandler(ServletRequestBindingException.class)
+    public String incompleteAddress(ServletRequestBindingException e, HttpServletRequest request, RedirectAttributes ra) {
+        log.warn("Incomplete address {}: {}", request.getRequestURI(), e.getMessage());
+        ra.addFlashAttribute("errorMessage", "این نشانی کامل نیست؛ از منو یا دکمهٔ همان صفحه وارد شوید.");
+        return redirectBack(request);
+    }
+
     @ExceptionHandler(Exception.class)
     public String internalError(Exception e, HttpServletRequest request, RedirectAttributes ra) {
         var unavailable = StorageUnavailableException.findIn(e);
@@ -129,6 +140,7 @@ public class WebExceptionHandler {
     }
 
     private static String redirectBack(HttpServletRequest request) {
-        return "redirect:" + WebRedirectSupport.backUrl(request);
+        return "redirect:" + WebRedirectSupport.backUrl(request, SecurityUtils.homePath(),
+                PasswordChangeRequiredInterceptor.PASSWORD_PAGE);
     }
 }

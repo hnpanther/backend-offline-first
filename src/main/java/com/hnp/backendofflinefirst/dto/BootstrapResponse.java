@@ -61,6 +61,12 @@ public class BootstrapResponse {
      */
     private List<LogSheetContextDto.RequiredLookup> requiredFormLookups;
 
+    /**
+     * The reasons for «نتوانستم انجام دهم» and «پایان ناتمام با دلیل» (V79). A tablet that receives
+     * none — an older server — does not offer either.
+     */
+    private List<com.hnp.backendofflinefirst.excuse.dto.ExcuseDtos.ReasonOption> excuseReasons;
+
     @Data
     @Builder
     public static class OfflineSessionDto {

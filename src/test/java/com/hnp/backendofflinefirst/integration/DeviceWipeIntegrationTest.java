@@ -584,9 +584,9 @@ class DeviceWipeIntegrationTest extends AbstractPostgresIntegrationTest {
         long deviceId = approvedDevice(new Tablet());
         deviceEnrollmentService.revoke(deviceId, ADMIN, now());
 
-        mockMvc.perform(get("/devices/{id}/revoke", deviceId)).andExpect(redirectedUrl("/"));
-        mockMvc.perform(post("/devices/{id}/wipe", deviceId).with(csrf())).andExpect(redirectedUrl("/"));
-        mockMvc.perform(post("/devices/{id}/wipe/cancel", deviceId).with(csrf())).andExpect(redirectedUrl("/"));
+        mockMvc.perform(get("/devices/{id}/revoke", deviceId)).andExpect(redirectedUrl("/my-inbox"));
+        mockMvc.perform(post("/devices/{id}/wipe", deviceId).with(csrf())).andExpect(redirectedUrl("/my-inbox"));
+        mockMvc.perform(post("/devices/{id}/wipe/cancel", deviceId).with(csrf())).andExpect(redirectedUrl("/my-inbox"));
         assertThat(device(deviceId).getWipeRequestedAt()).isNull();
     }
 

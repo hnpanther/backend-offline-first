@@ -152,7 +152,7 @@
         </a>
     </li>
 
-    <li sec:authorize="hasAnyAuthority('GET:/log-sheets','GET:/my-inbox','GET:/nfc-fault-reports','GET:/asset-status-requests','GET:/alarms','GET:/maintenance-needs','GET:/asset-conditions')">
+    <li sec:authorize="hasAnyAuthority('GET:/log-sheets','GET:/log-sheet-excuses','GET:/my-inbox','GET:/nfc-fault-reports','GET:/asset-status-requests','GET:/alarms','GET:/maintenance-needs','GET:/asset-conditions')">
         <div class="section-label">داده‌های عملیاتی</div>
     </li>
     <li sec:authorize="hasAuthority('GET:/alarms')">
@@ -178,6 +178,11 @@
     <li sec:authorize="hasAuthority('GET:/log-sheets')">
         <a th:classappend="${activePage == 'log-sheets'} ? ' active'" class="nav-link d-flex align-items-center gap-2" href="/log-sheets">
             <i class="bi bi-journal-text"></i> لاگ شیت‌ها
+        </a>
+    </li>
+    <li sec:authorize="hasAuthority('GET:/log-sheet-excuses')">
+        <a th:classappend="${activePage == 'log-sheet-excuses'} ? ' active'" class="nav-link d-flex align-items-center gap-2" href="/log-sheet-excuses">
+            <i class="bi bi-cloud-lightning-rain"></i> عذرهای لاگ شیت
         </a>
     </li>
     <li sec:authorize="hasAuthority('GET:/nfc-fault-reports')">
@@ -232,6 +237,11 @@
     <li sec:authorize="hasAuthority('GET:/reports')">
         <a th:classappend="${activePage == 'reports-compliance'} ? ' active'" class="nav-link nav-sub-link d-flex align-items-center gap-2" href="/reports/compliance">
             <i class="bi bi-clipboard-check"></i> نرخ تحقق و تأخیر
+        </a>
+    </li>
+    <li sec:authorize="hasAuthority('GET:/reports')">
+        <a th:classappend="${activePage == 'reports-excuses'} ? ' active'" class="nav-link nav-sub-link d-flex align-items-center gap-2" href="/reports/excuses">
+            <i class="bi bi-cloud-lightning-rain"></i> گزارش عذرها
         </a>
     </li>
     <li sec:authorize="hasAuthority('GET:/reports')">

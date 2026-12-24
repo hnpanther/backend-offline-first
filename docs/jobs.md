@@ -526,6 +526,19 @@ resends after the lease, and the target deduplicates on `X-Event-Id`. One instan
 like every job here; a second instance's pass would skip the rows the first holds (`SKIP LOCKED`)
 rather than send them twice, but the rule is not relaxed for it.
 
+## Excuse events (V79)
+
+`ExcuseEventScheduler.excuseExpiredRounds`, every `app.scheduler.excuse-events-ms` (60 s). For each event
+that is not cancelled and ended within the last 31 days, it excuses the `EXPIRED` rounds of its units whose deadline
+falls inside the event and that nobody excused yet, 500 at a time, one transaction per event. The rounds are
+taken with `FOR UPDATE SKIP LOCKED`, so one somebody is working on waits for the next pass. An event that
+fails is logged and tried again; the others go on. Idempotent: `ux_excuses_current` allows one current excuse per
+round. Without an event it is one indexed query a minute.
+
+**Generation asks the same table.** Before raising a round, the generation tick asks whether an event suspends
+its unit at that moment (`ExcuseEvents.holdsBack`). If so the cursor advances, no round is raised, and
+one row goes to `log_sheet_excuse_skipped_runs`, in the same transaction.
+
 ## Report views and published reports (V78)
 
 `ReportReviewService.nudge` — only when `app.sql-reports.enabled`; every `app.sql-reports.view-check-ms` (5 min; first after

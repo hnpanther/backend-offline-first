@@ -99,7 +99,7 @@ public class ManagementReportService {
                             unitId == null ? "—" : unitLabels.getOrDefault(unitId, "#" + unitId),
                             num(r[1]), num(r[2]), num(r[3]), num(r[4]),
                             num(r[5]), num(r[6]), num(r[7]), num(r[8]),
-                            st.average(), st.median(), st.p90());
+                            st.average(), st.median(), st.p90(), num(r[9]), num(r[10]));
                 })
                 .sorted(Comparator.comparingLong(ComplianceRow::total).reversed())
                 .toList();
@@ -115,7 +115,7 @@ public class ManagementReportService {
                         (String) r[0],
                         num(r[1]), num(r[2]), num(r[3]), num(r[4]),
                         num(r[5]), num(r[6]), num(r[7]), num(r[8]),
-                        null, null, null))
+                        null, null, null, num(r[9]), num(r[10])))
                 .sorted(Comparator.comparingLong(ComplianceRow::total).reversed())
                 .toList();
     }
@@ -148,7 +148,7 @@ public class ManagementReportService {
                             label,
                             num(r[1]), num(r[2]), num(r[3]), num(r[4]),
                             num(r[5]), num(r[6]), num(r[7]), num(r[8]),
-                            null, null, null);
+                            null, null, null, num(r[9]), num(r[10]));
                 })
                 .sorted(Comparator.comparingLong(ComplianceRow::total).reversed())
                 .toList();
@@ -699,16 +699,18 @@ public class ManagementReportService {
     public OverviewSummary overview(Long from, Long to) {
         Set<Long> unitIds = assetAccessService.visibleUnitIds();
         if (isNoAccess(unitIds)) {
-            return new OverviewSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            return new OverviewSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         }
 
-        long generated = 0, submitted = 0, onTime = 0, expired = 0, voided = 0;
+        long generated = 0, submitted = 0, onTime = 0, expired = 0, voided = 0, excused = 0, unfinishedOnTime = 0;
         for (ComplianceRow row : complianceByUnit(from, to)) {
             generated += row.total();
             submitted += row.submitted();
             onTime += row.onTime();
             expired += row.expired();
             voided += row.voided();
+            excused += row.excused();
+            unfinishedOnTime += row.unfinishedOnTime();
         }
 
         long openNow = 0, overdueNow = 0;
@@ -740,7 +742,7 @@ public class ManagementReportService {
                 openNow, overdueNow,
                 danger, warning,
                 nfcFaultReportRepository.countOpenForUnits(unitIds),
-                manual, totalEntries);
+                manual, totalEntries, excused, unfinishedOnTime);
     }
 
     /** Twelve calendar months ending with the current one. */

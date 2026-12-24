@@ -139,6 +139,35 @@ class FormSubmissionConcurrencyIntegrationTest extends AbstractPostgresIntegrati
                 .containsEntry("note", "newer");
     }
 
+    /** The answer to a save was lost and the operator went on writing: their own save is not a conflict. */
+    @Test
+    void anEditAfterALostAcknowledgementIsSavedButNeverOverAnotherWriter() {
+        FormDraftRequest lost = draft("first", 0L);
+        var stored = service.upsertDraft(1L, lost, ActionSource.WEB);
+
+        FormDraftRequest unexplained = draft("edited", 0L);
+        assertThat(service.upsertDraft(1L, unexplained, ActionSource.WEB).getOutcome()).isEqualTo("CONFLICT");
+
+        FormDraftRequest edited = draft("edited", 0L);
+        edited.setUnansweredActionIds(List.of(lost.getClientActionId()));
+        var saved = service.upsertDraft(1L, edited, ActionSource.WEB);
+        assertThat(saved.getOutcome()).isEqualTo("OK");
+        assertThat(saved.getSubmissionId()).isEqualTo(stored.getSubmissionId());
+
+        // Finalised before that answer came: the same save again, with the answers as they are now.
+        edited.setFormData(Map.of("note", "final words"));
+        edited.setDeviceTimeAt(System.currentTimeMillis());
+        assertThat(service.upsertDraft(1L, edited, ActionSource.WEB).getOutcome()).isEqualTo("OK");
+
+        var panel = submissions.findById(stored.getSubmissionId()).orElseThrow();
+        assertThat(save("written in the panel", panel.getUpdatedAt()).getOutcome()).isEqualTo("OK");
+        FormDraftRequest late = draft("late", 0L);
+        late.setUnansweredActionIds(List.of(lost.getClientActionId(), edited.getClientActionId()));
+        assertThat(service.upsertDraft(1L, late, ActionSource.WEB).getOutcome()).isEqualTo("CONFLICT");
+        assertThat(submissions.findById(stored.getSubmissionId()).orElseThrow().getFormData())
+                .containsEntry("note", "written in the panel");
+    }
+
     @Test
     void finalReceiptsSurviveReopenAndIdentifyOneAuthorTargetAndCycle() throws Exception {
         var first = save("original", 0L);

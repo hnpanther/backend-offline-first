@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.security;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.ui.FaMessages;
 import com.hnp.backendofflinefirst.ui.WebRedirectSupport;
+import com.hnp.backendofflinefirst.web.support.PasswordChangeRequiredInterceptor;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -35,7 +36,8 @@ public class WebAccessDeniedHandler implements AccessDeniedHandler {
             flashMap.put("errorMessage", message);
         }
 
-        String target = request.getContextPath() + WebRedirectSupport.backUrl(request);
+        String target = request.getContextPath() + WebRedirectSupport.backUrl(request, SecurityUtils.homePath(),
+                PasswordChangeRequiredInterceptor.PASSWORD_PAGE);
         response.sendRedirect(target);
     }
 }

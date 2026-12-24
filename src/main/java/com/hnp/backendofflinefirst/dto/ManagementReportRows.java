@@ -33,7 +33,9 @@ public final class ManagementReportRows {
             long open,
             Double avgLatenessMs,
             Long medianLatenessMs,
-            Long p90LatenessMs) {
+            Long p90LatenessMs,
+            long excused,
+            long unfinishedOnTime) {
 
         /**
          * Share of the work that had to be done which was submitted before its deadline, 0–100.
@@ -53,6 +55,20 @@ public final class ManagementReportRows {
          */
         public boolean hasComplianceRate() {
             return submitted + expired > 0;
+        }
+
+        /**
+         * The rate with excuses taken into account (V79), beside {@link #complianceRate()} and never
+         * instead of it: a round whose excuse a supervisor approved is left out, and a round that was
+         * only finished in part («پایان ناتمام») is no success until then.
+         */
+        public double adjustedRate() {
+            return adjusted(submitted, onTime, expired, excused, unfinishedOnTime);
+        }
+
+        /** False when every round of the group was excused, or there was none: «—» on the pages. */
+        public boolean hasAdjustedRate() {
+            return submitted + expired - excused > 0;
         }
 
         public double submissionRate() {
@@ -169,16 +185,28 @@ public final class ManagementReportRows {
             long warningReadings,
             long openNfcFaults,
             long manualEntries,
-            long totalEntries) {
+            long totalEntries,
+            long excused,
+            long unfinishedOnTime) {
 
         public double complianceRate() {
             long finished = submitted + expired;
             return finished == 0 ? 0d : (onTime * 100d) / finished;
         }
 
+        /** As {@link ComplianceRow#adjustedRate()}. */
+        public double adjustedRate() {
+            return adjusted(submitted, onTime, expired, excused, unfinishedOnTime);
+        }
+
         public double manualRate() {
             return totalEntries == 0 ? 0d : (manualEntries * 100d) / totalEntries;
         }
+    }
+
+    private static double adjusted(long submitted, long onTime, long expired, long excused, long unfinishedOnTime) {
+        long owed = submitted + expired - excused;
+        return owed <= 0 ? 0d : ((onTime - unfinishedOnTime) * 100d) / owed;
     }
 
     /** One bucket of the 12-month trend chart. */

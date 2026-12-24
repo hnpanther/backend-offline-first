@@ -5,6 +5,8 @@ import com.hnp.backendofflinefirst.dto.LogSheetContextDto;
 import com.hnp.backendofflinefirst.entity.LookupList;
 import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseReason;
+import com.hnp.backendofflinefirst.excuse.dto.ExcuseDtos;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -76,6 +78,8 @@ public class BootstrapService {
                 .offlineSession(toDto(appSettingsService.getOfflineSessionLimit(),
                         appSettingsService.getTokenExpiryLock()))
                 .requiredFormLookups(formLookups)
+                .excuseReasons(ExcuseReason.all().stream().map(reason -> new ExcuseDtos.ReasonOption(
+                        reason.name(), reason.label(), reason.needsComment())).toList())
                 .build();
     }
 

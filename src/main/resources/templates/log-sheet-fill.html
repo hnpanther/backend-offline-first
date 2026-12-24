@@ -63,7 +63,7 @@
         <span class="ms-auto small text-muted d-none d-md-inline">برای ثبت قطعی لاگ‌شیت، «تأیید نهایی» را انتخاب کنید.</span>
     </div>
 
-    <form id="fillForm" th:action="@{/log-sheets/{id}/complete(id=${logSheet.id})}" method="post">
+    <form id="fillForm" th:action="@{/log-sheets/{id}/complete(id=${logSheet.id})}" method="post" data-excuse-optional-form>
         <section class="fill-workspace-toolbar mb-3" aria-label="ابزارهای تکمیل لاگ شیت">
             <div class="fill-progress-summary">
                 <div class="d-flex align-items-center justify-content-between gap-3 mb-2">
@@ -259,10 +259,27 @@
                         class="btn btn-outline-primary" id="draftSubmitBtn">
                     <i class="bi bi-save me-1" aria-hidden="true"></i>ذخیره توضیحات و پرسش‌ها
                 </button>
+                <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#unfinishedModal">
+                    <i class="bi bi-slash-circle me-1" aria-hidden="true"></i>پایان ناتمام
+                </button>
                 <button type="submit" class="btn btn-success" id="finalSubmitBtn">
                     <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>تأیید نهایی
                 </button>
             </div>
+        </div>
+
+        <!--/* «پایان ناتمام با دلیل» (V79): inside the completion form, so what is typed on the page goes with it. */-->
+        <div class="modal fade" id="unfinishedModal" tabindex="-1" aria-hidden="true" aria-labelledby="unfinishedTitle">
+            <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+                <div class="modal-header"><h2 class="modal-title h5" id="unfinishedTitle">پایان ناتمام با دلیل</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button></div>
+                <div class="modal-body">
+                    <p class="small text-muted">وقتی کار نیمه‌تمام ماند و دیگر ادامه پیدا نمی‌کند. مقدارهای ثبت‌شده می‌مانند، لاگ شیت بسته می‌شود و سرپرست دلیل را می‌پذیرد یا رد می‌کند.</p>
+                    <th:block th:insert="~{fragments/log-sheet-excuse :: fields('unfinished', 'unfinishedReason', 'unfinishedComment', ${excuseReasons}, false)}"></th:block>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                    <button type="submit" class="btn btn-primary" name="unfinished" value="true" formnovalidate data-excuse-submit>ثبت ناتمام</button></div>
+            </div></div>
         </div>
     </form>
 
@@ -290,6 +307,7 @@
 
     <div th:replace="~{fragments/reference-documents :: viewer}"></div>
     <script th:src="@{/js/signature-pad.js}"></script>
+    <script th:src="@{/js/excuse-form.js}"></script>
     <script th:src="@{/js/log-sheet-fill.js}"></script>
     <script th:src="@{/js/lookup-field.js}"></script>
 </div>

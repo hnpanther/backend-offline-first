@@ -75,6 +75,19 @@ public class LogSheetTemplateService {
         template.setUpdatedAt(System.currentTimeMillis());
     }
 
+    /**
+     * Sets whether a round of this template may be completed with a required question of its own
+     * unanswered (V79). Rounds already raised keep what they were raised with.
+     */
+    @Transactional
+    public void saveRequireRoundAnswers(Long id, boolean required) {
+        LogSheetTemplate template = templateRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Log sheet template not found."));
+        assertCanManageUnit(template.getOperationalUnitId());
+        template.setRequireRoundAnswers(required);
+        template.setUpdatedAt(System.currentTimeMillis());
+    }
+
     /** One constant for the whole application — see {@link DateUtils#TEHRAN}. */
     private static final ZoneId ZONE = DateUtils.TEHRAN;
 

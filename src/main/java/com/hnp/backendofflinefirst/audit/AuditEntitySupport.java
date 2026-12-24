@@ -74,7 +74,10 @@ public final class AuditEntitySupport {
             // V71. A request to another system is recorded on its need's timeline with the person
             // who pressed it (ACTION_REQUESTED / ACTION_RESENT) — that is its trail, as alarm_events
             // are an alarm's. Every attempt rewrites the row, and its body may carry names.
-            "NeedActionRequest"
+            "NeedActionRequest",
+            // V79. Asking for, deciding and taking back an excuse are lines of the round's own action
+            // log. LogSheetExcuseEvent is NOT here: it excuses whole units and has no other trail.
+            "LogSheetExcuse"
     );
 
     private static final Set<String> SKIPPED_FIELDS = Set.of(

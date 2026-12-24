@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.printing.document;
 
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseState;
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseText;
+import com.hnp.backendofflinefirst.excuse.repository.LogSheetExcuseRepository;
 import com.hnp.backendofflinefirst.domain.FormApprovalPolicy;
 import com.hnp.backendofflinefirst.domain.FormLayout;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
@@ -51,6 +54,7 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class PrintDocumentAssembler {
 
+    private final LogSheetExcuseRepository excuses;
     private final AnswerAssembler answers;
     private final FormFieldService formFields;
     private final LogSheetFieldService sheetFields;
@@ -129,6 +133,7 @@ public class PrintDocumentAssembler {
         facts.put("round.assetCount", new Fact("تعداد تجهیز", assets.isEmpty() ? "" : String.valueOf(assets.size())));
         facts.put("round.readCount", new Fact("تجهیز ثبت‌شده", assets.isEmpty() ? ""
                 : String.valueOf(assets.stream().filter(AssetSheet::read).count())));
+        facts.put("round.excuse", new Fact("عذر", excuse(sheet)));
         facts.put("round.notes", new Fact("یادداشت", sheet.getNotes()));
 
         boolean finished = sheet.getStatus() == LogSheetStatus.SUBMITTED || sheet.getStatus() == LogSheetStatus.APPROVED;
@@ -136,6 +141,13 @@ public class PrintDocumentAssembler {
                 : sheet.getStatus() == LogSheetStatus.VOIDED || sheet.getStatus() == LogSheetStatus.CANCELLED
                 || sheet.getStatus() == LogSheetStatus.EXPIRED ? status : "تکمیل‌نشده";
         return new PrintDocument(true, sheet.getId(), title, status, notice, facts, items, assets);
+    }
+
+    /** «ناتمام، در انتظار سرپرست: شرایط جوی؛ …» — a round finished in part must say so on paper (V79). */
+    private String excuse(LogSheet sheet) {
+        return excuses.findFirstByLogSheetIdAndStateNot(sheet.getId(), ExcuseState.WITHDRAWN)
+                .map(e -> roundView.excuseLabel(e.getKind(), e.getState()) + ": " + new ExcuseText(e.getReason(), e.getComment()).line())
+                .orElse("");
     }
 
     private List<AssetSheet> assets(LogSheet sheet, List<LogSheetEntry> entries, Map<String, Attachment> files,

@@ -38,7 +38,7 @@ class FormDraftDiscardServiceTest {
         when(repository.findByReportedByUserIdAndLocalId(7L, "local-1")).thenReturn(Optional.of(draft));
         when(access.requireVisibleForUpdate(7L, 44L)).thenReturn(draft);
 
-        var result = service.discardDraft(7L, null, "local-1", null, "save");
+        var result = service.discardDraft(7L, null, "local-1", null, "save", null);
 
         assertThat(result.getOutcome()).isEqualTo(FormSubmissionService.OUTCOME_OK);
         assertThat(result.getSubmissionId()).isEqualTo(44L);
@@ -54,17 +54,33 @@ class FormDraftDiscardServiceTest {
         draft.setStatus(FormSubmissionStatus.DRAFT);
         when(repository.findById(44L)).thenReturn(Optional.of(draft));
         when(access.requireVisibleForUpdate(7L, 44L)).thenReturn(draft);
-        assertThat(service.discardDraft(7L, 44L, null, 20L, null).getOutcome()).isEqualTo("CONFLICT");
+        assertThat(service.discardDraft(7L, 44L, null, 20L, null, null).getOutcome()).isEqualTo("CONFLICT");
         when(history.wasReopened(44L)).thenReturn(true);
-        assertThat(service.discardDraft(7L, 44L, null, 21L, null).getOutcome()).isEqualTo("CONFLICT");
+        assertThat(service.discardDraft(7L, 44L, null, 21L, null, null).getOutcome()).isEqualTo("CONFLICT");
         org.mockito.Mockito.verify(repository, org.mockito.Mockito.never()).delete(draft);
+    }
+
+    @Test
+    void anEditedDraftWhoseEarlierSaveWasNeverAnsweredCanStillBeDropped() {
+        FormSubmission draft = new FormSubmission();
+        draft.setId(44L);
+        draft.setUpdatedAt(21L);
+        draft.setDraftClientActionId("first-save");
+        draft.setReportedByUserId(7L);
+        draft.setStatus(FormSubmissionStatus.DRAFT);
+        when(repository.findById(44L)).thenReturn(Optional.of(draft));
+        when(access.requireVisibleForUpdate(7L, 44L)).thenReturn(draft);
+
+        assertThat(service.discardDraft(7L, 44L, null, 20L, "edited", java.util.List.of("other")).getOutcome()).isEqualTo("CONFLICT");
+        assertThat(service.discardDraft(7L, 44L, null, 20L, "edited", java.util.List.of("other", "first-save")).getOutcome()).isEqualTo("OK");
+        verify(repository).delete(draft);
     }
 
     @Test
     void aLocalIdThatWasNeverStoredIsNotFound() {
         when(repository.findByReportedByUserIdAndLocalId(7L, "missing")).thenReturn(Optional.empty());
 
-        var result = service.discardDraft(7L, null, "missing", null, null);
+        var result = service.discardDraft(7L, null, "missing", null, null, null);
 
         assertThat(result.getOutcome()).isEqualTo(FormSubmissionService.OUTCOME_NOT_FOUND);
     }

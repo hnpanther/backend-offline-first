@@ -40,6 +40,9 @@
                         <h1 id="logDetailTitle" class="page-title" th:text="${logSheet.templateName}">نام قالب</h1>
                         <span th:class="'badge log-detail-status ' + ${@logSheetView.statusBadge(logSheet.status)}"
                               th:text="${@logSheetView.statusLabel(logSheet.status)}"></span>
+                        <a th:if="${excuse != null and excuse.current() != null}" href="#excuse" class="badge text-decoration-none"
+                           th:classappend="${@logSheetView.excuseBadge(excuse.current().state())}"
+                           th:text="${@logSheetView.excuseLabel(excuse.current().kind(), excuse.current().state())}"></a>
                     </div>
                     <div class="log-detail-scope">
                         <i class="bi bi-geo-alt" aria-hidden="true"></i>
@@ -376,6 +379,8 @@
                     </button>
                 </div>
 
+                <th:block th:if="${excuse != null}"><th:block th:insert="~{fragments/log-sheet-excuse :: actions}"></th:block></th:block>
+
                 <div th:if="${canSupervise and logSheet.status.name() == 'VOIDED'}"
                      sec:authorize="hasAuthority('POST:/log-sheets/{id}/unvoid')" class="log-detail-action-item">
                     <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#unvoidModal">
@@ -401,13 +406,15 @@
             </div>
         </section>
 
+        <th:block th:if="${excuse != null and excuse.shown()}"><th:block th:replace="~{fragments/log-sheet-excuse :: section}"></th:block></th:block>
+
         <section th:if="${!#lists.isEmpty(voidSubmissions)}" class="card log-detail-section-card log-detail-void-card mb-3 enterprise-data-card">
             <header class="log-detail-section-header is-danger">
                 <div>
                     <span class="log-detail-section-icon"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i></span>
                     <div>
                         <h2>سینک‌های ابطال‌شده</h2>
-                        <p>ارسال‌های آفلاینی که به‌دلیل تغییر وضعیت لاگ‌شیت (تکمیل توسط شخص دیگر، تغییر انتساب، یا لغو) معتبر شناخته نشده‌اند</p>
+                        <p>ارسال‌هایی که لاگ‌شیت نپذیرفته (تکمیل توسط شخص دیگر، تغییر انتساب، لغو یا گذشتن مهلت) و ثبت‌های اصلی پیشین. سرپرست می‌تواند هر کدام را از «مشاهده داده‌ها» ثبت اصلی کند</p>
                     </div>
                 </div>
                 <span class="log-detail-count" th:text="${#lists.size(voidSubmissions)}">0</span>
@@ -429,7 +436,15 @@
                              is one click away behind «مشاهده داده‌ها». An untranslated reason is
                              returned unchanged by the helper rather than hidden, and a blank one
                              becomes «—», which is why no `?: '—'` is needed. -->
-                        <td th:text="${@logSheetView.voidReasonLabel(v.reason)}"></td>
+                        <td>
+                            <span th:text="${@logSheetView.voidReasonLabel(v.reason)}"></span>
+                            <div th:if="${v.acceptedAt != null}" class="small mt-1" data-accepted>
+                                <span class="badge bg-success-subtle text-success-emphasis">ثبت اصلی شد</span>
+                                <span class="text-muted"
+                                      th:text="${@labels.userNameFrom(userNames, v.acceptedByUserId)} + '، ' + ${@dateUtils.format(v.acceptedAt)}"></span>
+                                <bdi class="d-block" th:text="${v.acceptReason}"></bdi>
+                            </div>
+                        </td>
                         <td class="text-center">
                             <!--/* Said here because a reviewer decides from this row whether to open
                                  the void at all, and the round's answers are the part of it most
@@ -1179,6 +1194,8 @@
         </div>
     </div>
 
+    <th:block th:if="${excuse != null}"><th:block th:insert="~{fragments/log-sheet-excuse :: dialogs}"></th:block></th:block>
+    <script th:src="@{/js/excuse-form.js}"></script>
     <script th:src="@{/js/log-sheet-detail.js}"></script>
     <th:block th:if="${roundDocuments != null and !#lists.isEmpty(roundDocuments)}">
         <div th:replace="~{fragments/reference-documents :: viewer}"></div>

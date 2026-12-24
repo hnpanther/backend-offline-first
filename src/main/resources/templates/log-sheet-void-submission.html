@@ -96,11 +96,19 @@
 
     <div class="void-page-note" role="note">
         <i class="bi bi-info-circle" aria-hidden="true"></i>
-        <span>
+        <span th:if="${submission.acceptedAt != null}">
+            این ثبت در <b th:text="${@dateUtils.format(submission.acceptedAt)}"></b> به تصمیم
+            <bdi th:text="${@labels.userDisplayName(submission.acceptedByUserId)}"></bdi> به‌عنوان ثبت اصلی پذیرفته شد.
+            دلیل: <bdi th:text="${submission.acceptReason}"></bdi>
+        </span>
+        <span th:if="${submission.acceptedAt == null}">
             این مقادیر روی لاگ‌شیت اعمال نشده‌اند و فقط برای سابقه نگهداری می‌شوند؛
             وضعیت معتبر را در صفحه خود لاگ‌شیت ببینید.
+            <b th:if="${acceptRefusal != null}" th:text="'پذیرش به‌عنوان ثبت اصلی: ' + ${acceptRefusal}"></b>
         </span>
     </div>
+
+    <th:block th:if="${comparison != null}"><div th:replace="~{fragments/void-acceptance :: card}"></div></th:block>
 
     <!--/*
       The round's own answers (V14, roadmap §34) — above the assets because they are about the
@@ -249,6 +257,7 @@
     <!-- Inside #pageContent on purpose: the layout fragment copies only ~{::#pageContent},
          so a script placed after </div> is silently dropped at render time. -->
     <script th:src="@{/js/void-submission-filter.js}"></script>
+    <script th:src="@{/js/void-acceptance.js}"></script>
 </div>
 </body>
 </html>

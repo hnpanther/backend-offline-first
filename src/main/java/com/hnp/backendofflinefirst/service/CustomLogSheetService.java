@@ -124,6 +124,17 @@ public class CustomLogSheetService {
         }
     }
 
+    /** Sets whether this round needs its required questions answered to be completed (V79). */
+    @Transactional
+    public void saveRequireRoundAnswers(LogSheet sheet, boolean required, Long actorUserId) {
+        assertCanEditOwnQuestions(sheet, actorUserId);
+        if (logSheetRepository.setRequireRoundAnswers(sheet.getId(), required, System.currentTimeMillis()) == 0) {
+            // Answered or finished since the page was read.
+            throw new IllegalStateException(
+                    "This log sheet's questions are already answered and the list is final.");
+        }
+    }
+
     /**
      * The unit half of the custom-sheet rule, in one place.
      *

@@ -20,6 +20,8 @@
         <p class="text-muted small mb-0 mt-1">
             لاگ‌شیت‌ها بر اساس تاریخ <strong>تولید</strong> شمرده می‌شوند، نه تاریخ اتمام — تا کار عقب‌افتاده‌ای که امروز تمام شده آمار امروز را زیبا نکند.
             «نرخ تحقق» یعنی به‌موقع ÷ (ارسال‌شده + منقضی)؛ کار <strong>لغوشده</strong> در آن حساب نمی‌شود و تعدادش در ستون «لغو» جدا آمده است.
+            «با احتساب عذر» همان نرخ است، بدون کارهایی که سرپرست عذرشان را پذیرفته؛ کاری که «ناتمام» پایان یافته تا آن زمان موفق حساب نمی‌شود.
+            <a th:href="@{/reports/excuses(days=${days})}">گزارش عذرها</a>
         </p>
     </div>
 
@@ -65,6 +67,8 @@
                             <th class="text-center">میانه تأخیر</th>
                             <th class="text-center">صدک ۹۰</th>
                             <th style="min-width:150px">نرخ تحقق</th>
+                            <th class="text-center">عذر موجه</th>
+                            <th class="text-center">با احتساب عذر</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -92,9 +96,11 @@
                                           th:text="${#numbers.formatDecimal(r.complianceRate(), 1, 1)} + '٪'"></span>
                                 </div>
                             </td>
+                            <td class="text-center" th:text="${r.excused()}"></td>
+                            <td class="text-center" th:text="${r.hasAdjustedRate()} ? ${#numbers.formatDecimal(r.adjustedRate(), 1, 1)} + '٪' : '—'"></td>
                         </tr>
                         <tr th:if="${#lists.isEmpty(byUnit)}" class="enterprise-empty-row">
-                            <td colspan="12" class="text-center text-muted py-4 enterprise-empty-cell">در این بازه لاگ‌شیتی ثبت نشده است.</td>
+                            <td colspan="14" class="text-center text-muted py-4 enterprise-empty-cell">در این بازه لاگ‌شیتی ثبت نشده است.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -121,6 +127,8 @@
                             <th class="text-center">لغو</th>
                             <th class="text-center">باز</th>
                             <th style="min-width:150px">نرخ تحقق</th>
+                            <th class="text-center">عذر موجه</th>
+                            <th class="text-center">با احتساب عذر</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -145,9 +153,11 @@
                                           th:text="${#numbers.formatDecimal(r.complianceRate(), 1, 1)} + '٪'"></span>
                                 </div>
                             </td>
+                            <td class="text-center" th:text="${r.excused()}"></td>
+                            <td class="text-center" th:text="${r.hasAdjustedRate()} ? ${#numbers.formatDecimal(r.adjustedRate(), 1, 1)} + '٪' : '—'"></td>
                         </tr>
                         <tr th:if="${#lists.isEmpty(byTemplate)}" class="enterprise-empty-row">
-                            <td colspan="9" class="text-center text-muted py-4 enterprise-empty-cell">داده‌ای برای نمایش نیست.</td>
+                            <td colspan="11" class="text-center text-muted py-4 enterprise-empty-cell">داده‌ای برای نمایش نیست.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -178,6 +188,8 @@
                             <th class="text-center">لغو</th>
                             <th class="text-center">باز</th>
                             <th style="min-width:150px">نرخ تحقق</th>
+                            <th class="text-center">عذر موجه</th>
+                            <th class="text-center">با احتساب عذر</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -202,9 +214,11 @@
                                           th:text="${#numbers.formatDecimal(r.complianceRate(), 1, 1)} + '٪'"></span>
                                 </div>
                             </td>
+                            <td class="text-center" th:text="${r.excused()}"></td>
+                            <td class="text-center" th:text="${r.hasAdjustedRate()} ? ${#numbers.formatDecimal(r.adjustedRate(), 1, 1)} + '٪' : '—'"></td>
                         </tr>
                         <tr th:if="${byCategory == null or #lists.isEmpty(byCategory)}" class="enterprise-empty-row">
-                            <td colspan="9" class="text-center text-muted py-4 enterprise-empty-cell">داده‌ای برای نمایش نیست.</td>
+                            <td colspan="11" class="text-center text-muted py-4 enterprise-empty-cell">داده‌ای برای نمایش نیست.</td>
                         </tr>
                     </tbody>
                 </table>

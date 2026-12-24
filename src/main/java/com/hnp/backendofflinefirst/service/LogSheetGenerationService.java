@@ -27,6 +27,7 @@ import com.hnp.backendofflinefirst.dto.ScopedAssetPreviewRow;
 import com.hnp.backendofflinefirst.logging.BusinessEventLogger;
 import com.hnp.backendofflinefirst.util.AssetNfcSupport;
 import com.hnp.backendofflinefirst.util.ReferenceLabelService;
+import com.hnp.backendofflinefirst.excuse.service.ExcuseEvents;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -69,6 +70,7 @@ public class LogSheetGenerationService {
     private final LogSheetCategoryService categoryService;
     /** Null in a unit test that builds this service without the instruction store. */
     private final InstructionBlockService instructionBlocks;
+    private final ExcuseEvents excuseEvents;
 
     /** One constant for the whole application — see {@link DateUtils#TEHRAN}. */
     private static final ZoneId ZONE = DateUtils.TEHRAN;
@@ -113,6 +115,7 @@ public class LogSheetGenerationService {
         // been offline since before the change. `orDefault` covers a template row written
         // before V11 by a path that bypassed the entity default.
         sheet.setScanMode(AssetScanMode.orDefault(template.getScanMode()));
+        sheet.setRequireRoundAnswers(template.isRequireRoundAnswers());
         // Frozen the same way, id and name together (V19): a category renamed or retired next
         // month does not rewrite what this round was.
         categoryService.freezeOnto(sheet, template.getCategoryId());
@@ -301,6 +304,12 @@ public class LogSheetGenerationService {
     }
 
     private void generateScheduledOccurrence(LogSheetTemplate template, long occurrence, long now) {
+        // «توقف تولید» of an event (V79): the round is not raised and the skipped occurrence is recorded.
+        // The cursor moves on as usual, so nothing is raised later for the time that was held back.
+        if (excuseEvents.holdsBack(template.getId(), template.getOperationalUnitId(), occurrence, now)) {
+            log.info("Occurrence {} of template {} is held back by an excuse event", occurrence, template.getId());
+            return;
+        }
         try {
             generateAt(template, GenerationMode.SCHEDULED, null, occurrence, now);
         } catch (TemplateParameterPlan.InvalidSelection invalid) {

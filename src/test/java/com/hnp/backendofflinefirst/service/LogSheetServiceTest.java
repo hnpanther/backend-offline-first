@@ -97,11 +97,15 @@ class LogSheetServiceTest {
      */
     @Mock(lenient = true) LogSheetAccessService logSheetAccessService;
 
+    @Mock com.hnp.backendofflinefirst.excuse.service.RoundExcuses roundExcuses;
+    @Mock RoundAnswerWriter roundAnswerWriter;
     @InjectMocks LogSheetService logSheetService;
 
     @org.junit.jupiter.api.BeforeEach
     void callersHaveAClaimOnTheirSheet() {
         lenient().when(logSheetAccessService.canView(any())).thenReturn(true);
+        // The same row, whether an action reads it or locks it.
+        lenient().when(logSheetRepository.lockById(any())).thenAnswer(inv -> logSheetRepository.findById(inv.getArgument(0)));
     }
 
     /**

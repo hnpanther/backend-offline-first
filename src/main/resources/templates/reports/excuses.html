@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}" xmlns:th="http://www.thymeleaf.org">
+<head><title>گزارش عذرها</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page">
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a href="/reports"><i class="bi bi-bar-chart-line" aria-hidden="true"></i>گزارش‌گیری</a></li>
+            <li class="active" aria-current="page">گزارش عذرها</li>
+        </ol>
+    </nav>
+    <div class="page-header enterprise-page-header">
+        <h4 class="page-title mb-0"><i class="bi bi-cloud-lightning-rain text-primary" aria-hidden="true"></i> گزارش عذرها</h4>
+        <p class="text-muted small mb-0 mt-1">
+            عذر لاگ شیت‌هایی که در این بازه <strong>تولید</strong> شده‌اند، همان بازهٔ «نرخ تحقق». عذر برداشته‌شده شمرده نمی‌شود.
+            <span th:if="${skippedRuns > 0}">همچنین <strong th:text="${skippedRuns}"></strong> نوبت زمان‌بندی‌شده به‌خاطر رویدادها صادر نشده است.</span>
+        </p>
+    </div>
+    <div class="card shadow-sm border-0 report-filter-card mb-4">
+        <div class="card-body">
+            <form th:action="@{/reports/excuses}" method="get" class="row g-3 align-items-end enterprise-filter-bar">
+                <div class="col-sm-4 col-md-3">
+                    <label class="form-label small" for="excuseReportDays">بازه (روز)</label>
+                    <select id="excuseReportDays" name="days" class="form-select" data-auto-submit>
+                        <option value="7" th:selected="${days == 7}">۷ روز</option>
+                        <option value="30" th:selected="${days == 30}">۳۰ روز</option>
+                        <option value="90" th:selected="${days == 90}">۹۰ روز</option>
+                        <option value="365" th:selected="${days == 365}">یک سال</option>
+                    </select>
+                </div>
+                <div class="col-auto ms-auto"><a th:replace="~{fragments/list-toolbar :: exportLink('/reports/excuses/export')}"></a></div>
+            </form>
+        </div>
+    </div>
+    <div class="card shadow-sm border-0 mb-4 enterprise-data-card" th:each="t, i : ${tables}">
+        <div class="card-header bg-white border-0 pb-0"><h6 class="mb-0" th:text="'به تفکیک ' + ${t.title()}"></h6></div>
+        <div class="card-body">
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="table-responsive enterprise-table-viewport">
+                <table class="table table-sm table-hover align-middle mb-0 enterprise-data-table" th:data-enterprise-table-key="'excuses-' + ${i.index}">
+                    <thead><tr><th class="enterprise-primary-column" th:text="${t.title()}"></th><th class="text-center">کل</th><th class="text-center">انجام‌نشده</th>
+                        <th class="text-center">ناتمام</th><th class="text-center text-success">پذیرفته</th><th class="text-center text-danger">ردشده</th><th class="text-center">در انتظار</th></tr></thead>
+                    <tbody>
+                    <tr th:each="r : ${t.rows()}">
+                        <td class="enterprise-primary-cell"><bdi th:text="${r.label()} ?: '—'"></bdi></td>
+                        <td class="text-center" th:text="${r.total()}"></td><td class="text-center" th:text="${r.notDone()}"></td>
+                        <td class="text-center" th:text="${r.unfinished()}"></td><td class="text-center" th:text="${r.approved()}"></td>
+                        <td class="text-center" th:text="${r.rejected()}"></td><td class="text-center" th:text="${r.waiting()}"></td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(t.rows())}" class="enterprise-empty-row"><td colspan="7" class="text-center text-muted py-4 enterprise-empty-cell">در این بازه عذری ثبت نشده است</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

@@ -6,7 +6,10 @@ import com.hnp.backendofflinefirst.domain.LogSheetActionType;
 import com.hnp.backendofflinefirst.domain.AssetScanMode;
 import com.hnp.backendofflinefirst.domain.LogSheetEntrySource;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseKind;
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseState;
 import com.hnp.backendofflinefirst.entity.LogSheet;
+import com.hnp.backendofflinefirst.entity.LogSheetVoidSubmission;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -25,6 +28,28 @@ public class LogSheetViewHelper {
             case VOIDED -> "ابطال‌شده";
             case EXPIRED -> "منقضی";
             case CANCELLED -> "لغو‌شده";
+        };
+    }
+
+    /** What an excuse says about a round, in the words of every list and page; null when there is none. */
+    public String excuseLabel(ExcuseKind kind, ExcuseState state) {
+        if (kind == null || state == null || state == ExcuseState.WITHDRAWN) return null;
+        boolean unfinished = kind == ExcuseKind.UNFINISHED;
+        return switch (state) {
+            case REQUESTED -> unfinished ? "ناتمام، در انتظار سرپرست" : "عذر، در انتظار سرپرست";
+            case APPROVED -> unfinished ? "ناتمامِ موجه" : "موجه";
+            case REJECTED -> unfinished ? "ناتمام، عذر رد شد" : "عذر رد شد";
+            case WITHDRAWN -> null;
+        };
+    }
+
+    public String excuseBadge(ExcuseState state) {
+        if (state == null) return "bg-secondary";
+        return switch (state) {
+            case REQUESTED -> "bg-warning text-dark";
+            case APPROVED -> "bg-info text-dark";
+            case REJECTED -> "bg-danger";
+            case WITHDRAWN -> "bg-secondary";
         };
     }
 
@@ -74,6 +99,11 @@ public class LogSheetViewHelper {
             case SUBMIT -> "ارسال/سینک";
             case EXPIRE -> "انقضا";
             case SUPERSEDE -> "ابطال (تکمیل توسط دیگری)";
+            case ACCEPT_SUBMISSION -> "پذیرش به‌عنوان ثبت اصلی";
+            case EXCUSE_REQUEST -> "اعلام عذر";
+            case EXCUSE_APPROVE -> "پذیرش عذر";
+            case EXCUSE_REJECT -> "رد عذر";
+            case EXCUSE_WITHDRAW -> "برداشتن عذر";
         };
     }
 
@@ -186,6 +216,8 @@ public class LogSheetViewHelper {
                     "این لاگ‌شیت را پیش‌تر شخص دیگری تکمیل کرده بود.";
             case "This log sheet is no longer assigned to you." ->
                     "این لاگ‌شیت دیگر به این اپراتور تخصیص نداشت.";
+            case LogSheetVoidSubmission.DISPLACED_REASON ->
+                    "ثبت اصلی پیشین؛ سرپرست ثبت دیگری را به‌جای آن پذیرفت.";
             case "This log sheet was cancelled." ->
                     "این لاگ‌شیت لغو شده بود.";
             case "This log sheet completion deadline has passed." ->

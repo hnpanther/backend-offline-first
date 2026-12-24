@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -83,6 +84,25 @@ class HomePathIntegrationTest extends AbstractPostgresIntegrationTest {
     @WithAppUser(authorities = "GET:/log-sheets")
     void aRoleWithNeitherFallsBackToAPageItHolds() throws Exception {
         assertThat(hrefOf(BRAND, render("/log-sheets"))).isEqualTo("/log-sheets");
+    }
+
+    /**
+     * The refusal used to go to a plain {@code /}, which this reader may not open either, so the
+     * browser was sent from {@code /} to {@code /} until it gave up (found live 2026-12-24).
+     */
+    @Test
+    @WithAppUser(authorities = {"GET:/log-sheets", "GET:/my-inbox"})
+    void aRefusedPageSendsAFieldRoleToTheirInboxAndNeverInCircles() throws Exception {
+        for (String refused : new String[]{"/", "/users", "/reports/overview"}) {
+            mockMvc.perform(get(refused)).andExpect(redirectedUrl("/my-inbox"));
+        }
+    }
+
+    @Test
+    @WithAppUser(authorities = "GET:/users")
+    void aRoleWithNoHomeAtAllStillReachesAPage() throws Exception {
+        mockMvc.perform(get("/my-inbox")).andExpect(redirectedUrl("/account/password"));
+        mockMvc.perform(get("/account/password")).andExpect(status().isOk());
     }
 
     private String render(String path) throws Exception {

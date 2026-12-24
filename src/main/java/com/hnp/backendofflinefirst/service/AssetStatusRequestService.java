@@ -256,7 +256,7 @@ public class AssetStatusRequestService {
                                            AssetStatusRequestStatus target,
                                            String note) {
         requireDecider();
-        AssetStatusChangeRequest request = requestRepository.findById(requestId)
+        AssetStatusChangeRequest request = requestRepository.lockById(requestId)
                 .orElseThrow(() -> new IllegalArgumentException("درخواست تغییر وضعیت یافت نشد."));
         AssetEntry asset = assetAccessService.requireReportable(request.getAssetId());
 

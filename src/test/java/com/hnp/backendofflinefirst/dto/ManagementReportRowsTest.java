@@ -22,7 +22,21 @@ class ManagementReportRowsTest {
                                             long late, long expired, long cancelled,
                                             long voided, long open) {
         return new ComplianceRow(1L, "واحد", total, submitted, onTime, late,
-                expired, cancelled, voided, open, null, null, null);
+                expired, cancelled, voided, open, null, null, null, 0, 0);
+    }
+
+    /** 40 owed: 30 on time — 2 of them finished in part — and 10 expired; 6 excuses approved. */
+    @Test
+    void theAdjustedRateLeavesExcusedWorkOutAndDoesNotPraiseUnfinishedWork() {
+        ComplianceRow row = new ComplianceRow(1L, "واحد", 40, 30, 30, 0, 10, 0, 0, 0, null, null, null, 6, 2);
+        assertThat(row.complianceRate()).as("the raw rate never moves").isEqualTo(75d);
+        assertThat(row.adjustedRate()).isEqualTo(28 * 100d / 34);
+
+        ComplianceRow stormOnly = new ComplianceRow(1L, "واحد", 5, 0, 0, 0, 5, 0, 0, 0, null, null, null, 5, 0);
+        assertThat(stormOnly.hasAdjustedRate()).as("nothing was owed: «—», not a red zero").isFalse();
+        assertThat(stormOnly.complianceRate()).isZero();
+        assertThat(compliance(10, 8, 6, 2, 1, 0, 0, 1).adjustedRate())
+                .as("without excuses both rates are one").isEqualTo(6 * 100d / 9);
     }
 
     @Test
@@ -109,7 +123,7 @@ class ManagementReportRowsTest {
     @Test
     void overviewComplianceIgnoresWorkThatIsStillOpen() {
         OverviewSummary summary = new OverviewSummary(
-                100, 80, 60, 10, 5, 10, 3, 4, 9, 2, 30, 300);
+                100, 80, 60, 10, 5, 10, 3, 4, 9, 2, 30, 300, 0, 0);
 
         assertThat(summary.complianceRate()).isEqualTo(60 * 100d / 90);
         assertThat(summary.manualRate()).isEqualTo(10d);
@@ -117,7 +131,7 @@ class ManagementReportRowsTest {
 
     @Test
     void overviewRatesStayZeroOnAnEmptySystem() {
-        OverviewSummary empty = new OverviewSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        OverviewSummary empty = new OverviewSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
         assertThat(empty.complianceRate()).isZero();
         assertThat(empty.manualRate()).isZero();

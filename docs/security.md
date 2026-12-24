@@ -2305,6 +2305,31 @@ same «not found» as for one that does not exist.
 objects, an outside link to a picture or file, and fields that fetch content; the archive is bounded in entries and
 unpacked size and its XML is read with external entities off. An answer is written as text and can never become markup or a marker.
 
+<a id="round-endings-v79"></a>
+## Accepting a kept submission, and excuses (V79)
+
+| Code | What | Granted (derived) to |
+|---|---|---|
+| `POST:/log-sheets/{id}/void-submissions/{voidId}/accept` | make a kept submission the round's main one | every role holding `POST:/log-sheets/{id}/reopen` |
+| `GET:/log-sheet-excuses` | the excuses and events of the reader's units, with their files | every role holding `POST:/log-sheets/{id}/extend` |
+| `POST:/log-sheet-excuses` | record, approve, reject, take back | the same |
+| `POST:/log-sheet-excuse-events` | record an event, change its end, cancel it | the same |
+| `POST:/api/log-sheets/excuses` | the tablet's «نتوانستم انجام دهم» | every role holding `POST:/api/log-sheets/batch` |
+
+«نتوانستم انجام دهم» in the panel is `POST /log-sheets/{id}/not-done` under the authority of `/complete`: whoever may finish the
+round may say why it was not done. `/reports/excuses` is `GET:/reports`.
+
+**The permission opens the button; the service decides about the record.** Accepting, deciding and withdrawing require a supervisor of
+the round's unit (`LogSheetSupervisorGuard`, or plant-wide), re-checked under the round's lock. An
+event requires supervising **every** unit it names, both when it is recorded and when it is changed. An operator can ask only about
+a round assigned to them. A supervisor may approve their own request; the list and its file mark such rows
+(«تصمیم توسط خود درخواست‌دهنده») rather than forbid them, because a small unit has one supervisor.
+
+**Tried by hand on 2026-12-24** on a copy of a plant database: every round, entry, attachment, kept submission, excuse,
+event, alarm, need and filing of one unit, requested and written to by an operator and a supervisor of another unit through
+both the panel and the API. Nothing was shown and no row changed, apart from rounds assigned to that operator personally
+(log-sheets.md, «An operator removed from their unit while offline»). Script text in the new fields came back escaped.
+
 # 8. When a change to a user takes effect
 
 The two kinds of session answer this differently, and the difference is the whole section.
@@ -2511,6 +2536,11 @@ nginx's limit on the four anonymous endpoints (roadmap §2). Port 8081 reached d
 - **An error is not a second request to authorise.** The container's `ERROR` dispatch is permitted in the
   panel's chain. Without it an unknown `/api/**` path answered with the panel's login page. The page or JSON
   it shows carries a status and a general message only.
+- **A refused page never redirects to itself** (2026-12-24). A refusal goes back to the page the reader came
+  from, then to the first page they may open (`SecurityUtils.homePath()`), then to «تغییر رمز عبور», which
+  every signed-in user may open. `WebRedirectSupport.backUrl` skips whichever of these is the address
+  just refused. It used to fall back to `/`, which an operator may not open: any link beyond their role
+  ended in «too many redirects». `WebRedirectSupportTest`, `HomePathIntegrationTest`.
 - **The session id is never in an address** (`server.servlet.session.tracking-modes=cookie`): an address is
   copied, logged and sent as a referrer.
 - **Compressed pages and the CSRF token.** Compressing a page that repeats a secret beside text an attacker

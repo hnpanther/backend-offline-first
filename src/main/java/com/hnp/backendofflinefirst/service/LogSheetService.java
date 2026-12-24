@@ -7,6 +7,7 @@ import com.hnp.backendofflinefirst.domain.LocationValues;
 import com.hnp.backendofflinefirst.domain.LogSheetEntrySource;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.domain.SignatureValues;
+import com.hnp.backendofflinefirst.domain.StorableAnswers;
 import com.hnp.backendofflinefirst.dto.LogSheetDto;
 import com.hnp.backendofflinefirst.dto.LogSheetEntryDto;
 import com.hnp.backendofflinefirst.dto.LogSheetProgressItem;
@@ -14,7 +15,6 @@ import com.hnp.backendofflinefirst.dto.LogSheetProgressResult;
 import com.hnp.backendofflinefirst.dto.LogSheetSubmitResult;
 import com.hnp.backendofflinefirst.domain.FormDataValidationSupport;
 import com.hnp.backendofflinefirst.domain.FormDataValidationSupport.ValidationIssue;
-import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
@@ -27,6 +27,9 @@ import com.hnp.backendofflinefirst.logging.BusinessEventLogger;
 import com.hnp.backendofflinefirst.repository.LogSheetVoidSubmissionRepository;
 import com.hnp.backendofflinefirst.security.Capabilities;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseSource;
+import com.hnp.backendofflinefirst.excuse.domain.ExcuseText;
+import com.hnp.backendofflinefirst.excuse.service.RoundExcuses;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -86,7 +89,6 @@ public class LogSheetService {
 
     private final LogSheetRepository logSheetRepository;
     private final LookupAnswerService lookupAnswerService;
-    private final AssetAnswerService assetAnswerService;
     private final LogSheetEntryRepository logSheetEntryRepository;
     private final AssetEntryRepository assetEntryRepository;
     private final LogSheetVoidSubmissionRepository voidSubmissionRepository;
@@ -103,12 +105,10 @@ public class LogSheetService {
     private final LogSheetFieldDefinitionsService fieldDefinitionsService;
     private final LogSheetEntryRevisionService revisionService;
     private final LogSheetFieldService sheetFieldService;
-    /** Null in a unit test that builds this service without the instruction store. */
-    private final InstructionBlockService instructionBlocks;
-    private final LogSheetRevisionService sheetRevisionService;
+    private final RoundAnswerWriter roundAnswerWriter;
     private final PlatformTransactionManager transactionManager;
-    private final SignatureVerificationService signatureVerificationService;
     private final LogSheetAccessService logSheetAccessService;
+    private final RoundExcuses roundExcuses;
 
     /**
      * One transaction per batch item — see {@link #submitBatch}. Built lazily rather than injected
@@ -198,7 +198,7 @@ public class LogSheetService {
         }
     }
 
-    static boolean isRetryableStorageFailure(Throwable failure) {
+    public static boolean isRetryableStorageFailure(Throwable failure) {
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             if (cause instanceof org.springframework.dao.TransientDataAccessException
                     || cause instanceof org.springframework.jdbc.CannotGetJdbcConnectionException
@@ -325,6 +325,7 @@ public class LogSheetService {
                     DEADLINE_PASSED, "EXPIRED");
         }
 
+        // The checks below are what a completion must satisfy; refusing keeps everything on the tablet.
         LogSheetSubmitResult entryValidation = validateSubmittedEntries(dto, serverId);
         if (entryValidation != null) {
             return entryValidation;
@@ -372,6 +373,7 @@ public class LogSheetService {
         // altered. This raises requests for a supervisor to decide — completing a round proposes
         // an asset's new state, it does not declare it.
         assetStatusRequestService.raiseFromCompletedSheet(sheet, currentUserId);
+        roundExcuses.completed(serverId, unfinishedReason(dto), tablet(currentUserId, dto, completedAt));
         alarmQueue.request(serverId, "COMPLETED");
         return new LogSheetSubmitResult(dto.getLocalId(), serverId, null, "SUBMITTED");
     }
@@ -545,7 +547,7 @@ public class LogSheetService {
                 // Lookup answers too (roadmap §31): the list's label and the verdict, and an
                 // unchanged answer carried over as stored — so the same comparison holds.
                 Map<String, Object> formData = SignatureValues.stamp(
-                        lookupAnswerService.stamp(storableFormData(dto.getFormData(), entryDefs),
+                        lookupAnswerService.stamp(StorableAnswers.of(dto.getFormData(), entryDefs),
                                 previousFormData, entryDefs),
                         previousFormData, entryDefs, actorUserId, now);
                 boolean hadData = hasEntryFormData(previousFormData);
@@ -563,7 +565,7 @@ public class LogSheetService {
                 }
                 // A mobile submit always resends every entry currently on the device, including
                 // ones the submitter never opened (e.g. another operator's already-filled asset
-                // from before a reassignment) — storableFormData ends up byte-for-byte the
+                // from before a reassignment) — the storable map ends up byte-for-byte the
                 // same as what's already stored for those. Only attribute authorship when this
                 // submit actually changes the value, so re-submitting an unchanged sheet cannot
                 // silently reassign someone else's reading to the current submitter/method
@@ -600,7 +602,7 @@ public class LogSheetService {
                         entry.setUpdatedAt(now);
                     }
                     if (formDataChanged) {
-                        entry.setEntrySource(reportedEntrySource(dto));
+                        entry.setEntrySource(LogSheetEntrySource.reported(dto.getEntrySource(), dto.getManualEntry()));
                         entry.setFilledByUserId(actorUserId);
                     }
                 }
@@ -935,12 +937,10 @@ public class LogSheetService {
      *        where the operator is looking at those questions and nothing else, so refusing is a
      *        correction they can make on the spot.
      *
-     *        <p>It is false everywhere else — the whole-form draft, the completion, and every
-     *        mobile path — and that is the decision, not an omission. A required question must
-     *        never be able to hold up delivered work: an older tablet that does not know the
-     *        round-level form would never answer one, and the operator would be standing at the
-     *        equipment with a refused submit and nothing they could do about it. The rollout
-     *        constraint roadmap §22a warns about is removed by this rule rather than managed.
+     *        <p>It is false everywhere else: the whole-form draft and every progress push report
+     *        work that is still being done. A <b>completion</b> asks for the required answers only
+     *        when the round says so — {@code requireRoundAnswers} (V79), off by default and frozen
+     *        when the round was raised — see {@link #missingRoundAnswers}.
      */
     @Transactional
     public LogSheet saveDraftFromWeb(Long sheetId, Map<String, Map<String, Object>> entryValues,
@@ -984,6 +984,13 @@ public class LogSheetService {
     @Transactional
     public LogSheet completeFromWeb(Long sheetId, Map<String, Map<String, Object>> entryValues,
                                     String notes, Map<String, Object> sheetValues) {
+        return completeFromWeb(sheetId, entryValues, notes, sheetValues, null);
+    }
+
+    /** @param unfinished why the round is finished with work left («پایان ناتمام با دلیل»), or null */
+    @Transactional
+    public LogSheet completeFromWeb(Long sheetId, Map<String, Map<String, Object>> entryValues,
+                                    String notes, Map<String, Object> sheetValues, ExcuseText unfinished) {
         LogSheet sheet = requireOpenSheetForWeb(sheetId);
         assertWebCompletionAccess(sheet);
         // Before validation, not after: validation judges the value it is given, and the web
@@ -993,9 +1000,11 @@ public class LogSheetService {
         entryValues = normaliseWebEntryValues(sheet, entryValues);
         sheetValues = normaliseWebSheetFormValues(sheet, sheetValues);
         validateWebFormData(sheet, entryValues);
-        // `false`: a required round-level question never blocks a completion. See the parameter
-        // on saveDraftFromWeb for why that is the rule rather than an oversight.
         validateWebSheetFormData(sheet, sheetValues, false);
+        String missing = unfinished != null ? null : missingRoundAnswers(sheet, sheetValues);
+        if (missing != null) {
+            throw new IllegalArgumentException(missing);
+        }
 
         long now = System.currentTimeMillis();
         // Claim SUBMITTED first so a losing concurrent complete cannot flush entry formData.
@@ -1020,6 +1029,7 @@ public class LogSheetService {
         if (touched) {
             logSheetRepository.save(fresh);
         }
+        roundExcuses.completed(sheetId, unfinished, RoundExcuses.Speaker.web(SecurityUtils.currentUserId()));
         return require(sheetId);
     }
 
@@ -1042,8 +1052,9 @@ public class LogSheetService {
         return true;
     }
 
+    /** Locked: a draft writes the whole row, and must not write over a completion or a cancellation. */
     private LogSheet requireOpenSheetForWeb(Long sheetId) {
-        LogSheet sheet = logSheetRepository.findById(sheetId)
+        LogSheet sheet = logSheetRepository.lockById(sheetId)
                 .orElseThrow(() -> new IllegalArgumentException("Log sheet not found."));
         if (sheet.getStatus() != null && sheet.getStatus().isTerminal()) {
             throw new IllegalStateException(
@@ -1257,7 +1268,8 @@ public class LogSheetService {
             voidSubmissionRepository.save(identical.get());
             return keptResult(dto, sheet, reason, outcome);
         }
-        if (voidSubmissionRepository.countByLogSheetIdAndSubmittedByUserIdAndLateProgressFalse(sheet.getId(), userId)
+        if (voidSubmissionRepository.countByLogSheetIdAndSubmittedByUserIdAndLateProgressFalseAndOrigin(
+                sheet.getId(), userId, LogSheetVoidSubmission.Origin.REFUSED)
                 >= MAX_KEPT_SUBMISSIONS_PER_PERSON) {
             // Said explicitly, not left out: a SUPERSEDED or CANCELLED answer has meant "kept" since
             // V14, so a tablet reading only the outcome would believe the server holds these
@@ -1283,7 +1295,23 @@ public class LogSheetService {
         var refusal = actionLogger.record(sheet.getId(), LogSheetActionType.SUPERSEDE, ActionSource.MOBILE,
                 userId, null, null, completedAt, key);
         if (refusal != null) refusal.setPayloadHash(fingerprint);
+        // «پایان ناتمام با دلیل» that came after the deadline: the round was not finished, but why is
+        // still what the supervisor has to decide on.
+        ExcuseText reasonGiven = unfinishedReason(dto);
+        if (reasonGiven != null && "EXPIRED".equals(outcome)) {
+            roundExcuses.notDoneWithKeptWork(sheet.getId(), reasonGiven, tablet(userId, dto, completedAt));
+        }
         return keptResult(dto, sheet, reason, outcome);
+    }
+
+    /** «پایان ناتمام با دلیل» (V79) as the tablet sent it, or null for a round finished normally. */
+    private static ExcuseText unfinishedReason(LogSheetDto dto) {
+        return dto.getExcuse() == null ? null
+                : ExcuseText.delivered(dto.getExcuse().reasonCode(), dto.getExcuse().comment());
+    }
+
+    private static RoundExcuses.Speaker tablet(Long userId, LogSheetDto dto, long completedAt) {
+        return new RoundExcuses.Speaker(userId, ExcuseSource.MOBILE, completedAt, null);
     }
 
     private static LogSheetSubmitResult keptResult(LogSheetDto dto, LogSheet sheet, String reason, String outcome) {
@@ -1314,7 +1342,7 @@ public class LogSheetService {
             return progressResult(item, serverId, foreign, "ERROR", null);
         }
         LogSheetVoidSubmission row = voidSubmissionRepository
-                .findFirstByLogSheetIdAndSubmittedByUserIdAndLateProgressTrue(serverId, userId)
+                .findFirstByLogSheetIdAndSubmittedByUserIdAndLateProgressTrueAndAcceptedAtIsNull(serverId, userId)
                 .orElse(null);
         boolean created = row == null;
         if (created) {
@@ -1400,32 +1428,42 @@ public class LogSheetService {
     /**
      * The round's own answers from a tablet's final submission.
      *
-     * <p><b>Required questions are deliberately not checked here.</b> This is the last request a
-     * walked round ever makes: the operator is standing in the plant, possibly offline, with a
-     * day's readings in the queue, and refusing the whole submission over an unanswered
-     * round-level question would strand all of it. The value of a required question is that the
-     * person filling the form is told while they are filling it — which is what the round-level
-     * form's own save button does — not that delivered work is held hostage to it.
-     *
-     * <p>So the rule has exactly one enforcement point: {@code POST
-     * /log-sheets/{id}/sheet-form/draft} on the web, the one request a person makes
-     * <em>in order to</em> answer these questions.
-     * Every other path — the web draft, the web completion, this submission and the progress
-     * push — checks the shape of what is there and nothing about what is missing.
+     * <p><b>An unanswered required question refuses the submission only on a round that was raised
+     * with {@code requireRoundAnswers}</b> (V79). Everywhere else only the shape of the answers
+     * that are there is checked: this is the last request a walked round makes, and holding a day's
+     * readings over a question nobody asked for would be worse than the gap. Where the switch is
+     * on, the tablet asks for the same answers before it lets the round be completed, so this
+     * refusal is for an app too old to know it, and the readings stay on the tablet either way.
      *
      * <p>{@code VALIDATION_ERROR} rather than {@code ERROR}, like the per-asset twin: this is a
      * rejection the operator can act on by editing a value, and the app offers "correct and
      * resubmit" for that outcome alone.
      */
     private LogSheetSubmitResult validateSubmittedSheetForm(LogSheet sheet, LogSheetDto dto) {
-        if (dto.getSheetFormData() == null) {
-            return null;
-        }
-        String message = sheetFieldService.partialValidationMessage(
+        String message = dto.getSheetFormData() == null ? null : sheetFieldService.partialValidationMessage(
                 sheetFieldService.resolveForSheet(sheet), dto.getSheetFormData());
+        // A round finished incomplete, with a reason, may leave a required question open (V79).
+        if (message == null && dto.getExcuse() == null) {
+            message = missingRoundAnswers(sheet, dto.getSheetFormData());
+        }
         return message == null
                 ? null
                 : new LogSheetSubmitResult(dto.getLocalId(), sheet.getId(), message, "VALIDATION_ERROR");
+    }
+
+    /**
+     * The required round-level questions a completion would leave open, as a refusal, or null —
+     * always null on a round that was not raised with {@code requireRoundAnswers} (V79).
+     *
+     * <p>Judged on what the round will hold: the submitted answers, or the stored ones when this
+     * request did not carry the round's own form.
+     */
+    private String missingRoundAnswers(LogSheet sheet, Map<String, Object> submitted) {
+        if (!sheet.isRequireRoundAnswers()) {
+            return null;
+        }
+        return sheetFieldService.missingRequiredMessage(sheetFieldService.resolveForSheet(sheet),
+                submitted != null ? submitted : sheet.getSheetFormData());
     }
 
     /**
@@ -1487,149 +1525,20 @@ public class LogSheetService {
         return normaliseLocationValues(sheetValues, questions, null);
     }
 
-    /**
-     * Applies the round's own answers, keeping whatever they replaced.
-     *
-     * <h2>Three rules, each of which has cost this codebase a defect elsewhere</h2>
-     *
-     * <p><b>Null is "not submitted", not "cleared".</b> The per-asset dialog saves one asset
-     * and must leave the round-level answers exactly where they were; so must a save that
-     * only carries notes.
-     *
-     * <p><b>No answers is one value, not two.</b> An empty map and null both mean "nobody has
-     * answered", so the column is normalised to null. Without that, submitting an untouched
-     * empty form would compare unequal to the stored null, write a revision of nothing and
-     * move authorship to whoever pressed save.
-     *
-     * <p><b>Authorship moves only when the answers do</b> (AGENTS.md #20), and the history row
-     * hangs off that same decision — answers whose author changed with no history row, and a
-     * history row for a save that changed nothing, are each a lie of their own kind.
-     *
-     * @return true when the sheet was modified and needs saving
-     */
+    /** The round's own answers from the panel; true when the sheet was modified and needs saving. */
     private boolean applyWebSheetFormValues(LogSheet sheet, Map<String, Object> submitted) {
-        return applySheetFormValues(sheet, submitted, SecurityUtils.currentUserId(),
-                ActionSource.WEB, DRAFT_SOURCE_WEB, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        Long actor = SecurityUtils.currentUserId();
+        return roundAnswerWriter.apply(sheet, submitted,
+                new RoundAnswerWriter.Author(actor, now, DRAFT_SOURCE_WEB), actor, ActionSource.WEB, now);
     }
 
-    /**
-     * The same, from a tablet.
-     *
-     * <p>Split from the web entry point rather than copied: both surfaces write one column pair
-     * under one set of rules, and a second copy would be the place one of them quietly stopped
-     * recording history. The only differences are who is acting and which surface is stamped.
-     */
+    /** The same, from a tablet. */
     private boolean applyMobileSheetFormValues(LogSheet sheet, Map<String, Object> submitted,
                                                Long actorUserId, long now) {
-        return applySheetFormValues(sheet, submitted, actorUserId,
-                ActionSource.MOBILE, DRAFT_SOURCE_MOBILE, now);
-    }
-
-    private boolean applySheetFormValues(LogSheet sheet, Map<String, Object> submitted,
-                                         Long actorUserId, ActionSource source,
-                                         String sourceName, long now) {
-        if (submitted == null) {
-            return false;
-        }
-        List<FieldDefinition> questions = sheetFieldService.resolveForSheet(sheet);
-        if (questions.isEmpty()) {
-            // This round has no form of its own. `retainKnownKeys` would answer the same
-            // thing — an empty schema allows no keys — but returning here also keeps a sheet
-            // that never had questions from being marked edited by a request that invented them.
-            return false;
-        }
-        Map<String, Object> stored = emptyToNull(sheet.getSheetFormData());
-        // A round-level signature covers the round's own answers, and is stamped here on both
-        // surfaces, before the comparison — see SignatureValues.
-        // A ROUND-scope signature also covers every asset's readings; they are gathered only if
-        // such a signature is actually being stamped. Every caller applies a request's entries
-        // before this, so they are the readings that arrived with it.
-        Map<String, Object> stamped = lookupAnswerService.stamp(
-                com.hnp.backendofflinefirst.domain.CalculatedValues.stamp(
-                        sheetFieldService.storable(questions, submitted), questions),
-                stored, questions);
-        stamped = assetAnswerService.stamp(stamped, stored, questions);
-        Map<String, Object> next = emptyToNull(SignatureValues.stamp(
-                stamped, stored, questions, actorUserId, now,
-                () -> signatureVerificationService.roundAnswers(sheet)));
-        if (Objects.equals(stored, next)) {
-            return false;
-        }
-        // Before the mutation, while the sheet still holds what is about to be lost.
-        sheetRevisionService.recordSupersededAnswers(sheet, actorUserId, source, now);
-        freezeOwnQuestionsIfCustom(sheet, questions);
-        sheet.setSheetFormData(next);
-        sheet.setSheetFormFilledByUserId(actorUserId);
-        sheet.setSheetFormUpdatedAt(now);
-        sheet.setSheetFormSource(sourceName);
-        return true;
-    }
-
-    /**
-     * A <b>custom</b> sheet freezes its own questions the first time one is answered.
-     *
-     * <p>A template-raised round freezes at generation and never reaches this: it already has a
-     * snapshot, and re-writing one would be the bug the snapshot exists to prevent. A custom
-     * sheet cannot freeze that early, because it is created before its questions are written
-     * onto it — so it resolves them live, stays editable while nobody has answered, and becomes
-     * fixed at the moment the first answer makes the wording matter.
-     *
-     * <p>Frozen from {@code resolved} — the very list this submission was validated against —
-     * rather than re-read from the table. Re-reading would open a window in which the accepted
-     * keys and the stored description came from two different reads of an editable list.
-     */
-    private void freezeOwnQuestionsIfCustom(LogSheet sheet, List<FieldDefinition> resolved) {
-        if (sheet.getTemplateId() != null || sheet.getSheetFieldDefinitionsSnapshot() != null) {
-            return;
-        }
-        List<FieldDefinitionSnapshot> frozen = sheetFieldService.freeze(resolved);
-        if (!frozen.isEmpty()) {
-            sheet.setSheetFieldDefinitionsSnapshot(frozen);
-            if (instructionBlocks != null) {
-                instructionBlocks.freezeQuestionsOnto(sheet, frozen);
-            }
-        }
-    }
-
-    /**
-     * How the device says this reading was captured.
-     *
-     * <p><b>Two fields, in order, because the contract grew one.</b> {@code entrySource} is the
-     * V11 field and names the channel outright — it exists because {@code manualEntry}, a
-     * boolean, cannot distinguish a QR scan from a tag scan, and a report that merged them would
-     * overstate what half its rows prove. {@code manualEntry} is still read when the newer field
-     * is absent, so a tablet that has not been updated keeps labelling its readings exactly as
-     * it always did.
-     *
-     * <p><b>An unrecognised value falls back rather than failing.</b> This is a label, not a
-     * credential — the server never witnessed the scan and has never claimed to — so a client
-     * sending a channel this build has not heard of should not have its operator's readings
-     * refused. It is recorded as the boolean would have recorded it, which is the most this
-     * server can honestly say about it.
-     *
-     * <p>{@code WEB} is refused the same way: it is this server's own word for a reading typed
-     * into the admin panel, and a tablet claiming it would make the detail page say a round was
-     * filled on a screen nobody opened.
-     */
-    private static LogSheetEntrySource reportedEntrySource(LogSheetEntryDto dto) {
-        LogSheetEntrySource fallback = Boolean.TRUE.equals(dto.getManualEntry())
-                ? LogSheetEntrySource.PWA_MANUAL
-                : LogSheetEntrySource.PWA_NFC;
-        String reported = dto.getEntrySource();
-        if (reported == null || reported.isBlank()) {
-            return fallback;
-        }
-        try {
-            LogSheetEntrySource parsed = LogSheetEntrySource.valueOf(reported.trim().toUpperCase());
-            return parsed == LogSheetEntrySource.WEB ? fallback : parsed;
-        } catch (IllegalArgumentException e) {
-            return fallback;
-        }
-    }
-
-    /** One representation for "nobody has answered", so a no-op save compares equal. */
-    private static Map<String, Object> emptyToNull(Map<String, Object> values) {
-        return values == null || values.isEmpty() ? null : values;
+        return roundAnswerWriter.apply(sheet, submitted,
+                new RoundAnswerWriter.Author(actorUserId, now, DRAFT_SOURCE_MOBILE),
+                actorUserId, ActionSource.MOBILE, now);
     }
 
     /**
@@ -1780,7 +1689,7 @@ public class LogSheetService {
             Map<String, Object> previousFormData = entry.getFormData();
             // Same as the mobile path: stamp before comparing (roadmap §32).
             values = SignatureValues.stamp(
-                    lookupAnswerService.stamp(storableFormData(values, entryDefs), previousFormData, entryDefs),
+                    lookupAnswerService.stamp(StorableAnswers.of(values, entryDefs), previousFormData, entryDefs),
                     previousFormData, entryDefs, SecurityUtils.currentUserId(), now);
             boolean hadData = hasEntryFormData(previousFormData);
             // Only reattribute authorship when the value actually changed (AGENTS.md gotcha #20).
@@ -1865,48 +1774,18 @@ public class LogSheetService {
                 .collect(Collectors.toMap(AssetEntry::getId, AssetEntry::getAssetCode, (left, right) -> left));
     }
 
-    /**
-     * What may actually be written to {@code log_sheet_entries.form_data}.
-     *
-     * <p>Two filters, and the second one is newer than this project's first live bug in this
-     * area. {@code retainKnownKeys} drops keys the sheet's frozen schema does not define and
-     * canonicalises attachment and location values. {@code answeredOnly} then drops the keys
-     * that carry no answer, so an asset nobody filled stores {@code {}}.
-     *
-     * <p>Both callers need the second filter and for the same reason: <b>each of them submits
-     * every entry of the sheet, not just the ones that changed.</b> The web fill form posts all
-     * of them on every save, and a mobile submit resends everything on the device. Without this,
-     * one save writes {@code {"Bar": "", "Status": ""}} onto every asset in the sheet — which is
-     * precisely the damage V4 exists to repair, and which then defeated the PWA's merge.
-     *
-     * <p><b>{@code entryDefs} must be this asset's resolved schema</b> — {@code defsForEntry},
-     * not {@code defsForClass}. {@code retainKnownKeys} keeps only what the definitions name, so
-     * a field a {@code FULL} asset adds is not merely judged against the wrong band if the class
-     * list is passed here: the operator's value is dropped on the way to the database, silently.
-     */
-    private static Map<String, Object> storableFormData(Map<String, Object> formData,
-                                                        List<FieldDefinition> entryDefs) {
-        // Calculated fields last: the server's value replaces whatever the client sent, computed
-        // from the operands that survived the two filters (roadmap §64 D3–D4).
-        return com.hnp.backendofflinefirst.domain.CalculatedValues.stamp(
-                FormDataValidationSupport.answeredOnly(
-                        FormDataValidationSupport.retainKnownKeys(
-                                formData, entryDefs == null ? List.of() : entryDefs)),
-                entryDefs);
-    }
-
     private List<Map<String, Object>> entriesToPayload(List<LogSheetEntryDto> entries) {
         List<Map<String, Object>> payload = new ArrayList<>();
         if (entries == null) return payload;
         for (LogSheetEntryDto e : entries) {
             Map<String, Object> m = new HashMap<>();
-            m.put("assetId", e.getAssetId());
-            m.put("assetName", e.getAssetName());
-            if (e.getEntrySource() != null) m.put("entrySource", e.getEntrySource());
-            if (e.getManualEntry() != null) m.put("manualEntry", e.getManualEntry());
-            m.put("formData", e.getFormData());
-            m.put("createdAt", e.getCreatedAt());
-            m.put("updatedAt", e.getUpdatedAt());
+            m.put(KeptPayload.ASSET_ID, e.getAssetId());
+            m.put(KeptPayload.ASSET_NAME, e.getAssetName());
+            if (e.getEntrySource() != null) m.put(KeptPayload.ENTRY_SOURCE, e.getEntrySource());
+            if (e.getManualEntry() != null) m.put(KeptPayload.MANUAL_ENTRY, e.getManualEntry());
+            m.put(KeptPayload.FORM_DATA, e.getFormData());
+            m.put(KeptPayload.CREATED_AT, e.getCreatedAt());
+            m.put(KeptPayload.UPDATED_AT, e.getUpdatedAt());
             payload.add(m);
         }
         return payload;

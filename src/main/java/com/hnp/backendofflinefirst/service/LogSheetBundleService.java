@@ -30,6 +30,8 @@ import com.hnp.backendofflinefirst.repository.UserRepository;
 import com.hnp.backendofflinefirst.repository.PlantSystemRepository;
 import com.hnp.backendofflinefirst.repository.SubFunctionRepository;
 import com.hnp.backendofflinefirst.util.ReferenceLabelService;
+import com.hnp.backendofflinefirst.excuse.dto.ExcuseDtos;
+import com.hnp.backendofflinefirst.excuse.service.RoundExcuses;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,6 +69,7 @@ public class LogSheetBundleService {
     /** The round's own questions — resolved, never read straight off the column. */
     private final LogSheetFieldService sheetFieldService;
     private final ReferenceLabelService referenceLabelService;
+    private final RoundExcuses roundExcuses;
     private final NfcFaultReportRepository nfcFaultReportRepository;
     private final AttachmentService attachmentService;
     private final UserRepository userRepository;
@@ -157,7 +160,17 @@ public class LogSheetBundleService {
                 .signatureStates(signatureVerificationService.statesFor(sheet, rawEntries))
                 .referenceDocuments(referenceDocumentService.forRound(sheet, rawEntries))
                 .layout(layout)
+                .excuse(currentExcuse(sheet))
                 .build();
+    }
+
+    /** The round's own columns say whether there is one, so a round without an excuse costs no query. */
+    private ExcuseDtos.Current currentExcuse(LogSheet sheet) {
+        return sheet.getExcuseState() == null ? null
+                : roundExcuses.current(sheet.getId()).map(excuse -> new ExcuseDtos.Current(
+                        excuse.getKind().name(), excuse.getState().name(), excuse.getReason().name(),
+                        excuse.getReason().label(), excuse.getComment(), excuse.getRequestedAt(),
+                        excuse.getDecisionComment(), excuse.getDecidedAt())).orElse(null);
     }
 
     /**

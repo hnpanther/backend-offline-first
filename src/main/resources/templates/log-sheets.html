@@ -115,6 +115,7 @@
                         <td>
                             <span th:class="'badge status-badge ' + ${@logSheetView.statusBadge(ls.status)}"
                                   th:text="${@logSheetView.statusLabel(ls.status)}"></span>
+                            <div class="small text-muted" th:if="${ls.excuseState != null}" th:text="${@logSheetView.excuseLabel(ls.excuseKind, ls.excuseState)}"></div>
                         </td>
                         <td>
                             <div th:replace="~{fragments/log-sheet-progress :: cell(${progressBySheetId != null ? progressBySheetId.get(ls.id) : null})}"></div>

@@ -254,6 +254,7 @@ public class LogSheetTemplateWebController {
         model.addAttribute("questionsScopeNote",
                 "هر لاگ شیتی که از این قالب ساخته شود، نسخه‌ای از همین پرسش‌ها را برای خودش ثبت می‌کند؛ "
                         + "تغییر بعدی این فهرست، لاگ شیت‌های قبلی را عوض نمی‌کند.");
+        model.addAttribute("requireRoundAnswers", template.isRequireRoundAnswers());
         model.addAttribute("instructionEditor", true);
         List<com.hnp.backendofflinefirst.entity.InstructionBlock> templateTexts =
                 instructionBlockService.active(com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_TEMPLATE, id);
@@ -308,6 +309,18 @@ public class LogSheetTemplateWebController {
         return instructionBlockEditor.retire(
                 com.hnp.backendofflinefirst.entity.InstructionBlock.OWNER_TEMPLATE, id, blockId,
                 "/log-sheet-templates/" + id + "/fields", ra);
+    }
+
+    /** Whether a round of this template needs its required questions answered to be completed (V79). */
+    @PostMapping("/{id}/fields/completion-rule")
+    @PreAuthorize("hasAuthority('POST:/log-sheet-templates/{id}/fields')")
+    public String saveCompletionRule(@PathVariable Long id,
+                                     @RequestParam(defaultValue = "false") boolean requireRoundAnswers,
+                                     RedirectAttributes ra) {
+        logSheetTemplateService.requireVisible(id);
+        logSheetTemplateService.saveRequireRoundAnswers(id, requireRoundAnswers);
+        ra.addFlashAttribute("successMessage", FaMessages.roundCompletionRuleSaved(requireRoundAnswers));
+        return "redirect:/log-sheet-templates/" + id + "/fields";
     }
 
     @PostMapping("/{id}/fields")
@@ -383,9 +396,8 @@ public class LogSheetTemplateWebController {
         field.setLabel(form.getLabel());
         field.setDataType(form.getDataType());
         field.setUnit(trimToNull(form.getUnit()));
-        // Read from the form since V10. Safe because `required` is judged ONLY when somebody
-        // presses the round-level save button — never on a completion and never on a mobile
-        // submit — so no unanswered question can ever hold up delivered work.
+        // Read from the form since V10. Judged when somebody presses the round-level save button,
+        // and on a completion only when the template's requireRoundAnswers is on (V79).
         field.setRequired(form.isRequired());
         field.setOrder(form.getOrder());
         field.setValidation(FieldCaptureSupport.questionValidation(FieldValidationSupport.build(
