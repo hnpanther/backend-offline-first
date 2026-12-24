@@ -518,6 +518,12 @@ round are the tablet's word, stored as text and shown as such, never used for ac
 not scoped by unit, because it is a page about devices, like the session list beside it. Links to the
 round and the filing appear only for whoever may open those pages, which check their own access.
 
+**V80: `GET:/silent-tablets` and `POST:/silent-tablets/operational` are ADMIN's alone, and derived for no other
+role**, by the owner's decision. The page names people, their tablets and when each was last in touch, across the
+whole plant, so no unit narrows it. The first opens the list, its Excel file and the dashboard tile; the second
+marks a tablet as not operational or operational again, which only stops or restarts the warning. An
+administrator may grant either from the Roles page; a role duplicated from ADMIN carries them.
+
 Worth reusing when a new permission is "whoever already has X should have this too". It does not
 replace §2b — the `permissions` row itself is still an explicit `INSERT`, and V1's blanket
 `CROSS JOIN` still does not cover rows a later migration adds, which is why ADMIN and HIGH_USER
@@ -1321,6 +1327,7 @@ hold a row the page would not show:
 | `GET:/alarm-webhooks/export`, `/devices/export`, `/tablets/export`, `/integration-keys/export` | the list's `GET` | **no secret is ever a column** — no webhook key or signing secret, no device public key, fingerprint or code hash, no API key, hash or key id (`ListExportIntegrationTest.noSecretIsEverACell` scans every cell) |
 | `GET:/audit-logs/export`, `/web-sessions/export`, `/api-sessions/export`, `/login-attempts/export` | the list's `GET` | the page's filters; a web session is named by 12 characters of its digest, never its id |
 | `GET:/device-data-purges/export` | the list's `GET` | V77; the page's search and kind filters |
+| `GET:/silent-tablets/export` | the list's `GET` (ADMIN) | V80; the page's search and view; plant-wide, like the page |
 | `GET:/lookup-lists/export`, `/log-sheet-categories/export`, `/forms/export`, `/batch-import/export`, `/reference-documents/export` | the list's `GET` (`/reference-documents` under its any-owner read) | the page's own query; the batch-import file is the reader's own jobs, as the page |
 
 **Form readings in an asset's history (V67)** widen nothing. The asset-parameter report, the asset

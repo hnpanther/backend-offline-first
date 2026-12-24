@@ -4,13 +4,13 @@
 does not have](#14-reports-the-panel-does-not-have-read-only)**, each with filters. Bulk maintenance
 that writes: §4–§8 and parts of §11–§12, each ending in `ROLLBACK` until you decide otherwise.
 
-These examples use PostgreSQL 16 or newer and the schema through V79. §4–§9 were run against V69 on
+These examples use PostgreSQL 16 or newer and the schema through V80. §4–§9 were run against V69 on
 2026-12-13, §10–§11 against V70 the same day, §12 against V71 on 2026-12-14, §13 against V74, V75 and
 V76 on 2026-12-19 and 20, §14 against V76 and its 14.21 against V77 on 2026-12-22, each inside a transaction that was rolled
 back. No migration since a block was run changes what that block reads or writes: V70 and V72–V73 add
 columns, wider CHECKs and an index none of them uses differently, V71 only widens the need-event types
 §6 writes, V74–V76 touch form filings, which only §13 and §14 read, V77 adds a table only §14.21 reads, V78 adds tables no block reads, and V79 adds the excuse and acceptance columns that 14.1, 14.2 and 14.16 now show
-(run again against V79 on 2026-12-24).
+(run again against V79 on 2026-12-24). V80 adds a table no block reads and `asset_entries.search_text`, a generated column no block may write.
 
 **A report that users should run themselves** belongs in «گزارش‌های سفارشی» ([sql-reports.md](sql-reports.md)), over views that
 already hold the unit limit, rather than here.

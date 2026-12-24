@@ -409,7 +409,7 @@ tablets about one anonymous request a minute in total. With enrolment on and the
 each such check also inserts one challenge row, bounded as every challenge is (five per device, two
 minutes, deleted on the next issue). The devices page adds **one**
 query for the whole page — `ApiSessionRepository.latestBacklogForDevices`, a `DISTINCT ON
-(device_id)` over the sessions of the page's devices (`idx_api_sessions_device`) — not one per row;
+(device_id)` over the sessions of the page's devices (`idx_api_sessions_device_newest` since V80) — not one per row;
 the revoke confirmation page runs the same query for one device.
 
 **The login page now asks `GET /api/health` every 15 s while it is on screen** (the
@@ -1525,3 +1525,23 @@ reads the table. That is an administrator's rare delete, never a page or a sync,
 sequential scan of well under a second. **Not indexed on purpose**; a plain `(asset_id)` index on
 `form_parameter_readings` is the change if deletes become routine or the table passes tens of
 millions of rows.
+
+<a id="v80-measurements"></a>
+## Asset search and the silent-tablet list (V80, 2026-12-24)
+
+Measured on a copy of the operational database, 234,981 assets, PostgreSQL 18 in Docker on a workstation.
+
+| Search by a word, the whole register | Time |
+|---|---|
+| before V80: `LOWER(code) LIKE … OR LOWER(name) LIKE …`, four columns | 387 ms |
+| `asset_search_norm(…) LIKE` on each row, no usable index | 3,265 ms |
+| **V80: `search_text LIKE '%term%'`, trigram index** | **2 ms** |
+| V80, a two-letter term, which no trigram index serves | 48 ms |
+
+`idx_asset_entries_search_trgm` is 22 MB and replaces one of 21 MB; the table grew from 42 to 63 MB. A write of an asset
+keeps one trigram index in step, as before.
+
+`SilentTabletQuery` is one statement for the page and one for its count, whatever the page size; the dashboard runs the count
+for an administrator only. With 300 users, 150,000 sessions and 2,000 open rounds the count took **0.1 s**: the newest
+session of each user comes from `idx_api_sessions_user_newest`, and the cost that is left is walking the history of the users
+who never reported an undelivered count. It grows with the number of users, not with the assets or the finished rounds.

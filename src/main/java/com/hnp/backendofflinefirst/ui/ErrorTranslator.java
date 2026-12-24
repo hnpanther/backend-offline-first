@@ -1184,6 +1184,9 @@ public final class ErrorTranslator {
             case "Log sheet not found on server." -> "لاگ‌شیت روی سرور یافت نشد.";
             case "Confirm the latest device inventory count." -> "مجموع موارد آخرین گزارش دستگاه را برای تأیید پاک‌سازی وارد کنید.";
             case "Invalid backlog report." -> "گزارش راندهای ارسال‌نشده‌ی دستگاه نامعتبر است.";
+            case "This tablet is no longer in the list." ->
+                    "این تبلت دیگر در فهرست نیست؛ دوباره با آن وارد شده‌اند یا مجوزش لغو شده است. صفحه را تازه کنید.";
+            case "The tablet note is too long." -> "توضیح تبلت حداکثر ۲۵۵ نویسه است.";
             case "Invalid data purge report." -> "گزارش دیتای پاک‌شده از دستگاه نامعتبر است.";
             case "This NFC fault report could not be processed." ->
                     "این گزارش خرابی NFC روی سرور ثبت نشد؛ بقیه‌ی گزارش‌ها ثبت شدند.";

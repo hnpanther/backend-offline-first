@@ -177,7 +177,7 @@ belongs on another page.
 | Header | title, the window **as dates** (`rangeFrom` – `rangeTo`), and the period as a three-way segmented control — **امروز / ۷ روز / ۳۰ روز**, plain links with `aria-current="true"` on the active one, no form and no script |
 | Welcome card | the viewer's name and username. For a **plant-wide** viewer (`CAP:SCOPE_PLANT_WIDE`) it also carries the plant at a glance — **قالب‌های لاگ‌شیت فعال** (templates whose `active` is not false — the generator's own reading, so a null counts) · کلاس‌ها · واحدهای عملیاتی — as one line of plain counts: whole-plant `count(*)`s, **not period-bound** and not scoped, which is exactly why a unit-scoped viewer is shown two plain badges instead of numbers that are not about their units (`DashboardService.plantStructureOrNull`) |
 | آلارم‌ها | **only for holders of `GET:/alarms`.** Three counts — **تعیین تکلیف نشده** (live, unacknowledged), **در حال پیگیری** (acknowledged, still live), **باز در محدوده خطر** (live, either state, severity `DANGER`) — each a link to `/alarms` filtered to exactly what it counts (`?state=OPEN`, `?state=ACKNOWLEDGED`, `?state=LIVE&severity=DANGER`). Scoped exactly as the queue is, so the number and the length of the list it opens agree. **Not bound to the period**: an alarm raised last month and never looked at is the one this exists for. A zero is shown calm (`is-quiet`), not in the accent colour. Three indexed `count(*)` queries; see [alarms.md](alarms.md) §6 |
-| کارهای مانده (2026-12-13) | what is waiting on the viewer, **not bound to the period** — three counts, each a link: **نیاز نگهداری تعیین تکلیف نشده** (`OPEN` needs, `/maintenance-needs?state=OPEN`) and **در حال انجام** (`IN_PROGRESS`), for holders of `GET:/maintenance-needs`, scoped by the need's unit as the needs list is (`MaintenanceNeedService.countVisible`); **لاگ‌شیت در انتظار تأیید** (`SUBMITTED`, of any age, `/log-sheets?status=SUBMITTED`) for holders of `GET:/log-sheets`, counted with the list's own predicate (`LogSheetAccessService.countVisible(LogSheetListFilter)`). The period tile «در انتظار تأیید» below counts only rounds *raised in the window*; this one is everything still waiting. A tile the viewer may not open is left out; the section is absent when none remains. Zero is calm (`is-quiet`) |
+| کارهای مانده (2026-12-13) | what is waiting on the viewer, **not bound to the period** — four counts, each a link: **نیاز نگهداری تعیین تکلیف نشده** (`OPEN` needs, `/maintenance-needs?state=OPEN`) and **در حال انجام** (`IN_PROGRESS`), for holders of `GET:/maintenance-needs`, scoped by the need's unit as the needs list is (`MaintenanceNeedService.countVisible`); **لاگ‌شیت در انتظار تأیید** (`SUBMITTED`, of any age, `/log-sheets?status=SUBMITTED`) for holders of `GET:/log-sheets`, counted with the list's own predicate (`LogSheetAccessService.countVisible(LogSheetListFilter)`). The period tile «در انتظار تأیید» below counts only rounds *raised in the window*; this one is everything still waiting. **تبلت بی‌خبر با کار مانده** (V80, `/silent-tablets`), for holders of `GET:/silent-tablets` — the administrator — is the length of the list [«تبلت‌های بی‌خبر»](#silent-tablets) opens on. A tile the viewer may not open is left out; the section is absent when none remains. Zero is calm (`is-quiet`) |
 | شاخص‌های کلیدی این بازه | six tiles, all read from the totals line: ساخته‌شده · نرخ تکمیل (x از y) · **در انتظار تأیید** (تأییدشده beneath) · باز و گذشته از مهلت (کل باز beneath) · **منقضی‌شده** (لغو‌شده beneath) · قرائت در محدوده خطر (هشدار beneath) |
 | به تفکیک واحد عملیاتی | the per-unit table above, with the drill-down to the log-sheet list for the window; only figures that need a look are coloured |
 | دسترسی سریع | shortcuts, each behind its own permission |
@@ -242,12 +242,40 @@ Three for a scoped viewer, four for a plant-wide one, **independent of the numbe
 | `LogSheetEntryRepository.countBreachesByUnitAndSeverityForSheetsCreatedBetween` | `GROUP BY operational_unit_id, max_severity` |
 | `ReferenceLabelService.operationalUnitLabelsFor` | labels for the ids on the page, not every unit in the plant |
 | `OperationalUnitRepository.count()` | plant-wide viewers only — the denominator above |
-| «کارهای مانده» | up to three indexed `count(*)`s: needs by state (`AssetMaintenanceNeedRepository.countInScope`, twice) and `SUBMITTED` rounds in scope (`idx_log_sheets_unit_status` / `idx_log_sheets_status`). Fixed cost, only for a viewer who may open those lists |
+| «کارهای مانده» | up to three indexed `count(*)`s: needs by state (`AssetMaintenanceNeedRepository.countInScope`, twice) and `SUBMITTED` rounds in scope (`idx_log_sheets_unit_status` / `idx_log_sheets_status`). Fixed cost, only for a viewer who may open those lists. For an administrator, one more statement counts the silent tablets ([performance.md](performance.md#v80-measurements)) |
 
 A query per unit would be the most obvious N+1 this system could have, on the one page every
 login opens. See [performance.md](performance.md) §2 for the measurement.
 
 ---
+
+<a id="silent-tablets"></a>
+## 0b. تبلت‌های بی‌خبر — `/silent-tablets` (V80)
+
+Not a report over a period: the tablets that are out of touch **now**. ADMIN's alone, plant-wide
+([security.md](security.md)). `SilentTabletQuery` is one statement for the page, its Excel file and the dashboard
+tile, so the three cannot disagree. Nothing is stored or scheduled: a tablet leaves the list when it is in touch again.
+
+**A tablet** is an approved row of `devices`. Without enrolment nothing names a tablet, so the newest session of a
+user stands for the one in their hands; «شناسه» is then the session's id and the page says «نشست کاربر». A revoked
+device is not listed, and neither is an earlier session of a user.
+
+| Column | Formula |
+|---|---|
+| آخرین تماس | the newer of `devices.last_seen_at` and that of the sessions on it (`issued_at` where a session was never seen again) |
+| راند باز | rounds `ASSIGNED` or `IN_PROGRESS` of every user whose **newest** session is on this tablet |
+| ارسال‌نشده | the tablet's own last report: the sum of `wipe_inventory`, or `undelivered_count` from an older app; «گزارش نشده» when there is none. As old as the report time under it |
+| عملیاتی | no open mark in `tablet_watch_exclusions`, **and** either not linked to the tablet register or «در خدمت» there |
+| **بی‌خبر** | operational, last contact more than `device.silent_alert_hours` ago (24 by default, «تنظیمات»), and an open round or undelivered work |
+
+The list shows the silent ones, the longest silent first; «نمایش» also offers the ones not operational and every
+tablet. «غیرعملیاتی» asks for an optional note, stops the warning and changes nothing else: the tablet goes on
+working and delivering. A tablet that was in touch after it was marked says so. One set aside by the register
+(«یدکی», «تعمیر», «بازنشسته») is changed there, and its row links to it.
+
+**What it cannot tell.** The server sees contact, not the reason: a flat battery, a lost tablet, a person on leave and
+a plant area without network look the same. Work finished offline after the last contact is unknown until the
+tablet returns; its rounds are then still open on the server, which is why open rounds count.
 
 ## 1. داشبورد مدیریتی — `/reports/overview`
 
@@ -740,6 +768,7 @@ characters cut with «…[بریده شد]», dates in the panel's Jalali format
 | `/tablets` | `/tablets/export` | one |
 | `/web-sessions`, `/api-sessions`, `/login-attempts` | `…/export` | one each; a web session's «شناسه» is the first 12 characters of its digest, never the session id; a login attempt has no id of its own (its identity is user + address) |
 | `/device-data-purges` | `/device-data-purges/export` | one; the page's search and kinds. Undelivered work tablets removed under the age ceiling (V77) — what and whose, never a reading |
+| `/silent-tablets` (V80) | `/silent-tablets/export` | one; the page's search and view, the longest silent first: what the tablet is known by, last user, last contact, open rounds, undelivered work with its breakdown and report time, state and note |
 | `/integration-keys` | `/integration-keys/export` | «کلیدها» (with the log-sheet scope and, last, «فرم‌های مجاز»), «درخواست‌ها»; the prefix only, never the key, its hash or its key id |
 | `/print-formats?ownerType=` (V78) | `/print-formats/export?ownerType=&ownerId=` | the formats of one form, template or of the rounds without a template, with the current version; never a file's bytes |
 | `/log-sheet-excuses` (V79) | `/log-sheet-excuses/export` | one; the page's filters, the reader's units: round, unit, kind, reason, comment, who and when, evidence (read / total, last reading), verdict, and whether the approver is the requester |

@@ -9,6 +9,7 @@ import com.hnp.backendofflinefirst.entity.AssetStatusChangeRequest;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.dto.SelectOptionDto;
 import com.hnp.backendofflinefirst.entity.User;
+import com.hnp.backendofflinefirst.repository.AssetSearchTerm;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
 import com.hnp.backendofflinefirst.repository.AssetStatusChangeRequestRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
@@ -77,7 +78,6 @@ public class AssetStatusRequestWebController {
 
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
         Pageable pageable = WebListSupport.unsortedPageable(page, pageSize);
-        String like = likeOrNull(q);
 
         // Three cases, and each needs its own answer.
         //
@@ -89,7 +89,7 @@ public class AssetStatusRequestWebController {
         // The scoped branch resolves the scope IN THE STATEMENT. It used to materialise the
         // caller's reportable asset ids capped at 5000 and pass them as an `IN` list, which
         // silently dropped every request beyond the cap — see `searchInScope`.
-        Page<AssetStatusChangeRequest> result = query(unitIds, statusFilter, assetId, like, pageable);
+        Page<AssetStatusChangeRequest> result = query(unitIds, statusFilter, assetId, q, pageable);
         long pendingCount;
         if (unitIds == null) {
             pendingCount = requestRepository.countByStatus(AssetStatusRequestStatus.PENDING);
@@ -213,7 +213,7 @@ public class AssetStatusRequestWebController {
                        @RequestParam(required = false) String q,
                        HttpServletResponse response) throws IOException {
         List<AssetStatusChangeRequest> requests = query(assetAccessService.visibleUnitIds(), parseStatus(status),
-                assetId, likeOrNull(q), exportSupport.unsorted()).getContent();
+                assetId, q, exportSupport.unsorted()).getContent();
         Map<Long, AssetEntry> assets = ListExportSupport.byId(
                 requests.stream().map(AssetStatusChangeRequest::getAssetId).toList(),
                 assetEntryRepository::findAllById, AssetEntry::getId);
@@ -262,15 +262,17 @@ public class AssetStatusRequestWebController {
      * {@code IN ()} is not valid SQL. The scoped branch resolves the scope in the statement.
      */
     private Page<AssetStatusChangeRequest> query(Set<Long> unitIds, AssetStatusRequestStatus statusFilter,
-                                                 Long assetId, String like, Pageable pageable) {
+                                                 Long assetId, String q, Pageable pageable) {
+        String like = likeOrNull(q);
+        String assetLike = AssetSearchTerm.containing(q);
         if (unitIds == null) {
-            return requestRepository.search(statusFilter, assetId, null, like, pageable);
+            return requestRepository.search(statusFilter, assetId, null, like, assetLike, pageable);
         }
         if (unitIds.isEmpty()) {
             return Page.empty(pageable);
         }
         String statusName = statusFilter != null ? statusFilter.name() : null;
-        return requestRepository.searchInScope(unitIds, statusName, assetId, like, pageable);
+        return requestRepository.searchInScope(unitIds, statusName, assetId, like, assetLike, pageable);
     }
 
     private static String blankAsUnset(String status) {

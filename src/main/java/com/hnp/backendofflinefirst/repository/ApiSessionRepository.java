@@ -16,6 +16,9 @@ public interface ApiSessionRepository extends JpaRepository<ApiSession, Long> {
 
     Optional<ApiSession> findByJti(String jti);
 
+    /** Whether the user has signed in on a tablet again since this session. */
+    boolean existsByUserIdAndIdGreaterThan(Long userId, Long id);
+
     /**
      * Records what the tablet holding this session has not delivered (V25). Scoped to the
      * session's own user, so a token can only ever describe its own row.

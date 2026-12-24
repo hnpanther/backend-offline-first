@@ -519,15 +519,16 @@ whose newest evidence or history names it (`LogSheetRelatedAlarms.forFormSubmiss
 lookups, at most 50), as a log sheet's page does. The queue's Excel file carries the same «منبع آخرین
 قرائت» column.
 
-**Searching the queue (2026-12-08).** «جستجو» (`q`) matches the **asset's code** — read through the
-register, because an alarm keeps the asset's name but not its code — the name the alarm was raised
+**Searching the queue (2026-12-08).** «جستجو» (`q`) matches the **asset's code, names and tag** as
+the register holds them today, however the Persian was typed (`search_text`, V80), the name the alarm was raised
 with, and the parameter's label and key, case-insensitively, as a substring. `%` and `_` typed by a
 user are letters, not wildcards. It combines with every other filter and narrows the scope, never
 widens it: an asset code that another unit's asset also matches finds only the viewer's alarms.
 Over 100 characters the text is cut, not refused.
 
-What a search costs, measured on 205,000 alarms and 235,000 assets (performance.md §4k): no index
-serves a substring, so PostgreSQL reads the register once for the code (a hashed subplan, about
+What a search costs, measured on 205,000 alarms and 235,000 assets before V80 (performance.md §4k); since then a trigram index
+serves the register half: no index
+served a substring, so PostgreSQL reads the register once for the code (a hashed subplan, about
 80 ms) and then every alarm the scope and state leave. The live queue is a few thousand rows and
 costs little; a search over **all** states reads the whole history — about 0.6 s of SQL there, 1.2 s
 for the page alone and much more when many people search at once. At the planned alarm rate the

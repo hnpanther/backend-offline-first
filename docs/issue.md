@@ -1192,7 +1192,7 @@ See the [verification record](#december-2-verification-and-repair-priorities) fo
 | [R-29](#r-29) | High (as reported) | Sync | A pre-V44 delivery replayed after the upgrade is answered `SUPERSEDED` | R-22 | Reviewed — kept as designed; behaviour pinned by a test |
 | [R-30](#r-30) | Medium | Performance | The offline equipment directory revision rotates on every scheduler run | R-16 | **Fixed (V49, 2026-12-06)** |
 | [R-31](#r-31) | Medium (as reported) | Sync | A full attachment reserve refuses a replacement until the reclaim grace ends | R-11 | Reviewed — kept as designed; nothing is lost |
-| [R-32](#r-32) | Low | Performance / Bug | The live lookup search grant reads fields one form at a time; server asset search is not Persian-aware | — | Grant **fixed (2026-12-06)**; asset search **deferred by the owner (2026-12-07)** |
+| [R-32](#r-32) | Low | Performance / Bug | The live lookup search grant reads fields one form at a time; server asset search is not Persian-aware | — | **Fixed**: grant 2026-12-06, asset search 2026-12-24 (V80) |
 
 ## Data loss and sync
 
@@ -1958,13 +1958,14 @@ Acceptance: `FormSubmissionIntegrationTest.anOnlineOnlyFormListIsSearchableButNo
 online-only list is searchable and not leased, a list no form names is refused, and an anonymous
 caller is refused.
 
-**Still open: server asset search is not Persian-aware.** Every asset search in the application
-compares `LOWER(...) LIKE`, including the asset field's live search, the panel lists and the
-pickers. An asset named with an Arabic «ي» or «ك», a ZWNJ or Persian digits is not found by the
-Persian spelling. Lookup items avoid this with a stored, normalised `search_text`. The fix is the
-same column on `asset_entries`, filled by `PersianSearchNormalizer` on save and backfilled by a
-migration. Every search query would then use it. The tablet's offline directory search is already
-Persian-aware (P-13).
+**Server asset search was not Persian-aware. Fixed (2026-12-24, V80).** Every asset search compared
+`LOWER(...) LIKE`, so an asset named with an Arabic «ي» or «ك», a ZWNJ or Persian digits was not found by
+the Persian spelling (35 such names on the operational copy). `asset_entries.search_text` is a generated
+column holding the normalised text, and every search reads it: the register, the pickers, the reports, the
+asset field, templates, conditions, alarms, status requests and NFC faults
+([schema.md](schema.md#asset_entries)). It is filled by PostgreSQL and not on save, so an import or a
+hand-written `UPDATE` cannot leave it behind. Acceptance: `PersianAssetSearchIntegrationTest`. A log sheet
+found by the asset names inside it, a location or a form is not an asset search and is unchanged.
 
 ### Administrator checks, separated from code work (2026-12-07)
 

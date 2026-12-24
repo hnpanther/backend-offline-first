@@ -1589,6 +1589,7 @@ tr.log-sheet-entry-filled:hover > td {
 .log-detail-info-item > div { min-width: 0; }
 .log-detail-info-item > div > span { display: block; color: #8290a2; font-size: 0.67rem; }
 .log-detail-info-item > div > strong { display: block; overflow: hidden; margin-top: 0.08rem; color: #334155; font-size: 0.76rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.log-detail-info-item small { color: #64748b; font-size: 0.7rem; font-weight: 500; }
 .log-detail-info-item.is-important { border-color: #bfdbfe; background: #f8fbff; }
 .log-detail-info-item.is-draft { border-color: #bae6fd; background: #f0f9ff; }
 .log-detail-info-item.is-draft .log-detail-info-icon { background: #e0f2fe; color: #0284c7; }

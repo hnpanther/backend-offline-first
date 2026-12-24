@@ -392,6 +392,31 @@
             </div>
         </div>
 
+        <!-- V80: when «تبلت‌های بی‌خبر» and the dashboard name a tablet. Read by the server only. -->
+        <div class="card mb-4" id="silentTabletCard">
+            <div class="card-header fw-semibold">هشدار تبلت بی‌خبر</div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label enterprise-required-label" for="silentTabletHours">
+                            هشدار پس از چند ساعت بی‌خبری
+                        </label>
+                        <input type="number" id="silentTabletHours" name="silentTabletHours" class="form-control"
+                               th:value="${silentTabletHours}"
+                               th:min="${minSilentTabletHours}" th:max="${maxSilentTabletHours}"
+                               step="1" required>
+                        <div class="form-text">
+                            تبلت عملیاتی که این مدت با سرور تماس نگرفته و راند باز یا کار ارسال‌نشده دارد، در
+                            <a href="/silent-tablets" sec:authorize="hasAuthority('GET:/silent-tablets')">تبلت‌های بی‌خبر</a>
+                            <span sec:authorize="!hasAuthority('GET:/silent-tablets')">تبلت‌های بی‌خبر</span>
+                            و داشبورد نشان داده می‌شود. محدوده: <span th:text="${minSilentTabletHours}"></span> تا
+                            <span th:text="${maxSilentTabletHours}"></span> ساعت (پیش‌فرض ۲۴).
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- V28: how long a signed-in tablet may keep working without any answer from the server.
              Read by the tablet only; it locks the app and deletes nothing. -->
         <div class="card mb-4" id="offlineSessionLimitCard">

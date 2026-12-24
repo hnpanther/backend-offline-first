@@ -2237,10 +2237,12 @@ tr:hover > .enterprise-operation-column { background: #f6faff !important; }
 .parameter-chart-swatch-jump { width: 1.4rem; height: .3rem; background: #eab308; border-radius: .15rem; }
 
 /* «عذر موجه» on a round's page, and the comparison of a kept submission (V79). */
-.excuse-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .75rem 1.5rem; margin: 0; }
-.excuse-facts dt { color: #68778a; font-size: .78rem; font-weight: 500; }
-.excuse-facts dd { margin: 0; overflow-wrap: anywhere; }
-.excuse-comment { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.9; }
+#excuse { scroll-margin-top: 120px; }
+.log-detail-info-item.is-text { grid-column: 1 / -1; }
+.log-detail-info-item.is-text > div > strong { font-weight: 500; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-detail-past { padding: .75rem 1rem; border-top: 1px solid #edf1f5; color: #475569; font-size: .76rem; }
+.log-detail-past > summary { color: #64748b; font-weight: 600; cursor: pointer; }
+.log-detail-past > ul { margin: .5rem 0 0; }
 .void-compare-table tbody + tbody { border-top: 2px solid #dce4ee; }
 .void-compare-table tbody th { min-width: 14rem; vertical-align: top; font-weight: 600; }
 .void-compare-table tbody td { overflow-wrap: anywhere; }

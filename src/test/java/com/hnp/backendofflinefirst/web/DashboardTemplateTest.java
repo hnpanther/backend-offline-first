@@ -109,18 +109,19 @@ class DashboardTemplateTest {
                 com.hnp.backendofflinefirst.util.DateUtils.TEHRAN, 1_700_000_000_000L));
 
         String html = render(summary, "WEEK", null,
-                new com.hnp.backendofflinefirst.dto.DashboardWorkPanel(4L, 0L, 7L));
+                new com.hnp.backendofflinefirst.dto.DashboardWorkPanel(4L, 0L, 7L, 3L));
         assertThat(html).contains("کارهای مانده");
         assertThat(tile(html, "/maintenance-needs?state=OPEN")).contains(">4<").contains("تعیین تکلیف نشده")
                 .doesNotContain("is-quiet");
         assertThat(tile(html, "/maintenance-needs?state=IN_PROGRESS")).contains(">0<");
         assertThat(html).containsPattern("is-quiet\"\\s+href=\"/maintenance-needs\\?state=IN_PROGRESS\"");
         assertThat(tile(html, "/log-sheets?status=SUBMITTED")).contains(">7<").contains("در انتظار تأیید");
+        assertThat(tile(html, "/silent-tablets")).contains(">3<").contains("تبلت بی‌خبر");
 
         String sheetsOnly = render(summary, "WEEK", null,
-                new com.hnp.backendofflinefirst.dto.DashboardWorkPanel(null, null, 2L));
+                new com.hnp.backendofflinefirst.dto.DashboardWorkPanel(null, null, 2L, null));
         assertThat(sheetsOnly).as("no needs tile without GET:/maintenance-needs")
-                .doesNotContain("/maintenance-needs").contains("/log-sheets?status=SUBMITTED");
+                .doesNotContain("/maintenance-needs").doesNotContain("/silent-tablets").contains("/log-sheets?status=SUBMITTED");
         assertThat(render(summary, "WEEK")).as("no section when the viewer may open neither list")
                 .doesNotContain("کارهای مانده");
     }

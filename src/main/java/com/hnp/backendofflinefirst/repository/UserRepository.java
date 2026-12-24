@@ -147,6 +147,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
                 OR EXISTS (SELECT 1 FROM mobile_inventory_enrolments WHERE linked_by_user_id     = :userId)
                 OR EXISTS (SELECT 1 FROM mobile_inventory_enrolments WHERE unlinked_by_user_id   = :userId)
                 OR EXISTS (SELECT 1 FROM mobile_inventory_events WHERE actor_user_id             = :userId)
+                OR EXISTS (SELECT 1 FROM tablet_watch_exclusions WHERE excluded_by_user_id       = :userId)
+                OR EXISTS (SELECT 1 FROM tablet_watch_exclusions WHERE ended_by_user_id          = :userId)
                 OR EXISTS (SELECT 1 FROM lookup_list_imports   WHERE actor_user_id               = :userId)
                 OR EXISTS (SELECT 1 FROM lookup_downloads      WHERE user_id                     = :userId)
                 OR EXISTS (SELECT 1 FROM form_definitions      WHERE created_by_user_id          = :userId)

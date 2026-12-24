@@ -217,6 +217,12 @@ This project implements a periodic industrial inspection ("round") system where:
   units and a time range, which excuses every round missed in it and may hold back scheduled rounds. The status and the
   readings never change: the compliance report shows the raw rate and, beside it, the rate «با احتساب عذر», and «گزارش
   عذرها» counts the excuses themselves. See [docs/log-sheets.md](docs/log-sheets.md#excuses).
+- ✅ **«تبلت‌های بی‌خبر»: a tablet that went quiet is named (V80).** An operational tablet that has not contacted the
+  server for 24 hours (a setting) while its user has open rounds, or while it last reported undelivered work, is listed for
+  the system administrator and counted on the dashboard. A tablet that is broken or in the cupboard is marked «غیرعملیاتی»
+  with a note and raises no notice. See [docs/reports.md](docs/reports.md#silent-tablets).
+- ✅ **Asset search does not care how a name was typed (V80).** «ی/ي», «ک/ك», half spaces and Persian or Latin digits are
+  the same in every page that searches for an asset.
 - ✅ **A log sheet can ask questions of its own.** Beside the readings taken per asset, a round
   can carry questions asked **once per round** — «آیا همه لوله‌ها بازدید شد؟» — edited on their
   own page with the same field types, vocabularies and bands the class fields use, **including
@@ -3110,7 +3116,7 @@ not assumed:
 | Bootstrap CSS/JS, Bootstrap Icons | **webjars** — Maven dependencies packaged inside the jar, served from `/webjars/**` |
 | Vazirmatn font | `src/main/resources/static/fonts/`, referenced by a local `@font-face` |
 | Attachment gallery + lightbox | `/js/attachments.js` and `/css/app.css` — written here, no library |
-| Date picker | `/vendor/mds-bs-datetimepicker/` |
+| Date picker | `/vendor/mds-bs-datetimepicker/`, with one local change: it opens on the site's time (Tehran), never on the browser's (AGENTS.md #351) |
 | PWA fonts, React, MUI | bundled into `dist/assets/` by Vite; the built CSS references only `/assets/*.woff2` |
 
 There is no `<script src="https://…">`, no `@import` of a remote stylesheet, no `url(http…)` in

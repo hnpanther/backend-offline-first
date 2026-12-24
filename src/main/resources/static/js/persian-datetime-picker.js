@@ -1,6 +1,13 @@
 (function () {
     'use strict';
 
+    /**
+     * The site's zone, as the server reads the hidden value (DateUtils.TEHRAN). The browser's zone
+     * must never decide what a deadline means: a supervisor in Tokyo and an operator in Tehran pick
+     * and read the same hour.
+     */
+    var SITE_ZONE = 'Asia/Tehran';
+
     var initialized = new WeakSet();
 
     function pad2(value) {
@@ -28,9 +35,10 @@
         );
     }
 
-    function tehranWallDateFromEpoch(epochMs) {
+    /** A Date whose local fields (year … minute) read as the site's clock at that instant. */
+    function siteWallDate(epochMs) {
         var parts = new Intl.DateTimeFormat('en-US', {
-            timeZone: 'Asia/Tehran',
+            timeZone: SITE_ZONE,
             year: 'numeric',
             month: '2-digit',
             day: '2-digit',
@@ -52,6 +60,27 @@
         );
     }
 
+    /** «Now» for the calendar library: today's mark, «امروز» and the hour an empty field opens on. */
+    window.persianDateTimeNow = function () {
+        return siteWallDate(Date.now());
+    };
+
+    /**
+     * The library draws its content when the page loads. An empty field is drawn again as it opens,
+     * or a page left open for an hour would offer the hour it was loaded at.
+     */
+    function openOnCurrentTime(picker) {
+        var popover = picker.getBsPopoverInstance();
+        if (!popover || picker.getSelectedDate()) {
+            return;
+        }
+        picker.setting.selectedDateToShow = window.persianDateTimeNow();
+        popover.setContent({
+            '.popover-header': picker.getPopoverHeaderTitle(picker.setting),
+            '.popover-body': picker.getDateTimePickerBodyHtml(picker.setting)
+        });
+    }
+
     /** Parses hidden field value: yyyy-MM-ddTHH:mm or legacy epoch millis. */
     function parseInitialValue(raw) {
         if (!raw || !String(raw).trim()) {
@@ -60,7 +89,7 @@
         raw = String(raw).trim();
         if (/^\d+$/.test(raw)) {
             var ms = parseInt(raw, 10);
-            return isNaN(ms) ? null : tehranWallDateFromEpoch(ms);
+            return isNaN(ms) ? null : siteWallDate(ms);
         }
         return parseLocalDateTime(raw);
     }
@@ -111,6 +140,9 @@
             syncHidden(picker, hidden);
         }
 
+        textInput.addEventListener('show.bs.popover', function () {
+            openOnCurrentTime(picker);
+        });
         textInput.addEventListener('hidden.bs.popover', onPickerClose);
 
         var form = container.closest('form');

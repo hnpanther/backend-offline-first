@@ -71,6 +71,9 @@ public class SettingsWebController {
         model.addAttribute("maxDeviceUnsyncedRetentionHours", AppSettingsService.MAX_DEVICE_UNSYNCED_RETENTION_HOURS);
         model.addAttribute("minDeviceMaxDataAgeDays", AppSettingsService.MIN_DEVICE_MAX_DATA_AGE_DAYS);
         model.addAttribute("maxDeviceMaxDataAgeDays", AppSettingsService.MAX_DEVICE_MAX_DATA_AGE_DAYS);
+        model.addAttribute("silentTabletHours", appSettingsService.getSilentTabletHours());
+        model.addAttribute("minSilentTabletHours", AppSettingsService.MIN_SILENT_TABLET_HOURS);
+        model.addAttribute("maxSilentTabletHours", AppSettingsService.MAX_SILENT_TABLET_HOURS);
         model.addAttribute("offlineSessionLimit", appSettingsService.getOfflineSessionLimit());
         model.addAttribute("minOfflineSessionLimitHours", AppSettingsService.MIN_DEVICE_OFFLINE_SESSION_LIMIT_HOURS);
         model.addAttribute("maxOfflineSessionLimitHours", AppSettingsService.MAX_DEVICE_OFFLINE_SESSION_LIMIT_HOURS);
@@ -162,6 +165,8 @@ public class SettingsWebController {
                        @RequestParam(required = false) Boolean deviceMaxDataAgeEnabled,
                        @RequestParam(value = "_deviceMaxDataAgeEnabled", required = false)
                        String deviceMaxDataAgeSubmitted,
+                       // V80 — hours before a silent tablet is named. Optional: a stale page keeps it.
+                       @RequestParam(required = false) Integer silentTabletHours,
                        // V28 — how long a signed-in tablet may work without reaching the server.
                        // Optional and marked for the same two reasons as §41's fields above: a
                        // stale page must neither fail the save nor switch the lock on or off.
@@ -192,6 +197,7 @@ public class SettingsWebController {
             AppSettingsService.validateDeviceRetentionHours(
                     deviceSyncedRetentionHours, deviceUnsyncedRetentionHours);
             AppSettingsService.validateDeviceMaxDataAgeDays(deviceMaxDataAgeDays);
+            AppSettingsService.validateSilentTabletHours(silentTabletHours);
             AppSettingsService.validateOfflineSessionLimitHours(offlineSessionLimitHours);
             AppSettingsService.validateTokenExpiryGraceMinutes(tokenExpiryGraceMinutes);
             AppSettingsService.validateAssetCardRecentRounds(assetCardRecentRounds);
@@ -230,6 +236,7 @@ public class SettingsWebController {
             if (deviceMaxDataAgeSubmitted != null) {
                 appSettingsService.saveDeviceMaxDataAgeEnabled(Boolean.TRUE.equals(deviceMaxDataAgeEnabled));
             }
+            appSettingsService.saveSilentTabletHours(silentTabletHours);
             appSettingsService.saveOfflineSessionLimitHours(offlineSessionLimitHours);
             if (offlineSessionLimitSubmitted != null) {
                 appSettingsService.saveOfflineSessionLimitEnabled(

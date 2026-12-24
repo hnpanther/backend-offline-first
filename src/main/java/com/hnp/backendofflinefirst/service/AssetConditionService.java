@@ -327,8 +327,7 @@ public class AssetConditionService {
     private Dashboard searched(Map<AssetConditionState, Long> counts, long total, Set<Long> unitIds,
                                AssetConditionState filter, String term, int limit, long offset) {
         String cut = term.length() > MAX_SEARCH_LENGTH ? term.substring(0, MAX_SEARCH_LENGTH) : term;
-        String pattern = "%" + com.hnp.backendofflinefirst.repository.LikePatterns.escape(
-                cut.toLowerCase(java.util.Locale.ROOT)) + "%";
+        String pattern = com.hnp.backendofflinefirst.repository.AssetSearchTerm.containing(cut);
         boolean allStates = filter == null || filter == AssetConditionState.NORMAL;
         List<String> states = allStates ? List.of(AssetConditionState.CRITICAL.name()) : List.of(filter.name());
         List<Long> ids = unitIds == null

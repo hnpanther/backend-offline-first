@@ -38,6 +38,7 @@ public class DashboardController {
     private final com.hnp.backendofflinefirst.service.alarm.AlarmService alarmService;
     private final com.hnp.backendofflinefirst.service.MaintenanceNeedService needService;
     private final com.hnp.backendofflinefirst.service.LogSheetAccessService logSheetAccessService;
+    private final com.hnp.backendofflinefirst.service.SilentTabletService silentTabletService;
 
     /**
      * @param period {@code DAY} / {@code WEEK} / {@code MONTH}; absent means the default.
@@ -101,7 +102,9 @@ public class DashboardController {
                 seesNeeds ? needService.countVisible(com.hnp.backendofflinefirst.domain.MaintenanceNeedState.IN_PROGRESS) : null,
                 seesSheets ? logSheetAccessService.countVisible(
                         com.hnp.backendofflinefirst.domain.LogSheetListFilter.ofStatus(
-                                com.hnp.backendofflinefirst.util.LogSheetViewHelper.AWAITING_APPROVAL_STATUS)) : null);
+                                com.hnp.backendofflinefirst.util.LogSheetViewHelper.AWAITING_APPROVAL_STATUS)) : null,
+                SecurityUtils.hasPermission("GET:/silent-tablets")
+                        ? silentTabletService.countSilent(System.currentTimeMillis()) : null);
         if (!work.isEmpty()) {
             model.addAttribute("workPanel", work);
         }

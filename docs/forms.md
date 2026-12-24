@@ -140,7 +140,7 @@ The search runs bounded index branches — exact code or tag, code or tag prefix
 characters a match anywhere in the normalised code, names and tag — merged by asset id, ranked
 exact, then prefix, then contains, at most 20 hits with no count query and no offset. A typed `%` or
 `_` is a letter. Persian and Arabic letter forms and digits are folded the same way on both sides
-(`PersianSearchNormalizer` and the SQL `asset_search_norm`). The contains branch needs the
+(`PersianSearchNormalizer` and, since V80, the stored `asset_entries.search_text`; every other asset search does the same). The contains branch needs the
 `pg_trgm` extension; without it the search is still correct but reads the table
 ([deployment.md](deployment.md), [schema.md](schema.md) *Plant-wide asset search (V56)*).
 
@@ -452,7 +452,8 @@ group are not column types.
 Ad-hoc datetime fields expose two optional constraints:
 
 - `dateTimeRange: { min?, max? }`: inclusive fixed UTC epoch-millisecond limits, edited with
-  the local Jalali picker in Tehran time. Either side can be omitted.
+  the local Jalali picker in Tehran time. Either side can be omitted. Every calendar of the panel
+  and the tablet opens on, shows and stores the site's clock, whatever zone the device is set to.
 - `dateTimeRelative: { beforeMinutes?, afterMinutes? }`: inclusive bounds around recording
   time. Minutes are integers from 0 to 5,256,000. Blank means unbounded; zero is a real bound.
 

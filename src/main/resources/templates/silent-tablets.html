@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>تبلت‌های بی‌خبر</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li class="active" aria-current="page">تبلت‌های بی‌خبر</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-4 page-header enterprise-page-header">
+        <h4 class="page-title mb-0"><i class="bi bi-wifi-off me-2"></i>تبلت‌های بی‌خبر</h4>
+        <th:block sec:authorize="hasAuthority('GET:/silent-tablets')">
+            <a th:replace="~{fragments/list-toolbar :: exportLink('/silent-tablets/export')}"></a>
+        </th:block>
+    </div>
+
+    <div class="alert alert-light border small">
+        <i class="bi bi-info-circle me-1"></i>
+        تبلت‌های عملیاتی که بیش از <strong><span th:text="${silentHours}"></span> ساعت</strong> با سرور تماس نگرفته‌اند و
+        راند باز یا کار ارسال‌نشده دارند. تعداد ارسال‌نشده مربوط به آخرین گزارش خود تبلت است.
+        <span th:if="${!enrollmentEnabled}">
+            ثبت دستگاه خاموش است؛ هر تبلت با آخرین کاربری که با آن وارد شده شناخته می‌شود و با ورود دوباره، علامت
+            غیرعملیاتی‌اش برداشته می‌شود.
+        </span>
+        <a href="/settings#silentTabletCard" class="alert-link" sec:authorize="hasAuthority('GET:/settings')">تنظیمات</a>
+    </div>
+
+    <th:block th:with="extraFilters=~{fragments/silent-tablet-filters :: filters}">
+        <div th:replace="~{fragments/list-toolbar :: search(basePath='/silent-tablets')}"></div>
+    </th:block>
+
+    <div class="card enterprise-data-card">
+        <div class="card-body p-0">
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="enterprise-table-viewport">
+            <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="silent-tablets">
+                <thead class="table-light">
+                    <tr>
+                        <th>شناسه</th>
+                        <th>تبلت</th>
+                        <th>آخرین کاربر</th>
+                        <th>آخرین تماس</th>
+                        <th>راند باز</th>
+                        <th>ارسال‌نشده</th>
+                        <th>وضعیت</th>
+                        <th class="text-center enterprise-operation-column">عملیات</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="t : ${tablets}" th:attr="data-tablet=${t.identity.name() + '-' + t.id}">
+                        <td class="enterprise-technical-cell" dir="auto">
+                            <code th:text="${t.id}"></code>
+                            <div class="small text-muted" th:text="${t.identity.name() == 'DEVICE'} ? 'دستگاه ثبت‌شده' : 'نشست کاربر'"></div>
+                        </td>
+                        <td>
+                            <span th:text="${t.label} ?: 'بدون نام'"></span>
+                            <div class="small" th:if="${t.tag != null}">
+                                اموال
+                                <a sec:authorize="hasAuthority('GET:/tablets')" th:href="@{/tablets/{id}(id=${t.inventoryItemId})}"><bdi th:text="${t.tag}"></bdi></a>
+                                <bdi sec:authorize="!hasAuthority('GET:/tablets')" th:text="${t.tag}"></bdi>
+                            </div>
+                            <div class="text-muted small text-truncate" style="max-width: 200px;"
+                                 th:title="${t.userAgent}" th:text="${t.userAgent}"></div>
+                            <div class="small" th:if="${t.appVersion != null}">نسخهٔ برنامه: <code dir="ltr" th:text="${t.appVersion}"></code></div>
+                        </td>
+                        <td>
+                            <span th:text="${t.userName} ?: '—'"></span>
+                            <div class="small text-muted" th:if="${t.username != null}"><bdi th:text="${t.username}"></bdi></div>
+                        </td>
+                        <td class="text-nowrap">
+                            <span th:text="${t.lastContactAt != null ? @dateUtils.format(t.lastContactAt) : '—'}"></span>
+                            <div class="small" th:if="${t.lastContactAt != null}"
+                                 th:classappend="${t.silent} ? 'text-danger fw-semibold' : 'text-muted'"
+                                 th:text="${silentFor.get(t)} + ' پیش'"></div>
+                        </td>
+                        <td>
+                            <span th:text="${t.openRounds}" th:classappend="${t.openRounds > 0} ? 'fw-bold'"></span>
+                            <div class="small" th:if="${t.openRounds > 0 and t.userId != null}" sec:authorize="hasAuthority('GET:/log-sheets')">
+                                <a th:href="@{/log-sheets(assigneeUserId=${t.userId})}">لاگ‌شیت‌های کاربر</a>
+                            </div>
+                        </td>
+                        <td>
+                            <th:block th:if="${t.reportedAt != null}">
+                                <span th:text="${t.undelivered}" th:classappend="${t.undelivered > 0} ? 'fw-bold text-danger' : ''"></span>
+                                <div class="small" th:unless="${#strings.isEmpty(inventories.get(t))}" th:text="${inventories.get(t)}"></div>
+                                <div class="text-muted small">گزارش <span th:text="${@dateUtils.format(t.reportedAt)}"></span></div>
+                            </th:block>
+                            <span th:if="${t.reportedAt == null}" class="text-muted small">گزارش نشده</span>
+                        </td>
+                        <td>
+                            <span th:if="${t.silent}" class="badge bg-danger status-badge">بی‌خبر</span>
+                            <span th:if="${t.operational and !t.silent}" class="badge bg-success status-badge">عملیاتی</span>
+                            <span th:if="${!t.operational}" class="badge bg-secondary status-badge">غیرعملیاتی</span>
+                            <div class="small text-muted" th:if="${t.setAsideByRegister()}">در ثبت تبلت‌ها «در خدمت» نیست</div>
+                            <th:block th:if="${t.excludedAt != null}">
+                                <div class="small text-wrap" th:if="${t.note != null}" th:text="${t.note}"></div>
+                                <div class="small text-muted text-wrap">
+                                    <span th:text="${t.excludedBy} ?: '—'"></span>، <span th:text="${@dateUtils.format(t.excludedAt)}"></span>
+                                </div>
+                                <div class="small text-danger text-wrap" th:if="${t.usedSinceSetAside()}">بعد از این علامت دوباره تماس گرفته است</div>
+                            </th:block>
+                        </td>
+                        <td class="text-center text-nowrap enterprise-operation-column">
+                            <th:block sec:authorize="hasAuthority('POST:/silent-tablets/operational')">
+                                <button th:if="${t.excludedAt == null and !t.setAsideByRegister()}" type="button"
+                                        class="btn btn-sm btn-outline-secondary enterprise-operation-text" data-bs-toggle="modal"
+                                        th:attr="data-bs-target=${'#setAside-' + t.identity.name() + '-' + t.id}">
+                                    <i class="bi bi-slash-circle me-1" aria-hidden="true"></i>غیرعملیاتی
+                                </button>
+                                <form th:if="${t.excludedAt != null}" th:action="@{/silent-tablets/operational}" method="post" class="d-inline"
+                                      data-confirm="این تبلت دوباره عملیاتی شود؟ اگر بی‌خبر بماند هشدار می‌دهد.">
+                                    <input type="hidden" name="identity" th:value="${t.identity.name()}">
+                                    <input type="hidden" name="id" th:value="${t.id}">
+                                    <input type="hidden" name="operational" value="true">
+                                    <button type="submit" class="btn btn-sm btn-outline-success enterprise-operation-text">
+                                        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>عملیاتی
+                                    </button>
+                                </form>
+                            </th:block>
+                            <a th:if="${t.excludedAt == null and t.setAsideByRegister()}" sec:authorize="hasAuthority('GET:/tablets')"
+                               class="btn btn-sm btn-outline-secondary enterprise-operation-text"
+                               th:href="@{/tablets/{id}(id=${t.inventoryItemId})}">
+                                <i class="bi bi-pencil me-1" aria-hidden="true"></i>ثبت تبلت
+                            </a>
+                        </td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(tablets)}" class="enterprise-empty-row">
+                        <td colspan="8" class="text-center text-muted py-5 enterprise-empty-cell"
+                            th:text="${viewFilter.name() == 'SILENT'} ? 'هیچ تبلت عملیاتی بی‌خبر نیست' : 'تبلتی یافت نشد'"></td>
+                    </tr>
+                </tbody>
+            </table>
+            </div>
+            <div th:replace="~{fragments/list-toolbar :: pagination(basePath='/silent-tablets')}"></div>
+        </div>
+    </div>
+
+    <th:block sec:authorize="hasAuthority('POST:/silent-tablets/operational')">
+        <div th:each="t : ${tablets}" th:if="${t.excludedAt == null and !t.setAsideByRegister()}" class="modal fade" tabindex="-1"
+             th:id="${'setAside-' + t.identity.name() + '-' + t.id}" th:aria-labelledby="${'setAsideTitle-' + t.identity.name() + '-' + t.id}">
+            <div class="modal-dialog">
+                <form class="modal-content" th:action="@{/silent-tablets/operational}" method="post">
+                    <input type="hidden" name="identity" th:value="${t.identity.name()}">
+                    <input type="hidden" name="id" th:value="${t.id}">
+                    <input type="hidden" name="operational" value="false">
+                    <div class="modal-header">
+                        <h5 class="modal-title" th:id="${'setAsideTitle-' + t.identity.name() + '-' + t.id}">غیرعملیاتی کردن تبلت</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p>
+                            برای تبلت <strong th:text="${t.label} ?: ${t.userName}"></strong> دیگر هشدار بی‌خبری داده نمی‌شود.
+                            تبلت همچنان کار می‌کند و چیزی از آن پاک نمی‌شود.
+                        </p>
+                        <div class="alert alert-warning small" th:if="${t.undelivered > 0}">
+                            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+                            این تبلت در آخرین گزارش <strong th:text="${t.undelivered}"></strong> مورد ارسال‌نشده داشته است.
+                        </div>
+                        <label class="form-label" th:for="${'setAsideNote-' + t.identity.name() + '-' + t.id}">توضیح (اختیاری)</label>
+                        <input type="text" name="note" class="form-control" maxlength="255" placeholder="مثلاً: خراب، ارسال به تعمیرگاه"
+                               th:id="${'setAsideNote-' + t.identity.name() + '-' + t.id}">
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">انصراف</button>
+                        <button type="submit" class="btn btn-primary">غیرعملیاتی شود</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </th:block>
+
+</div>
+</body>
+</html>

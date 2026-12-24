@@ -94,6 +94,7 @@
             <a href="#information"><i class="bi bi-info-circle" aria-hidden="true"></i>اطلاعات</a>
             <a th:if="${roundDocuments != null and !#lists.isEmpty(roundDocuments)}" href="#documents"><i class="bi bi-journal-text" aria-hidden="true"></i>مستندات</a>
             <a href="#actions"><i class="bi bi-lightning-charge" aria-hidden="true"></i>عملیات</a>
+            <a th:if="${excuse != null and excuse.shown()}" href="#excuse"><i class="bi bi-cloud-lightning-rain" aria-hidden="true"></i>عذر</a>
             <a href="#entries"><i class="bi bi-list-check" aria-hidden="true"></i>آیتم‌ها</a>
             <a href="#history"><i class="bi bi-clock-history" aria-hidden="true"></i>تاریخچه</a>
         </nav>

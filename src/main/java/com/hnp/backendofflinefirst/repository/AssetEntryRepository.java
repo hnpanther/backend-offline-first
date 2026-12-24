@@ -19,9 +19,8 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
 
     @Query("""
             SELECT a FROM AssetEntry a
-            WHERE LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+            WHERE a.id IN (SELECT x.id FROM AssetSearchText x
+                         WHERE x.searchText LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\')
             """)
     Page<AssetEntry> search(@Param("q") String q, Pageable pageable);
 
@@ -32,25 +31,24 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
      * caller should not have to pick. {@code classId} is covered by
      * {@code idx_asset_entries_class_id}, so narrowing to a class stays cheap on a large registry.
      *
-     * <p><b>{@code COALESCE(:q, '')} rather than a {@code :q IS NULL OR …} branch, and that is not
-     * a style choice.</b> With a bare null parameter inside {@code LOWER(CONCAT(…))} PostgreSQL
-     * has no type to infer and Hibernate binds an untyped null, which fails at plan time with
-     * {@code function lower(bytea) does not exist} — before the {@code IS NULL} branch can
-     * short-circuit anything, because function resolution happens while the statement is being
-     * planned, not while it runs. It only shows up when **both** filters are absent, which is the
-     * default page load and therefore the one request that mattered most. The empty-string
-     * fallback gives the parameter a text type, and {@code LIKE '%%'} matches every row, which is
-     * exactly what "no search term" means. {@code asset_code} is NOT NULL, so that first branch
-     * always decides it.
+     * <p>Every {@code :q} of this repository is an {@link AssetSearchTerm}, compared with
+     * {@code search_text} (V80), which one trigram index covers. Native here, so the default page
+     * load has no second reading of the table. Both parameters are cast: a bare null gives
+     * PostgreSQL no type, and it refuses the statement while planning it, before any
+     * {@code IS NULL} branch can matter. {@code LIKE '%%'} matches every row, which is what «no
+     * search term» means: {@code search_text} is never null.
      */
-    @Query("""
-            SELECT a FROM AssetEntry a
-            WHERE (:classId IS NULL OR a.classId = :classId)
-              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
-                   OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.assetNameFa, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', COALESCE(:q, ''), '%')) ESCAPE '\\')
-            """)
+    @Query(value = """
+            SELECT a.* FROM asset_entries a
+            WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
+              AND a.search_text LIKE '%' || LOWER(COALESCE(CAST(:q AS TEXT), '')) || '%' ESCAPE '\\'
+            """,
+            countQuery = """
+            SELECT count(*) FROM asset_entries a
+            WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
+              AND a.search_text LIKE '%' || LOWER(COALESCE(CAST(:q AS TEXT), '')) || '%' ESCAPE '\\'
+            """,
+            nativeQuery = true)
     Page<AssetEntry> filterList(@Param("q") String q,
                                 @Param("classId") Long classId,
                                 Pageable pageable);
@@ -73,19 +71,13 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
             SELECT a.* FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
             WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
-              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\')
+              AND a.search_text LIKE '%' || LOWER(COALESCE(CAST(:q AS TEXT), '')) || '%' ESCAPE '\\'
             """,
             countQuery = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
             SELECT count(*) FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
             WHERE (CAST(:classId AS BIGINT) IS NULL OR a.class_id = :classId)
-              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\')
+              AND a.search_text LIKE '%' || LOWER(COALESCE(CAST(:q AS TEXT), '')) || '%' ESCAPE '\\'
             """,
             nativeQuery = true)
     Page<AssetEntry> filterVisibleByUnitIds(@Param("unitIds") Collection<Long> unitIds,
@@ -161,10 +153,7 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
 
     /** The register's free-text search, as in {@link #filterVisibleByUnitIds}. */
     String TEXT_SQL = """
-              AND (LOWER(a.asset_code) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\'
-                   OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', COALESCE(CAST(:q AS TEXT), ''), '%')) ESCAPE '\\')
+              AND a.search_text LIKE '%' || LOWER(COALESCE(CAST(:q AS TEXT), '')) || '%' ESCAPE '\\'
             """;
 
 
@@ -179,9 +168,8 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     @Query("""
             SELECT a FROM AssetEntry a
             WHERE (:subFunctionIds IS NULL OR a.subFunctionId IN :subFunctionIds)
-              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\')
+              AND a.id IN (SELECT x.id FROM AssetSearchText x
+                         WHERE x.searchText LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\')
             """)
     Page<AssetEntry> searchVisible(@Param("subFunctionIds") Collection<Long> subFunctionIds,
                                      @Param("q") String q,
@@ -209,16 +197,12 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     @Query(value = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
             SELECT a.* FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
-            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+            WHERE a.search_text LIKE '%' || LOWER(COALESCE(CAST(:q AS TEXT), '')) || '%' ESCAPE '\\'
             """,
             countQuery = AssetUnitScopeSql.SCOPED_SUBFUNCTIONS_CTE + """
             SELECT count(*) FROM asset_entries a
             INNER JOIN scoped_sf s ON a.sub_function_id = s.id
-            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+            WHERE a.search_text LIKE '%' || LOWER(COALESCE(CAST(:q AS TEXT), '')) || '%' ESCAPE '\\'
             """,
             nativeQuery = true)
     Page<AssetEntry> searchVisibleByUnitIds(@Param("unitIds") Collection<Long> unitIds,
@@ -454,16 +438,12 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     @Query(value = AssetUnitScopeSql.REPORTABLE_ASSETS_CTE + """
             SELECT a.* FROM asset_entries a
             INNER JOIN reportable_assets r ON a.id = r.id
-            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+            WHERE a.search_text LIKE '%' || LOWER(COALESCE(CAST(:q AS TEXT), '')) || '%' ESCAPE '\\'
             """,
             countQuery = AssetUnitScopeSql.REPORTABLE_ASSETS_CTE + """
             SELECT count(*) FROM asset_entries a
             INNER JOIN reportable_assets r ON a.id = r.id
-            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+            WHERE a.search_text LIKE '%' || LOWER(COALESCE(CAST(:q AS TEXT), '')) || '%' ESCAPE '\\'
             """,
             nativeQuery = true)
     Page<AssetEntry> searchReportableByUnitIds(@Param("unitIds") Collection<Long> unitIds,
@@ -474,14 +454,11 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
      * The report pages' asset suggestions (2026-12-13), every asset: matches on code, name, Persian
      * name or tag, ranked so the code a person is typing comes first — the exact code, then codes
      * starting with it, then codes containing it, then a name or tag match — and by code within a
-     * rank. {@code q} is already LIKE-escaped.
+     * rank. {@code q} is an {@link AssetSearchTerm}; {@code exact} the same term without the escapes.
      */
     @Query(value = """
             SELECT a.* FROM asset_entries a
-            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+            WHERE a.search_text LIKE '%' || LOWER(COALESCE(CAST(:q AS TEXT), '')) || '%' ESCAPE '\\'
             ORDER BY CASE
                        WHEN LOWER(a.asset_code) = LOWER(:exact) THEN 0
                        WHEN LOWER(a.asset_code) LIKE LOWER(CONCAT(:q, '%')) ESCAPE '\\' THEN 1
@@ -496,10 +473,7 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     @Query(value = AssetUnitScopeSql.REPORTABLE_ASSETS_CTE + """
             SELECT a.* FROM asset_entries a
             INNER JOIN reportable_assets r ON a.id = r.id
-            WHERE LOWER(a.asset_code) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(a.asset_name) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-               OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
+            WHERE a.search_text LIKE '%' || LOWER(COALESCE(CAST(:q AS TEXT), '')) || '%' ESCAPE '\\'
             ORDER BY CASE
                        WHEN LOWER(a.asset_code) = LOWER(:exact) THEN 0
                        WHEN LOWER(a.asset_code) LIKE LOWER(CONCAT(:q, '%')) ESCAPE '\\' THEN 1
@@ -592,9 +566,8 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
                   AND t.assetSelectionMode = com.hnp.backendofflinefirst.domain.AssetSelectionMode.EXPLICIT
                   AND (:unrestricted = TRUE OR t.operationalUnitId IN :unitIds)
               )
-              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\')
+              AND a.id IN (SELECT x.id FROM AssetSearchText x
+                         WHERE x.searchText LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\')
             ORDER BY a.assetCode, a.id
             """)
     List<AssetEntry> searchActiveOnExplicitTemplates(@Param("unrestricted") boolean unrestricted,
@@ -628,9 +601,8 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
             SELECT a FROM AssetEntry a
             WHERE a.active = true
               AND a.id IN (SELECT ta.assetId FROM LogSheetTemplateAsset ta WHERE ta.templateId IN :templateIds)
-              AND (LOWER(a.assetCode) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-                OR LOWER(a.assetName) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\'
-                OR LOWER(COALESCE(a.nfcTagId, '')) LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\')
+              AND a.id IN (SELECT x.id FROM AssetSearchText x
+                         WHERE x.searchText LIKE LOWER(CONCAT('%', :q, '%')) ESCAPE '\\')
             ORDER BY a.assetCode
             """)
     List<AssetEntry> searchActiveOnTemplates(@Param("templateIds") Collection<Long> templateIds,

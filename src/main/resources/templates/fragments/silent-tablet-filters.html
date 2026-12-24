@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- The view filter on /silent-tablets, for the shared list toolbar's `extraFilters` slot. -->
+<th:block th:fragment="filters">
+    <div class="col-md-3">
+        <label class="form-label small mb-1" for="silentTabletView"><i class="bi bi-funnel me-1"></i>نمایش</label>
+        <select id="silentTabletView" name="view" class="form-select form-select-sm" data-auto-submit>
+            <option th:each="v : ${views}" th:value="${v.name()}" th:text="${v.labelFa}"
+                    th:selected="${viewFilter == v}"></option>
+        </select>
+    </div>
+</th:block>
+
+</body>
+</html>

@@ -181,6 +181,17 @@
                 <div class="dashboard-metric-value" th:text="${workPanel.awaitingApproval()}">0</div>
                 <div class="dashboard-metric-label">لاگ‌شیت در انتظار تأیید</div>
             </a>
+            <a th:if="${workPanel.silentTablets() != null}" data-work-tile="silent-tablets"
+               class="card dashboard-metric dashboard-metric-link dashboard-metric-red"
+               th:classappend="${workPanel.silentTablets() == 0} ? ' is-quiet'"
+               th:href="@{/silent-tablets}">
+                <div class="dashboard-metric-head">
+                    <span class="dashboard-metric-icon"><i class="bi bi-wifi-off" aria-hidden="true"></i></span>
+                    <span class="dashboard-metric-category">مشاهده <i class="bi bi-arrow-left" aria-hidden="true"></i></span>
+                </div>
+                <div class="dashboard-metric-value" th:text="${workPanel.silentTablets()}">0</div>
+                <div class="dashboard-metric-label">تبلت بی‌خبر با کار مانده</div>
+            </a>
         </div>
     </section>
 

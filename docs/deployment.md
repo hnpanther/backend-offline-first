@@ -480,16 +480,13 @@ service running (`CONCURRENTLY` does not block writes):
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_asset_entries_active_search_trgm
-    ON asset_entries USING gin (asset_search_norm(
-        asset_code || ' ' || coalesce(asset_name, '') || ' '
-        || coalesce(asset_name_fa, '') || ' ' || coalesce(nfc_tag_id, '')) gin_trgm_ops)
-    WHERE active;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_asset_entries_search_trgm
+    ON asset_entries USING gin (search_text gin_trgm_ops);
 ANALYZE asset_entries;
 ```
 
-The expression must be exactly this one, or the planner will not use the index. On a 235,000-asset
-database (PostgreSQL 18 in Docker on a workstation) the index took 11.8 s to build and is 21 MB; V56's
+This is the index since V80, which replaced V56's own. Every asset search of the panel uses it, not only the plant-wide one. On a 235,000-asset
+database (PostgreSQL 18 in Docker on a workstation) it took 3 s to build and is 22 MB; V56's
 two prefix indexes took about 3 s inside the migration. `pg_trgm` ships with PostgreSQL's contrib
 package (`postgresql-contrib` on older Debian/Ubuntu releases; included in the PostgreSQL Windows
 installer and the official Docker image). A role with the `CREATE` privilege on the database can create it itself,
@@ -1060,6 +1057,18 @@ pages appear for the roles that could already reopen or extend a round.
 - `APP_SCHEDULER_EXCUSE_EVENTS_MS` (60000) is the only new setting.
 - One new library is inside the JAR, `com.twelvemonkeys.imageio:imageio-webp` 3.15.3 (pure Java), for tablet photographs in Word files.
   A machine that builds offline needs it in its Maven repository first.
+
+<a id="v80-upgrade"></a>
+## Silent tablets and Persian asset search upgrade (V80)
+
+- **The migration rewrites `asset_entries`** to add the search column, and builds its index: 17 s for 235,000 assets on
+  an idle workstation, 85 s on the same machine under full load. The application answers nothing until it is done, as with
+  every migration. The table grows by half (42 to 63 MB there); have a few hundred megabytes free. Tablets do not download
+  their equipment directory again.
+- Nothing is needed on the tablets, and an older app works as before.
+- «تبلت‌های بی‌خبر» appears for the administrator role only. The time is «هشدار تبلت بی‌خبر» in the settings, 24 hours. On
+  the first day look through the list once and mark the tablets that are out of use.
+- The upgrade adds no setting to `app.env`.
 
 ## Related
 

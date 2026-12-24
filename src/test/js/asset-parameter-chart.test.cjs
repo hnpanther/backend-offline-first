@@ -39,6 +39,22 @@ test('a retuned band steps at the reading that first used it, and the last band 
     assert.equal(danger.spanGaps, false);
 });
 
+test('a point is labelled with the site time whatever zone the browser is in', () => {
+    const own = process.env.TZ;
+    const at = Date.parse('2026-12-24T23:30:00+03:30');
+    const site = new Date(at).toLocaleString('fa-IR',
+        { timeZone: 'Asia/Tehran', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    assert.match(site, /۲۳:۳۰/);
+    try {
+        for (const zone of ['Asia/Tokyo', 'UTC', 'America/Los_Angeles']) {
+            process.env.TZ = zone;
+            assert.equal(modelOf({ points: [{ timestamp: at, value: 1 }] }).labels[0], site, zone);
+        }
+    } finally {
+        if (own === undefined) delete process.env.TZ; else process.env.TZ = own;
+    }
+});
+
 test('a reading with no frozen band breaks the line instead of borrowing a neighbour', () => {
     const model = modelOf({
         points: [

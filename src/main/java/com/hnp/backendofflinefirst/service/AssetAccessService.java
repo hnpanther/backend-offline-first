@@ -2,6 +2,8 @@ package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.domain.PersianSearchNormalizer;
+import com.hnp.backendofflinefirst.repository.AssetSearchTerm;
 import com.hnp.backendofflinefirst.repository.LikePatterns;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.ui.WebListSupport;
@@ -83,7 +85,7 @@ public class AssetAccessService {
             return Page.empty(pageable);
         }
         if (WebListSupport.hasSearch(q)) {
-            String term = LikePatterns.escape(WebListSupport.searchTerm(q));
+            String term = AssetSearchTerm.of(q);
             if (unitIds == null) {
                 return assetEntryRepository.searchVisible(null, term, pageable);
             }
@@ -129,7 +131,7 @@ public class AssetAccessService {
     public Page<AssetEntry> findVisibleFiltered(String text, Long classId, boolean liveAlarmOnly,
                                                 com.hnp.backendofflinefirst.domain.AssetOwnSettingFilter own,
                                                 Pageable pageable) {
-        String q = LikePatterns.escape(text);
+        String q = AssetSearchTerm.of(text);
         String ownParam = own == null ? null : own.param();
         boolean narrowed = liveAlarmOnly || own != null;
         Set<Long> unitIds = visibleUnitIds();
@@ -207,7 +209,7 @@ public class AssetAccessService {
             return Page.empty(pageable);
         }
         if (WebListSupport.hasSearch(q)) {
-            String term = LikePatterns.escape(WebListSupport.searchTerm(q));
+            String term = AssetSearchTerm.of(q);
             if (unitIds == null) {
                 return assetEntryRepository.searchVisible(null, term, pageable);
             }
@@ -226,7 +228,7 @@ public class AssetAccessService {
      * thousands of assets answers nothing useful and costs a scan.
      */
     public List<AssetEntry> suggestReportableAssets(String q, int minLength, int limit) {
-        String term = q == null ? "" : q.trim();
+        String term = PersianSearchNormalizer.normalize(q);
         if (term.length() < minLength) {
             return List.of();
         }

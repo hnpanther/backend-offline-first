@@ -26,7 +26,10 @@ function assetParameterChartModel(series) {
     const labels = plotted.map((p, i) => {
         if (i === plotted.length - 1 && points.length) return '';
         const d = new Date(p.timestamp);
-        return d.toLocaleString('fa-IR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+        // The site's clock, like the table under the chart; without a zone it would be the browser's.
+        return d.toLocaleString('fa-IR', {
+            timeZone: 'Asia/Tehran', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+        });
     });
     return { labels, plotted };
 }

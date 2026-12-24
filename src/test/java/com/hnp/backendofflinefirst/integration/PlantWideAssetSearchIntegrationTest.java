@@ -315,7 +315,7 @@ class PlantWideAssetSearchIntegrationTest extends AbstractPostgresIntegrationTes
         List<String> names = jdbc.queryForList(
                 "SELECT indexname FROM pg_indexes WHERE tablename = 'asset_entries'", String.class);
         assertThat(names).contains("idx_asset_entries_active_code_prefix",
-                "idx_asset_entries_active_tag_prefix", "idx_asset_entries_active_search_trgm");
+                "idx_asset_entries_active_tag_prefix", "idx_asset_entries_search_trgm");
     }
 
     // ------------------------------------------------------------------ fixture

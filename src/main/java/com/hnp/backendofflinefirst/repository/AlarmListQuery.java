@@ -110,8 +110,9 @@ public class AlarmListQuery {
                     (LOWER(COALESCE(a.assetName, '')) LIKE :text ESCAPE '\\'
                      OR LOWER(COALESCE(a.fieldLabel, '')) LIKE :text ESCAPE '\\'
                      OR LOWER(a.fieldKey) LIKE :text ESCAPE '\\'
-                     OR EXISTS (SELECT 1 FROM AssetEntry e
-                                WHERE e.id = a.assetId AND LOWER(e.assetCode) LIKE :text ESCAPE '\\'))""");
+                     OR EXISTS (SELECT 1 FROM AssetSearchText e
+                                WHERE e.id = a.assetId AND e.searchText LIKE :asset ESCAPE '\\'))""");
+            parameters.put("asset", AssetSearchTerm.containing(filter.q()));
             parameters.put("text", "%" + PlantWideAssetSearchQuery.escapeLike(filter.q().toLowerCase(Locale.ROOT)) + "%");
         }
         return predicates.isEmpty() ? "" : " WHERE " + String.join(" AND ", predicates);

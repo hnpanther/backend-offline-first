@@ -20,7 +20,7 @@ import java.util.List;
  *       ordered by the same expression so a prefix that matches the whole plant still stops
  *       after one page;</li>
  *   <li>from three characters on, a substring of the normalised code, names and tag, through the
- *       trigram index. No ordering is asked of this branch: ordering it would read every match.
+ *       trigram index on {@code search_text} (V80). No ordering is asked of this branch: ordering it would read every match.
  *       Its first page is ordered for display after it has been cut.</li>
  * </ol>
  * The branches are merged by asset id, keeping the best rank, and ordered by rank, code and id.
@@ -33,10 +33,6 @@ public class PlantWideAssetSearchQuery {
     public static final int MIN_TERM_LENGTH = 2;
     /** A trigram index cannot narrow a substring shorter than three characters. */
     public static final int MIN_CONTAINS_LENGTH = 3;
-
-    private static final String SEARCH_TEXT = """
-            asset_search_norm(asset_code || ' ' || coalesce(asset_name, '') || ' '
-                || coalesce(asset_name_fa, '') || ' ' || coalesce(nfc_tag_id, ''))""";
 
     private static final String EXACT_AND_PREFIX = """
             (SELECT id, 0 AS rank FROM asset_entries
@@ -57,8 +53,8 @@ public class PlantWideAssetSearchQuery {
     private static final String CONTAINS = """
             UNION ALL
             (SELECT id, 3 FROM asset_entries
-              WHERE active AND %s LIKE :contains LIMIT :cap)
-            """.formatted(SEARCH_TEXT);
+              WHERE active AND search_text LIKE :contains LIMIT :cap)
+            """;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -66,7 +62,7 @@ public class PlantWideAssetSearchQuery {
     public record Row(long assetId, String code, String name, String tag, Long classId, Long positionId) {
     }
 
-    /** The term as it is compared: {@link PersianSearchNormalizer}, the rule V56 indexes. */
+    /** The term as it is compared: {@link PersianSearchNormalizer}, the rule {@code search_text} holds. */
     public static String normalise(String term) {
         return PersianSearchNormalizer.normalize(term);
     }

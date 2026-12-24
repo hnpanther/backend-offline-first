@@ -43,7 +43,7 @@ public class ApiSessionService {
      * Namespace for the per-user advisory lock, so it cannot collide with any other use of
      * Postgres advisory locks added later. Arbitrary but fixed.
      */
-    private static final int SESSION_LOCK_NAMESPACE = 0x4150_4953; // "APIS"
+    static final int SESSION_LOCK_NAMESPACE = 0x4150_4953; // "APIS"
 
     private static final int MAX_USER_AGENT_LENGTH = 512;
     private static final int MAX_DEVICE_LABEL_LENGTH = 255;

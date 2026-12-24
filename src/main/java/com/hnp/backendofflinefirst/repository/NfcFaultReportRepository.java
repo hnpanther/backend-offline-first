@@ -104,7 +104,8 @@ public interface NfcFaultReportRepository extends JpaRepository<NfcFaultReport, 
      * <p>{@code q} is matched against the report's own text and, through a subquery, the asset's
      * code and name — the two things a reviewer actually knows when hunting for a report. It must
      * arrive already lower-cased and wrapped in {@code %}; doing that here would mean
-     * {@code LOWER(:q)} on every row.
+     * {@code LOWER(:q)} on every row. {@code assetQ} is the same term as an
+     * {@link AssetSearchTerm#containing} pattern, for the asset's own text.
      *
      * <p>Ordered newest first with the id as tie-break. {@code created_at} is the reporting
      * clock and repeats freely — a phone syncing a backlog files several reports in the same
@@ -118,14 +119,15 @@ public interface NfcFaultReportRepository extends JpaRepository<NfcFaultReport, 
               AND (:q IS NULL
                    OR LOWER(r.reason) LIKE :q
                    OR LOWER(r.reportedByName) LIKE :q
-                   OR r.assetId IN (SELECT a.id FROM AssetEntry a
-                                    WHERE LOWER(a.assetCode) LIKE :q OR LOWER(a.assetName) LIKE :q))
+                   OR r.assetId IN (SELECT a.id FROM AssetSearchText a
+                                    WHERE a.searchText LIKE :assetQ ESCAPE '\\'))
             ORDER BY r.createdAt DESC, r.id DESC
             """)
     org.springframework.data.domain.Page<NfcFaultReport> search(
             @org.springframework.data.repository.query.Param("unitIds") Collection<Long> unitIds,
             @org.springframework.data.repository.query.Param("status") NfcFaultReportStatus status,
             @org.springframework.data.repository.query.Param("q") String q,
+            @org.springframework.data.repository.query.Param("assetQ") String assetQ,
             org.springframework.data.domain.Pageable pageable);
 
     /**

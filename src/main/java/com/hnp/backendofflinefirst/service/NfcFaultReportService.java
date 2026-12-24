@@ -167,7 +167,8 @@ public class NfcFaultReportService {
             // Scoped to nothing. An empty IN () list is not portable, so answer without asking.
             return Page.empty(pageable);
         }
-        return repository.search(unitIds, status, likeOrNull(q), pageable);
+        return repository.search(unitIds, status, likeOrNull(q),
+                com.hnp.backendofflinefirst.repository.AssetSearchTerm.containing(q), pageable);
     }
 
     /**

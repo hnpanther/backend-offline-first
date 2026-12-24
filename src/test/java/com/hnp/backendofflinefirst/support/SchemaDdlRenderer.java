@@ -50,7 +50,7 @@ public final class SchemaDdlRenderer {
                 "SELECT extname FROM pg_extension WHERE extname <> 'plpgsql' ORDER BY extname", String.class);
         if (names.isEmpty()) return;
         out.append("-- Extensions. pg_trgm is optional: V56 creates it when it can, and the upgrade\n")
-                .append("-- continues without it (only idx_asset_entries_active_search_trgm depends on it).\n");
+                .append("-- continues without it (only idx_asset_entries_search_trgm depends on it).\n");
         for (String name : names) out.append("CREATE EXTENSION IF NOT EXISTS ").append(name).append(";\n");
         out.append('\n');
     }

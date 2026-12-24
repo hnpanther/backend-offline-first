@@ -271,13 +271,14 @@
         <!--/* «پایان ناتمام با دلیل» (V79): inside the completion form, so what is typed on the page goes with it. */-->
         <div class="modal fade" id="unfinishedModal" tabindex="-1" aria-hidden="true" aria-labelledby="unfinishedTitle">
             <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-                <div class="modal-header"><h2 class="modal-title h5" id="unfinishedTitle">پایان ناتمام با دلیل</h2>
+                <div class="modal-header"><h5 class="modal-title" id="unfinishedTitle"><i class="bi bi-slash-circle me-1" aria-hidden="true"></i>پایان ناتمام با دلیل</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button></div>
                 <div class="modal-body">
-                    <p class="small text-muted">وقتی کار نیمه‌تمام ماند و دیگر ادامه پیدا نمی‌کند. مقدارهای ثبت‌شده می‌مانند، لاگ شیت بسته می‌شود و سرپرست دلیل را می‌پذیرد یا رد می‌کند.</p>
+                    <div class="alert alert-info d-flex gap-2 align-items-start"><i class="bi bi-info-circle mt-1" aria-hidden="true"></i>
+                        <span>وقتی کار نیمه‌تمام ماند و دیگر ادامه پیدا نمی‌کند. مقدارهای ثبت‌شده می‌مانند، لاگ شیت بسته می‌شود و سرپرست دلیل را می‌پذیرد یا رد می‌کند.</span></div>
                     <th:block th:insert="~{fragments/log-sheet-excuse :: fields('unfinished', 'unfinishedReason', 'unfinishedComment', ${excuseReasons}, false)}"></th:block>
                 </div>
-                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">انصراف</button>
                     <button type="submit" class="btn btn-primary" name="unfinished" value="true" formnovalidate data-excuse-submit>ثبت ناتمام</button></div>
             </div></div>
         </div>

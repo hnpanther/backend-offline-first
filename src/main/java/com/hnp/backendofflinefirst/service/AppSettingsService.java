@@ -167,6 +167,15 @@ public class AppSettingsService {
     public static final int MIN_DEVICE_MAX_DATA_AGE_DAYS = 7;
     public static final int MAX_DEVICE_MAX_DATA_AGE_DAYS = 365;
 
+    /**
+     * How long an operational tablet may stay out of touch, with work waiting on it, before
+     * «تبلت‌های بی‌خبر» and the dashboard name it (V80). Read by the server only.
+     */
+    public static final String KEY_SILENT_TABLET_HOURS = "device.silent_alert_hours";
+    public static final int DEFAULT_SILENT_TABLET_HOURS = 24;
+    public static final int MIN_SILENT_TABLET_HOURS = 1;
+    public static final int MAX_SILENT_TABLET_HOURS = 720;
+
     // --- How long a session may work without reaching the server (V28) -----------------------
     // Two values the server owns and the tablet follows, delivered on /api/bootstrap as
     // `offlineSession`. The server never acts on them: a token's own expiry is the server's
@@ -487,6 +496,29 @@ public class AppSettingsService {
                         .orElse(DEFAULT_DEVICE_MAX_DATA_AGE_ENABLED),
                 readClampedInt(KEY_DEVICE_MAX_DATA_AGE_DAYS, DEFAULT_DEVICE_MAX_DATA_AGE_DAYS,
                         MIN_DEVICE_MAX_DATA_AGE_DAYS, MAX_DEVICE_MAX_DATA_AGE_DAYS));
+    }
+
+    /** Hours without contact after which an operational tablet with work waiting is listed (V80). */
+    public int getSilentTabletHours() {
+        return readClampedInt(KEY_SILENT_TABLET_HOURS, DEFAULT_SILENT_TABLET_HOURS,
+                MIN_SILENT_TABLET_HOURS, MAX_SILENT_TABLET_HOURS);
+    }
+
+    /** Refuses an out-of-range value before anything is written, like the check below. */
+    public static void validateSilentTabletHours(Integer hours) {
+        if (hours != null && (hours < MIN_SILENT_TABLET_HOURS || hours > MAX_SILENT_TABLET_HOURS)) {
+            throw new IllegalArgumentException("مدت بی‌خبری تبلت باید بین "
+                    + MIN_SILENT_TABLET_HOURS + " و " + MAX_SILENT_TABLET_HOURS + " ساعت باشد.");
+        }
+    }
+
+    /** Saves the hours when supplied; {@code null} leaves the stored value as it is. */
+    @Transactional
+    public void saveSilentTabletHours(Integer hours) {
+        validateSilentTabletHours(hours);
+        if (hours != null) {
+            saveSetting(KEY_SILENT_TABLET_HOURS, String.valueOf(hours));
+        }
     }
 
     /** Refuses an out-of-range value before anything is written, like the check below. */

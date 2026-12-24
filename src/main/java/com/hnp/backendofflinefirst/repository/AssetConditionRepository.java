@@ -94,14 +94,10 @@ public interface AssetConditionRepository extends JpaRepository<AssetCondition, 
 
     /**
      * The text test of a dashboard search: code, name, Persian name or tag contains {@code :q},
-     * which the caller has lower-cased, LIKE-escaped and wrapped in {@code %}. The same four columns
-     * as the report pages' asset suggestions.
+     * an {@link AssetSearchTerm#containing} pattern.
      */
     String SEARCH_TEXT = """
-            (LOWER(a.asset_code) LIKE :q ESCAPE '\\'
-             OR LOWER(a.asset_name) LIKE :q ESCAPE '\\'
-             OR LOWER(COALESCE(a.asset_name_fa, '')) LIKE :q ESCAPE '\\'
-             OR LOWER(COALESCE(a.nfc_tag_id, '')) LIKE :q ESCAPE '\\')
+            a.search_text LIKE :q ESCAPE '\\'
             """;
 
     /**

@@ -59,7 +59,8 @@ public interface AssetStatusChangeRequestRepository extends JpaRepository<AssetS
      * <p>{@code q} is matched against the request's own text and, through subqueries, the
      * <b>asset's code and name</b> and the <b>requester's and decider's names</b> — the things a
      * supervisor working the queue actually knows. It must arrive already lower-cased and
-     * wrapped in {@code %}; doing that here would mean {@code LOWER(:q)} per row.
+     * wrapped in {@code %}; doing that here would mean {@code LOWER(:q)} per row. {@code assetQ} is
+     * the same term as an {@link AssetSearchTerm#containing} pattern, for the asset's own text.
      *
      * <p>Ordered by id, which is monotonic and never ties. {@code requested_at} would: several
      * requests are raised in the same millisecond when one sheet completes many assets, and a
@@ -74,8 +75,8 @@ public interface AssetStatusChangeRequestRepository extends JpaRepository<AssetS
                    OR LOWER(COALESCE(r.reason, '')) LIKE :q
                    OR LOWER(COALESCE(r.requestedStatus, '')) LIKE :q
                    OR LOWER(COALESCE(r.previousStatus, '')) LIKE :q
-                   OR r.assetId IN (SELECT a.id FROM AssetEntry a
-                                    WHERE LOWER(a.assetCode) LIKE :q OR LOWER(a.assetName) LIKE :q)
+                   OR r.assetId IN (SELECT a.id FROM AssetSearchText a
+                                    WHERE a.searchText LIKE :assetQ ESCAPE '\\')
                    OR r.requestedByUserId IN (SELECT u.id FROM User u
                                     WHERE LOWER(COALESCE(u.fullName, '')) LIKE :q
                                        OR LOWER(u.username) LIKE :q)
@@ -88,6 +89,7 @@ public interface AssetStatusChangeRequestRepository extends JpaRepository<AssetS
                                           @Param("assetId") Long assetId,
                                           @Param("assetIds") Collection<Long> assetIds,
                                           @Param("q") String q,
+                                          @Param("assetQ") String assetQ,
                                           Pageable pageable);
 
     long countByStatus(AssetStatusRequestStatus status);
@@ -108,8 +110,7 @@ public interface AssetStatusChangeRequestRepository extends JpaRepository<AssetS
                    OR LOWER(COALESCE(r.requested_status, '')) LIKE CAST(:q AS text)
                    OR LOWER(COALESCE(r.previous_status, '')) LIKE CAST(:q AS text)
                    OR EXISTS (SELECT 1 FROM asset_entries a WHERE a.id = r.asset_id
-                              AND (LOWER(a.asset_code) LIKE CAST(:q AS text)
-                                   OR LOWER(a.asset_name) LIKE CAST(:q AS text)))
+                              AND a.search_text LIKE CAST(:assetQ AS text) ESCAPE '\\')
                    OR EXISTS (SELECT 1 FROM users u WHERE u.id = r.requested_by_user_id
                               AND (LOWER(COALESCE(u.full_name, '')) LIKE CAST(:q AS text)
                                    OR LOWER(u.username) LIKE CAST(:q AS text)))
@@ -173,6 +174,7 @@ public interface AssetStatusChangeRequestRepository extends JpaRepository<AssetS
                                                  @Param("status") String status,
                                                  @Param("assetId") Long assetId,
                                                  @Param("q") String q,
+                                                 @Param("assetQ") String assetQ,
                                                  Pageable pageable);
 
     /**

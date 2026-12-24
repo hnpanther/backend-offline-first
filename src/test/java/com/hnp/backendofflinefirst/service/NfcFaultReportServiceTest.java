@@ -344,7 +344,7 @@ class NfcFaultReportServiceTest {
     void findVisiblePassesNullScopeForAdmin() {
         authenticate(1L, "ADMIN");
         Pageable pageable = PageRequest.of(0, 25);
-        when(repository.search(isNull(), isNull(), isNull(), eq(pageable)))
+        when(repository.search(isNull(), isNull(), isNull(), any(), eq(pageable)))
                 .thenReturn(new PageImpl<>(List.of(new NfcFaultReport())));
 
         Page<NfcFaultReport> reports = service.findVisible(null, null, pageable);
@@ -358,7 +358,7 @@ class NfcFaultReportServiceTest {
         authenticate(1L, "SUPERVISOR");
         Pageable pageable = PageRequest.of(0, 25);
         when(scopeService.getAccessibleUnitIds(1L)).thenReturn(Set.of(10L, 20L));
-        when(repository.search(eq(Set.of(10L, 20L)), isNull(), isNull(), eq(pageable)))
+        when(repository.search(eq(Set.of(10L, 20L)), isNull(), isNull(), any(), eq(pageable)))
                 .thenReturn(new PageImpl<>(List.of(new NfcFaultReport())));
 
         Page<NfcFaultReport> reports = service.findVisible(null, null, pageable);
@@ -387,7 +387,7 @@ class NfcFaultReportServiceTest {
                 .containsExactly(mine);
         assertThat(service.findVisible(null, null, 6L, pageable)).isEmpty();
         assertThat(service.findVisible(null, null, 7L, pageable)).isEmpty();
-        verify(repository, never()).search(any(), any(), any(), any());
+        verify(repository, never()).search(any(), any(), any(), any(), any());
     }
 
     /**
@@ -403,7 +403,7 @@ class NfcFaultReportServiceTest {
         Page<NfcFaultReport> reports = service.findVisible(null, null, PageRequest.of(0, 25));
 
         assertThat(reports).isEmpty();
-        verify(repository, never()).search(any(), any(), any(), any());
+        verify(repository, never()).search(any(), any(), any(), any(), any());
     }
 
     /**
@@ -414,7 +414,7 @@ class NfcFaultReportServiceTest {
     void findVisibleNormalisesTheSearchTermOnce() {
         authenticate(1L, "ADMIN");
         Pageable pageable = PageRequest.of(0, 25);
-        when(repository.search(isNull(), eq(NfcFaultReportStatus.OPEN), eq("%pump-12%"), eq(pageable)))
+        when(repository.search(isNull(), eq(NfcFaultReportStatus.OPEN), eq("%pump-12%"), eq("%pump-12%"), eq(pageable)))
                 .thenReturn(new PageImpl<>(List.of(new NfcFaultReport())));
 
         Page<NfcFaultReport> reports =
@@ -428,12 +428,12 @@ class NfcFaultReportServiceTest {
     void findVisibleTreatsABlankSearchAsNoFilter() {
         authenticate(1L, "ADMIN");
         Pageable pageable = PageRequest.of(0, 25);
-        when(repository.search(isNull(), isNull(), isNull(), eq(pageable)))
+        when(repository.search(isNull(), isNull(), isNull(), any(), eq(pageable)))
                 .thenReturn(new PageImpl<>(List.of()));
 
         service.findVisible(null, "   ", pageable);
 
-        verify(repository).search(isNull(), isNull(), isNull(), eq(pageable));
+        verify(repository).search(isNull(), isNull(), isNull(), any(), eq(pageable));
     }
 
     @Test
