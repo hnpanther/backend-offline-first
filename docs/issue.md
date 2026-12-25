@@ -2112,34 +2112,62 @@ review (`V53`–`V80`: outbound actions, verification stages, reference document
 print formats, SQL reports, and round excuses) as well as surviving concurrency and transaction
 boundaries. Nothing here has been fixed yet; no tests or builds were executed in this pass.
 
-The tablet half is S-24 to S-30 in the
+The tablet half is S-24 to S-30 (and architectural items SA-01 to SA-04) in the
 [PWA register](../../offline-first-pwa/docs/issue.md#december-25-review).
 
 ### Summary (ordered by priority)
 
-| Priority | Id | Severity | Area | Title | Status |
-|---|---|---|---|---|---|
-| **P0** | [R-48](#r-48) | High | Performance / Availability | `@Transactional` and row locks held across 25–50 MB upload streams and S3/disk I/O | Open |
-| **P1** | [R-49](#r-49) | Medium–High | Security (SSRF) | Loopback target allowance breaks the no-response-body assumption in V71 `NeedActionDelivery` | Open |
-| **P2** | [R-50](#r-50) | Medium | Security | `WordTemplateInspector.refuseFetching` scans only `TEXT_PART` and copies other `.docx` XML parts verbatim | Open |
-| **P2** | [R-51](#r-51) | Medium | Security / Scope | Verification-stage `ASSET` fields unconditionally search and resolve assets plant-wide | Open |
-| **P2** | [R-52](#r-52) | High | Performance / Memory | `PrintFormatWebController` buffers up to 50 MB before checking 5 MB / 1 MB caps; SQL report Excel export duplicates full result sets in heap | Open |
-| **P2** | [R-53](#r-53) | Medium | Performance (N+1) | `PrintService.load` runs full auth/scope transactions per photo (~300 queries/doc); N+1 unit lookups in `FormVerificationService` and `findAll()` in `OperationalUnitScopeService` | Open |
-| **P2** | [R-54](#r-54) | Low–Medium | Security / Operations | `POST /api/sync/purges` has no per-session rate cap, resolves arbitrary `ownerUserId` usernames, and `device_data_purges` has no retention purge | Open |
-| **P2** | [R-55](#r-55) | Low–Medium | Concurrency / Integrity | TOCTOU race on `MAX_UNCLAIMED_PER_FIELD` in `storeVerificationFile` and concurrent duplicate `clientId` race in `DeviceDataPurgeService.record` | Open |
-| **P2** | [R-56](#r-56) | Low | Memory hygiene | `IntegrationApiKeyFilter.downloadSlots` never evicts semaphores for deleted/revoked API keys | Open |
+Every December 25 finding and architectural item is classified into one primary category
+(**Security**, **Data Loss / Sync**, **Performance**, or **Architecture**) with its priority,
+fix risk, and estimated implementation effort (including regression tests).
 
-> **Deployment reminder (already tracked under B-07, B-08, R-12, R-14):** `application.properties`
-> still ships with `app.auth.ldap.trust-self-signed=true`, `app.security.enforce-production-config=false`,
-> `app.cors.allowed-origins=*`, `server.servlet.session.cookie.secure=false`, and
-> `app.alarm.webhook.require-allowed-hosts=false`. Every production deployment must override these
-> via the `prod` checklist in [deployment.md](deployment.md).
+| Priority | Id | Category | Severity | Fix Risk | Est. Effort | Title | Status |
+|---|---|---|---|---|---|---|---|
+| **P0** | [R-48](#r-48) | **Performance** | High | **Medium** (storage/rollback safety) | 1–1.5 d | `@Transactional` and row locks held across 25–50 MB upload streams and S3/disk I/O | Open |
+| **P0** | [A-01](#a-01) | **Architecture** | — | **Medium** (paired with R-48) | 0.25 d (+ R-48) | Enforce strict separation between non-transactional I/O (`InputStream`, `BlobStore`, `HttpClient`) and short DB transactions | Open |
+| **P1** | [R-49](#r-49) | **Security** | Medium–High | **Medium** (localhost CMMS compat) | 0.5 d | Loopback target allowance breaks the no-response-body assumption in V71 `NeedActionDelivery` (SSRF) | Open |
+| **P1** | [A-02](#a-02) | **Architecture** | — | **Medium** (`ErrorTranslator` compat) | 2–3 d | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC) with typed `DomainException` + `ErrorCode` | Open |
+| **P1** | [A-03](#a-03) | **Architecture** | — | **Medium** (large incremental split) | 4–6 d | Split core God classes (`FieldValidationSupport`, `LogSheetService`, `LogSheetWebController`, `AttachmentService`) | Open |
+| **P2** | [R-50](#r-50) | **Security** | Medium | **Low** | 0.25–0.5 d | `WordTemplateInspector.refuseFetching` scans only `TEXT_PART` and copies other `.docx` XML parts verbatim | Open |
+| **P2** | [R-51](#r-51) | **Security** | Medium | **Medium** (unit-scope behaviour) | 0.5 d | Verification-stage `ASSET` fields unconditionally search and resolve assets plant-wide | Open |
+| **P2** | [R-52](#r-52) | **Performance** | High | **Low** | 0.5–1 d | `PrintFormatWebController` buffers up to 50 MB before checking 5 MB / 1 MB caps; SQL report Excel export duplicates full result sets in heap | Open |
+| **P2** | [R-53](#r-53) | **Performance** | Medium | **Low** | 1–1.5 d | `PrintService.load` runs full auth/scope transactions per photo (~300 queries/doc); N+1 unit lookups in `FormVerificationService` and `findAll()` in `OperationalUnitScopeService` | Open |
+| **P2** | [R-54](#r-54) | **Security** | Low–Medium | **Low** | 0.5 d | `POST /api/sync/purges` has no per-session rate cap, resolves arbitrary `ownerUserId` usernames, and `device_data_purges` has no retention purge | Open |
+| **P2** | [R-55](#r-55) | **Data Loss / Sync** | Low–Medium | **Low** | 0.5 d | TOCTOU race on `MAX_UNCLAIMED_PER_FIELD` in `storeVerificationFile` and concurrent duplicate `clientId` race in `DeviceDataPurgeService.record` | Open |
+| **P2** | [R-56](#r-56) | **Performance** | Low | **Very Low** | <0.25 d | `IntegrationApiKeyFilter.downloadSlots` never evicts semaphores for deleted/revoked API keys | Open |
+| **P2** | [A-04](#a-04) | **Architecture** | — | **Very Low** | 0.5–1 d | Converge core packages toward feature modules (`printing/`, `reporting/`, `excuse/`) and add `ArchUnit` boundary tests | Open |
+| **P2** | [A-05](#a-05) | **Architecture** | — | **Very Low** | 1 d | Maintain shared JSON test fixtures and explicit wire error codes for logic duplicated in Java and TypeScript | Open |
+| **P2 (Deferred)** | [A-06](#a-06) | **Architecture** | — | **N/A** (deferred) | — | Single-instance in-memory state coupling (`SessionRegistry`, `LoginAttemptService`, `lookupWindows`, `downloadSlots`, `@Scheduled`) | Deferred |
+
+### Classification by category (both repositories)
+
+| Category | Backend items | PWA / APK items | Highest priority | Overall fix risk |
+|---|---|---|---|---|
+| **Security** | [R-49](#r-49) (P1, Med), [R-50](#r-50) (P2, Low), [R-51](#r-51) (P2, Med), [R-54](#r-54) (P2, Low) | [S-26](../../offline-first-pwa/docs/issue.md#s-26) (P1, Med), [S-29](../../offline-first-pwa/docs/issue.md#s-29) (P1, Very Low) | **P1** | **Low–Medium** (operational compatibility on localhost webhooks, unit-scoped asset pickers, and APK CA pinning) |
+| **Data Loss / Sync** | [R-55](#r-55) (P2, Low) | [S-24](../../offline-first-pwa/docs/issue.md#s-24) (P0, Low), [S-25](../../offline-first-pwa/docs/issue.md#s-25) (P0, Low), [S-27](../../offline-first-pwa/docs/issue.md#s-27) (P1, Low), [S-28](../../offline-first-pwa/docs/issue.md#s-28) (P1, Low) | **P0** | **Low** (surgical guards in Dexie/sync with strong Vitest regression coverage) |
+| **Performance** | [R-48](#r-48) (P0, Med), [R-52](#r-52) (P2, Low), [R-53](#r-53) (P2, Low), [R-56](#r-56) (P2, Very Low) | [S-30](../../offline-first-pwa/docs/issue.md#s-30) (P2, Very Low) | **P0** | **Low–Medium** (medium only on R-48 transaction/storage split; low on memory/N+1 fixes) |
+| **Architecture** | [A-01](#a-01) (P0, Med), [A-02](#a-02) (P1, Med), [A-03](#a-03) (P1, Med), [A-04](#a-04) (P2, Very Low), [A-05](#a-05) (P2, Very Low), [A-06](#a-06) (Deferred) | [SA-01](../../offline-first-pwa/docs/issue.md#sa-01) (P1, Med), [SA-02](../../offline-first-pwa/docs/issue.md#sa-02) (P1, Med), [SA-03](../../offline-first-pwa/docs/issue.md#sa-03) (P2, **High** — defer), [SA-04](../../offline-first-pwa/docs/issue.md#sa-04) (P2, Low) | **P0** | **Medium** (safe when landed incrementally; **High** only on deferred `SA-03` Dexie migration) |
+
+### Effort and risk summary (both repositories)
+
+- **Phase 1 — P0 critical fixes (`R-48`/`A-01`, `S-24`, `S-25`):** **~2–3 working days**, **Low–Medium risk**. Eliminates HikariCP pool exhaustion, offline round stranding/clobbering, and silent infinite form-retry loops.
+- **Phase 2 — P1 security & sync fixes (`R-49`, `S-26`, `S-27`, `S-28`, `S-29` + `prod` config checklist):** **~2–3 working days**, **Low–Medium risk** (verify localhost CMMS allow-listing and live tablet TLS against `@raw/plant_ca` before rolling out `R-49`/`S-26`).
+- **Phase 3 — P2 hardening & performance (`R-50`–`R-56`, `S-30`):** **~3–5 working days**, **Low risk**.
+- **Phase 4 — Recommended architecture refactoring (`A-02`–`A-05`, `SA-01`, `SA-02`, `SA-04`):** **~12–18 working days** incremental, **Medium risk** (ship as small, behaviour-preserving PRs). Defer **`SA-03`** (High migration risk on live tablets) and **`A-06`** (unneeded while single-node).
+- **Combined defect remediation (Phases 1–3, all `R-48`–`R-56` + `S-24`–`S-30`):** **~7–11 working days** (1.5–2 weeks).
+
+> **Deployment reminder (already tracked under B-07, B-08, R-12, R-14 — Security / Configuration):**
+> `application.properties` still ships with `app.auth.ldap.trust-self-signed=true`,
+> `app.security.enforce-production-config=false`, `app.cors.allowed-origins=*`,
+> `server.servlet.session.cookie.secure=false`, and `app.alarm.webhook.require-allowed-hosts=false`.
+> Every production deployment must override these via the `prod` checklist in
+> [deployment.md](deployment.md).
 
 ---
 
 ### R-48
 
-**Priority P0 · High · Performance / Availability — `@Transactional` and row locks are held across 25–50 MB upload streams and S3/disk I/O.**
+**Category: Performance (also OWASP A04 / API4 availability) · Priority: P0 · Severity: High · Fix Risk: Medium (must preserve upload rollback and `deleteFileAfterCommit` safety on Local & S3) · Est. Effort: 1–1.5 d — `@Transactional` and row locks are held across 25–50 MB upload streams and S3/disk I/O.**
 
 *Where.*
 - [AttachmentService.java](../src/main/java/com/hnp/backendofflinefirst/service/AttachmentService.java) — `upload(InputStream, ...)` (`:102–131`), `upload(byte[], ...)` (`:138–236`, `lockById` at `:166`, `storageService.store` at `:221`), `download` (`:669–680`, `storageService.exists` at `:675`), `storeVerificationFile` (`:817–861`, `readAtMost` at `:838`, `storageService.store` at `:846`), and `uploadForFormSubmission` (`:1055`).
@@ -2165,7 +2193,7 @@ The tablet half is S-24 to S-30 in the
 
 ### R-49
 
-**Priority P1 · Medium–High · Security (SSRF) — Allowing loopback on outbound targets breaks the no-response-body assumption in V71 `NeedActionDelivery`.**
+**Category: Security (SSRF · OWASP A10 / API7) · Priority: P1 · Severity: Medium–High · Fix Risk: Medium (operational compatibility: sites using localhost CMMS adapters must list them in `allowed-hosts`) · Est. Effort: 0.5 d — Allowing loopback on outbound targets breaks the no-response-body assumption in V71 `NeedActionDelivery`.**
 
 *Where.*
 - [AlarmWebhookTargetPolicy.java](../src/main/java/com/hnp/backendofflinefirst/service/alarm/AlarmWebhookTargetPolicy.java) (`:34–57`, `:193–197`).
@@ -2189,7 +2217,7 @@ The tablet half is S-24 to S-30 in the
 
 ### R-50
 
-**Priority P2 · Medium · Security — `WordTemplateInspector.refuseFetching` scans only `TEXT_PART` while copying all other `.docx` XML parts verbatim.**
+**Category: Security (OWASP A03) · Priority: P2 · Severity: Medium · Fix Risk: Low (only affects `.docx` templates containing hidden/non-standard XML parts) · Est. Effort: 0.25–0.5 d — `WordTemplateInspector.refuseFetching` scans only `TEXT_PART` while copying all other `.docx` XML parts verbatim.**
 
 *Where.*
 - [WordPackage.java](../src/main/java/com/hnp/backendofflinefirst/printing/word/WordPackage.java) (`:46` `TEXT_PART`, `:150–167` `write()`).
@@ -2207,7 +2235,7 @@ The tablet half is S-24 to S-30 in the
 
 ### R-51
 
-**Priority P2 · Medium · Security / Scope — Verification-stage `ASSET` fields unconditionally search and resolve assets plant-wide.**
+**Category: Security (Access Scope · OWASP A01 / API1) · Priority: P2 · Severity: Medium · Fix Risk: Medium (behavioural compatibility: verifiers relying on cross-unit asset lookup require an explicit stage opt-in flag) · Est. Effort: 0.5 d — Verification-stage `ASSET` fields unconditionally search and resolve assets plant-wide.**
 
 *Where.*
 - [FormVerificationService.java](../src/main/java/com/hnp/backendofflinefirst/service/FormVerificationService.java) (`:739–748` `searchStageAssets`, `:810–817` `resolveChoices`).
@@ -2224,7 +2252,7 @@ The tablet half is S-24 to S-30 in the
 
 ### R-52
 
-**Priority P2 · High · Performance / Memory — Unbounded `file.getBytes()` up to 50 MB in `PrintFormatWebController`, and double in-memory buffering in custom SQL report Excel export.**
+**Category: Performance (Memory · OWASP API4) · Priority: P2 · Severity: High · Fix Risk: Low (bounded stream read + direct `SXSSFWorkbook` streaming with identical `.xlsx` output) · Est. Effort: 0.5–1 d — Unbounded `file.getBytes()` up to 50 MB in `PrintFormatWebController`, and double in-memory buffering in custom SQL report Excel export.**
 
 *Where.*
 - [PrintFormatWebController.java](../src/main/java/com/hnp/backendofflinefirst/web/printing/PrintFormatWebController.java) (`:109` `createWord`, `:119` `addVersion`, `:172` `letterhead`).
@@ -2245,7 +2273,7 @@ The tablet half is S-24 to S-30 in the
 
 ### R-53
 
-**Priority P2 · Medium · Performance (N+1) — Per-photo full auth/scope transactions in `PrintService.load`, N+1 form-unit lookups in `FormVerificationService`, and `findAll()` in `OperationalUnitScopeService`.**
+**Category: Performance (N+1 queries) · Priority: P2 · Severity: Medium · Fix Risk: Low (batch reads + recursive CTE with identical visibility rules) · Est. Effort: 1–1.5 d — Per-photo full auth/scope transactions in `PrintService.load`, N+1 form-unit lookups in `FormVerificationService`, and `findAll()` in `OperationalUnitScopeService`.**
 
 *Where.*
 - [PrintService.java](../src/main/java/com/hnp/backendofflinefirst/printing/service/PrintService.java) (`:154–166` `load`).
@@ -2268,7 +2296,7 @@ The tablet half is S-24 to S-30 in the
 
 ### R-54
 
-**Priority P2 · Low–Medium · Security / Operations — `POST /api/sync/purges` lacks per-session rate bounds, resolves arbitrary `ownerUserId` usernames, and has no retention job.**
+**Category: Security (Audit integrity / Resource caps · OWASP A09 / API4) · Priority: P2 · Severity: Low–Medium · Fix Risk: Low (adds session cap and retention cleanup with no normal-path impact) · Est. Effort: 0.5 d — `POST /api/sync/purges` lacks per-session rate bounds, resolves arbitrary `ownerUserId` usernames, and has no retention job.**
 
 *Where.*
 - [SyncBacklogController.java](../src/main/java/com/hnp/backendofflinefirst/controller/SyncBacklogController.java) (`:121–129`).
@@ -2287,7 +2315,7 @@ The tablet half is S-24 to S-30 in the
 
 ### R-55
 
-**Priority P2 · Low–Medium · Concurrency / Integrity — Missing lock in `AttachmentService.storeVerificationFile` and concurrent duplicate `clientId` race in `DeviceDataPurgeService.record`.**
+**Category: Data Loss / Sync (Concurrency & integrity) · Priority: P2 · Severity: Low–Medium · Fix Risk: Low (short row/advisory lock + idempotent `ON CONFLICT DO NOTHING`) · Est. Effort: 0.5 d — Missing lock in `AttachmentService.storeVerificationFile` and concurrent duplicate `clientId` race in `DeviceDataPurgeService.record`.**
 
 *Where.*
 - [AttachmentService.java](../src/main/java/com/hnp/backendofflinefirst/service/AttachmentService.java) (`:817–861`).
@@ -2307,7 +2335,7 @@ The tablet half is S-24 to S-30 in the
 
 ### R-56
 
-**Priority P2 · Low · Memory hygiene — `IntegrationApiKeyFilter.downloadSlots` never evicts semaphores for deleted or revoked keys.**
+**Category: Performance (Memory hygiene) · Priority: P2 · Severity: Low · Fix Risk: Very Low (map eviction on key revoke/delete) · Est. Effort: <0.25 d — `IntegrationApiKeyFilter.downloadSlots` never evicts semaphores for deleted or revoked keys.**
 
 *Where.* [IntegrationApiKeyFilter.java](../src/main/java/com/hnp/backendofflinefirst/security/IntegrationApiKeyFilter.java) (`:76–77`, `:108–118`).
 
@@ -2337,18 +2365,18 @@ architecture review is `SA-01`–`SA-04` in the
 
 #### Summary of architectural items (ordered by priority)
 
-| Priority | Id | Area | Title | Status |
-|---|---|---|---|---|
-| **P0** | [A-01](#a-01) | Transaction / I/O boundary | Enforce strict separation between non-transactional I/O (`InputStream`, `BlobStore`, `HttpClient`) and short DB transactions | Open |
-| **P1** | [A-02](#a-02) | Error contract | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC, `startsWith(...)`) with typed `DomainException` + `ErrorCode` | Open |
-| **P1** | [A-03](#a-03) | Modularity / Maintainability | Split core God classes (`FieldValidationSupport` 1,949 LOC, `LogSheetService` 1,859 LOC, `LogSheetWebController` 1,748 LOC, `AttachmentService` 1,534 LOC) | Open |
-| **P2** | [A-04](#a-04) | Packaging / Enforcement | Converge core packages toward feature modules (matching `printing/`, `reporting/`, `excuse/`) and add `ArchUnit` boundary tests | Open |
-| **P2** | [A-05](#a-05) | Cross-repo contract | Maintain shared JSON test fixtures and explicit wire error codes for logic duplicated in Java and TypeScript | Open |
-| **P2** | [A-06](#a-06) | Horizontal scaling (HA) | Documented single-instance in-memory state coupling (`SessionRegistry`, `LoginAttemptService`, `lookupWindows`, `downloadSlots`, semaphores, `@Scheduled`) | Deferred (single-node by design) |
+| Priority | Id | Category | Area | Fix Risk | Est. Effort | Title | Status |
+|---|---|---|---|---|---|---|---|
+| **P0** | [A-01](#a-01) | **Architecture** | Transaction / I/O boundary | **Medium** (paired with R-48) | 0.25 d (+ R-48) | Enforce strict separation between non-transactional I/O (`InputStream`, `BlobStore`, `HttpClient`) and short DB transactions | Open |
+| **P1** | [A-02](#a-02) | **Architecture** | Error contract | **Medium** (`ErrorTranslator` compat) | 2–3 d | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC, `startsWith(...)`) with typed `DomainException` + `ErrorCode` | Open |
+| **P1** | [A-03](#a-03) | **Architecture** | Modularity / Maintainability | **Medium** (incremental split) | 4–6 d | Split core God classes (`FieldValidationSupport` 1,949 LOC, `LogSheetService` 1,859 LOC, `LogSheetWebController` 1,748 LOC, `AttachmentService` 1,534 LOC) | Open |
+| **P2** | [A-04](#a-04) | **Architecture** | Packaging / Enforcement | **Very Low** | 0.5–1 d | Converge core packages toward feature modules (matching `printing/`, `reporting/`, `excuse/`) and add `ArchUnit` boundary tests | Open |
+| **P2** | [A-05](#a-05) | **Architecture** | Cross-repo contract | **Very Low** | 1 d | Maintain shared JSON test fixtures and explicit wire error codes for logic duplicated in Java and TypeScript | Open |
+| **P2 (Deferred)** | [A-06](#a-06) | **Architecture** | Horizontal scaling (HA) | **N/A** (deferred) | — | Documented single-instance in-memory state coupling (`SessionRegistry`, `LoginAttemptService`, `lookupWindows`, `downloadSlots`, semaphores, `@Scheduled`) | Deferred (single-node by design) |
 
 #### A-01
 
-**Priority P0 · Transaction / I/O boundary — Never hold `@Transactional` across request streams or `BlobStore` / S3 / HTTP I/O.**
+**Category: Architecture · Priority: P0 · Fix Risk: Medium (must coordinate with R-48 rollback/cleanup semantics) · Est. Effort: 0.25 d (`ArchUnit` rule, paired with R-48) — Never hold `@Transactional` across request streams or `BlobStore` / S3 / HTTP I/O.**
 
 *Where.* [AttachmentService.java](../src/main/java/com/hnp/backendofflinefirst/service/AttachmentService.java) (`1,534 LOC`), [ReferenceDocumentService.java](../src/main/java/com/hnp/backendofflinefirst/service/ReferenceDocumentService.java) (`521 LOC`), and any future file/network service.
 
@@ -2362,7 +2390,7 @@ architecture review is `SA-01`–`SA-04` in the
 
 #### A-02
 
-**Priority P1 · Error contract — Replace string-matched exception classification with typed `DomainException` + `ErrorCode`.**
+**Category: Architecture · Priority: P1 · Fix Risk: Medium (must preserve `ErrorTranslator` compatibility for existing Persian messages and tests) · Est. Effort: 2–3 d incremental — Replace string-matched exception classification with typed `DomainException` + `ErrorCode`.**
 
 *Where.* [ErrorTranslator.java](../src/main/java/com/hnp/backendofflinefirst/ui/ErrorTranslator.java) (`1,505 LOC`), [FormSubmissionService.java](../src/main/java/com/hnp/backendofflinefirst/service/FormSubmissionService.java) (`:228` `startsWith("Form submission validation")`), [FormVerificationService.java](../src/main/java/com/hnp/backendofflinefirst/service/FormVerificationService.java) (`:149+`), and controller exception handlers.
 
@@ -2374,7 +2402,7 @@ architecture review is `SA-01`–`SA-04` in the
 
 #### A-03
 
-**Priority P1 · Modularity — Break up the five largest backend God classes by responsibility.**
+**Category: Architecture · Priority: P1 · Fix Risk: Medium (large structural refactor; mitigate by extracting one service per PR) · Est. Effort: 4–6 d incremental — Break up the five largest backend God classes by responsibility.**
 
 *Measured sizes (2026-12-25):*
 - [FieldValidationSupport.java](../src/main/java/com/hnp/backendofflinefirst/domain/FieldValidationSupport.java) — **1,949 lines**
@@ -2395,7 +2423,7 @@ architecture review is `SA-01`–`SA-04` in the
 
 #### A-04
 
-**Priority P2 · Packaging & automated boundary checks — Follow the vertical-slice pattern (`printing/`, `reporting/`, `excuse/`) and add `ArchUnit`.**
+**Category: Architecture · Priority: P2 · Fix Risk: Very Low (test-only `ArchUnit` rules + guideline for new modules) · Est. Effort: 0.5–1 d — Follow the vertical-slice pattern (`printing/`, `reporting/`, `excuse/`) and add `ArchUnit`.**
 
 *Measured package spread (2026-12-25):* Core packages are layer-sliced (`service/`: 149 files, `domain/`: 107, `entity/`: 94, `repository/`: 94, `web/`: 60), whereas newer modules are vertically sliced (`reporting/`: 32, `printing/`: 28, `excuse/`: 17, `storage/`: 9).
 
@@ -2409,7 +2437,7 @@ architecture review is `SA-01`–`SA-04` in the
 
 #### A-05
 
-**Priority P2 · Cross-repo contract parity — Keep Java/TypeScript duplicated rules pinned to shared fixtures.**
+**Category: Architecture · Priority: P2 · Fix Risk: Very Low (additive contract test fixtures across both repos) · Est. Effort: 1 d — Keep Java/TypeScript duplicated rules pinned to shared fixtures.**
 
 *Where.* Validation, severity/state-gated conditions, rate-of-change, calculation arithmetic, attachment reference extraction, and status vocabularies are implemented independently in both repositories (`FieldValidationSupport` ↔ `fieldValidation.ts`, `CalculationArithmetic` ↔ `calculation.ts`, `AttachmentReferences` ↔ `attachmentReference.ts`).
 
@@ -2417,7 +2445,7 @@ architecture review is `SA-01`–`SA-04` in the
 
 #### A-06
 
-**Priority P2 (Deferred) · Single-instance in-memory state — Hard boundary before multi-node High Availability.**
+**Category: Architecture · Priority: P2 (Deferred) · Fix Risk: N/A (deferred; introducing distributed state early adds operational risk without need) · Est. Effort: Deferred — Single-instance in-memory state — Hard boundary before multi-node High Availability.**
 
 *Where.* `SessionRegistryImpl`, `WebSessionMetadataStore`, `LoginAttemptService`, `FormVerificationService.lookupWindows`, `IntegrationApiKeyFilter.downloadSlots`, `PrintService.building`, `ReportRunner.running`, and `@Scheduled` jobs (no distributed lock).
 
