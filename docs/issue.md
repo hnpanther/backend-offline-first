@@ -1,6 +1,6 @@
 # Open issues — review of 2026-11-16
 
-**Current review:** [December 6 review of the working branches](#december-6-review-of-the-working-branches) (R-29 to R-32), following [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
+**Current review:** [December 25 review](#december-25-review) (R-48 to R-56; PWA S-24 to S-30), following [December 24 review](#december-24-review), [December 22 review](#december-22-review), [December 6 review of the working branches](#december-6-review-of-the-working-branches) (R-29 to R-32), and [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
 
 A read-only review of this backend and its companion PWA
 (`H:\Project\offline-first-project\offline-first-pwa`) for **security, data loss, bugs and
@@ -2103,3 +2103,358 @@ reasons given above.
 `mvn -o test`: 3,924 tests, no failures, errors or skips. The sixteen browser-side suites in `src/test/js` pass. The tablet project: 1,996 tests
 passed and 14 skipped, with type check, lint and production build clean. Migration V79 ran on a copy of the operational database.
 The container images were not rebuilt.
+
+## December 25 review
+
+A read-only code audit of both repositories covering security, data leakage, offline/online sync,
+data loss/corruption, and performance — focused especially on features added after the December 6/7
+review (`V53`–`V80`: outbound actions, verification stages, reference documents, data-age ceiling,
+print formats, SQL reports, and round excuses) as well as surviving concurrency and transaction
+boundaries. Nothing here has been fixed yet; no tests or builds were executed in this pass.
+
+The tablet half is S-24 to S-30 in the
+[PWA register](../../offline-first-pwa/docs/issue.md#december-25-review).
+
+### Summary (ordered by priority)
+
+| Priority | Id | Severity | Area | Title | Status |
+|---|---|---|---|---|---|
+| **P0** | [R-48](#r-48) | High | Performance / Availability | `@Transactional` and row locks held across 25–50 MB upload streams and S3/disk I/O | Open |
+| **P1** | [R-49](#r-49) | Medium–High | Security (SSRF) | Loopback target allowance breaks the no-response-body assumption in V71 `NeedActionDelivery` | Open |
+| **P2** | [R-50](#r-50) | Medium | Security | `WordTemplateInspector.refuseFetching` scans only `TEXT_PART` and copies other `.docx` XML parts verbatim | Open |
+| **P2** | [R-51](#r-51) | Medium | Security / Scope | Verification-stage `ASSET` fields unconditionally search and resolve assets plant-wide | Open |
+| **P2** | [R-52](#r-52) | High | Performance / Memory | `PrintFormatWebController` buffers up to 50 MB before checking 5 MB / 1 MB caps; SQL report Excel export duplicates full result sets in heap | Open |
+| **P2** | [R-53](#r-53) | Medium | Performance (N+1) | `PrintService.load` runs full auth/scope transactions per photo (~300 queries/doc); N+1 unit lookups in `FormVerificationService` and `findAll()` in `OperationalUnitScopeService` | Open |
+| **P2** | [R-54](#r-54) | Low–Medium | Security / Operations | `POST /api/sync/purges` has no per-session rate cap, resolves arbitrary `ownerUserId` usernames, and `device_data_purges` has no retention purge | Open |
+| **P2** | [R-55](#r-55) | Low–Medium | Concurrency / Integrity | TOCTOU race on `MAX_UNCLAIMED_PER_FIELD` in `storeVerificationFile` and concurrent duplicate `clientId` race in `DeviceDataPurgeService.record` | Open |
+| **P2** | [R-56](#r-56) | Low | Memory hygiene | `IntegrationApiKeyFilter.downloadSlots` never evicts semaphores for deleted/revoked API keys | Open |
+
+> **Deployment reminder (already tracked under B-07, B-08, R-12, R-14):** `application.properties`
+> still ships with `app.auth.ldap.trust-self-signed=true`, `app.security.enforce-production-config=false`,
+> `app.cors.allowed-origins=*`, `server.servlet.session.cookie.secure=false`, and
+> `app.alarm.webhook.require-allowed-hosts=false`. Every production deployment must override these
+> via the `prod` checklist in [deployment.md](deployment.md).
+
+---
+
+### R-48
+
+**Priority P0 · High · Performance / Availability — `@Transactional` and row locks are held across 25–50 MB upload streams and S3/disk I/O.**
+
+*Where.*
+- [AttachmentService.java](../src/main/java/com/hnp/backendofflinefirst/service/AttachmentService.java) — `upload(InputStream, ...)` (`:102–131`), `upload(byte[], ...)` (`:138–236`, `lockById` at `:166`, `storageService.store` at `:221`), `download` (`:669–680`, `storageService.exists` at `:675`), `storeVerificationFile` (`:817–861`, `readAtMost` at `:838`, `storageService.store` at `:846`), and `uploadForFormSubmission` (`:1055`).
+- [ReferenceDocumentService.java](../src/main/java/com/hnp/backendofflinefirst/service/ReferenceDocumentService.java) — `openForRound`/`openForForm`/`openForSubmission`/`openForOwner` (`:180–228` → `open` `:429–435`), `upload` (`:239`), `replace` (`:264`), and `storeNew` (`:445–455`, up to 50 MB).
+- [application.properties](../src/main/resources/application.properties) (`:48`) — HikariCP defaults to 10 connections.
+
+*What.*
+1. `AttachmentService.upload(InputStream, ...)` and `storeVerificationFile(...)` are annotated `@Transactional`. Reading up to 25 MB (`maxFileSizeBytes`) over a slow industrial Wi-Fi/cellular link via `AttachmentStorageService.readAtMost(content, ...)` happens **inside an open PostgreSQL transaction**, holding a HikariCP connection for the entire network transfer.
+2. Inside the same transaction, `upload` acquires a `PESSIMISTIC_WRITE` row lock on `log_sheets` (`logSheetRepository.lockById`) or `form_submissions` and then calls `storageService.store(...)` — performing synchronous disk I/O or an S3 `PutObject` HTTP call while holding both the DB connection and the row lock.
+3. `ReferenceDocumentService.upload` and `replace` do the same for up to 50 MB PDFs/images inside `@Transactional`.
+4. `AttachmentService.download` and `ReferenceDocumentService.open*` hold a `@Transactional(readOnly = true)` connection while calling `storageService.exists(...)` / `storage.open(...)`, which in S3 mode performs a synchronous network `HeadObject` round trip.
+
+*Why it matters.* With the default 10-connection pool (shared across web panel, mobile sync, audit async writers, and schedulers), just 10 tablets simultaneously uploading 15–20 MB videos over weak plant coverage — or a brief S3 latency spike — exhausts the entire HikariCP pool and stalls every login, sync pass, and panel request with `SQLTransientConnectionException`.
+
+*Fix.*
+1. Move `AttachmentStorageService.readAtMost`, MIME sniffing, size/duration checks, and SHA-256 hashing **outside `@Transactional`** (before starting any DB transaction).
+2. Perform `storageService.store(...)` outside the DB transaction (or in a staged non-transactional step before acquiring the DB row lock via `TransactionTemplate`), and clean up the stored object on DB failure (`deleteQuietly`, with the existing sweep as backstop). Keep the DB transaction short: lock, re-check idempotency/ceiling, insert metadata, commit.
+3. For `download` and `open*`, finish authorization and metadata read in a short read-only transaction, then perform `storageService.exists` / `resource` / `storage.open` **after** the transaction closes.
+
+*Verify.* Integration test with a slow/delayed `InputStream` and a mocked/delayed storage adapter asserting that no JDBC connection is borrowed during stream read or storage I/O, and that a DB rollback/validation refusal cleans up or leaves an orphan safe for sweep without holding locks.
+
+---
+
+### R-49
+
+**Priority P1 · Medium–High · Security (SSRF) — Allowing loopback on outbound targets breaks the no-response-body assumption in V71 `NeedActionDelivery`.**
+
+*Where.*
+- [AlarmWebhookTargetPolicy.java](../src/main/java/com/hnp/backendofflinefirst/service/alarm/AlarmWebhookTargetPolicy.java) (`:34–57`, `:193–197`).
+- [SignedWebhookPost.java](../src/main/java/com/hnp/backendofflinefirst/service/alarm/SignedWebhookPost.java) (`:105–122`).
+- [NeedActionDelivery.java](../src/main/java/com/hnp/backendofflinefirst/service/outbound/NeedActionDelivery.java) (`:236–283`).
+
+*What.* Loopback (`127.0.0.0/8`, `::1`, `localhost`) was deliberately permitted in `AlarmWebhookTargetPolicy` on 2026-12-14 with the documented justification that *"the dispatcher still keeps no response body and follows no redirect ... so the delivery log cannot be used to read another service."* That invariant holds for V21 alarm webhooks (`keepBodyBytes = 0`), but **no longer holds for V71 `NeedActionDelivery`**:
+- `NeedActionDelivery.post` passes `prepared.answerMaxBytes()` to `SignedWebhookPost.send(...)`.
+- `SignedWebhookPost.send` returns both the bounded response body (`kept`, even on non-`2xx` responses) and all HTTP response headers (`response.headers()`).
+- `NeedActionDelivery.read` extracts arbitrary JSON values via `externalIdPointer`, `urlPointer`, and `messagePointer` (up to 500 characters) and arbitrary HTTP response header values via `externalIdHeader`, storing them into `need_action_requests` and appending them to the maintenance need timeline visible to unit-scoped users (`GET:/maintenance-needs`).
+- Because `app.alarm.webhook.allowed-hosts` defaults to empty and `require-allowed-hosts` defaults to `false`, a holder of `POST:/outbound-actions` can target localhost services (or internal services reachable only from the backend host) and exfiltrate response headers or JSON fields.
+
+*Fix.*
+1. Do not allow loopback targets when `app.alarm.webhook.allowed-hosts` is empty for `NeedActionDelivery` (require explicit allow-listing for any loopback receiver, or enable `app.alarm.webhook.require-allowed-hosts=true` in `prod`).
+2. Restrict `answerMapping.externalIdHeader` to a tight allow-list (e.g., `Location` or explicit safe custom `X-*` headers) and explicitly reject sensitive headers (`Set-Cookie`, `Authorization`, `WWW-Authenticate`, `Proxy-Authenticate`).
+3. On non-`2xx` responses, do not parse or store response body fields unless the target host is explicitly on `allowed-hosts`.
+
+*Verify.* Unit/integration tests confirming loopback is rejected for `NeedActionDelivery` when `allowed-hosts` is unset, sensitive `externalIdHeader` names are rejected at button save, and non-`2xx` response bodies are not surfaced when un-allowlisted.
+
+---
+
+### R-50
+
+**Priority P2 · Medium · Security — `WordTemplateInspector.refuseFetching` scans only `TEXT_PART` while copying all other `.docx` XML parts verbatim.**
+
+*Where.*
+- [WordPackage.java](../src/main/java/com/hnp/backendofflinefirst/printing/word/WordPackage.java) (`:46` `TEXT_PART`, `:150–167` `write()`).
+- [WordTemplateInspector.java](../src/main/java/com/hnp/backendofflinefirst/printing/word/WordTemplateInspector.java) (`:40–47`, `:108–120`).
+
+*What.* `WordTemplateInspector` checks `.rels` files across the entire archive (`file.names()`), which blocks external relationships everywhere. However, `refuseFetching` — which blocks `w:altChunk`, `w:instrText`, and `w:fldSimple` fields such as `INCLUDEPICTURE`, `INCLUDETEXT`, `DDE`, `DDEAUTO`, `LINK`, `DATABASE`, and `MACROBUTTON` (none of which require a `.rels` entry) — runs **only** on `file.textParts()` (`word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml`). Other Word XML parts such as `word/comments.xml`, `word/glossary/document.xml`, or custom XML parts are never scanned and are written back byte-for-byte into every downloaded `.docx` opened on operators' and supervisors' workstations.
+
+*Fix.*
+1. Run `refuseFetching` (and `dataBinding` stripping) across **all** XML parts under `word/` (every `.xml` entry in `file.names()`), not only `textParts()`.
+2. Reject or strip non-essential parts that have no role in a print template (`word/glossary/*`, `word/comments*.xml`, `customXml/*`).
+
+*Verify.* Extend `WordPrintTest` with a crafted `.docx` placing `INCLUDEPICTURE` / `DDEAUTO` / `altChunk` inside `word/comments.xml` and `word/glossary/document.xml`, asserting `RejectedTemplateException`.
+
+---
+
+### R-51
+
+**Priority P2 · Medium · Security / Scope — Verification-stage `ASSET` fields unconditionally search and resolve assets plant-wide.**
+
+*Where.*
+- [FormVerificationService.java](../src/main/java/com/hnp/backendofflinefirst/service/FormVerificationService.java) (`:739–748` `searchStageAssets`, `:810–817` `resolveChoices`).
+
+*What.* On regular ad-hoc form fields (V56), searching all active assets across the plant (`ALL_ACTIVE`) is an explicit opt-in checkbox that defaults to off (unit-scoped). By contrast, on verification stages (V75), any stage field of type `ASSET` unconditionally calls `plantWideAssetSearch.search(...)` in `searchStageAssets` and `assetEntryRepository.findById(...)` in `resolveChoices`, returning `assetId`, `assetCode`, `assetName`, and `nfcTagId` for any active asset in the plant to a unit-scoped verifier holding only `POST:/api/form-verifications/uses`.
+
+*Fix.*
+1. Default stage `ASSET` fields to the verifier's `visibleUnitIds()` (unit-scoped hierarchy/template coverage), matching ordinary form asset fields.
+2. If plant-wide search is genuinely needed for a verification stage, expose an explicit opt-in flag (`allActiveAssets: true`) on the stage field configuration (editable only by authorized form editors and audited), and enforce that flag in both `searchStageAssets` and `resolveChoices`.
+
+*Verify.* Integration test in `FormVerificationIntegrationTest` asserting a unit-scoped verifier cannot search or resolve an asset from another unit unless the stage field explicitly opts into plant-wide search.
+
+---
+
+### R-52
+
+**Priority P2 · High · Performance / Memory — Unbounded `file.getBytes()` up to 50 MB in `PrintFormatWebController`, and double in-memory buffering in custom SQL report Excel export.**
+
+*Where.*
+- [PrintFormatWebController.java](../src/main/java/com/hnp/backendofflinefirst/web/printing/PrintFormatWebController.java) (`:109` `createWord`, `:119` `addVersion`, `:172` `letterhead`).
+- [CustomReportWebController.java](../src/main/java/com/hnp/backendofflinefirst/web/reporting/CustomReportWebController.java) (`:83–102` `excel`).
+- [ReportRunner.java](../src/main/java/com/hnp/backendofflinefirst/reporting/query/ReportRunner.java) (`:209–237` `read`).
+
+*What.*
+1. Because `spring.servlet.multipart.max-file-size` is 50 MB (required for Excel batch import), calling `file.getBytes()` / `logo.getBytes()` in `PrintFormatWebController` materializes up to 50 MB on the JVM heap **before** `PrintFormatService` checks `maxTemplateBytes` (5 MB) or `LetterheadService` checks `MAX_LOGO_BYTES` (1 MB).
+2. In `CustomReportWebController.excel`, `ReportRunner.read` buffers the entire SQL result set (up to `excel.export.max-rows` = 200,000 rows or `MAX_CHARACTERS = 30_000_000` ≈ 60 MB UTF-16) into `List<Object[]>`. `CustomReportWebController.excel` then allocates a **second** `ArrayList<Object[]>` copying every row before handing it to `exportSupport.write` (`SXSSFWorkbook`). Two concurrent exports can spike heap by ~240–300 MB on a 2 GB server.
+
+*Fix.*
+1. In `PrintFormatWebController`, read uploads via `AttachmentStorageService.readAtMost(file.getInputStream(), maxBytes)` (5 MB for templates, 1 MB for letterhead logos) rather than `file.getBytes()`.
+2. Add a streaming overload to `ReportRunner` that writes each `ResultSet` row directly into an `SXSSFWorkbook` consumer without materializing either `List<Object[]>`.
+
+*Verify.* Unit tests uploading an oversized stream to `PrintFormatWebController` verifying early rejection without buffering 50 MB, and a streaming export test in `CustomReportIntegrationTest` verifying identical `.xlsx` output and truncated-row footer.
+
+---
+
+### R-53
+
+**Priority P2 · Medium · Performance (N+1) — Per-photo full auth/scope transactions in `PrintService.load`, N+1 form-unit lookups in `FormVerificationService`, and `findAll()` in `OperationalUnitScopeService`.**
+
+*Where.*
+- [PrintService.java](../src/main/java/com/hnp/backendofflinefirst/printing/service/PrintService.java) (`:154–166` `load`).
+- [FormVerificationService.java](../src/main/java/com/hnp/backendofflinefirst/service/FormVerificationService.java) (`:279–289` `profiles`, `:391–399` `inScope`).
+- [OperationalUnitScopeService.java](../src/main/java/com/hnp/backendofflinefirst/service/OperationalUnitScopeService.java) (`:85–98` `expandDownward`).
+
+*What.*
+1. `PrintService.filingWord` / `roundWord` already verify record visibility once up front, yet `load(document, picture)` calls `attachments.download(picture.attachmentId())` inside the loop for up to **60 photos**. Each call opens a fresh DB transaction, queries `attachments`, re-runs `requireVisibleLogSheet` / `requireVisible`, and for unit-scoped users invokes `OperationalUnitScopeService.expandDownward` (`operationalUnitRepository.findAll()`) again — up to ~300 redundant DB queries per generated Word file.
+2. `FormVerificationService.profiles` and `lookup` call `formDefinitionService.unitIds(form.getId())` inside loops over verified forms (N+1 queries).
+3. `OperationalUnitScopeService.expandDownward` loads the entire `operational_units` table via `findAll()` on every unit-scoped request (already noted as a scaling item in `performance.md`, amplified sharply by #1 and #2 above).
+
+*Fix.*
+1. In `PrintService.word`, batch-load the record's `Attachment` rows once (`findByLogSheetIdOrderByUploadedAtAsc` / `findByFormSubmissionIdOrderByUploadedAtAsc`), verify membership in memory, and open bytes via `attachments.openStored(row)` (outside DB transactions per R-48).
+2. Batch-fetch `form_definition_units` for all candidate form IDs in `FormVerificationService.profiles` and `lookup`.
+3. Replace `expandDownward`'s `findAll()` with a recursive CTE over `operational_units` (or a small cache invalidated on unit mutations).
+
+*Verify.* Query-count assertion in `PrintFormatIntegrationTest` confirming a 20-photo Word build issues a fixed small number of DB queries regardless of photo count, plus a query-count test in `FormVerificationIntegrationTest`.
+
+---
+
+### R-54
+
+**Priority P2 · Low–Medium · Security / Operations — `POST /api/sync/purges` lacks per-session rate bounds, resolves arbitrary `ownerUserId` usernames, and has no retention job.**
+
+*Where.*
+- [SyncBacklogController.java](../src/main/java/com/hnp/backendofflinefirst/controller/SyncBacklogController.java) (`:121–129`).
+- [DeviceDataPurgeService.java](../src/main/java/com/hnp/backendofflinefirst/service/DeviceDataPurgeService.java) (`:56–98`).
+
+*What.* Any authenticated operator holding `POST:/api/sync/purges` can post unlimited batches of up to 100 synthetic purge items referencing arbitrary `ownerUserId`, `logSheetId`, and `formSubmissionId` values. `DeviceDataPurgeService.record` resolves any supplied `ownerUserId` against `userRepository.findAllById` to store its username in `device_data_purges`, imposes no per-session/per-day ceiling, and has no scheduled retention cleanup job (unlike `audit_log` and `api_key_usage`), allowing unbounded table growth or log pollution.
+
+*Fix.*
+1. Enforce a per-session or per-device daily cap (e.g., 500–1,000 reported rows per 24 h) on `POST /api/sync/purges`, answering `429` beyond it.
+2. Add a nightly retention job (`app.device-data-purges.retention-days`, matching `api_key_usage`) to prune old purge audit records.
+3. Validate `ownerUserId` scope where applicable or label unverified owner IDs clearly as device-reported.
+
+*Verify.* Integration test confirming excess reports from one session are bounded and old rows are pruned by the retention job.
+
+---
+
+### R-55
+
+**Priority P2 · Low–Medium · Concurrency / Integrity — Missing lock in `AttachmentService.storeVerificationFile` and concurrent duplicate `clientId` race in `DeviceDataPurgeService.record`.**
+
+*Where.*
+- [AttachmentService.java](../src/main/java/com/hnp/backendofflinefirst/service/AttachmentService.java) (`:817–861`).
+- [DeviceDataPurgeService.java](../src/main/java/com/hnp/backendofflinefirst/service/DeviceDataPurgeService.java) (`:73–96`).
+
+*What.*
+1. Unlike `AttachmentService.upload` (which locks the owning sheet/submission), `storeVerificationFile` takes no lock on `checkId`. Under `READ COMMITTED`, concurrent `POST /api/form-verifications/files` uploads for the same `(checkId, stage, fieldKey)` can both pass `full.getAsBoolean() == false` and exceed `MAX_UNCLAIMED_PER_FIELD`.
+2. In `DeviceDataPurgeService.record`, checking `findStoredClientIds(...)` followed by `purgeRepository.saveAll(rows)` races under concurrent retries with the same `clientId`, raising `DataIntegrityViolationException` instead of succeeding idempotently and pushing the tablet into a 10-minute retry backoff.
+
+*Fix.*
+1. Acquire a row lock (`findByIdForUpdate` on `FormVerificationCheck`) or transaction advisory lock on `(checkId, stage, fieldKey)` inside the short DB transaction of `storeVerificationFile`.
+2. Insert purge reports via native `INSERT ... ON CONFLICT (client_id) DO NOTHING` (or lock on `jti`/advisory lock per batch).
+
+*Verify.* Concurrency integration tests for both paths asserting the ceiling holds under parallel uploads and simultaneous duplicate purge batches both answer `204`.
+
+---
+
+### R-56
+
+**Priority P2 · Low · Memory hygiene — `IntegrationApiKeyFilter.downloadSlots` never evicts semaphores for deleted or revoked keys.**
+
+*Where.* [IntegrationApiKeyFilter.java](../src/main/java/com/hnp/backendofflinefirst/security/IntegrationApiKeyFilter.java) (`:76–77`, `:108–118`).
+
+*What.* `downloadSlots` maps `apiKey.getId()` to a `Semaphore` in a `ConcurrentHashMap` and never removes entries when an API key is revoked or deleted. Impact is low because API keys are created rarely, but long-lived instances accumulate stale entries over time.
+
+*Fix.* Expose an `evict(Long apiKeyId)` method on `IntegrationApiKeyFilter` called from `ApiKeyService` on revoke/delete (or bound the map / clean up entries with full available permits).
+
+*Verify.* Unit test confirming revoking/deleting a key removes its `downloadSlots` entry.
+
+---
+
+### Architecture review (2026-12-25)
+
+**Macro verdict: sound — do not rewrite or split into microservices.** A single Spring Boot modular
+monolith backed by PostgreSQL, nginx, and a unified `BlobStore` (filesystem/S3) is the right
+architecture for an air-gapped industrial plant (~50–200 tablets, ~16 GB RAM / 2 cores). The core
+design choices — zero JPA `@ManyToOne`/`@OneToMany` associations with `open-in-view=false`, four
+isolated `SecurityFilterChain`s, DB-backed stateful JWTs with `CAP:*` capabilities, per-sheet frozen
+bundles, outbox delivery for webhooks/outbound actions, and vertically sliced newer modules
+(`printing/`, `reporting/`, `excuse/`, `storage/`) — should be preserved.
+
+**Micro verdict: targeted internal refactoring is needed.** Rapid growth through V80 left the older
+core layer-sliced and concentrated into large God classes, with string-based error routing and
+blurred boundaries between external I/O and database transactions. The tablet half of this
+architecture review is `SA-01`–`SA-04` in the
+[PWA register](../../offline-first-pwa/docs/issue.md#architecture-review-2026-12-25).
+
+#### Summary of architectural items (ordered by priority)
+
+| Priority | Id | Area | Title | Status |
+|---|---|---|---|---|
+| **P0** | [A-01](#a-01) | Transaction / I/O boundary | Enforce strict separation between non-transactional I/O (`InputStream`, `BlobStore`, `HttpClient`) and short DB transactions | Open |
+| **P1** | [A-02](#a-02) | Error contract | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC, `startsWith(...)`) with typed `DomainException` + `ErrorCode` | Open |
+| **P1** | [A-03](#a-03) | Modularity / Maintainability | Split core God classes (`FieldValidationSupport` 1,949 LOC, `LogSheetService` 1,859 LOC, `LogSheetWebController` 1,748 LOC, `AttachmentService` 1,534 LOC) | Open |
+| **P2** | [A-04](#a-04) | Packaging / Enforcement | Converge core packages toward feature modules (matching `printing/`, `reporting/`, `excuse/`) and add `ArchUnit` boundary tests | Open |
+| **P2** | [A-05](#a-05) | Cross-repo contract | Maintain shared JSON test fixtures and explicit wire error codes for logic duplicated in Java and TypeScript | Open |
+| **P2** | [A-06](#a-06) | Horizontal scaling (HA) | Documented single-instance in-memory state coupling (`SessionRegistry`, `LoginAttemptService`, `lookupWindows`, `downloadSlots`, semaphores, `@Scheduled`) | Deferred (single-node by design) |
+
+#### A-01
+
+**Priority P0 · Transaction / I/O boundary — Never hold `@Transactional` across request streams or `BlobStore` / S3 / HTTP I/O.**
+
+*Where.* [AttachmentService.java](../src/main/java/com/hnp/backendofflinefirst/service/AttachmentService.java) (`1,534 LOC`), [ReferenceDocumentService.java](../src/main/java/com/hnp/backendofflinefirst/service/ReferenceDocumentService.java) (`521 LOC`), and any future file/network service.
+
+*Why it matters.* Directly causes [R-48](#r-48): with a 10-connection HikariCP pool, mixing `@Transactional` with multipart stream reads or S3 calls turns slow mobile Wi-Fi or storage latency into total backend connection-pool exhaustion.
+
+*Refactor.* Standardise on a two-stage pattern across all file/network services (matching how `NeedActionDelivery` already separates lease → POST → record):
+1. **Non-transactional orchestrator**: read and bound the stream (`readAtMost`), validate magic bytes / size / hash, and write bytes to `BlobStore` (or on download, stream from `BlobStore` *after* the DB read transaction closes).
+2. **Short `TransactionTemplate` block**: lock target row, re-check authorization/idempotency/ceilings, persist or fetch metadata, commit. Clean up orphaned blobs on rollback via `deleteQuietly` plus the existing sweep.
+
+*Verify.* Add an `ArchUnit` rule (see [A-04](#a-04)) forbidding `@Transactional` methods from directly invoking `BlobStore`, `AttachmentStorageService.store/exists/resource`, `ReferenceDocumentStorage.store/open`, or `java.net.http.HttpClient`.
+
+#### A-02
+
+**Priority P1 · Error contract — Replace string-matched exception classification with typed `DomainException` + `ErrorCode`.**
+
+*Where.* [ErrorTranslator.java](../src/main/java/com/hnp/backendofflinefirst/ui/ErrorTranslator.java) (`1,505 LOC`), [FormSubmissionService.java](../src/main/java/com/hnp/backendofflinefirst/service/FormSubmissionService.java) (`:228` `startsWith("Form submission validation")`), [FormVerificationService.java](../src/main/java/com/hnp/backendofflinefirst/service/FormVerificationService.java) (`:149+`), and controller exception handlers.
+
+*Why it matters.* Services throw raw `IllegalArgumentException` / `IllegalStateException` with English prose sentences; callers inspect message prefixes to branch (`OUTCOME_VALIDATION_ERROR` vs `OUTCOME_IMMUTABLE`), `ErrorTranslator` maintains 1,505 lines of exact/prefix string mappings to Persian, and the PWA often has only HTTP status codes to classify refusals (contributing to [S-25](../../offline-first-pwa/docs/issue.md#s-25)). Changing wording silently breaks classification or leaks raw English.
+
+*Refactor.* Introduce a small `DomainException(ErrorCode code, String fallbackMessage, Map<String, Object> args)` hierarchy with a stable `ErrorCode` enum serialized in `ApiErrorResponse.code`. Migrate new features first, then high-churn sync/form paths, keeping `ErrorTranslator` only as a compatibility layer for legacy exceptions.
+
+*Verify.* Extend `EveryRefusalIsInPersianTest` so every `ErrorCode` has a registered Persian template and HTTP status mapping.
+
+#### A-03
+
+**Priority P1 · Modularity — Break up the five largest backend God classes by responsibility.**
+
+*Measured sizes (2026-12-25):*
+- [FieldValidationSupport.java](../src/main/java/com/hnp/backendofflinefirst/domain/FieldValidationSupport.java) — **1,949 lines**
+- [LogSheetService.java](../src/main/java/com/hnp/backendofflinefirst/service/LogSheetService.java) — **1,859 lines**
+- [LogSheetWebController.java](../src/main/java/com/hnp/backendofflinefirst/web/LogSheetWebController.java) — **1,748 lines**
+- [AttachmentService.java](../src/main/java/com/hnp/backendofflinefirst/service/AttachmentService.java) — **1,534 lines**
+- [ErrorTranslator.java](../src/main/java/com/hnp/backendofflinefirst/ui/ErrorTranslator.java) — **1,505 lines**
+
+*Why it matters.* `AttachmentService` mixes four distinct ownership models (rounds, ad-hoc forms, verification stages, void evidence) plus quarantine and storage I/O — which is why verification-stage uploads missed the locking guard (`R-55`) and transaction split (`R-48`). `LogSheetService` combines sync delivery, live progress, supervisor lifecycle transitions, and web fill in one file, making concurrency invariants harder to audit.
+
+*Refactor (incremental, behaviour-preserving):*
+1. Split `AttachmentService` into `AttachmentPolicyService` (MIME/size/quarantine/count rules), `LogSheetAttachmentService`, `FormAttachmentService`, `VerificationAttachmentService`, and a non-transactional `AttachmentDownloadService`.
+2. Split `LogSheetService` into `LogSheetSyncService` (batch + progress), `LogSheetLifecycleService` (claim/assign/reassign/extend/reopen/void/approve), and `LogSheetWebFillService`.
+3. Split `FieldValidationSupport` into schema builder/normalizer, answer validator, and threshold/condition evaluator.
+4. Extract form-binding and view-model assembly helpers out of `LogSheetWebController` (leaving thin controller handlers).
+
+*Verify.* Existing 3,924+ Maven tests pass unchanged after each extraction; no public endpoint or wire contract changes.
+
+#### A-04
+
+**Priority P2 · Packaging & automated boundary checks — Follow the vertical-slice pattern (`printing/`, `reporting/`, `excuse/`) and add `ArchUnit`.**
+
+*Measured package spread (2026-12-25):* Core packages are layer-sliced (`service/`: 149 files, `domain/`: 107, `entity/`: 94, `repository/`: 94, `web/`: 60), whereas newer modules are vertically sliced (`reporting/`: 32, `printing/`: 28, `excuse/`: 17, `storage/`: 9).
+
+*Refactor.*
+1. Place every new domain module in its own vertical package (following `printing/`, `reporting/`, `excuse/`).
+2. Add an `ArchUnit` test suite beside `NoRoleCodeAuthorizationTest` and `EveryHandlerIsAuthorisedTest` enforcing:
+   - Core packages never depend on optional modules (`printing`, `reporting`) beyond explicit UI hook beans.
+   - `controller/` and `web/` never call `repository/` directly for mutating business logic (must go through `service/`).
+   - No `@Transactional` method directly invokes `BlobStore` or outbound `HttpClient` ([A-01](#a-01)).
+   - Integration DTOs (`dto/integration`) never reference JPA entities or mobile DTOs.
+
+#### A-05
+
+**Priority P2 · Cross-repo contract parity — Keep Java/TypeScript duplicated rules pinned to shared fixtures.**
+
+*Where.* Validation, severity/state-gated conditions, rate-of-change, calculation arithmetic, attachment reference extraction, and status vocabularies are implemented independently in both repositories (`FieldValidationSupport` ↔ `fieldValidation.ts`, `CalculationArithmetic` ↔ `calculation.ts`, `AttachmentReferences` ↔ `attachmentReference.ts`).
+
+*Refactor.* Follow the `calculation-vectors.json` pattern already used for calculated fields: add shared JSON vector fixtures for field validation, state-gated severity, and attachment reference extraction so drift between server and tablet fails CI immediately.
+
+#### A-06
+
+**Priority P2 (Deferred) · Single-instance in-memory state — Hard boundary before multi-node High Availability.**
+
+*Where.* `SessionRegistryImpl`, `WebSessionMetadataStore`, `LoginAttemptService`, `FormVerificationService.lookupWindows`, `IntegrationApiKeyFilter.downloadSlots`, `PrintService.building`, `ReportRunner.running`, and `@Scheduled` jobs (no distributed lock).
+
+*Decision.* Deliberately single-instance today (matching `roadmap.md §19` and `R-15`); do **not** add Redis while deploying one backend node. If multi-node HA is ever required: add `ShedLock` (JDBC) for schedulers, move login throttling / session metadata / rate windows to PostgreSQL or Redis, and review single-JVM semaphores.
+
+---
+
+### OWASP security assessment (2026-12-25)
+
+A code-verified assessment against **OWASP Top 10 (2021)** and **OWASP API Security Top 10 (2023)**. The mobile/MASVS counterpart is in the
+[PWA register](../../offline-first-pwa/docs/issue.md#owasp-mobile--web-assessment-2026-12-25).
+
+#### OWASP Top 10 (2021) matrix
+
+| Category | Rating | Verified controls in code | Remaining gaps & cross-references |
+|---|---|---|---|
+| **A01 — Broken Access Control** | Good (minor gaps) | 3-layer enforcement (endpoint `@PreAuthorize`, unit scope, object visibility `requireVisible*`); zero role-code checks (`CAP:*` + `NoRoleCodeAuthorizationTest`); `EveryHandlerIsAuthorisedTest`; isolated `@Order(0)` `/integration/**` chain; DB-enforced view scope with SHA-256 random tokens in SQL Reports; four-eyes approval check (`selfApprovalBlocked`). | **[R-51](#r-51)** (verification-stage `ASSET` fields bypass unit scope unconditionally); **[S-24](../../offline-first-pwa/docs/issue.md#s-24)** (`mergeAssignedBundle` overwriting `assigneeUserId` on `submitted + pending` rounds). |
+| **A02 — Cryptographic Failures** | Strong (pending `prod` config) | AES-256-GCM with 12-byte `SecureRandom` nonce & 128-bit tag for outbound credentials with no plaintext fallback ([OutboundSecretCipher.java](../src/main/java/com/hnp/backendofflinefirst/service/outbound/OutboundSecretCipher.java)); BCrypt (`PasswordEncoderConfig`); SHA-256 hashed API keys ([ApiKeyAuthenticator.java](../src/main/java/com/hnp/backendofflinefirst/security/ApiKeyAuthenticator.java)); HMAC-SHA256 webhook signatures; AEAD-only TLS 1.2/1.3 + HSTS in Docker nginx. | Shipped defaults in [application.properties](../src/main/resources/application.properties): `app.auth.ldap.trust-self-signed=true` (**highest risk**: disables TLS cert + hostname verification for LDAPS, exposing AD passwords to MITM), `D-02` (cleartext DB link across hosts), `D-08` (unencrypted backups). |
+| **A03 — Injection** | Strong (one `.docx` gap) | Parameterized JPA/native queries everywhere; SQL Reports run under read-only DB role + `SET TRANSACTION READ ONLY` + `ReportSql` blocklist + timeout; `<script type="application/json" th:utext>` escaped via [JsonForScript.java](../src/main/java/com/hnp/backendofflinefirst/web/support/JsonForScript.java) and `FieldValidationViewHelper.writeJson`; empty-password LDAP anonymous bind blocked ([LdapAuthenticationService.java](../src/main/java/com/hnp/backendofflinefirst/security/LdapAuthenticationService.java#L166-L169)); Excel formula injection neutralized across exports; zero `Runtime.exec`/`ProcessBuilder`/`ScriptEngine`/`SpelExpressionParser`. | **[R-50](#r-50)** (`WordTemplateInspector.refuseFetching` scans only `TEXT_PART`, leaving `comments.xml`/`glossary/document.xml` unscanned for `INCLUDEPICTURE`/`DDEAUTO`/`altChunk`). |
+| **A04 — Insecure Design** | Good (two gaps) | Offline-first idempotency (`clientActionId`), frozen snapshots, outbox pattern, stateless JWT carrying identity only (`uid`/`jti`, never roles/perms), no full master-data pull, request body size caps (`JsonBodySizeLimitFilter`). | **[R-48](#r-48)** (DB pool starvation via `@Transactional` around slow 25–50 MB uploads and S3 I/O); **[S-26](../../offline-first-pwa/docs/issue.md#s-26)** (any operator can change `serverUrl` on shared Android APK). |
+| **A05 — Security Misconfiguration** | Moderate–Good | Strict enforced CSP on panel (`PANEL_CSP_ENFORCED`: `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`) and Docker nginx (`security-headers.conf`); `nosniff`, `Referrer-Policy`, `HttpOnly`, `SameSite=Lax`, `tracking-modes=cookie` (no `;jsessionid=`); hardened non-root read-only Docker container (`cap_drop: ALL`); `/actuator/**` & Swagger gated by admin authority. | Shipped permissive defaults (`enforce-production-config=false`, `cors.allowed-origins=*`, `cookie.secure=false`, `ldap.trust-self-signed=true`, `require-allowed-hosts=false` — `B-07`/`B-08`/`R-12`/`R-14`); systemd/WinSW nginx docs still lack Docker nginx's HSTS, auth rate-limit, and AEAD cipher list (`PWA roadmap §1`). |
+| **A06 — Vulnerable & Outdated Components** | Acceptable | Backend on Spring Boot 4.2 / Java 25; base image pinned by digest (`1.0.2`). | PWA build toolchain advisories (`vite`, `esbuild`, `vitest`, `tar`/`sharp`) and older UI major versions (`PWA roadmap §5`). Schedule periodic dependency audits + upgrades. |
+| **A07 — Identification & Authentication Failures** | Strong | Stateful JWT (`jti` + `uid` in `api_sessions`), single concurrent session per user (mobile & web), dummy-hash timing equalizer for absent and disabled users ([AppAuthenticationProvider.java](../src/main/java/com/hnp/backendofflinefirst/security/AppAuthenticationProvider.java#L173-L189)), `(username, IP)` + global per-username lockout ahead of AD bind (prevents AD lockout DoS), forced password change for shipped admin password (V50), remote device wipe on revoke (V28). | **[S-29](../../offline-first-pwa/docs/issue.md#s-29)** (`SettingsPage` can overwrite `offlineSessionLimit`); **[S-26](../../offline-first-pwa/docs/issue.md#s-26)** (APK `serverUrl` redirection); no IP rate-limit on panel `/login` when reached directly without nginx (`roadmap.md §2`). |
+| **A08 — Software & Data Integrity Failures** | Strong | Zero Java native deserialization (`ObjectInputStream`) and zero polymorphic Jackson typing (`enableDefaultTyping`/`activateDefaultTyping`); HMAC-SHA256 signed outbound deliveries; SHA-256 verification and `X-Content-SHA256` on attachments; magic-byte validation on all uploads. | No Subresource Integrity (`SRI`) on nginx-served PWA chunks (`PWA roadmap §1`); APK signed with `debug` keystore (`docs/apk.md §3`, though `debuggable=false`). |
+| **A09 — Security Logging & Monitoring Failures** | Very Strong | Async field-level `audit_log`, full `api_key_usage` logging (including refused/missing keys), `api_sessions` IP/UA/appVersion tracking, login-attempt tracking, raw credentials never logged (`ApiKeyAuthenticator` kept outside `LoggingAspect` + `LogSanitizer`). | **[R-54](#r-54)** (unbounded/unthrottled `POST /api/sync/purges` can pollute admin purge logs); no automated anomaly alerting on suspicious session IP shifts or `INVALID_KEY` bursts (`PWA roadmap §2`). |
+| **A10 — Server-Side Request Forgery (SSRF)** | Needs fix | Redirects disabled (`Redirect.NEVER`), connect/request timeouts enforced, link-local (`169.254/16`, `fe80::/10`), multicast, and unspecified addresses blocked in `AlarmWebhookTargetPolicy`. | **[R-49](#r-49)** (loopback allowed while V71 `NeedActionDelivery` parses and stores JSON response bodies and arbitrary response headers when `allowed-hosts` is unset); residual DNS-rebinding window unless `require-allowed-hosts=true` (`R-14`). |
+
+#### OWASP API Security Top 10 (2023) highlights
+
+- **API1 (BOLA) & API5 (BFLA):** Strong overall; close **[R-51](#r-51)** so verification-stage asset pickers honour unit scope by default.
+- **API2 (Broken Authentication) & API3 (BOPLA):** Strong; JWT carries no authority claims, DTOs separate mobile vs integration surfaces, and `FormSubmissionService`/`LogSheetService` strip client-supplied calculated values and ignore client-supplied `subjectUnitId`/severity.
+- **API4 (Unrestricted Resource Consumption):** Close **[R-48](#r-48)** (HikariCP pool exhaustion during slow uploads/S3), **[R-52](#r-52)** (50 MB `file.getBytes()` in `PrintFormatWebController` + double-buffered SQL report Excel export), and **[R-54](#r-54)** (per-session cap + retention on `POST /api/sync/purges`). Keep nginx `limit_req` in front of `/integration/**` if ever exposed beyond loopback (`roadmap.md §2`).
+- **API7 (SSRF):** Close **[R-49](#r-49)** and enforce `app.alarm.webhook.require-allowed-hosts=true` in `prod`.
+- **API8 (Security Misconfiguration):** Enforce `prod` profile hardening (`APP_SECURITY_ENFORCE_PRODUCTION_CONFIG=true`, pinned LDAPS truststore, restricted CORS, `Secure` session cookie behind TLS).
+
+#### Recommended OWASP remediation sequence
+
+1. **Immediate (P0/P1):** Fix **[R-48](#r-48)**, **[R-49](#r-49)**, **[S-24](../../offline-first-pwa/docs/issue.md#s-24)**, **[S-25](../../offline-first-pwa/docs/issue.md#s-25)**, **[S-26](../../offline-first-pwa/docs/issue.md#s-26)**, and **[S-29](../../offline-first-pwa/docs/issue.md#s-29)**.
+2. **Hardening (P2):** Fix **[R-50](#r-50)**, **[R-51](#r-51)**, **[R-52](#r-52)**, **[R-54](#r-54)**, and **[R-55](#r-55)**.
+3. **Production gate:** Enable `APP_SECURITY_ENFORCE_PRODUCTION_CONFIG=true`, switch LDAPS from `trust-self-signed=true` to a pinned `app.auth.ldap.truststore`, set `APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS=true` with explicit `allowed-hosts`, restrict `APP_CORS_ALLOWED_ORIGINS`, serve the panel over HTTPS with `SERVER_SERVLET_SESSION_COOKIE_SECURE=true`, and apply nginx `limit_req` to panel `/login` and `/integration/**` if proxied.
