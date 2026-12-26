@@ -505,4 +505,36 @@ class FormDataValidationSupportTest {
                 .singleElement().satisfies(issue ->
                         assertThat(issue.message()).contains("must be at most 8000 characters"));
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "NaN", "Infinity", "-Infinity", "1d", "1f", "0x1p3", "1e999999999", "1e-999999999", "1e400", "12,5"})
+    @org.junit.jupiter.api.DisplayName("R-60: what only Java reads as a number is not a reading")
+    void refusesWhatIsNotADecimalNumber(String typed) {
+        assertThat(FormDataValidationSupport.validateFilledEntry(
+                Map.of("temp", typed), List.of(numberField("temp", true, null)))).hasSize(1);
+    }
+
+    @Test
+    void refusesANumberTooLargeToBeOne() {
+        assertThat(FormDataValidationSupport.validateFilledEntry(
+                Map.of("temp", Double.POSITIVE_INFINITY), List.of(numberField("temp", true, null)))).hasSize(1);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"0", "-12.5", "+3", ".5", "12.", "1.5e3", "1E-7", " 42 ", "007"})
+    void keepsEverySpellingAKeyboardOrJsonWrites(String typed) {
+        assertThat(FormDataValidationSupport.validateFilledEntry(
+                Map.of("temp", typed), List.of(numberField("temp", true, null)))).isEmpty();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("R-60: a huge exponent is never written out in full")
+    void aHugeExponentIsNotExpanded() {
+        for (String text : List.of("1e999999999", "1e-999999999")) {
+            assertThat(DecimalText.parse(text)).isNull();
+        }
+        assertThat(DecimalText.parse(12.5)).isEqualByComparingTo("12.5");
+        assertThat(DecimalText.parse(true)).isNull();
+    }
 }

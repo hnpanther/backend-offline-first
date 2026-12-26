@@ -265,6 +265,66 @@ class MasterDataUnitScopeIntegrationTest extends AbstractPostgresIntegrationTest
         assertThat(locationRepository.findById(theirLocation.getId())).isPresent();
     }
 
+    @Test
+    @WithAppUser(authorities = {"GET:/asset-entries", "POST:/asset-entries", "POST:/asset-entries/{id}"})
+    @DisplayName("an asset of the caller's own cannot be moved, or a new one put, under another unit's place")
+    void anAssetCannotBePutUnderAnotherUnitsPlace() throws Exception {
+        Long myPlace = assetEntryRepository.findById(mine.getId()).orElseThrow().getSubFunctionId();
+        Long theirPlace = assetEntryRepository.findById(theirs.getId()).orElseThrow().getSubFunctionId();
+        for (String url : List.of("/asset-entries/" + mine.getId(), "/asset-entries")) {
+            mvc.perform(post(url).param("assetCode", mine.getAssetCode() + (url.length() > 14 ? "" : "-NEW"))
+                            .param("assetName", "moved").param("classId", String.valueOf(mine.getClassId()))
+                            .param("subFunctionId", String.valueOf(theirPlace)).param("active", "true").with(csrf()))
+                    .andExpect(status().is3xxRedirection());
+        }
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(assetEntryRepository.findById(mine.getId()).orElseThrow().getSubFunctionId()).isEqualTo(myPlace);
+        assertThat(assetEntryRepository.existsByAssetCodeIgnoreCase(mine.getAssetCode() + "-NEW")).isFalse();
+
+        mvc.perform(post("/asset-entries/{id}", mine.getId()).param("assetCode", mine.getAssetCode())
+                        .param("assetName", "renamed").param("classId", String.valueOf(mine.getClassId()))
+                        .param("subFunctionId", String.valueOf(myPlace)).param("active", "true").with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(assetEntryRepository.findById(mine.getId()).orElseThrow().getAssetName())
+                .as("an edit that leaves the place alone is allowed").isEqualTo("renamed");
+    }
+
+    @Test
+    @WithAppUser(authorities = {"GET:/locations", "POST:/locations/{id}"})
+    @DisplayName("a location's units change only within the caller's own, and its parent only to a place of theirs")
+    void aLocationIsNotGivenToAnotherUnit() throws Exception {
+        Long myUnit = hierarchyService.unitIdsByLocationId(List.of(myLocation.getId())).get(myLocation.getId()).get(0);
+        OperationalUnit other = new OperationalUnit();
+        other.setCode("OU-OTHER-" + System.nanoTime());
+        other.setName("واحد دیگر");
+        other.setCreatedAt(1L);
+        other.setUpdatedAt(1L);
+        other = operationalUnitRepository.saveAndFlush(other);
+
+        mvc.perform(post("/locations/{id}", myLocation.getId()).param("code", myLocation.getCode())
+                        .param("name", myLocation.getName()).param("unitIds", String.valueOf(myUnit))
+                        .param("unitIds", String.valueOf(other.getId())).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(post("/locations/{id}", myLocation.getId()).param("code", myLocation.getCode())
+                        .param("name", myLocation.getName()).param("unitIds", String.valueOf(myUnit))
+                        .param("parentId", String.valueOf(theirLocation.getId())).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(hierarchyService.unitIdsByLocationId(List.of(myLocation.getId())).get(myLocation.getId())).containsExactly(myUnit);
+        assertThat(locationRepository.findById(myLocation.getId()).orElseThrow().getParentId()).isNull();
+
+        mvc.perform(post("/locations/{id}", myLocation.getId()).param("code", myLocation.getCode())
+                        .param("name", "نام تازه").param("unitIds", String.valueOf(myUnit)).with(csrf()))
+                .andExpect(status().is3xxRedirection());
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(locationRepository.findById(myLocation.getId()).orElseThrow().getName()).isEqualTo("نام تازه");
+    }
+
     // =======================================================================================
     // Failing closed
     // =======================================================================================

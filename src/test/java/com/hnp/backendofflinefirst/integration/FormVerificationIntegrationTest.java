@@ -28,6 +28,7 @@ import com.hnp.backendofflinefirst.service.FormFieldService;
 import com.hnp.backendofflinefirst.service.FormSubmissionService;
 import com.hnp.backendofflinefirst.service.FormVerificationService;
 import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
+import com.hnp.backendofflinefirst.support.ObservedBlobStore;
 import com.hnp.backendofflinefirst.support.WithAppUser;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
@@ -43,6 +44,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.test.context.TestSecurityContextHolder;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -56,6 +58,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -109,6 +113,7 @@ class FormVerificationIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired UnitOperatorRepository unitOperatorRepository;
     @Autowired EntityManager entityManager;
     @Autowired JdbcTemplate jdbc;
+    @Autowired com.hnp.backendofflinefirst.service.AttachmentStorageService attachmentStorage;
     @Autowired WebApplicationContext context;
 
     String stamp;
@@ -658,6 +663,43 @@ class FormVerificationIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(panel.uses()).hasSize(4);
     }
 
+    /** Issue R-55: the ceiling was counted without a lock, so two uploads at once both saw room. */
+    @Test
+    @DisplayName("two stage photographs sent at once cannot both take the last place")
+    void twoStagePhotographsAtOnceKeepTheCeiling() throws Exception {
+        configureStages();
+        Long id = submitPermit("HW-6003", -HOUR, 6 * HOUR);
+        approve(id);
+        asScoped(hseOperator, VERIFIER);
+        Long check = verificationService.lookup(hseOperator.getId(), "HW-6003", "TYPED", null).checkId();
+        for (int i = 1; i < FormVerificationService.MAX_UNCLAIMED_PER_FIELD; i++) {
+            upload(hseOperator, check, "شروع کار", "f2");
+        }
+        // Two threads see only what is committed; everything is removed again below.
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        try (ObservedBlobStore store = new ObservedBlobStore(attachmentStorage)) {
+            CyclicBarrier bothAllowed = new CyclicBarrier(2);
+            store.beforePut(() -> bothAllowed.await(10, TimeUnit.SECONDS));
+            List<Object> answers = UploadOutsideTransactionIntegrationTest.together(
+                    () -> upload(hseOperator, check, "شروع کار", "f2"), () -> upload(hseOperator, check, "شروع کار", "f2"));
+            assertThat(answers).filteredOn(FormVerificationDtos.StageFile.class::isInstance).hasSize(1);
+            assertThat(answers).filteredOn(IllegalStateException.class::isInstance).hasSize(1);
+            assertThat(store.insideTransaction()).isEmpty();
+        } finally {
+            jdbc.queryForList("SELECT storage_key FROM attachments WHERE verification_check_id = ?", String.class, check)
+                    .forEach(attachmentStorage::delete);
+            jdbc.update("DELETE FROM attachments WHERE verification_check_id = ?", check);
+            jdbc.update("DELETE FROM form_verification_checks WHERE form_submission_id = ?", id);
+            jdbc.update("DELETE FROM form_submissions WHERE id = ?", id);
+            jdbc.update("DELETE FROM form_definitions WHERE id = ?", permit.getId());
+            jdbc.update("DELETE FROM unit_operators WHERE unit_id IN (SELECT id FROM operational_units WHERE code LIKE ?)", "FV-%" + stamp);
+            jdbc.update("DELETE FROM unit_supervisors WHERE unit_id IN (SELECT id FROM operational_units WHERE code LIKE ?)", "FV-%" + stamp);
+            jdbc.update("DELETE FROM users WHERE username LIKE ?", "fv-%" + stamp);
+            jdbc.update("DELETE FROM operational_units WHERE code LIKE ?", "FV-%" + stamp);
+        }
+    }
+
     @Test
     @DisplayName("stage photographs: a recent lookup of one's own, a ceiling, a retake, who may read one, and the nightly removal")
     void stagePhotographs() throws Exception {
@@ -875,23 +917,14 @@ class FormVerificationIntegrationTest extends AbstractPostgresIntegrationTest {
     private static final byte[] MP4 = java.util.Arrays.copyOf("____ftypisom".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 16);
     private static final byte[] WEBM = java.util.Arrays.copyOf(new byte[]{0x1A, 0x45, (byte) 0xDF, (byte) 0xA3}, 16);
 
-    @Test
-    @DisplayName("a stage records people from a reference list, an asset, a signature, a video and a sound, each resolved by the server")
-    void stageFieldsTakeTheFormsOwnTypes() throws Exception {
-        String tag = UUID.randomUUID().toString().substring(0, 6);
-        var people = lookupListService.createList("crew_" + tag, "پرسنل اجرا", null, null);
-        lookupListService.createItem(people.getId(), "P-100", "علی رضایی", Map.of(), null, null);
-        lookupListService.createItem(people.getId(), "P-200", "سارا محمدی", Map.of(), null, null);
-        var retired = lookupListService.createItem(people.getId(), "P-300", "بازنشسته", Map.of(), null, null);
-        retired.setActive(false);
-        retired.setDeactivatedAt(System.currentTimeMillis());
-        lookupItemRepository.save(retired);
+    /** A pump at a place that belongs to this unit. */
+    private com.hnp.backendofflinefirst.entity.AssetEntry pumpAt(OperationalUnit unit, String tag) {
         var location = new com.hnp.backendofflinefirst.entity.Location();
         location.setCode("LOC-" + tag);
         location.setName("LOC-" + tag);
         location.setCreatedAt(1L);
         location.setUpdatedAt(1L);
-        Long locationId = hierarchyService.saveLocation(location, List.of(unitA.getId())).getId();
+        Long locationId = hierarchyService.saveLocation(location, List.of(unit.getId())).getId();
         var position = new com.hnp.backendofflinefirst.entity.SubFunction();
         position.setCode("SF-" + tag);
         position.setName("SF-" + tag);
@@ -907,7 +940,77 @@ class FormVerificationIntegrationTest extends AbstractPostgresIntegrationTest {
         pump.setNfcTagId("NFC-" + tag);
         pump.setCreatedAt(System.currentTimeMillis());
         pump.setUpdatedAt(System.currentTimeMillis());
-        pump = assetEntryRepository.save(pump);
+        return assetEntryRepository.save(pump);
+    }
+
+    @Test
+    @DisplayName("a stage's asset field may be limited to the unit that issued the filing, in the search and when it is recorded")
+    void stageAssetFieldLimitedToTheIssuingUnit() {
+        String tag = UUID.randomUUID().toString().substring(0, 6);
+        OperationalUnit below = new OperationalUnit();
+        below.setCode("SUB-" + tag);
+        below.setName("زیرواحد " + tag);
+        below.setParentId(unitA.getId());
+        below.setCreatedAt(1L);
+        below.setUpdatedAt(1L);
+        below = unitRepository.save(below);
+        var own = pumpAt(unitA, tag + "A");
+        var under = pumpAt(below, tag + "B");
+        var foreign = pumpAt(unitHse, tag + "C");
+
+        VerificationStage.StageInput start = stageInput("شروع کار", null);
+        start.getFields().add(fieldInput(null, "تجهیز واحد", "asset", null));
+        start.getFields().get(0).setAssetScope("UNIT");
+        start.getFields().add(fieldInput(null, "تجهیز", "asset", null));
+        start.getFields().add(fieldInput(null, "توضیح", "text", null));
+        start.getFields().get(2).setAssetScope("UNIT");
+        asAdmin();
+        formDefinitionService.saveReviewSettings(permit.getId(), "REQUIRED", true, "FIELD", "permit_no", "starts", "ends",
+                List.of("TYPED"), List.of("work"), VerificationStage.build(List.of(start)), "SHOW", List.of(unitHse.getId()),
+                formFieldService.activeDefinitions(permit.getId()));
+        entityManager.flush();
+        entityManager.clear();
+        var fields = com.hnp.backendofflinefirst.domain.FormVerificationProfile
+                .parse(entityManager.find(FormDefinition.class, permit.getId()).getVerificationProfile()).stage("شروع کار").fields();
+        assertThat(fields).as("stored for an asset field only, and a field without it covers the plant as before")
+                .extracting(VerificationStage.StageField::unitAssetsOnly).containsExactly(true, false, false);
+        SecurityContextHolder.clearContext();
+
+        Long id = submitPermit("HW-9100", -HOUR, 6 * HOUR);
+        approve(id);
+        // The verifier is of the safety unit: the limit is the issuing unit, never the verifier's own.
+        asScoped(hseOperator, VERIFIER);
+        FormVerificationDtos.LookupResult looked = verificationService.lookup(hseOperator.getId(), "HW-9100", "TYPED", null);
+        Long check = looked.checkId();
+        assertThat(looked.stages().get(0).fields()).as("the tablet's hint says where it searches")
+                .extracting(FormVerificationDtos.StageFieldView::unitAssetsOnly).containsExactly(true, null, null);
+        assertThat(verificationService.searchStageAssets(hseOperator.getId(), check, "شروع کار", "f1", "PMP-" + tag))
+                .extracting(FormVerificationDtos.StageAsset::assetId).containsExactlyInAnyOrder(own.getId(), under.getId());
+        assertThat(verificationService.searchStageAssets(hseOperator.getId(), check, "شروع کار", "f2", "PMP-" + tag))
+                .extracting(FormVerificationDtos.StageAsset::assetId)
+                .containsExactlyInAnyOrder(own.getId(), under.getId(), foreign.getId());
+        assertThat(verificationService.searchStageAssets(hseOperator.getId(), check, "شروع کار", "f1", "P"))
+                .as("one letter lists nothing, as in the plant-wide search").isEmpty();
+
+        assertThatThrownBy(() -> use(id, check, "شروع کار", Map.of("f1", Map.of("assetId", foreign.getId()))))
+                .hasMessageContaining("واحد صادرکننده");
+        assertThat(useRepository.countByFormSubmissionId(id)).isZero();
+        assertThat(use(id, check, "شروع کار", Map.of("f1", Map.of("assetId", under.getId()),
+                "f2", Map.of("assetId", foreign.getId()))).recorded()).isTrue();
+    }
+
+    @Test
+    @DisplayName("a stage records people from a reference list, an asset, a signature, a video and a sound, each resolved by the server")
+    void stageFieldsTakeTheFormsOwnTypes() throws Exception {
+        String tag = UUID.randomUUID().toString().substring(0, 6);
+        var people = lookupListService.createList("crew_" + tag, "پرسنل اجرا", null, null);
+        lookupListService.createItem(people.getId(), "P-100", "علی رضایی", Map.of(), null, null);
+        lookupListService.createItem(people.getId(), "P-200", "سارا محمدی", Map.of(), null, null);
+        var retired = lookupListService.createItem(people.getId(), "P-300", "بازنشسته", Map.of(), null, null);
+        retired.setActive(false);
+        retired.setDeactivatedAt(System.currentTimeMillis());
+        lookupItemRepository.save(retired);
+        com.hnp.backendofflinefirst.entity.AssetEntry pump = pumpAt(unitA, tag);
 
         VerificationStage.StageInput start = stageInput("شروع کار", null);
         start.getFields().add(fieldInput(null, "پرسنل انجام‌دهنده", "lookupmulti", null));

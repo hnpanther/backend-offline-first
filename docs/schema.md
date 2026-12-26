@@ -957,6 +957,10 @@ above eight options on both the panel and the tablet.
 
 ### `entryRange` and `integerOnly` — what a number may be **at all** (roadmap §40)
 
+**What counts as a number is one rule, `domain/DecimalText`** (R-60): a JSON number, or text of at most 60
+characters shaped `[+-]digits[.digits][e±1 to 3 digits]`, the same limits as the report function
+`report.answer_number`. `NaN`, `Infinity`, `1d` and hexadecimal text are refused as not a number.
+
 ```json
 { "warning": { "max": 6 }, "entryRange": { "min": 0, "max": 32 }, "integerOnly": true }
 ```
@@ -978,7 +982,7 @@ completion, a round-level question, a tablet's progress push and its final submi
 | Written by `build(...)` through `FieldBehaviour.entryLimit`, from all six field editors | `build` is a rebuild (AGENTS.md #154); `FieldBehaviour.fromForm` takes the limit as a parameter so no editor compiles without it. The checkbox carries its own marker, `_integerOnly` (AGENTS.md #171) — absent means false |
 | Refused at save: a non-finite bound, min > max, a fractional bound with `integerOnly` | each is a limit nothing can satisfy — a field nobody can fill, a round nobody can finish |
 | Read defensively: absent, malformed or inverted is **no limit** | the safe direction for a limit is the opposite of a gate's: an unreadable limit must not strand a round. The PWA reads it identically |
-| A field without one refuses nothing new — `Infinity` and `1e12` included | every number field in service is judged exactly as before |
+| A field without one refuses no number — `1e12` included | every number field in service is judged as before. `Infinity` was accepted too until R-60 (2026-12-26); it is not a number and no band can judge it |
 | `entryRange` per asset, in **both** modes; `integerOnly` never | the bound so often belongs to the machine — an 8-lamp and a 32-lamp panel of one class — while whether a quantity is whole does not vary between assets. `AssetFieldOverrideService` validates it like a band and refuses a fractional bound when the class says whole numbers; an explicit `null` means «no limit on this asset» |
 | Frozen with the sheet | the definition in `field_definitions_snapshot`, the asset's range in `field_overrides_snapshot`. A round is judged by the limit it was raised with, on the tablet and here alike, and a limit added later does not re-judge an open round |
 
@@ -1742,7 +1746,8 @@ filesystem under `app.reference-documents.storage-dir` (default: the old
 `<prefix>reference-documents/` of the bucket, at the row's `storage_key`
 (`yyyy/MM/dd/<uuid>.pdf|jpg|png`). An upload is streamed to a request temporary, hashed, checked
 for `app.reference-documents.max-file-size-bytes` (default 50 MB) and for its signature, and only
-then written to the store; the object is deleted again if the transaction rolls back.
+then written to the store, before the short transaction that records it; the object is deleted again if
+that transaction rolls back.
 
 **`mime_type`** is `application/pdf`, `image/jpeg` or `image/png` (`ck_reference_documents_type`,
 V64; V60 allowed PDF only). It is what the file's signature proved — `%PDF-` in the first 1,024
@@ -2610,9 +2615,12 @@ server-generated id would mean the device could not name its own file until it h
 which is exactly the situation this system is built for.
 
 **Files live outside the database.** `storage_key` is the path relative to
-`app.attachments.storage-dir` (`yyyy/MM/dd/<uuid>.<ext>`), or, with `app.storage.type=s3`, the
+`app.attachments.storage-dir` (`yyyy/MM/dd/<uuid>-<hash>.<ext>`), or, with `app.storage.type=s3`, the
 object name after `<prefix>attachments/` — the same string either way, so switching stores moves
-files and never rewrites a row ([deployment.md](deployment.md#attachments-in-an-s3-bucket)). `sha256` lets an upload be verified and a duplicate detected.
+files and never rewrites a row ([deployment.md](deployment.md#attachments-in-an-s3-bucket)).
+`<hash>` is the first 12 characters of the content's SHA-256 (since 2026-12-26; an older row has no such
+part and is read as it is): the bytes are stored before the row is written (issue R-48), so two different files
+sent under one id must not share a name. `sha256` lets an upload be verified and a duplicate detected.
 
 `idx_attachments_asset_field` is composite on exactly the render query: all media for one
 asset's one field on one sheet.
@@ -3030,7 +3038,8 @@ Written asynchronously on `auditExecutor`; trimmed by a scheduled purge driven b
 **V77.** One row for each piece of **undelivered** work a tablet removed because it passed the age
 ceiling ([log-sheets.md](log-sheets.md#data-age-ceiling)). Delivered copies are removed without a
 row. Written by `POST /api/sync/purges`, read at «دیتای پاک‌شده از تبلت‌ها» (`/device-data-purges`).
-It says what was lost and whose it was, **never a reading**.
+It says what was lost and whose it was, **never a reading**. Rows leave with the audit log, after
+`audit.retention.days` ([jobs.md](jobs.md#audit-retention-purge-1)).
 
 | Column | Notes |
 |---|---|

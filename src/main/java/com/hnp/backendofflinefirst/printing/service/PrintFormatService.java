@@ -221,6 +221,10 @@ public class PrintFormatService {
         }
     }
 
+    public int maxTemplateBytes() {
+        return properties.getMaxTemplateBytes();
+    }
+
     private WordTemplateInspector.Inspected inspect(PrintOwner owner, String fileName, byte[] content) {
         if (content == null || content.length == 0) {
             throw new RejectedTemplateException("فایلی انتخاب نشده است.");

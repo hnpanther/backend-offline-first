@@ -792,6 +792,9 @@ description.
   the event again when its lease expires. **The receiver must deduplicate on `X-Event-Id`.**
 - **No call is made inside a transaction**; redirects are not followed; both timeouts are always
   set. A slow receiver holds no database connection and no row lock.
+- **Reading the answer has a deadline too** (R-58): `request-timeout-ms` once more, counted from the
+  headers. A receiver that answers its headers and never finishes its body costs one failed attempt,
+  not every delivery behind it.
 - The API key and the signing secret are never logged, never stored in a delivery row, masked in
   `audit_log`, and never shown in the panel after they are saved.
 

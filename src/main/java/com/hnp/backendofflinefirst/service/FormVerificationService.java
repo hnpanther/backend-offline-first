@@ -1,7 +1,9 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.AssetValues;
+import com.hnp.backendofflinefirst.domain.FieldCaptureSupport;
 import com.hnp.backendofflinefirst.domain.DateTimeValues;
+import com.hnp.backendofflinefirst.domain.DecimalText;
 import com.hnp.backendofflinefirst.domain.LookupValues;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.FormApprovalPolicy;
@@ -115,6 +117,7 @@ public class FormVerificationService {
     private final com.hnp.backendofflinefirst.repository.LookupItemRepository lookupItemRepository;
     private final com.hnp.backendofflinefirst.repository.AssetEntryRepository assetEntryRepository;
     private final com.hnp.backendofflinefirst.repository.PlantWideAssetSearchQuery plantWideAssetSearch;
+    private final AssetFieldQueryService assetFieldQueryService;
 
     @Value("${app.form-verification.max-lookups-per-minute:30}")
     private int maxLookupsPerMinute = 30;
@@ -268,10 +271,13 @@ public class FormVerificationService {
     public List<FormVerificationDtos.Profile> profiles(Long userId) {
         Set<Long> accessible = scoped() ? unitScopeService.getAccessibleUnitIds(userId) : null;
         List<FormVerificationDtos.Profile> out = new ArrayList<>();
-        for (FormDefinition form : formRepository.findWithVerificationProfile()) {
+        List<FormDefinition> forms = formRepository.findWithVerificationProfile();
+        Map<Long, Set<Long>> filingUnits = accessible == null ? Map.of()
+                : formDefinitionService.unitIdsByForm(forms.stream().map(FormDefinition::getId).toList());
+        for (FormDefinition form : forms) {
             FormVerificationProfile profile = FormVerificationProfile.parse(form.getVerificationProfile());
             if (profile == null) continue;
-            if (accessible != null && Collections.disjoint(accessible, formDefinitionService.unitIds(form.getId()))
+            if (accessible != null && Collections.disjoint(accessible, filingUnits.getOrDefault(form.getId(), Set.of()))
                     && Collections.disjoint(accessible, profile.verifierUnitIds())) {
                 continue;
             }
@@ -397,7 +403,7 @@ public class FormVerificationService {
             out.add(new FormVerificationDtos.StageView(stage.label(), reason == null, reason, stage.once(),
                     stage.requires(), stage.closes(), stage.fields().stream()
                             .map(f -> new FormVerificationDtos.StageFieldView(f.key(), f.label(), f.type(),
-                                    f.required(), f.options(), f.list()))
+                                    f.required(), f.options(), f.list(), f.unitAssetsOnly() ? Boolean.TRUE : null))
                             .toList()));
         }
         return out;
@@ -538,7 +544,7 @@ public class FormVerificationService {
         if (unavailable != null) {
             throw new IllegalStateException(unavailable);
         }
-        Map<String, Object> values = resolveChoices(stage, stage.normalise(request.values()));
+        Map<String, Object> values = resolveChoices(filing, stage, stage.normalise(request.values()));
         Map<String, List<String>> photos = stage.fileIds(values);
         Long checkId = request.checkId();
         if (checkId != null) {
@@ -634,25 +640,38 @@ public class FormVerificationService {
     /**
      * Stores a photograph for one stage field of one lookup (V75), before the use is recorded. The
      * lookup must be the caller's own, recent, and its filing still valid now; the field must be a
-     * photo field of a stage the form has. Re-sending the same id returns the stored row.
+     * photo field of a stage the form has. Re-sending the same id returns the stored row. No
+     * transaction of its own: {@code AttachmentService} opens the short ones around the store.
      */
-    @Transactional
     public FormVerificationDtos.StageFile uploadStageFile(Long userId, String fileId, Long checkId, String stageLabel,
                                                           String fieldKey, InputStream content, Integer width,
                                                           Integer height) throws IOException {
+        Attachment stored = attachmentService.storeVerificationFile(fileId, checkId, content, width, height, userId,
+                () -> stageFileSlot(userId, checkId, stageLabel, fieldKey));
+        return new FormVerificationDtos.StageFile(stored.getId(), stored.getVerificationStage(), stored.getFieldKey(),
+                stored.getSizeBytes(), stored.getWidth(), stored.getHeight(),
+                stored.getKind() == null ? null : stored.getKind().name());
+    }
+
+    private AttachmentService.VerificationSlot stageFileSlot(Long userId, Long checkId, String stageLabel, String fieldKey) {
+        if (checkId != null) {
+            // Held to the end of the transaction that counts and writes: the ceiling is per lookup.
+            checkRepository.lockById(checkId);
+        }
         StageTarget target = stageTarget(userId, checkId, stageLabel, fieldKey);
         VerificationStage.StageField field = target.field();
         if (!VerificationStage.isFileType(field.type())) {
             throw new IllegalArgumentException("فیلدهای این مرحله تغییر کرده است؛ دوباره استعلام کنید.");
         }
-        Attachment stored = attachmentService.storeVerificationFile(fileId, checkId, target.stage().label(), field.key(),
-                VerificationStage.fileKind(field.type()), content, width, height, userId,
-                () -> attachmentRepository.countByVerificationCheckIdAndVerificationStageAndFieldKeyAndVerificationUseIdIsNull(
-                        checkId, target.stage().label(), field.key()) >= MAX_UNCLAIMED_PER_FIELD);
-        return new FormVerificationDtos.StageFile(stored.getId(), stored.getVerificationStage(), stored.getFieldKey(),
-                stored.getSizeBytes(), stored.getWidth(), stored.getHeight(),
-                stored.getKind() == null ? null : stored.getKind().name());
+        String stage = target.stage().label();
+        return new AttachmentService.VerificationSlot(stage, field.key(), VerificationStage.fileKind(field.type()),
+                attachmentRepository.countByVerificationCheckIdAndVerificationStageAndFieldKeyAndVerificationUseIdIsNull(
+                        checkId, stage, field.key()) >= MAX_UNCLAIMED_PER_FIELD);
     }
+
+    /** An asset is a unit's by its place or by one of the unit's templates, the wider of a form field's choices. */
+    private static final Map<String, Object> UNIT_COVERAGE =
+            Map.of(FieldCaptureSupport.KEY_COVERAGE, FieldCaptureSupport.BOTH);
 
     /** At most this many items or assets a stage search answers with. */
     public static final int STAGE_SEARCH_LIMIT = 20;
@@ -678,9 +697,10 @@ public class FormVerificationService {
     }
 
     /**
-     * Active assets matching {@code q} across the plant, for a stage's asset field (2026-12-20) —
-     * the plant-wide search a form's asset field uses online (V56), and like it naming an asset
-     * only: its code, name and tag, never its readings. Guarded by the lookup as above.
+     * Active assets matching {@code q} for a stage's asset field: across the plant (2026-12-20), the
+     * search a form's asset field uses online (V56), or only those of the unit that issued the filing
+     * when the field says so. An asset is only named: its code, name and tag, never its readings.
+     * Guarded by the lookup as above.
      */
     @Transactional(readOnly = true)
     public List<FormVerificationDtos.StageAsset> searchStageAssets(Long userId, Long checkId, String stageLabel,
@@ -689,12 +709,30 @@ public class FormVerificationService {
         if (!VerificationStage.ASSET.equals(target.field().type())) {
             throw new IllegalArgumentException("فیلدهای این مرحله تغییر کرده است؛ دوباره استعلام کنید.");
         }
-        return plantWideAssetSearch.search(q == null ? "" : q, STAGE_SEARCH_LIMIT).stream()
+        String term = q == null ? "" : q;
+        if (target.field().unitAssetsOnly()) {
+            if (!com.hnp.backendofflinefirst.repository.PlantWideAssetSearchQuery.isPlantWideTerm(term)) {
+                return List.of();
+            }
+            return assetFieldQueryService.search(AssetValues.TYPE, UNIT_COVERAGE, issuingUnits(target.filing()), term, STAGE_SEARCH_LIMIT)
+                    .stream().map(hit -> new FormVerificationDtos.StageAsset(hit.assetId(), hit.code(), hit.label(), hit.tag()))
+                    .toList();
+        }
+        return plantWideAssetSearch.search(term, STAGE_SEARCH_LIMIT).stream()
                 .map(r -> new FormVerificationDtos.StageAsset(r.assetId(), r.code(), r.name(), r.tag()))
                 .toList();
     }
 
-    private record StageTarget(VerificationStage stage, VerificationStage.StageField field) {
+    /**
+     * The unit that filed the form and every unit below it. Not the verifier's units: a safety officer
+     * or a guard has no equipment of their own, and the permit is about the issuing unit's.
+     */
+    private Set<Long> issuingUnits(FormSubmission filing) {
+        return filing.getReporterUnitId() == null ? Set.of()
+                : unitScopeService.withSubUnits(Set.of(filing.getReporterUnitId()));
+    }
+
+    private record StageTarget(FormSubmission filing, VerificationStage stage, VerificationStage.StageField field) {
     }
 
     /**
@@ -735,7 +773,7 @@ public class FormVerificationService {
         if (field == null) {
             throw new IllegalArgumentException("فیلدهای این مرحله تغییر کرده است؛ دوباره استعلام کنید.");
         }
-        return new StageTarget(stage, field);
+        return new StageTarget(filing, stage, field);
     }
 
     /**
@@ -743,9 +781,10 @@ public class FormVerificationService {
      * label now, an asset id the register's code and name. A choice that is not active now — a
      * retired person, a removed asset, a code nobody listed — is refused with the field's name:
      * the person is on the screen, online, and can choose again, which a stored flag would only
-     * postpone. Everything else passes through as normalised.
+     * postpone. An asset field limited to the issuing unit is limited here too: the search is what the
+     * tablet shows, this is the rule. Everything else passes through as normalised.
      */
-    Map<String, Object> resolveChoices(VerificationStage stage, Map<String, Object> values) {
+    Map<String, Object> resolveChoices(FormSubmission filing, VerificationStage stage, Map<String, Object> values) {
         Map<String, Object> out = new LinkedHashMap<>(values);
         for (VerificationStage.StageField field : stage.fields()) {
             Object value = values.get(field.key());
@@ -777,6 +816,11 @@ public class FormVerificationService {
                 if (asset == null || !asset.isActive()) {
                     throw new IllegalArgumentException("تجهیز «" + field.label() + "» یافت نشد یا غیرفعال است؛ دوباره جستجو کنید.");
                 }
+                if (field.unitAssetsOnly()
+                        && !assetFieldQueryService.covers(AssetValues.TYPE, UNIT_COVERAGE, issuingUnits(filing), asset)) {
+                    throw new IllegalArgumentException("تجهیز «" + field.label()
+                            + "» از تجهیزات واحد صادرکنندهٔ این فرم نیست؛ تجهیز دیگری انتخاب کنید.");
+                }
                 out.put(field.key(), AssetValues.resolved(asset.getId(), asset.getAssetCode(), asset.getAssetName(),
                         asset.getNfcTagId(), asset.getClassId(), asset.getSubFunctionId(), "SEARCH"));
             }
@@ -785,7 +829,6 @@ public class FormVerificationService {
     }
 
     /** A claimed stage photograph of this filing, for the panel's page; refused otherwise. */
-    @Transactional(readOnly = true)
     public AttachmentService.DownloadedAttachment openStageFile(Long submissionId, String fileId) throws IOException {
         Attachment row = attachmentRepository.findById(fileId).orElse(null);
         if (row == null || row.getVerificationUseId() == null) {
@@ -866,11 +909,8 @@ public class FormVerificationService {
                 yield text == null || text.isBlank() ? "—" : text;
             }
             case VerificationStage.NUMBER -> {
-                try {
-                    yield new BigDecimal(String.valueOf(value)).stripTrailingZeros().toPlainString();
-                } catch (NumberFormatException e) {
-                    yield String.valueOf(value);
-                }
+                BigDecimal number = DecimalText.parse(value);
+                yield number == null ? String.valueOf(value) : number.stripTrailingZeros().toPlainString();
             }
             default -> String.valueOf(value);
         };

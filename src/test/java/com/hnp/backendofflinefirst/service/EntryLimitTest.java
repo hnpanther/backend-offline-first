@@ -177,11 +177,11 @@ class EntryLimitTest {
         }
 
         @Test
-        @DisplayName("a limited field refuses Infinity; an unlimited one keeps today's behaviour exactly")
+        @DisplayName("Infinity is not a number on any field (R-60); without a limit no real number is refused")
         void nonFinite() {
             assertThat(issues("Infinity", lamps(0.0, 8.0, false))).containsExactly("must be a number");
             Map<String, Object> plain = FieldValidationSupport.build("number", null, null, 6.0, null, null, null, null);
-            assertThat(issues("Infinity", plain)).isEmpty();
+            assertThat(issues("Infinity", plain)).containsExactly("must be a number");
             assertThat(issues(1e12, plain)).isEmpty();
             assertThat(issues(-3.75, null)).isEmpty();
             assertThat(issues("abc", plain)).containsExactly("must be a number");

@@ -48,6 +48,20 @@ class AuditRetentionScheduleTest {
         ReflectionTestUtils.setField(service, "scheduledEnabled", true);
     }
 
+    /** Issue R-54: the tablets' reports of removed work follow the same setting, on the same run. */
+    @Test
+    void theRunAlsoRemovesTabletReportsUntilNoneIsLeft() {
+        when(appSettingsService.getAuditRetentionDays()).thenReturn(90);
+        AtomicInteger calls = new AtomicInteger();
+        when(auditLogPurgeService.deleteDeviceReportsBefore(anyLong(), anyInt()))
+                .thenAnswer(inv -> calls.incrementAndGet() < 3 ? 5000 : 0);
+
+        service.scheduledPurge();
+
+        awaitUntil(() -> service.getProgress().getStatus() == AuditRetentionProgress.Status.COMPLETED);
+        assertThat(calls).hasValue(3);
+    }
+
     @Test
     void theNightlyRunPurgesWithTheRetentionFromSettings() {
         when(appSettingsService.getAuditRetentionDays()).thenReturn(90);

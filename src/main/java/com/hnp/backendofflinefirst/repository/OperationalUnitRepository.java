@@ -32,6 +32,20 @@ public interface OperationalUnitRepository extends JpaRepository<OperationalUnit
                                       Pageable pageable);
 
     Page<OperationalUnit> findByIdIn(Collection<Long> ids, Pageable pageable);
+    /**
+     * These units and every unit below them, at any depth. {@code UNION} drops a unit already reached, so
+     * a loop in {@code parent_id} ends instead of running for ever.
+     */
+    @Query(value = """
+            WITH RECURSIVE branch (id) AS (
+                SELECT id FROM operational_units WHERE id IN (:ids)
+                UNION
+                SELECT child.id FROM operational_units child JOIN branch ON child.parent_id = branch.id
+            )
+            SELECT id FROM branch
+            """, nativeQuery = true)
+    List<Long> findIdsWithDescendants(@Param("ids") Collection<Long> ids);
+
     Optional<OperationalUnit> findByCode(String code);
     Optional<OperationalUnit> findByCodeIgnoreCase(String code);
     Optional<OperationalUnit> findByName(String name);

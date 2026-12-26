@@ -20,6 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -72,7 +73,8 @@ public class IntegrationApiKeyFilter extends OncePerRequestFilter {
     @org.springframework.beans.factory.annotation.Value("${app.integration.attachments.max-concurrent-per-key:2}")
     private int maxConcurrentDownloadsPerKey = 2;
 
-    private final java.util.concurrent.ConcurrentMap<Long, java.util.concurrent.Semaphore> downloadSlots =
+    /** Downloads running now, per key; a key with none has no entry, so a revoked key leaves nothing (issue R-56). */
+    private final java.util.concurrent.ConcurrentMap<Long, Integer> runningDownloads =
             new java.util.concurrent.ConcurrentHashMap<>();
 
     private final ApiKeyAuthenticator apiKeyAuthenticator;
@@ -100,11 +102,10 @@ public class IntegrationApiKeyFilter extends OncePerRequestFilter {
         }
 
         ApiKey key = result.key();
-        java.util.concurrent.Semaphore slot = null;
-        if (isAttachmentDownload(request)) {
+        boolean download = isAttachmentDownload(request);
+        if (download) {
             int limit = Math.max(1, maxConcurrentDownloadsPerKey);
-            slot = downloadSlots.computeIfAbsent(key.getId(), id -> new java.util.concurrent.Semaphore(limit));
-            if (!slot.tryAcquire()) {
+            if (!startDownload(key.getId(), limit)) {
                 // Refused before anything is read, and recorded like every other refusal.
                 response.setHeader(HttpHeaders.RETRY_AFTER, "2");
                 writeError(response, HttpStatus.TOO_MANY_REQUESTS, IntegrationErrorResponse.tooManyRequests(limit));
@@ -123,17 +124,32 @@ public class IntegrationApiKeyFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             record(request, response, result, startedAt, resultCountOf(request));
         } finally {
-            if (slot != null) {
-                slot.release();
+            if (download) {
+                endDownload(key.getId());
             }
             MDC.remove(RequestMdcFilter.MDC_USER);
             SecurityContextHolder.clearContext();
         }
     }
 
+    private boolean startDownload(Long keyId, int limit) {
+        boolean[] started = new boolean[1];
+        runningDownloads.compute(keyId, (id, running) -> {
+            int now = running == null ? 0 : running;
+            started[0] = now < limit;
+            return started[0] ? Integer.valueOf(now + 1) : running;
+        });
+        return started[0];
+    }
+
+    private void endDownload(Long keyId) {
+        runningDownloads.computeIfPresent(keyId, (id, running) -> running > 1 ? running - 1 : null);
+    }
+
     /** {@code /integration/v1/…/attachments/{id}/content} — the only routes that stream a file. */
     static boolean isAttachmentDownload(HttpServletRequest request) {
-        String uri = request.getRequestURI();
+        // The path the route is matched on: the raw one, percent-encoded, slipped past the limit.
+        String uri = UrlPathHelper.defaultInstance.getPathWithinApplication(request);
         return uri != null && uri.endsWith("/content") && uri.contains("/attachments/");
     }
 

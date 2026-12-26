@@ -234,6 +234,11 @@ public class FormWebController {
         if (!form.isActive()) {
             throw new org.springframework.security.access.AccessDeniedException("Form is not available for filling.");
         }
+        Long userId = SecurityUtils.currentUserId();
+        if (SecurityUtils.isUnitScopedOnly() && formAccessService.fillableForms(userId).stream()
+                .noneMatch(candidate -> Objects.equals(candidate.getId(), id))) {
+            throw new org.springframework.security.access.AccessDeniedException("Form is not available for filling.");
+        }
         FormField group = formFieldService.listForForm(id).stream()
                 .filter(candidate -> fieldKey.equals(candidate.getKey()) && !candidate.isDeleted())
                 .findFirst()

@@ -95,6 +95,12 @@ class ErrorTranslatorTest {
     // Roadmap §62: the free-text ceiling reaches the operator in Persian, with the number, and the
     // English word «characters» is not left behind by the entry-limit pattern «must be at most N».
     @Test
+    void aRecordOutsideTheEditorsUnitsIsRefusedInPersianWhateverItsKind() {
+        assertThat(ErrorTranslator.toFa("This sub function is outside the operational units you administer."))
+                .isEqualTo("این مورد جزو محدودهٔ واحدهای تحت مدیریت شما نیست.");
+    }
+
+    @Test
     void translatesTheFreeTextCeilingAndPlainTextRefusal() {
         String fa = ErrorTranslator.toFa(
                 "Form data validation failed (asset 'Pump' / P-6): field 'یادداشت': must be at most 8000 characters"

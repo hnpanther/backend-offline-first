@@ -17,8 +17,10 @@ import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * ADMIN authorship of ad-hoc form definitions (carrier 3). Unit links decide which
@@ -78,6 +80,14 @@ public class FormDefinitionService {
     @Transactional(readOnly = true)
     public Set<Long> unitIds(Long formId) {
         return unitLinkRepository.findUnitIdsByFormDefinitionId(formId);
+    }
+
+    /** The filing units of several forms, in one query; a form with none is not in the map. */
+    @Transactional(readOnly = true)
+    public Map<Long, Set<Long>> unitIdsByForm(Collection<Long> formIds) {
+        return formIds.isEmpty() ? Map.of() : unitLinkRepository.findByFormDefinitionIdIn(formIds).stream()
+                .collect(Collectors.groupingBy(FormDefinitionUnit::getFormDefinitionId,
+                        Collectors.mapping(FormDefinitionUnit::getOperationalUnitId, Collectors.toSet())));
     }
 
     @Transactional

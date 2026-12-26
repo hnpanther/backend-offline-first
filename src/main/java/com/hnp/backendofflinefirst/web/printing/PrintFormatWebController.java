@@ -27,6 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -106,7 +107,7 @@ public class PrintFormatWebController {
                              @RequestParam String name, SettingsForm settings,
                              @RequestParam("file") MultipartFile file, RedirectAttributes ra) throws IOException {
         PrintOwner owner = owner(ownerType, ownerId);
-        byte[] content = file.getBytes();
+        byte[] content = read(file, formats.maxTemplateBytes());
         return change(owner, ra, () -> formats.createWord(owner, name, settings.toSettings(false),
                 file.getOriginalFilename(), content), "قالب ورد بررسی و ثبت شد.");
     }
@@ -116,7 +117,7 @@ public class PrintFormatWebController {
                              @RequestParam(value = "file", required = false) MultipartFile file,
                              RedirectAttributes ra) throws IOException {
         PrintOwner owner = formats.require(id).owner();
-        byte[] content = file == null ? null : file.getBytes();
+        byte[] content = read(file, formats.maxTemplateBytes());
         return change(owner, ra, () -> formats.addVersion(id, settings.toSettings(settings.correction()),
                 file == null ? null : file.getOriginalFilename(), content), "نسخهٔ تازهٔ فرمت چاپ ثبت شد.");
     }
@@ -168,7 +169,7 @@ public class PrintFormatWebController {
     public String letterhead(@RequestParam(required = false) String organisationName,
                              @RequestParam(value = "logo", required = false) MultipartFile logo,
                              @RequestParam(defaultValue = "false") boolean removeLogo, RedirectAttributes ra) throws IOException {
-        byte[] content = logo == null ? null : logo.getBytes();
+        byte[] content = read(logo, LetterheadService.MAX_LOGO_BYTES);
         return change(PrintOwner.CUSTOM_SHEETS, ra, () -> {
             letterhead.save(organisationName, content, removeLogo);
             return List.of();
@@ -187,6 +188,19 @@ public class PrintFormatWebController {
         PrintFormatService.Settings toSettings(boolean correction) {
             return new PrintFormatService.Settings(documentCode, documentRevision, Boolean.TRUE.equals(landscape),
                     Boolean.TRUE.equals(includePhotos), correction);
+        }
+    }
+
+    /**
+     * The upload, but never more than one byte past its limit: enough for the service to refuse it by
+     * size, and not the 25 MB a request may carry (issue R-52).
+     */
+    static byte[] read(MultipartFile file, int limit) throws IOException {
+        if (file == null) {
+            return null;
+        }
+        try (InputStream in = file.getInputStream()) {
+            return in.readNBytes(limit + 1);
         }
     }
 

@@ -76,6 +76,8 @@ public final class ErrorTranslator {
             Map.entry("Attachment exceeds the maximum allowed size.", "حجم پیوست بیشتر از حد مجاز است."),
             Map.entry("Attachment file is empty.", "فایل پیوست خالی است."),
             Map.entry("Attachment file is missing from storage.", "فایل این پیوست در مخزن فایل‌های سرور پیدا نشد؛ به مسئول سامانه اطلاع دهید."),
+            Map.entry("The field changed while its file was being uploaded.",
+                    "هنگام ارسال فایل، نوع این فیلد تغییر کرد. دوباره ارسال کنید."),
             Map.entry("Attachment not found.", "پیوست پیدا نشد."),
             Map.entry("Attachment does not belong to this log sheet.", "این پیوست به این لاگ‌شیت تعلق ندارد."),
             Map.entry("Unsupported attachment file type.", "این نوع فایل برای پیوست پذیرفته نمی‌شود."),
@@ -433,6 +435,9 @@ public final class ErrorTranslator {
         if (english.startsWith("A template-raised log sheet gets its questions from its template")) {
             return "این لاگ شیت از یک قالب ساخته شده است؛ پرسش‌هایش در همان قالب ویرایش می‌شوند.";
         }
+        if (english.startsWith("This ") && english.endsWith(" is outside the operational units you administer.")) {
+            return "این مورد جزو محدودهٔ واحدهای تحت مدیریت شما نیست.";
+        }
         if (english.startsWith("This log sheet is finished")) {
             return "کار این لاگ شیت تمام شده و پرسش‌هایش دیگر قابل تغییر نیستند.";
         }
@@ -516,6 +521,9 @@ public final class ErrorTranslator {
             }
             case "Too many lookups in the last minute. Wait a moment and try again." -> {
                 return "تعداد استعلام‌ها در یک دقیقهٔ اخیر زیاد است؛ کمی صبر کنید و دوباره تلاش کنید.";
+            }
+            case "Too many data purge reports in one day. Try again later." -> {
+                return "تعداد گزارش‌های دیتای پاک‌شده در یک شبانه‌روز زیاد است؛ بعداً دوباره تلاش می‌شود.";
             }
             case "The note is too long." -> {
                 return "توضیح طولانی است (حداکثر ۱۰۰۰ نویسه).";

@@ -312,6 +312,29 @@ class LogSheetFormDataValidationIntegrationTest extends AbstractPostgresIntegrat
         assertThat(entry.getMaxSeverity()).isEqualTo("DANGER");
     }
 
+    @Test
+    @org.junit.jupiter.api.DisplayName("R-59: a NUL in a scanned answer is dropped, not a round that can never be delivered")
+    void aNulCharacterDoesNotStopTheRound() throws Exception {
+        Fixture fixture = seedFixture(true);
+        FieldDefinition note = new FieldDefinition();
+        note.setClassId(fixture.assetClass().getId());
+        note.setKey("note");
+        note.setLabel("Note");
+        note.setDataType("text");
+        fieldDefinitionRepository.save(note);
+        LogSheet sheet = generationService.generateFromTemplate(
+                fixture.template(), GenerationMode.MANUAL, null, System.currentTimeMillis());
+        User operator = assignOperator(fixture, sheet);
+        LogSheetEntry entry = logSheetEntryRepository.findByLogSheetId(sheet.getId()).get(0);
+        LogSheetDto dto = submitDto(sheet.getId(), List.of(
+                entryDto(entry.getAssetId(), Map.of("temp", 42, "note", "SN-1\u0000\u000042"))), "nul");
+
+        mockMvc.perform(batchSubmit(operator, dto)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].outcome").value("SUBMITTED"));
+        assertThat(logSheetEntryRepository.findByLogSheetId(sheet.getId()).get(0).getFormData())
+                .containsEntry("note", "SN-142");
+    }
+
     private void mutateLiveDefinitionsToStricterRules(Fixture fixture) {
         FieldDefinition temp = fieldDefinitionRepository.findByClassId(fixture.assetClass().getId()).stream()
                 .filter(fd -> "temp".equals(fd.getKey()))

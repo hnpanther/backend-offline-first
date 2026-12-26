@@ -101,14 +101,16 @@ class AttachmentStorageServiceTest {
         assertThat(AttachmentStorageService.matchesKind("image/png", null)).isFalse();
     }
 
+    private static final String SHA = "0123456789abcdef".repeat(4);
+
     // ── Storage keys ──────────────────────────────────────────────────────────
 
     @Test
     void keysAreDateShardedAndCarryTheRightExtension() {
-        String key = AttachmentStorageService.buildStorageKey("abc-123", "image/webp");
+        String key = AttachmentStorageService.buildStorageKey("abc-123", SHA, "image/webp");
 
-        // yyyy/MM/dd/<id>.<ext> — no directory ever accumulates a year of uploads.
-        assertThat(key).matches("\\d{4}/\\d{2}/\\d{2}/abc-123\\.webp");
+        // yyyy/MM/dd/<id>-<digest>.<ext> — no directory ever accumulates a year of uploads.
+        assertThat(key).matches("\\d{4}/\\d{2}/\\d{2}/abc-123-0123456789ab\\.webp");
     }
 
     @Test
@@ -121,11 +123,11 @@ class AttachmentStorageServiceTest {
         // Refusing is what makes a storage key belong to exactly one id. Traversal is still
         // impossible, now because the key is never built at all rather than because the dots
         // were quietly removed.
-        assertThatThrownBy(() -> AttachmentStorageService.buildStorageKey("../../etc/passwd", "image/png"))
+        assertThatThrownBy(() -> AttachmentStorageService.buildStorageKey("../../etc/passwd", SHA, "image/png"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> AttachmentStorageService.buildStorageKey("abc!", "image/png"))
+        assertThatThrownBy(() -> AttachmentStorageService.buildStorageKey("abc!", SHA, "image/png"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> AttachmentStorageService.buildStorageKey("a b", "image/png"))
+        assertThatThrownBy(() -> AttachmentStorageService.buildStorageKey("a b", SHA, "image/png"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -133,23 +135,30 @@ class AttachmentStorageServiceTest {
     void twoIdsCanNeverProduceOneKey() {
         // The invariant the refusal exists for, stated directly.
         String first = AttachmentStorageService.buildStorageKey(
-                "11111111-2222-3333-4444-555555555555", "image/png");
+                "11111111-2222-3333-4444-555555555555", SHA, "image/png");
         String second = AttachmentStorageService.buildStorageKey(
-                "11111111-2222-3333-4444-555555555556", "image/png");
+                "11111111-2222-3333-4444-555555555556", SHA, "image/png");
 
         assertThat(first).isNotEqualTo(second);
     }
 
+    /** Issue R-48: both are stored before either has a row, so neither may replace the other's bytes. */
+    @Test
+    void oneIdWithDifferentBytesHasTwoKeys() {
+        assertThat(AttachmentStorageService.buildStorageKey("abc", SHA, "image/png"))
+                .isNotEqualTo(AttachmentStorageService.buildStorageKey("abc", "f" + SHA, "image/png"));
+    }
+
     @Test
     void anIdWithNothingUsableIsRejected() {
-        assertThatThrownBy(() -> AttachmentStorageService.buildStorageKey("../..", "image/png"))
+        assertThatThrownBy(() -> AttachmentStorageService.buildStorageKey("../..", SHA, "image/png"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void anUnknownTypeYieldsNoExtensionRatherThanAGuess() {
-        assertThat(AttachmentStorageService.buildStorageKey("abc", "application/octet-stream"))
-                .endsWith("/abc");
+        assertThat(AttachmentStorageService.buildStorageKey("abc", SHA, "application/octet-stream"))
+                .endsWith("/abc-0123456789ab");
     }
 
     // ── Round trip and traversal ──────────────────────────────────────────────
@@ -197,13 +206,15 @@ class AttachmentStorageServiceTest {
     }
 
     @Test
-    void overwritingTheSameKeyLeavesNoPartialFilesBehind(@TempDir Path tmp) throws IOException {
+    void storingTheSameIdAgainKeepsBothContentsAndNoPartialFile(@TempDir Path tmp) throws IOException {
         AttachmentStorageService storage = new AttachmentStorageService(tmp.toString());
 
         String key = storage.store("abc", PNG, "image/png");
-        storage.store("abc", JPEG, "image/png");
+        assertThat(storage.store("abc", PNG, "image/png")).as("the same bytes sent again").isEqualTo(key);
+        String other = storage.store("abc", JPEG, "image/png");
 
-        assertThat(storage.read(key)).isEqualTo(JPEG);
+        assertThat(storage.read(key)).isEqualTo(PNG);
+        assertThat(storage.read(other)).isEqualTo(JPEG);
         try (var files = Files.walk(tmp)) {
             assertThat(files.filter(Files::isRegularFile).filter(p -> p.toString().contains(".part")))
                     .as("the temp file is moved into place, never left behind")

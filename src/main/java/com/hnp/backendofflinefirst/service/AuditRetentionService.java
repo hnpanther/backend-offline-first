@@ -141,6 +141,15 @@ public class AuditRetentionService {
                 deleted += removed;
                 progress.set(running.withDeletedCount(deleted));
             }
+            long reports = 0;
+            int batch = batchSize;
+            while (batch > 0 && !running.getCancelRequested().get()) {
+                batch = auditLogPurgeService.deleteDeviceReportsBefore(cutoff, batchSize);
+                reports += batch;
+            }
+            if (reports > 0) {
+                log.info("Audit purge also removed {} tablet data-purge report(s) older than {} days", reports, retentionDays);
+            }
 
             if (running.getCancelRequested().get()) {
                 progress.set(AuditRetentionProgress.cancelled(deleted, retentionDays, startedAt));

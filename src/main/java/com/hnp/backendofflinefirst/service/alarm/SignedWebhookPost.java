@@ -13,8 +13,10 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
-import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * One signed JSON POST to a receiver registered in the panel (V21). Taken out of the alarm
@@ -115,6 +117,13 @@ public class SignedWebhookPost {
             int status = response.statusCode();
             int keep = Math.max(0, keepBodyBytes);
             byte[] read = readBounded(response.body(), Math.max(keep + 1, MAX_DRAINED_BODY));
+            if (read == null) {
+                // The status says it arrived. Where the answer itself matters it is asked for again
+                // under the same event id, exactly as when the connection drops inside it.
+                boolean enough = keep == 0 && status >= 200 && status < 300;
+                return new Response(enough, status, enough ? null : "The answer did not end in time.",
+                        new byte[0], false, response.headers());
+            }
             boolean tooLong = keep > 0 && read.length > keep;
             byte[] kept = keep == 0 || tooLong ? new byte[0] : read;
             if (status >= 200 && status < 300) {
@@ -150,13 +159,39 @@ public class SignedWebhookPost {
         return current;
     }
 
-    private static byte[] readBounded(InputStream body, int max) throws IOException {
+    /**
+     * At most {@code max} bytes, or null when the receiver did not finish within the request's time.
+     *
+     * <p>The client's own timeout ends when the headers arrive. One receiver that answered 200 and then
+     * stalled inside the body held the only delivery thread for ever, and with it every alarm and
+     * request to every other receiver (R-58). Closing the stream is what frees the reader; it then
+     * reports an ordinary end, so being cut off has to be remembered here.
+     */
+    private byte[] readBounded(InputStream body, int max) throws IOException {
         if (body == null) {
             return new byte[0];
         }
+        AtomicBoolean cutOff = new AtomicBoolean();
         try (InputStream in = body) {
-            byte[] read = in.readNBytes(max);
-            return read.length == max ? read : Arrays.copyOf(read, read.length);
+            CompletableFuture<Void> deadline = CompletableFuture.runAsync(() -> {
+                cutOff.set(true);
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                    // The reader is freed either way.
+                }
+            }, CompletableFuture.delayedExecutor(settings.getRequestTimeoutMs(), TimeUnit.MILLISECONDS));
+            try {
+                byte[] read = in.readNBytes(max);
+                return cutOff.get() ? null : read;
+            } catch (IOException e) {
+                if (cutOff.get()) {
+                    return null;
+                }
+                throw e;
+            } finally {
+                deadline.cancel(false);
+            }
         }
     }
 

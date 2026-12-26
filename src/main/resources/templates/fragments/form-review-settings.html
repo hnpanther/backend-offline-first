@@ -216,6 +216,7 @@
                                 <th scope="col">الزامی</th>
                                 <th scope="col">گزینه‌ها (برای «انتخاب از فهرست»، هر سطر یکی)</th>
                                 <th scope="col">فهرست مرجع (برای «انتخاب از فهرست مرجع»)</th>
+                                <th scope="col">محدودهٔ جستجو (برای «تجهیز»)</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -258,6 +259,14 @@
                                         <option value="">—</option>
                                         <option th:each="l : ${verificationLookupLists}" th:value="${l.code}" th:text="${l.name}"
                                                 th:selected="${row.field() != null and row.field().list() != null and #strings.equalsIgnoreCase(row.field().list(), l.code)}"></option>
+                                    </select>
+                                </td>
+                                <td>
+                                    <label class="visually-hidden" th:for="${'fas' + slot.index + '_' + row.index}">محدودهٔ جستجوی تجهیز</label>
+                                    <select class="form-select form-select-sm" th:id="${'fas' + slot.index + '_' + row.index}"
+                                            th:name="${'stages[' + slot.index + '].fields[' + row.index + '].assetScope'}">
+                                        <option value="PLANT">همهٔ تجهیزات فعال کارخانه</option>
+                                        <option value="UNIT" th:selected="${row.field() != null and row.field().unitAssetsOnly()}">فقط تجهیزات واحد صادرکنندهٔ فرم و زیرواحدهایش</option>
                                     </select>
                                 </td>
                             </tr>

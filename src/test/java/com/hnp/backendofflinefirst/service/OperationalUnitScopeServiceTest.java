@@ -1,6 +1,5 @@
 package com.hnp.backendofflinefirst.service;
 
-import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.entity.UnitOperator;
 import com.hnp.backendofflinefirst.entity.UnitSupervisor;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
@@ -13,6 +12,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
@@ -47,15 +47,10 @@ class OperationalUnitScopeServiceTest {
     private static final long A = 1L, B = 2L, C = 3L, D = 4L, Z = 9L;
 
     private void seedHierarchy() {
-        lenient().when(operationalUnitRepository.findAll())
-                .thenReturn(List.of(unit(A, null), unit(B, A), unit(C, A), unit(D, B), unit(Z, null)));
-    }
-
-    private static OperationalUnit unit(long id, Long parentId) {
-        OperationalUnit u = new OperationalUnit();
-        u.setId(id);
-        u.setParentId(parentId);
-        return u;
+        // What the recursive query answers for this fixture; the query itself is OperationalUnitBranchQueryIntegrationTest.
+        lenient().when(operationalUnitRepository.findIdsWithDescendants(Set.of(A))).thenReturn(List.of(A, B, C, D));
+        lenient().when(operationalUnitRepository.findIdsWithDescendants(Set.of(B))).thenReturn(List.of(B, D));
+        lenient().when(operationalUnitRepository.findIdsWithDescendants(Set.of(C))).thenReturn(List.of(C));
     }
 
     private void asSupervisorOf(long userId, long unitId) {
@@ -205,16 +200,5 @@ class OperationalUnitScopeServiceTest {
         lenient().when(unitOperatorRepository.findByUserId(800L)).thenReturn(List.of(op));
 
         assertThat(scopeService.getPrimaryUnitId(800L)).isEqualTo(A);
-    }
-
-    @Test
-    void deepChainsAreFullyExpandedForSupervisors() {
-        // A → B → D, plus a fourth level to prove the closure is not depth-limited.
-        long e = 5L;
-        lenient().when(operationalUnitRepository.findAll())
-                .thenReturn(List.of(unit(A, null), unit(B, A), unit(D, B), unit(e, D)));
-        asSupervisorOf(900L, A);
-
-        assertThat(scopeService.getSupervisorScopeUnitIds(900L)).containsExactlyInAnyOrder(A, B, D, e);
     }
 }

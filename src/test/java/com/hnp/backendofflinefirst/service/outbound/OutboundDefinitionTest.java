@@ -64,6 +64,14 @@ class OutboundDefinitionTest {
         assertThat(NeedActionDelivery.read(answer(true, 200, "{\"ok\":\"true\"}"), strict).state())
                 .isEqualTo(NeedActionRequestState.REJECTED);
         // The Location header gives its last path segment.
+        // Issue R-49: the number is shown on a page and exported, so it never comes from a header with a secret.
+        for (String secret : List.of("Set-Cookie", "set-cookie", "Authorization", "WWW-Authenticate", "Proxy-Authenticate")) {
+            assertThatThrownBy(() -> new AnswerMapping(null, null, null, null, null, secret))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(secret);
+            // One saved before the rule still delivers, without that header.
+            assertThat(AnswerMapping.parse("{\"externalId\":\"/no\",\"externalIdHeader\":\"" + secret + "\"}"))
+                    .isEqualTo(new AnswerMapping("/no", null, null, null, null, null));
+        }
         AnswerMapping located = new AnswerMapping(null, null, null, null, null, "Location");
         assertThat(NeedActionDelivery.read(answer(true, 201, "", Map.of("Location", List.of("https://cmms/wo/WO-9/"))), located)
                 .externalId()).isEqualTo("WO-9");

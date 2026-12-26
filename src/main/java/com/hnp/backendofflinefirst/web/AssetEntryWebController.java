@@ -17,6 +17,7 @@ import com.hnp.backendofflinefirst.service.ExcelImportService;
 import com.hnp.backendofflinefirst.service.LookupListService;
 import com.hnp.backendofflinefirst.service.MasterDataDeleteService;
 import com.hnp.backendofflinefirst.service.MasterDataOptionsService;
+import com.hnp.backendofflinefirst.service.MasterDataScopeService;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.ui.FaMessages;
 import com.hnp.backendofflinefirst.ui.ImportWebSupport;
@@ -49,6 +50,7 @@ public class AssetEntryWebController {
     private final AssetEntryRepository assetEntryRepository;
     private final AssetFieldOverrideService fieldOverrideService;
     private final AssetAccessService assetAccessService;
+    private final MasterDataScopeService masterDataScopeService;
     private final AssetClassRepository assetClassRepository;
     private final AssetEntryService assetEntryService;
     private final ExcelImportService excelImportService;
@@ -160,6 +162,7 @@ public class AssetEntryWebController {
     @PreAuthorize("hasAuthority('POST:/asset-entries')")
     public String create(@ModelAttribute AssetEntry form, RedirectAttributes ra) {
         try {
+            masterDataScopeService.requireNewSubFunction(null, form.getSubFunctionId());
             assetEntryService.create(form);
             ra.addFlashAttribute("successMessage", FaMessages.assetCreated());
         } catch (IllegalArgumentException e) {
@@ -174,7 +177,8 @@ public class AssetEntryWebController {
         try {
             // Object-level check. @PreAuthorize proves the caller may edit *an* asset; only
             // this proves they may edit *this* one.
-            assetAccessService.requireVisible(id);
+            AssetEntry before = assetAccessService.requireVisible(id);
+            masterDataScopeService.requireNewSubFunction(before.getSubFunctionId(), form.getSubFunctionId());
             assetEntryService.update(id, form);
             ra.addFlashAttribute("successMessage", FaMessages.assetUpdated());
         } catch (IllegalArgumentException e) {

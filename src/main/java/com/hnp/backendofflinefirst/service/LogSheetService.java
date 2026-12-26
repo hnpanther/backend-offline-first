@@ -1376,8 +1376,10 @@ public class LogSheetService {
         Long latestReading = row.getCompletedAt();
         for (LogSheetEntryDto entry : item.getEntries() == null ? List.<LogSheetEntryDto>of() : item.getEntries()) {
             Long at = entry.getUpdatedAt();
-            if (at != null && (latestReading == null || at > latestReading)) {
-                latestReading = at;
+            // Bounded like a completion's own time: accepting this work later makes it the round's.
+            Long reading = at == null ? null : notInTheFuture(at, now);
+            if (reading != null && (latestReading == null || reading > latestReading)) {
+                latestReading = reading;
             }
         }
         row.setCompletedAt(latestReading);

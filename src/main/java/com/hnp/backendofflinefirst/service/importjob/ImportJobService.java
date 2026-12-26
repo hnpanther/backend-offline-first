@@ -14,10 +14,12 @@ import com.hnp.backendofflinefirst.util.ExcelUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -37,22 +39,28 @@ public class ImportJobService {
     private final com.hnp.backendofflinefirst.config.ImportStorageProperties storageProperties;
     private final ImportJobRunner importJobRunner;
     private final ImportJobCancellationRegistry cancellationRegistry;
+    private final PlatformTransactionManager transactionManager;
 
     public ImportJobService(ImportJobRepository importJobRepository,
                             ImportJobErrorRepository importJobErrorRepository,
                             ImportFileStorageService fileStorageService,
                             com.hnp.backendofflinefirst.config.ImportStorageProperties storageProperties,
                             @Lazy ImportJobRunner importJobRunner,
-                            ImportJobCancellationRegistry cancellationRegistry) {
+                            ImportJobCancellationRegistry cancellationRegistry,
+                            PlatformTransactionManager transactionManager) {
         this.importJobRepository = importJobRepository;
         this.importJobErrorRepository = importJobErrorRepository;
         this.fileStorageService = fileStorageService;
         this.storageProperties = storageProperties;
         this.importJobRunner = importJobRunner;
         this.cancellationRegistry = cancellationRegistry;
+        this.transactionManager = transactionManager;
     }
 
-    @Transactional
+    /**
+     * Queues an import. The file is read, counted and stored with no transaction open (issue R-48); a
+     * short one then checks again that nothing else is running and writes the job.
+     */
     public ImportJob submit(ImportEntityType entityType, MultipartFile file, Long userId) throws IOException {
         if (!SecurityUtils.hasPermission(entityType.getImportPermission())) {
             throw new IllegalArgumentException("No permission to import " + entityType.getCode());
@@ -67,31 +75,34 @@ public class ImportJobService {
         // Counted from a request temporary before anything is stored: a file over the row limit
         // never reaches the store at all.
         Path staged = fileStorageService.stage(file);
-        String stored = null;
         try {
             int dataRows = ExcelUtils.countDataRows(staged);
             ExcelUtils.assertWithinImportRowLimit(dataRows, storageProperties.getMaxRows());
-            stored = fileStorageService.store(jobUuid, originalName, staged);
+            String stored = fileStorageService.store(jobUuid, originalName, staged);
 
-            ImportJob job = new ImportJob();
-            job.setJobUuid(jobUuid);
-            job.setEntityType(entityType.getCode());
-            job.setStatus(ImportJobStatus.PENDING);
-            job.setFileName(originalName);
-            job.setFilePath(stored);
-            job.setFileSize(file.getSize());
-            job.setTotalRows(dataRows);
-            job.setSubmittedByUserId(userId);
-            job.setCreatedAt(System.currentTimeMillis());
-            importJobRepository.save(job);
-            log.info("[IMPORT_JOB] submitted jobUuid={} entityType={} filePath={} userId={} jobId={} rows={}",
-                    jobUuid, entityType.getCode(), stored, userId, job.getId(), dataRows);
-
-            scheduleRun(job.getId());
-            return job;
-        } catch (RuntimeException | IOException ex) {
-            fileStorageService.deleteQuietly(stored);
-            throw ex;
+            return new TransactionTemplate(transactionManager).execute(status -> {
+                try {
+                    assertNoActiveImport();
+                    ImportJob job = new ImportJob();
+                    job.setJobUuid(jobUuid);
+                    job.setEntityType(entityType.getCode());
+                    job.setStatus(ImportJobStatus.PENDING);
+                    job.setFileName(originalName);
+                    job.setFilePath(stored);
+                    job.setFileSize(file.getSize());
+                    job.setTotalRows(dataRows);
+                    job.setSubmittedByUserId(userId);
+                    job.setCreatedAt(System.currentTimeMillis());
+                    importJobRepository.save(job);
+                    log.info("[IMPORT_JOB] submitted jobUuid={} entityType={} filePath={} userId={} jobId={} rows={}",
+                            jobUuid, entityType.getCode(), stored, userId, job.getId(), dataRows);
+                    scheduleRun(job.getId());
+                    return job;
+                } catch (RuntimeException ex) {
+                    fileStorageService.deleteQuietly(stored);
+                    throw ex;
+                }
+            });
         } finally {
             fileStorageService.deleteTemporary(staged);
         }

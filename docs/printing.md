@@ -88,7 +88,10 @@ handled.
 
 **Checked at upload, all mistakes at once** (`WordTemplateInspector`): an unknown key, a row that repeats for two
 things, a group marker outside a table, a nested table, a bad width. It also refuses macros, embedded objects, an outside
-link or picture and a field that fetches something, because the file is opened on other people's computers. Things
+link or picture and a field that fetches something, because the file is opened on other people's computers. Since
+2026-12-26 (issue R-50) every XML part of the file is read for such fields, not only the body, headers and footers; the
+body must be the one part `word/document.xml`; a DTD or an entity is refused; and an attached template is
+removed from every part. **A template stored before that is not checked again** — upload it once more to check it. Things
 allowed but worth saying (a disabled question, a parameter of no class) are warnings.
 
 **A marker the record has no answer for prints nothing** — never the marker and never a guess.

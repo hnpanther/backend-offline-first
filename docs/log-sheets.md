@@ -1366,7 +1366,8 @@ the round's state at expiry is what reports read — but `keepLateProgress` keep
   رسید — راند ناتمام»). V25's partial unique index makes that a guarantee under a race;
 - **merged on every re-send**: a newer reading of an asset replaces the older one, assets the push
   does not mention keep theirs, the round's own answers merge by key, `completed_at` is the latest
-  device edit time among them ("when were these taken"), `synced_at` the server time;
+  device edit time among them ("when were these taken"; a time ahead of the server's clock is recorded as
+  the server's), `synced_at` the server time;
 - one `SUPERSEDE` action row when the readings first arrive, never one per re-send;
 - only for the sheet's **current assignee** (anyone else is answered `SUPERSEDED` first), and an
   asset the round does not have is refused `ERROR`, not stored;
@@ -2142,7 +2143,7 @@ Supporting endpoints:
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/api/sync/backlog` | V25: the tablet's count of rounds whose readings the server has received in no form, and the oldest — written to the caller's own `api_sessions` row, shown on «نشست‌های اپ موبایل». `204`; `400` for a count outside 0–100000 |
-| POST | `/api/sync/purges` | V77: undelivered work the tablet removed under [the age ceiling](#data-age-ceiling) — at most 100 `items` (`clientId`, `kind`, `logSheetId`, `formSubmissionId`, `title`, `fileCount`, `ownerUserId`, `lastActivityAt`, `purgedAt`) and `appVersion`. `204`; an item already stored is skipped; one invalid item refuses the whole report |
+| POST | `/api/sync/purges` | V77: undelivered work the tablet removed under [the age ceiling](#data-age-ceiling) — at most 100 `items` (`clientId`, `kind`, `logSheetId`, `formSubmissionId`, `title`, `fileCount`, `ownerUserId`, `lastActivityAt`, `purgedAt`) and `appVersion`. `204`; an item already stored is skipped, also when the same report arrives twice at once; one invalid item refuses the whole report. One user may add 2,000 rows in 24 hours: past that `429` with the code `DATA_PURGE_LIMITED`, and the tablet keeps its rows and tries again ten minutes later (issue R-54). Rows are deleted with the audit log ([jobs.md](jobs.md)) |
 | GET | `/api/bootstrap` | Master data + settings for the device — unit context, `attachmentLimits`, `mobilePolicy`, since V24 `deviceRetention` (see *How long a round stays on the tablet*), and since V28 `offlineSession` (`{limitEnabled, limitHours}`, and since V55 `endAtTokenExpiry` and `tokenGraceMinutes` — [security.md §8](security.md), «A session that cannot reach the server»). `serverTime` sets the tablet's clock correction |
 | GET | `/api/asset-entries/nfc/{nfcTagId}` | Resolve a scanned tag |
 | POST | `/api/asset-entries/{id}/nfc-serial` | Record a chip's hardware serial |

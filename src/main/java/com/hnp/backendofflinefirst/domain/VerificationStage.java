@@ -71,6 +71,8 @@ public record VerificationStage(String label, boolean once, String requires, boo
     public static final String LOOKUP = "lookup";
     public static final String LOOKUP_MULTI = "lookupmulti";
     public static final String ASSET = "asset";
+    /** The editor's value for an asset field that finds only the issuing unit's assets. */
+    public static final String UNIT_ASSETS = "UNIT";
     public static final String IMAGE = "image";
     public static final String VIDEO = "video";
     public static final String AUDIO = "audio";
@@ -125,16 +127,18 @@ public record VerificationStage(String label, boolean once, String requires, boo
 
     /**
      * One field filled at a stage. {@code key} is stable across edits of the same row; {@code list}
-     * is the reference list's code for a lookup field and null otherwise.
+     * is the reference list's code for a lookup field and null otherwise. {@code unitAssetsOnly}
+     * narrows an asset field to the unit that issued the filing, with the units below it; without it
+     * the field finds every active asset of the plant.
      */
     public record StageField(String key, String label, String type, boolean required, List<String> options,
-                             String list) {
+                             String list, boolean unitAssetsOnly) {
         public StageField {
             options = options == null ? List.of() : List.copyOf(options);
         }
 
         public StageField(String key, String label, String type, boolean required, List<String> options) {
-            this(key, label, type, required, options, null);
+            this(key, label, type, required, options, null, false);
         }
 
         public String typeLabel() {
@@ -149,6 +153,7 @@ public record VerificationStage(String label, boolean once, String requires, boo
             out.put("required", required);
             if (!options.isEmpty()) out.put("options", options);
             if (list != null) out.put("list", list);
+            if (unitAssetsOnly) out.put("unitAssetsOnly", true);
             return out;
         }
 
@@ -166,7 +171,8 @@ public record VerificationStage(String label, boolean once, String requires, boo
                 }
             }
             return new StageField(key, label, type, Boolean.TRUE.equals(map.get("required")), options,
-                isLookupType(type) ? text(map.get("list")) : null);
+                isLookupType(type) ? text(map.get("list")) : null,
+                ASSET.equals(type) && Boolean.TRUE.equals(map.get("unitAssetsOnly")));
         }
     }
 
@@ -257,6 +263,8 @@ public record VerificationStage(String label, boolean once, String requires, boo
         private String options;
         /** The reference list's code, for a lookup field. */
         private String list;
+        /** {@link #UNIT_ASSETS} for an asset field of the issuing unit only; anything else is the whole plant. */
+        private String assetScope;
     }
 
     /**
@@ -346,7 +354,8 @@ public record VerificationStage(String label, boolean once, String requires, boo
                 key = "f" + next++;
                 keys.add(key);
             }
-            fields.add(new StageField(key, label, type, on(row.getRequired()), options, list));
+            fields.add(new StageField(key, label, type, on(row.getRequired()), options, list,
+                    ASSET.equals(type) && UNIT_ASSETS.equals(text(row.getAssetScope()))));
         }
         if (fields.size() > MAX_FIELDS) {
             throw new IllegalArgumentException("هر مرحله حداکثر " + MAX_FIELDS + " فیلد دارد: " + stage);
@@ -399,13 +408,9 @@ public record VerificationStage(String label, boolean once, String requires, boo
                 return epoch;
             }
             case NUMBER -> {
-                String text = raw.toString().trim();
-                if (text.length() > 30) throw new IllegalArgumentException("عدد «" + label + "» معتبر نیست.");
-                try {
-                    return new BigDecimal(text);
-                } catch (NumberFormatException e) {
-                    throw new IllegalArgumentException("عدد «" + label + "» معتبر نیست.");
-                }
+                BigDecimal number = raw.toString().trim().length() > 30 ? null : DecimalText.parse(raw);
+                if (number == null) throw new IllegalArgumentException("عدد «" + label + "» معتبر نیست.");
+                return number;
             }
             case CHECKBOX -> {
                 if (raw instanceof Boolean b) return b;

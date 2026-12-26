@@ -107,6 +107,8 @@ public class LocationWebController {
         long now = System.currentTimeMillis();
         location.setCreatedAt(now);
         location.setUpdatedAt(now);
+        masterDataScopeService.requireNewLocation(null, location.getParentId());
+        masterDataScopeService.requireOwnUnitChanges(null, unitIds);
         hierarchyService.saveLocation(location, unitIds);
         ra.addFlashAttribute("successMessage", FaMessages.locationCreated());
         return "redirect:/locations";
@@ -125,6 +127,8 @@ public class LocationWebController {
             e.setCode(form.getCode());
             e.setName(form.getName());
             e.setNameFa(form.getNameFa());
+            masterDataScopeService.requireNewLocation(e.getParentId(), form.getParentId());
+            masterDataScopeService.requireOwnUnitChanges(id, unitIds);
             e.setParentId(form.getParentId());
             e.setUpdatedAt(System.currentTimeMillis());
             hierarchyService.saveLocation(e, unitIds);

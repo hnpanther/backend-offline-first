@@ -188,6 +188,10 @@ namespace has its own health component (`attachmentStorage`, `referenceDocumentS
 `importStorage`), and a store that does not answer is 503 `STORAGE_UNAVAILABLE`, never «missing»
 ([deployment.md](deployment.md#attachments-in-an-s3-bucket)).
 
+**The file store and other systems are never called inside a database transaction** (issue A-01): decide in a
+short transaction, do the outside work with none open, then decide again and write. The outbox does the same for
+webhooks and requests. `NoOutsideIoInTransactionTest` keeps the rule.
+
 Details: [`docs/schema.md`](schema.md).
 
 ## Ad-hoc forms sit beside rounds
@@ -443,7 +447,7 @@ Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table
 | `entity`, `repository` | JPA persistence types such as `LogSheetEntry` and Spring Data queries such as `LogSheetEntryRepository`. Put joins, pagination and atomic update predicates close to the data. Flyway under `resources/db/migration` owns DDL. |
 | `dto`, `dto.device`, `dto.integration` | Transfer models for mobile, panel and reports, device enrolment messages (`DeviceDtos`), and the separately versioned external surface (`IntegrationLogSheetDetail`, `IntegrationPage`). |
 | `mapper` | `LogSheetEntryMapper` and `NfcFaultReportMapper` map stored records to wire representations. |
-| `security`, `config` | Credentials, principal, capabilities and authentication in `security`; filter-chain wiring, async executors and startup recovery in `config`. Endpoint authority and service object scope must both hold. |
+| `security`, `config` | Credentials, principal, capabilities and authentication in `security`; filter-chain wiring, the NUL guard of request bodies, async executors and startup recovery in `config`. Endpoint authority and service object scope must both hold. |
 | `aspect`, `audit`, `logging` | `LoggingAspect` and `RepositoryAuditAspect` intercept calls. `AuditEntitySupport` defines auditable data. `AuditTrailLogger`, `BusinessEventLogger` and request MDC separate row history from operational events. |
 | `ui`, `util` | `FaMessages`, `ErrorTranslator` and list helpers adapt domain outcomes for Persian clients. `DateUtils`, `ExcelUtils` and view helpers handle time, exports and presentation. |
 

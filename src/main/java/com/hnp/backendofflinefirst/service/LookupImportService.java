@@ -24,7 +24,9 @@ import org.springframework.beans.factory.annotation.Value;
 import com.hnp.backendofflinefirst.service.importjob.ImportFileStorageService;
 import com.hnp.backendofflinefirst.storage.StorageUnavailableException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
@@ -116,6 +118,7 @@ public class LookupImportService {
     private final LookupListImportRepository importRepository;
     /** The imports namespace of the file store (roadmap §63); previews live under {@link #PREVIEW_DIR}. */
     private final ImportFileStorageService importFiles;
+    private final PlatformTransactionManager transactionManager;
 
     @Value("${app.import.max-rows:10000}")
     private int maxRows;
@@ -204,12 +207,16 @@ public class LookupImportService {
         return token;
     }
 
-    @Transactional(readOnly = true)
     public Preview preview(Long listId, String token, LookupImportMode mode) {
         LookupList list = listRepository.findById(listId)
                 .orElseThrow(() -> new IllegalArgumentException("Lookup list not found."));
+        // The stored file is read with no transaction open (issue R-48).
         byte[] bytes = readStored(listId, token);
-        return analyse(list, token, storedName(listId, token), bytes, mode, System.currentTimeMillis()).preview();
+        String fileName = storedName(listId, token);
+        TransactionTemplate reading = new TransactionTemplate(transactionManager);
+        reading.setReadOnly(true);
+        return reading.execute(status ->
+                analyse(list, token, fileName, bytes, mode, System.currentTimeMillis()).preview());
     }
 
     /**
@@ -220,14 +227,25 @@ public class LookupImportService {
      * @param confirmedDeactivations the number the administrator confirmed, or null when the
      *                               preview did not ask for one
      */
-    @Transactional
     public LookupListImport apply(Long listId, String token, LookupImportMode mode, String expectedSha256,
                                   Counts expected, Integer confirmedDeactivations, Long actorUserId) {
+        if (!listRepository.existsById(listId)) {
+            throw new IllegalArgumentException("Lookup list not found.");
+        }
+        // The stored file is read before the list is locked (issue R-48); its hash is checked inside.
+        byte[] bytes = readStored(listId, token);
+        String fileName = storedName(listId, token);
+        return new TransactionTemplate(transactionManager).execute(status -> applyRead(listId, token, mode,
+                expectedSha256, expected, confirmedDeactivations, actorUserId, bytes, fileName));
+    }
+
+    private LookupListImport applyRead(Long listId, String token, LookupImportMode mode, String expectedSha256,
+                                       Counts expected, Integer confirmedDeactivations, Long actorUserId,
+                                       byte[] bytes, String fileName) {
         LookupList list = listRepository.findForUpdate(listId)
                 .orElseThrow(() -> new IllegalArgumentException("Lookup list not found."));
-        byte[] bytes = readStored(listId, token);
         long now = System.currentTimeMillis();
-        Analysis analysis = analyse(list, token, storedName(listId, token), bytes, mode, now);
+        Analysis analysis = analyse(list, token, fileName, bytes, mode, now);
         Preview p = analysis.preview();
         if (expectedSha256 == null || !expectedSha256.equalsIgnoreCase(p.sha256())) {
             throw new IllegalStateException("The import file is not the one that was previewed.");

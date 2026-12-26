@@ -66,6 +66,7 @@ class PlantWideAssetSearchIntegrationTest extends AbstractPostgresIntegrationTes
     private static final long SCOPED_USER_ID = 1L;
 
     @Autowired FormApiController mobileForms;
+    @Autowired com.hnp.backendofflinefirst.web.FormWebController webForms;
     @Autowired AssetFieldQueryService queryService;
     @Autowired FormDefinitionService formDefinitionService;
     @Autowired FormFieldService formFieldService;
@@ -135,6 +136,28 @@ class PlantWideAssetSearchIntegrationTest extends AbstractPostgresIntegrationTes
         assertThat(codes(search("scoped", theirs.getAssetCode()))).isEmpty();
         assertThat(codes(search("anywhere", theirs.getAssetCode()))).containsExactly(theirs.getAssetCode());
         assertThat(codes(search("anywhere", mine.getAssetCode()))).containsExactly(mine.getAssetCode());
+    }
+
+    @Test
+    @WithAppUser(authorities = {"POST:/form-submissions/draft"})
+    @DisplayName("a line's parameters are answered only for a form this person may fill")
+    void lineParametersNeedAFillableForm() {
+        OperationalUnit other = new OperationalUnit();
+        other.setCode("OU-PW2-" + stamp);
+        other.setName("واحد ب");
+        other.setCreatedAt(1L);
+        other.setUpdatedAt(1L);
+        other = unitRepository.saveAndFlush(other);
+        FormDefinition foreign = formDefinitionService.create("PWF-" + UUID.randomUUID().toString().substring(0, 8),
+                "فرم واحد دیگر", null, List.of(other.getId()), true);
+        entityManager.flush();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> webForms.lineParametersForNewFill(foreign.getId(), "group", mine.getId()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        // Their own form passes the gate, and only then is told the group does not exist.
+        assertThat(webForms.lineParametersForNewFill(form.getId(), "group", mine.getId()).getStatusCode().value())
+                .isEqualTo(404);
     }
 
     @Test

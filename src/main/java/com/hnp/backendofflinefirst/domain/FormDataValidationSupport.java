@@ -513,7 +513,7 @@ public final class FormDataValidationSupport {
      */
     private static void validateNumber(String key, Object value, Map<String, Object> validation,
                                        List<ValidationIssue> issues) {
-        Double number = toDouble(value);
+        Double number = DecimalText.toDouble(value);
         if (number == null) {
             issues.add(new ValidationIssue(key, "must be a number"));
             return;
@@ -698,19 +698,5 @@ public final class FormDataValidationSupport {
             return text.isEmpty() || "false".equals(text) || "0".equals(text);
         }
         return false;
-    }
-
-    private static Double toDouble(Object value) {
-        if (value == null) {
-            return null;
-        }
-        if (value instanceof Number n) {
-            return n.doubleValue();
-        }
-        try {
-            return Double.parseDouble(String.valueOf(value).trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 }

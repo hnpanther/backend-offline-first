@@ -12,10 +12,12 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * The «خروجی اکسل» of an administrative list (roadmap §67, built 2026-12-13): the audit log,
@@ -108,16 +110,8 @@ public class ListExportSupport {
     public void write(HttpServletResponse response, String filename, String sheetName,
                       String[] headers, List<Object[]> rows) throws IOException {
         int max = appSettingsService.getExcelExportMaxRows();
-        List<Object[]> safe = new ArrayList<>(rows.size());
-        for (Object[] row : rows) {
-            Object[] copy = new Object[row.length];
-            for (int i = 0; i < row.length; i++) {
-                copy[i] = row[i] instanceof CharSequence text ? cell(text.toString()) : row[i];
-            }
-            safe.add(copy);
-        }
         ExcelUtils.writeReport(response, filename,
-                List.of(new ExcelUtils.ReportSheet(sheetName, headers, safe)),
+                List.of(new ExcelUtils.ReportSheet(sheetName, headers, safe(rows))),
                 max, FaMessages.exportTruncated(max));
     }
 
@@ -127,17 +121,36 @@ public class ListExportSupport {
         int max = appSettingsService.getExcelExportMaxRows();
         List<ExcelUtils.ReportSheet> safe = new ArrayList<>(sheets.size());
         for (ExcelUtils.ReportSheet sheet : sheets) {
-            List<Object[]> rows = new ArrayList<>(sheet.rows().size());
-            for (Object[] row : sheet.rows()) {
-                Object[] copy = new Object[row.length];
-                for (int i = 0; i < row.length; i++) {
-                    copy[i] = row[i] instanceof CharSequence text ? cell(text.toString()) : row[i];
-                }
-                rows.add(copy);
-            }
-            safe.add(new ExcelUtils.ReportSheet(sheet.name(), sheet.headers(), rows));
+            safe.add(new ExcelUtils.ReportSheet(sheet.name(), sheet.headers(), safe(sheet.rows())));
         }
         ExcelUtils.writeReport(response, filename, safe, max, FaMessages.exportTruncated(max));
+    }
+
+    private static List<Object[]> safe(List<Object[]> rows) {
+        return eachCell(rows, value -> value instanceof CharSequence text ? cell(text.toString()) : value);
+    }
+
+    /**
+     * The same rows with every cell changed, one row at a time as the writer reaches it: a second list
+     * of a 200,000-row file was as large as the first (issue R-52).
+     */
+    public static List<Object[]> eachCell(List<Object[]> rows, UnaryOperator<Object> change) {
+        return new AbstractList<>() {
+            @Override
+            public Object[] get(int index) {
+                Object[] row = rows.get(index);
+                Object[] cells = new Object[row.length];
+                for (int i = 0; i < row.length; i++) {
+                    cells[i] = change.apply(row[i]);
+                }
+                return cells;
+            }
+
+            @Override
+            public int size() {
+                return rows.size();
+            }
+        };
     }
 
     /** Well under PostgreSQL's 65,535 bind parameters per statement. */

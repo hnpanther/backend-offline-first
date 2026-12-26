@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.printing.service;
 
+import com.hnp.backendofflinefirst.entity.Attachment;
 import com.hnp.backendofflinefirst.entity.FormSubmission;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.printing.PrintProperties;
@@ -29,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Semaphore;
+import java.util.stream.Collectors;
 
 /**
  * Prints one record with one format. Each entry point first opens the record through the access service
@@ -139,8 +141,9 @@ public class PrintService {
             extra.put("print.by", me());
             extra.put("document.code", version.getDocumentCode());
             extra.put("document.revision", version.getDocumentRevision());
+            Map<String, Attachment> pictures = picturesOf(document);
             byte[] content = filler.fill(template, new WordFiller.Job(document, extra,
-                    letterhead.hasLogo() ? letterhead.logo() : null, picture -> load(document, picture),
+                    letterhead.hasLogo() ? letterhead.logo() : null, picture -> load(document, pictures.get(picture.attachmentId()), picture),
                     properties.getMaxPhotos()));
             return new WordFile(format.getName() + "-" + document.id() + ".docx", content);
         } finally {
@@ -149,18 +152,25 @@ public class PrintService {
     }
 
     /**
-     * The bytes of a picture the document names. The assembler only calls a file present when it belongs
-     * to this very record; the owner is compared again here because an id in a stored answer is a
-     * device's text.
+     * The files of the record being printed, in one query. The caller was allowed to open the record, so
+     * its files need no check of their own; asking for each one cost several queries per photograph
+     * (issue R-53).
      */
-    private byte[] load(PrintDocument document, Picture picture) {
+    private Map<String, Attachment> picturesOf(PrintDocument document) {
+        var files = document.round() ? attachments.findForLogSheet(document.id()) : attachments.findForFormSubmission(document.id());
+        return files.stream().collect(Collectors.toMap(Attachment::getId, file -> file));
+    }
+
+    /**
+     * The bytes of a picture the document names. An id in a stored answer is a device's text, so one that
+     * is not a file of this very record has no row here and is not printed.
+     */
+    private byte[] load(PrintDocument document, Attachment row, Picture picture) {
+        if (row == null) {
+            return null;
+        }
         try {
-            var file = attachments.download(picture.attachmentId());
-            Long owner = document.round() ? file.attachment().getLogSheetId() : file.attachment().getFormSubmissionId();
-            if (!Objects.equals(owner, document.id())) {
-                return null;
-            }
-            try (InputStream in = file.content().getInputStream()) {
+            try (InputStream in = attachments.openStored(row).content().getInputStream()) {
                 return in.readAllBytes();
             }
         } catch (IOException | RuntimeException e) {

@@ -24,7 +24,7 @@ import java.util.function.Predicate;
 /**
  * Reads and writes attachment bytes, in whichever {@link BlobStore} {@code app.storage.type}
  * chose: the filesystem under {@code app.attachments.storage-dir} (the default) or an
- * S3-compatible bucket. Keys are date-sharded ({@code 2026/08/06/<uuid>.<ext>}) so no directory
+ * S3-compatible bucket. Keys are date-sharded ({@code 2026/08/06/<uuid>-<digest>.<ext>}) so no directory
  * ever accumulates a year of uploads — some filesystems and most file managers degrade badly past
  * a few tens of thousands of entries in one folder — and they are the same in both stores.
  *
@@ -69,7 +69,7 @@ public class AttachmentStorageService {
      * a file no row names, which the orphan sweep removes after its grace period.
      */
     public String store(String attachmentId, byte[] content, String mimeType) throws IOException {
-        String key = buildStorageKey(attachmentId, mimeType);
+        String key = buildStorageKey(attachmentId, sha256Hex(content), mimeType);
         store.put(key, content, mimeType);
         return key;
     }
@@ -232,11 +232,16 @@ public class AttachmentStorageService {
         };
     }
 
-    static String buildStorageKey(String attachmentId, String mimeType) {
+    /**
+     * The id and the start of the bytes' own digest. Two requests that send one id at the same moment
+     * both store before either has a row (issue R-48), and with the id alone the one that is then
+     * refused would have replaced the bytes the other's row describes.
+     */
+    static String buildStorageKey(String attachmentId, String sha256, String mimeType) {
         LocalDate today = LocalDate.now();
-        return String.format("%04d/%02d/%02d/%s%s",
+        return String.format("%04d/%02d/%02d/%s-%s%s",
                 today.getYear(), today.getMonthValue(), today.getDayOfMonth(),
-                sanitiseId(attachmentId), extensionFor(mimeType));
+                sanitiseId(attachmentId), sha256.substring(0, 12), extensionFor(mimeType));
     }
 
     /**

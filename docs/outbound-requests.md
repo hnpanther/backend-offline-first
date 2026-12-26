@@ -229,8 +229,9 @@ plant can rotate the secret («کلید امضای جدید»); a request alread
 at its next attempt.
 
 The plant only sends to hosts on its own allow list, never follows a redirect, and gives up on an
-attempt after its timeout (`app.alarm.webhook.request-timeout-ms`, 10 s by default). Answer fast and
-do the work afterwards.
+attempt after its timeout (`app.alarm.webhook.request-timeout-ms`, 10 s by default). The body of your
+answer has the same time again, counted from its headers; an answer cut off by it is a failed attempt and
+is retried. Answer fast and do the work afterwards.
 
 ## 5. Your answer
 
@@ -255,7 +256,9 @@ If your report arrives first, your answer to the POST is not recorded over it.
 
 By default from your JSON body: `externalId`, `url` and `message` at the top level. The plant can
 point elsewhere with JSON Pointers (`/result/woNumber`), or read the number from a response header —
-for `Location`, the last path segment (`/api/work-orders/WO-501` → `WO-501`). It can also set a
+for `Location`, the last path segment (`/api/work-orders/WO-501` → `WO-501`). A header that carries a
+credential cannot be chosen: `Set-Cookie`, `Authorization`, `WWW-Authenticate`, `Authentication-Info` and every
+`Proxy-…` (issue R-49; a button saved earlier with one stops reading it). It can also set a
 success condition: a pointer and the JSON value it must equal (`/ok` = `true`; the string `"true"`
 does not match the boolean `true`).
 

@@ -10,9 +10,11 @@ import com.hnp.backendofflinefirst.printing.word.StarterTemplate;
 import com.hnp.backendofflinefirst.repository.UserRepository;
 import com.hnp.backendofflinefirst.security.AppUserDetails;
 import com.hnp.backendofflinefirst.security.Capabilities;
+import com.hnp.backendofflinefirst.service.AttachmentStorageService;
 import com.hnp.backendofflinefirst.service.FormDefinitionService;
 import com.hnp.backendofflinefirst.service.FormFieldService;
 import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
+import jakarta.persistence.EntityManager;
 import org.apache.poi.xwpf.extractor.XWPFWordExtractor;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.AfterEach;
@@ -31,10 +33,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,6 +65,8 @@ class PrintFormatIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired FormFieldService formFields;
     @Autowired UserRepository users;
     @Autowired JdbcTemplate jdbc;
+    @Autowired AttachmentStorageService storage;
+    @Autowired EntityManager entityManager;
     @Autowired WebApplicationContext context;
 
     MockMvc mvc;
@@ -213,7 +220,109 @@ class PrintFormatIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(html("/print-formats?ownerType=CUSTOM_SHEET")).contains("data-print");
     }
 
+    @Test
+    @DisplayName("printing many photographs asks the database as often as printing one, and prints no other record's file")
+    void photographsAreReadTogether() throws Exception {
+        formFields.create(form.getId(), "photos", "عکس‌ها", "image", null, false, Map.of(), 20);
+        PrintOwner owner = PrintOwner.form(form.getId());
+        formats.createWord(owner, "با عکس", PLAIN, "f.docx", starter(owner));
+        Long word = formats.options(owner).getFirst().id();
+        long one = photographed(1, null);
+        long many = photographed(6, null);
+        long borrowing = photographed(1, photographs.getFirst());
+
+        // Once to fill what a first print prepares; only the counts after it are compared.
+        pictures(one, word);
+        long[] single = pictures(one, word);
+        long[] several = pictures(many, word);
+        assertThat(single[0]).isEqualTo(1);
+        assertThat(several[0]).isEqualTo(6);
+        assertThat(several[1]).as("statements for six photographs").isEqualTo(single[1]);
+        assertThat(pictures(borrowing, word)[0]).as("an id of another filing's file").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("an upload past the limit is refused by its size after one byte more than the limit was read")
+    void anOversizedUploadIsNotReadWhole() throws Exception {
+        long[] read = new long[1];
+        InputStream endless = new InputStream() {
+            @Override
+            public int read() {
+                read[0]++;
+                return 'x';
+            }
+        };
+        MockMultipartFile file = new MockMultipartFile("file", "f.docx", null, new byte[0]) {
+            @Override
+            public InputStream getInputStream() {
+                return endless;
+            }
+
+            @Override
+            public byte[] getBytes() {
+                throw new AssertionError("the whole upload was read");
+            }
+        };
+        var request = multipart("/print-formats/word").file(file);
+        request.param("ownerType", "FORM").param("ownerId", String.valueOf(form.getId())).param("name", "بزرگ");
+        var answer = mvc.perform(request.with(csrf()).with(user(adminDetails()))).andReturn();
+        assertThat(answer.getFlashMap().toString()).contains("بیشتر است");
+        assertThat(read[0]).isEqualTo(formats.maxTemplateBytes() + 1L);
+    }
+
     // ------------------------------------------------------------------
+
+    private final List<String> photographs = new ArrayList<>();
+
+    /** A filing whose photo answer names this many files of its own, and maybe one of another record. */
+    private long photographed(int count, String foreign) throws Exception {
+        long id = filing(form.getId(), unitA, "{}", System.currentTimeMillis());
+        List<String> own = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            String file = UUID.randomUUID().toString();
+            byte[] png = png(40 + photographs.size());
+            String key = storage.store(file, png, "image/png");
+            jdbc.update("INSERT INTO attachments (id, form_submission_id, field_key, kind, mime_type, size_bytes, sha256, storage_key, uploaded_at) VALUES (?, ?, 'photos', 'IMAGE', 'image/png', ?, ?, ?, ?)",
+                    file, id, png.length, AttachmentStorageService.sha256Hex(png), key, i + 1L);
+            keys.add(key);
+            photographs.add(file);
+            own.add(file);
+        }
+        if (foreign != null) own.add(foreign);
+        jdbc.update("UPDATE form_submissions SET form_data = ?::jsonb WHERE id = ?",
+                "{\"photos\":[\"" + String.join("\",\"", own) + "\"]}", id);
+        return id;
+    }
+
+    private final List<String> keys = new ArrayList<>();
+
+    @AfterEach
+    void removeStoredFiles() {
+        keys.forEach(storage::delete);
+    }
+
+    /** Pictures in the printed file, and statements it took. */
+    private long[] pictures(long id, Long format) throws Exception {
+        entityManager.flush();
+        entityManager.clear();
+        var statistics = entityManager.getEntityManagerFactory().unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        long before = statistics.getPrepareStatementCount();
+        byte[] docx = get0("/form-submissions/" + id + "/print/" + format + "/word").getContentAsByteArray();
+        long statements = statistics.getPrepareStatementCount() - before;
+        statistics.setStatisticsEnabled(false);
+        try (XWPFDocument document = new XWPFDocument(new ByteArrayInputStream(docx))) {
+            return new long[]{document.getAllPictures().size(), statements};
+        }
+    }
+
+    private static byte[] png(int side) throws Exception {
+        var image = new java.awt.image.BufferedImage(side, side, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        image.setRGB(side / 2, side / 2, side * 1000);
+        var out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", out);
+        return out.toByteArray();
+    }
 
     private byte[] starter(PrintOwner owner) {
         return StarterTemplate.build(owners.catalog(owner), owners.classesOf(owner));

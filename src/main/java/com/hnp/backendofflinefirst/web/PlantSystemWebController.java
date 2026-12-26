@@ -105,6 +105,8 @@ public class PlantSystemWebController {
         long now = System.currentTimeMillis();
         form.setCreatedAt(now);
         form.setUpdatedAt(now);
+        masterDataScopeService.requireNewPlantSystem(null, form.getParentId());
+        masterDataScopeService.requireNewLocation(null, form.getLocationId());
         hierarchyService.savePlantSystem(form);
         ra.addFlashAttribute("successMessage", FaMessages.systemCreated());
         return "redirect:/plant-systems";
@@ -120,6 +122,8 @@ public class PlantSystemWebController {
         plantSystemRepository.findById(id).ifPresent(e -> {
             Long priorLocationId = e.getLocationId();
             Long priorParentId = e.getParentId();
+            masterDataScopeService.requireNewPlantSystem(priorParentId, form.getParentId());
+            masterDataScopeService.requireNewLocation(priorLocationId, form.getLocationId());
             e.setCode(form.getCode());
             e.setName(form.getName());
             e.setNameFa(form.getNameFa());

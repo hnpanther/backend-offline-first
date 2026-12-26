@@ -444,18 +444,29 @@ class IntegrationFormApiIntegrationTest extends AbstractPostgresIntegrationTest 
         namePhoto(approvedB, photo);
         String key = key(IntegrationFormScope.ALL, true);
         Long keyId = keyIds.get(keyIds.size() - 1);
-        var slots = (java.util.concurrent.ConcurrentMap<Long, java.util.concurrent.Semaphore>)
-                org.springframework.test.util.ReflectionTestUtils.getField(integrationApiKeyFilter, "downloadSlots");
+        var slots = (java.util.concurrent.ConcurrentMap<Long, Integer>)
+                org.springframework.test.util.ReflectionTestUtils.getField(integrationApiKeyFilter, "runningDownloads");
         // Every slot of this key taken, as by downloads still streaming.
-        slots.put(keyId, new java.util.concurrent.Semaphore(0));
+        slots.put(keyId, 2);
         try {
             mockMvc.perform(get(contentPath(approvedB, photo)).header("X-API-Key", key))
                     .andExpect(status().isTooManyRequests())
                     .andExpect(jsonPath("$.error").value("too_many_requests"))
                     .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
                             .exists("Retry-After"));
+            // The same file asked for with its path percent-encoded is the same download.
+            mockMvc.perform(get(java.net.URI.create(contentPath(approvedB, photo).replace("/content", "/conten%74")))
+                            .header("X-API-Key", key))
+                    .andExpect(status().isTooManyRequests());
             // Listing is not a download, and is never held back by one.
             mockMvc.perform(window(get(BASE).header("X-API-Key", key))).andExpect(status().isOk());
+            // One of them ends: there is room again, and the finished download gives its place back.
+            slots.put(keyId, 1);
+            mockMvc.perform(get(contentPath(approvedB, photo)).header("X-API-Key", key)).andExpect(status().isOk());
+            org.assertj.core.api.Assertions.assertThat(slots).containsEntry(keyId, 1);
+            slots.remove(keyId);
+            mockMvc.perform(get(contentPath(approvedB, photo)).header("X-API-Key", key)).andExpect(status().isOk());
+            org.assertj.core.api.Assertions.assertThat(slots).as("an idle key keeps no entry").doesNotContainKey(keyId);
         } finally {
             slots.remove(keyId);
         }

@@ -86,19 +86,13 @@ public class CustomReportWebController {
         try {
             Outcome outcome = reports.run(opened, chosen(all), true, Purpose.EXCEL);
             ReportResult result = outcome.result();
-            List<Object[]> rows = new ArrayList<>(result.rows().size());
-            for (Object[] row : result.rows()) {
-                Object[] cells = new Object[row.length];
-                for (int i = 0; i < row.length; i++) {
-                    cells[i] = ReportCells.excel(row[i]);
-                }
-                rows.add(cells);
-            }
+            List<Object[]> rows = result.rows();
             if (result.more()) {
                 // One row past the ceiling is how the writer knows to say that the file was cut.
                 rows.add(new Object[result.columns().size()]);
             }
-            exportSupport.write(response, "report-" + id + ".xlsx", "report", result.columns().toArray(String[]::new), rows);
+            exportSupport.write(response, "report-" + id + ".xlsx", "report", result.columns().toArray(String[]::new),
+                    ListExportSupport.eachCell(rows, ReportCells::excel));
             return null;
         } catch (ReportRunException | IllegalArgumentException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));

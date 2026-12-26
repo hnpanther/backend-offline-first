@@ -117,14 +117,10 @@ the mistake the overview's breach figures were fixed for.
 
 **The scoped viewer's extra three belong to `OperationalUnitScopeService`, not to the dashboard.**
 `getAccessibleUnitIds` reads the user's supervised units, then their operated units, and between
-them `expandDownward` calls `operationalUnitRepository.findAll()` to walk the unit tree. Every
-unit-scoped page in the panel pays exactly this, and has since the scope rules existed; it is
-recorded here because this is the first page a supervisor opens, which makes it the page where
-it would first be noticed. **At ~600 units that middle statement reads the whole table on every
-scoped request.** Worth revisiting — a recursive CTE over `operational_units`, or a cached tree —
-if the unit count grows or the scope resolution shows up in a profile; it is a change to
-`OperationalUnitScopeService` and would benefit every scoped page at once, so it does not belong
-to this one.
+them `expandDownward` walks the unit tree. Every unit-scoped page in the panel pays exactly this.
+Since 2026-12-26 (issue R-53) that walk is one recursive query that returns ids
+(`OperationalUnitRepository.findIdsWithDescendants`); before, it loaded every unit as an entity on
+every scoped request.
 
 Page latency, §1's method (one session held, twelve requests, first two discarded, median of ten),
 SQL logging **off**:
@@ -1545,3 +1541,18 @@ keeps one trigram index in step, as before.
 for an administrator only. With 300 users, 150,000 sessions and 2,000 open rounds the count took **0.1 s**: the newest
 session of each user comes from `idx_api_sessions_user_newest`, and the cost that is left is walking the history of the users
 who never reported an undelivered count. It grows with the number of users, not with the assets or the finished rounds.
+
+<a id="december-25-measures"></a>
+## Connections and memory held while a file travels (issues R-48, R-52, R-53, 2026-12-26)
+
+**No database connection is held while the file store works.** The pool has ten connections for the panel, the
+tablets and the jobs together. An upload used to keep one, and the round's row lock, while the bytes were written; with
+S3 that lasts as long as the network does. Now each upload has two short transactions with the store between them, and
+a download has none around it. `NoOutsideIoInTransactionTest` fails when a `@Transactional` method reaches the store or
+`HttpClient`, and prints the path; `UploadOutsideTransactionIntegrationTest` shows it on a running application.
+
+**One print, one query for its photographs.** `PrintFormatIntegrationTest` counts the statements of a Word file with one
+photograph and with six: the numbers are equal. Each photograph used to repeat the access check of its record.
+
+**An Excel file is converted while it is written.** `ListExportSupport.eachCell` gives the writer one changed row at a time;
+a second list of the rows existed before. The rows of a report are still in memory once, at most 30 million characters.

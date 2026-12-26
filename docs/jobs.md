@@ -480,7 +480,7 @@ press). **The attempts (V70)** are `alarm.webhook.max_attempts` from «تنظی�
 `app.alarm.webhook.max-attempts` (10) while that setting is empty — read once at the start of each
 pass (one primary-key read), so a changed number applies to the next attempt of every pending row.
 The POST itself goes through `SignedWebhookPost`, the one place the target check, the signature,
-the timeouts and the bounded read of the answer are written.
+the timeouts, the bounded read of the answer and the deadline on that read (R-58) are written.
 
 **One row per receiver (V21).** The claim joins the row's endpoint and takes only rows whose
 receiver is **active**: a paused receiver's queue waits unattempted, and a row claimed just before
@@ -982,7 +982,9 @@ and the stuck-import problem comes back with no explanation.
 | **Trigger** | `@Scheduled(cron = "${app.audit.retention.scheduled.cron:0 0 4 * * *}", zone = "…:Asia/Tehran")`, **and** the button on the settings page |
 | **Pool** | Its own `Executors.newSingleThreadExecutor` — not `auditExecutor` |
 
-Deletes `audit_log` rows older than `app_settings.auditRetentionDays`.
+Deletes `audit_log` rows older than `app_settings.auditRetentionDays`, and after them the tablets' reports of
+removed work (`device_data_purges`, by `received_at`) with the same cutoff and batch size (issue R-54). The number the
+settings page shows counts the audit rows only; the reports are written to the log.
 
 ```java
 long cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(retentionDays);
@@ -1012,7 +1014,7 @@ trace every night. A purge already running — a manual one, or a previous night
 means there is nothing for this run to do, and it says so at INFO. It also refuses a retention
 below one day outright: the setting cannot be zero today, but an unattended deleter that would
 remove the entire audit trail on a bad read is not a thing to leave to one layer of validation.
-`AuditRetentionScheduleTest` pins all four behaviours.
+`AuditRetentionScheduleTest` pins these behaviours.
 
 **Deletes in batches** of `app.audit.retention.batch-size` (default 5,000) rather than one
 statement, so a purge of millions of rows does not hold one enormous transaction or lock the

@@ -5,6 +5,7 @@ import com.hnp.backendofflinefirst.entity.DeviceDataPurge;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -16,6 +17,19 @@ public interface DeviceDataPurgeRepository extends JpaRepository<DeviceDataPurge
     /** Which of these reports are already here — a report re-sent after a lost answer. */
     @Query("SELECT p.clientId FROM DeviceDataPurge p WHERE p.clientId IN :clientIds")
     Set<String> findStoredClientIds(@Param("clientIds") Collection<String> clientIds);
+
+    long countByReportedByUserIdAndReceivedAtGreaterThan(Long userId, long since);
+
+    /** One batch of reports older than the audit retention, by the time they arrived. */
+    @Modifying
+    @Query(value = """
+            DELETE FROM device_data_purges
+             WHERE id IN (SELECT id FROM device_data_purges
+                           WHERE received_at < :cutoff
+                           ORDER BY id
+                           LIMIT :batchSize)
+            """, nativeQuery = true)
+    int deleteBatchBefore(@Param("cutoff") long cutoff, @Param("batchSize") int batchSize);
 
     /** {@code q} is matched as a substring; an empty one matches every row. */
     @Query("""

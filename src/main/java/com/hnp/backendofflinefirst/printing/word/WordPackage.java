@@ -20,9 +20,12 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -54,6 +57,7 @@ final class WordPackage {
 
     static WordPackage open(byte[] content) {
         Map<String, byte[]> parts = new LinkedHashMap<>();
+        Set<String> names = new HashSet<>();
         long total = 0;
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(content))) {
             ZipEntry entry;
@@ -74,7 +78,9 @@ final class WordPackage {
                     }
                     part.write(buffer, 0, read);
                 }
-                if (parts.put(entry.getName(), part.toByteArray()) != null) {
+                // Two names that differ only in case are one part to Word, and which of them it reads
+                // is not ours to guess.
+                if (!names.add(partName(entry.getName())) || parts.put(entry.getName(), part.toByteArray()) != null) {
                     throw new RejectedTemplateException("فایل ورد ناسالم است: یک بخش آن تکراری است.");
                 }
             }
@@ -105,6 +111,43 @@ final class WordPackage {
     /** The parts that hold text a marker may be in: the body, headers, footers and notes. */
     List<String> textParts() {
         return parts.keySet().stream().filter(name -> TEXT_PART.matcher(name).matches()).toList();
+    }
+
+    /**
+     * Every part Word reads as XML, whatever it is called: by its name, or by the type the file
+     * declares for it — a header may be named {@code word/first.png} and still be a header.
+     */
+    List<String> xmlParts() {
+        Document types = xml(CONTENT_TYPES);
+        String namespace = types.getDocumentElement().getNamespaceURI();
+        Set<String> declared = new HashSet<>();
+        for (Element part : elements(types.getDocumentElement(), namespace, "Override")) {
+            if (isXml(part.getAttribute("ContentType"))) {
+                declared.add(partName(part.getAttribute("PartName")));
+            }
+        }
+        Set<String> extensions = new HashSet<>(Set.of("xml", "rels"));
+        for (Element type : elements(types.getDocumentElement(), namespace, "Default")) {
+            if (isXml(type.getAttribute("ContentType"))) {
+                extensions.add(type.getAttribute("Extension").toLowerCase(Locale.ROOT));
+            }
+        }
+        return parts.keySet().stream().filter(name -> {
+            String part = partName(name);
+            return declared.contains(part) || extensions.contains(part.substring(part.lastIndexOf('.') + 1));
+        }).toList();
+    }
+
+    /** An SVG picture is XML too, but only ever drawn: it is kept as it is, like any other picture. */
+    private static boolean isXml(String contentType) {
+        String type = contentType.trim().toLowerCase(Locale.ROOT);
+        return type.contains("xml") && !type.startsWith("image/");
+    }
+
+    /** A part's name as the format compares it: from the root, and without regard to case. */
+    static String partName(String name) {
+        String path = name.trim().replace('\\', '/').toLowerCase(Locale.ROOT);
+        return path.startsWith("/") ? path.substring(1) : path;
     }
 
     /** A part as XML; a change to it is written by {@link #write}. */

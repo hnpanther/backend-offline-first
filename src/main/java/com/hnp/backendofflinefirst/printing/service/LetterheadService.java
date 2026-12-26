@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class LetterheadService {
 
-    private static final int MAX_LOGO_BYTES = 1024 * 1024;
+    public static final int MAX_LOGO_BYTES = 1024 * 1024;
 
     private final PrintFileStore files;
     private final WordImages images;

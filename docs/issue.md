@@ -2110,7 +2110,9 @@ A read-only code audit of both repositories covering security, data leakage, off
 data loss/corruption, and performance — focused especially on features added after the December 6/7
 review (`V53`–`V80`: outbound actions, verification stages, reference documents, data-age ceiling,
 print formats, SQL reports, and round excuses) as well as surviving concurrency and transaction
-boundaries. Nothing here has been fixed yet; no tests or builds were executed in this pass.
+boundaries. The audit itself ran no tests or builds. Every finding was then checked against the code
+and, except R-51, fixed on 2026-12-26: see [Outcome](#outcome-2026-12-26) for what each one turned out
+to be, because several severities below were too high.
 
 The tablet half is S-24 to S-30 (and architectural items SA-01 to SA-04) in the
 [PWA register](../../offline-first-pwa/docs/issue.md#december-25-review).
@@ -2123,21 +2125,84 @@ fix risk, and estimated implementation effort (including regression tests).
 
 | Priority | Id | Category | Severity | Fix Risk | Est. Effort | Title | Status |
 |---|---|---|---|---|---|---|---|
-| **P0** | [R-48](#r-48) | **Performance** | High | **Medium** (storage/rollback safety) | 1–1.5 d | `@Transactional` and row locks held across 25–50 MB upload streams and S3/disk I/O | Open |
-| **P0** | [A-01](#a-01) | **Architecture** | — | **Medium** (paired with R-48) | 0.25 d (+ R-48) | Enforce strict separation between non-transactional I/O (`InputStream`, `BlobStore`, `HttpClient`) and short DB transactions | Open |
-| **P1** | [R-49](#r-49) | **Security** | Medium–High | **Medium** (localhost CMMS compat) | 0.5 d | Loopback target allowance breaks the no-response-body assumption in V71 `NeedActionDelivery` (SSRF) | Open |
-| **P1** | [A-02](#a-02) | **Architecture** | — | **Medium** (`ErrorTranslator` compat) | 2–3 d | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC) with typed `DomainException` + `ErrorCode` | Open |
-| **P1** | [A-03](#a-03) | **Architecture** | — | **Medium** (large incremental split) | 4–6 d | Split core God classes (`FieldValidationSupport`, `LogSheetService`, `LogSheetWebController`, `AttachmentService`) | Open |
-| **P2** | [R-50](#r-50) | **Security** | Medium | **Low** | 0.25–0.5 d | `WordTemplateInspector.refuseFetching` scans only `TEXT_PART` and copies other `.docx` XML parts verbatim | Open |
-| **P2** | [R-51](#r-51) | **Security** | Medium | **Medium** (unit-scope behaviour) | 0.5 d | Verification-stage `ASSET` fields unconditionally search and resolve assets plant-wide | Open |
-| **P2** | [R-52](#r-52) | **Performance** | High | **Low** | 0.5–1 d | `PrintFormatWebController` buffers up to 50 MB before checking 5 MB / 1 MB caps; SQL report Excel export duplicates full result sets in heap | Open |
-| **P2** | [R-53](#r-53) | **Performance** | Medium | **Low** | 1–1.5 d | `PrintService.load` runs full auth/scope transactions per photo (~300 queries/doc); N+1 unit lookups in `FormVerificationService` and `findAll()` in `OperationalUnitScopeService` | Open |
-| **P2** | [R-54](#r-54) | **Security** | Low–Medium | **Low** | 0.5 d | `POST /api/sync/purges` has no per-session rate cap, resolves arbitrary `ownerUserId` usernames, and `device_data_purges` has no retention purge | Open |
-| **P2** | [R-55](#r-55) | **Data Loss / Sync** | Low–Medium | **Low** | 0.5 d | TOCTOU race on `MAX_UNCLAIMED_PER_FIELD` in `storeVerificationFile` and concurrent duplicate `clientId` race in `DeviceDataPurgeService.record` | Open |
-| **P2** | [R-56](#r-56) | **Performance** | Low | **Very Low** | <0.25 d | `IntegrationApiKeyFilter.downloadSlots` never evicts semaphores for deleted/revoked API keys | Open |
+| **P0** | [R-48](#r-48) | **Performance** | High | **Medium** (storage/rollback safety) | 1–1.5 d | `@Transactional` and row locks held across 25–50 MB upload streams and S3/disk I/O | **Fixed (2026-12-26)** |
+| **P0** | [A-01](#a-01) | **Architecture** | — | **Medium** (paired with R-48) | 0.25 d (+ R-48) | Enforce strict separation between non-transactional I/O (`InputStream`, `BlobStore`, `HttpClient`) and short DB transactions | **Fixed (2026-12-26)** |
+| **P1** | [R-49](#r-49) | **Security** | Medium–High | **Medium** (localhost CMMS compat) | 0.5 d | Loopback target allowance breaks the no-response-body assumption in V71 `NeedActionDelivery` (SSRF) | **Fixed (2026-12-26)**; loopback stays, as decided on 2026-12-14 |
+| **P1** | [A-02](#a-02) | **Architecture** | — | **Medium** (`ErrorTranslator` compat) | 2–3 d | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC) with typed `DomainException` + `ErrorCode` | Open: new code only |
+| **P1** | [A-03](#a-03) | **Architecture** | — | **Medium** (large incremental split) | 4–6 d | Split core God classes (`FieldValidationSupport`, `LogSheetService`, `LogSheetWebController`, `AttachmentService`) | Open: when a file is next changed |
+| **P2** | [R-50](#r-50) | **Security** | Medium | **Low** | 0.25–0.5 d | `WordTemplateInspector.refuseFetching` scans only `TEXT_PART` and copies other `.docx` XML parts verbatim | **Fixed (2026-12-26)** |
+| **P2** | [R-51](#r-51) | **Security** | Medium | **Medium** (unit-scope behaviour) | 0.5 d | Verification-stage `ASSET` fields unconditionally search and resolve assets plant-wide | **Kept: decision of 2026-12-20** |
+| **P2** | [R-52](#r-52) | **Performance** | High | **Low** | 0.5–1 d | `PrintFormatWebController` buffers up to 50 MB before checking 5 MB / 1 MB caps; SQL report Excel export duplicates full result sets in heap | **Fixed (2026-12-26)** |
+| **P2** | [R-53](#r-53) | **Performance** | Medium | **Low** | 1–1.5 d | `PrintService.load` runs full auth/scope transactions per photo (~300 queries/doc); N+1 unit lookups in `FormVerificationService` and `findAll()` in `OperationalUnitScopeService` | **Fixed (2026-12-26)** |
+| **P2** | [R-54](#r-54) | **Security** | Low–Medium | **Low** | 0.5 d | `POST /api/sync/purges` has no per-session rate cap, resolves arbitrary `ownerUserId` usernames, and `device_data_purges` has no retention purge | **Fixed (2026-12-26)** |
+| **P2** | [R-55](#r-55) | **Data Loss / Sync** | Low–Medium | **Low** | 0.5 d | TOCTOU race on `MAX_UNCLAIMED_PER_FIELD` in `storeVerificationFile` and concurrent duplicate `clientId` race in `DeviceDataPurgeService.record` | **Fixed (2026-12-26)** |
+| **P2** | [R-56](#r-56) | **Performance** | Low | **Very Low** | <0.25 d | `IntegrationApiKeyFilter.downloadSlots` never evicts semaphores for deleted/revoked API keys | **Fixed (2026-12-26)** |
 | **P2** | [A-04](#a-04) | **Architecture** | — | **Very Low** | 0.5–1 d | Converge core packages toward feature modules (`printing/`, `reporting/`, `excuse/`) and add `ArchUnit` boundary tests | Open |
 | **P2** | [A-05](#a-05) | **Architecture** | — | **Very Low** | 1 d | Maintain shared JSON test fixtures and explicit wire error codes for logic duplicated in Java and TypeScript | Open |
 | **P2 (Deferred)** | [A-06](#a-06) | **Architecture** | — | **N/A** (deferred) | — | Single-instance in-memory state coupling (`SessionRegistry`, `LoginAttemptService`, `lookupWindows`, `downloadSlots`, `@Scheduled`) | Deferred |
+
+### Outcome (2026-12-26)
+
+Each finding was read again in the code before anything was changed. «Real severity» is what it could do
+to an installation as it is deployed today. The descriptions further down are the audit's own text, kept as
+written; where the two differ, this table is right.
+
+| Id | Real severity | What was found, and what was done |
+|---|---|---|
+| R-48 | Medium with a bucket, low on local disk | The audit's first point is wrong: Spring has read the whole multipart body to a temporary file before the service runs, so a slow tablet held no connection. The store call was inside the transaction, and with S3 that is a request over the network. An upload now decides in a short transaction, writes the bytes with none open, and decides again before it writes the row. The same split was made for reference documents, reference-list imports and import jobs, and every read of a stored file. The storage key now carries the first 12 characters of the content's hash, so two uploads of one id cannot overwrite each other's bytes ([schema.md](schema.md)) |
+| R-49 | Low to medium | Only an administrator can define a receiver, and the request is always a `POST`. The answer header a button may keep can no longer be `Set-Cookie`, `Authorization`, `WWW-Authenticate` or any `Proxy-*`; a button saved earlier with one simply stops reading it. Loopback stays allowed because an adapter on the same machine is the documented set-up (decision of 2026-12-14); `app.alarm.webhook.require-allowed-hosts=true` closes it |
+| R-50 | Medium | True, and wider than described: the check could also be passed by naming the body `word/document2.xml`, or by a remote template attached to `word/glossary/document.xml`. Every XML part is now parsed for fields, `altChunk` and external entities, exactly one body part named `word/document.xml` is accepted, and an attached template is removed from every part. A template stored before this version is not checked again; upload it once more to check it |
+| R-51 | None | Not a defect. That a stage field of type «تجهیز» searches every active asset was decided on 2026-12-20 and is documented in [security.md](security.md) and [forms.md](forms.md): the person who verifies a permit usually belongs to another unit than the equipment. It shows a code, a name and a tag. Afterwards the owner asked for a choice: an asset field of a stage may now be limited to the assets of the unit that issued the filing; the whole plant stays the default |
+| R-52 | Low | Uploads are cut one byte past their limit, and an Excel file is converted a row at a time while it is written, so no second copy of the rows exists. The rows of the report itself are still held once, under the ceiling of 30 million characters |
+| R-53 | Low | The files of a record are read in one query, so a print of six photographs asks the database as often as a print of one. The forms of the tablet's lookup page take one query for their units, and a supervisor's branch is one recursive query. A lookup still asks once per matching filing, which is one in practice |
+| R-54 | Low: growth, not a leak | The user name was already resolved from the token's own session for the reporter, and the owner's name is shown only on the administrators' page. One user may add 2,000 rows a day; past that the answer is 429 and a tablet keeps its rows. Rows leave with the audit log, under the same setting |
+| R-55 | Low | The lookup row is locked while its photographs are counted and recorded. A purge report is inserted with `ON CONFLICT DO NOTHING` |
+| R-56 | Very low | A key with no download running has no entry at all, so nothing has to be evicted |
+| A-01 | — | The rule is a test: `NoOutsideIoInTransactionTest` follows every `@Transactional` method to the store and to `HttpClient`, and fails with the path. Its two exceptions are named in it with their reasons |
+
+**Left as they are, on purpose.** A-02 to A-05 are refactoring with no fault behind them. New code uses typed
+errors and its own package; the large classes are split when one of them is next changed for another reason. A-06
+stays deferred while there is one server.
+
+**A second review on the same day** read the rest of the system again: every endpoint's access rule, what reaches
+the logs and the pages, bad data at the edge, both delivery paths, the connections to other systems, and unbounded
+reads. It found four faults here and one in the tablet's app
+([S-31](../../offline-first-pwa/docs/issue.md#outcome-2026-12-26)). All five are fixed.
+
+| Id | Severity | What was wrong, and what was done |
+|---|---|---|
+| R-57 | Medium | A unit-scoped editor of master data was checked on the record being edited, not on where it was moved to: equipment, a system or a place could be hung under another unit's. The new parent is now asked too ([security.md](security.md)). The parameters of a form line (`GET /forms/{id}/line-parameters`) are likewise answered only for a form this person may fill |
+| R-58 | Medium | A receiver that sent its headers and then went silent held the delivery thread for ever, and with it every later webhook or outbound request: the JDK client's timeout ends when the headers arrive. Reading the answer now has a deadline of its own, `app.alarm.webhook.request-timeout-ms` again |
+| R-59 | Medium | PostgreSQL stores no NUL character. One inside an answer made that round fail on every delivery, and that form answer 500. `NulCharacterGuard` drops it from every JSON body, and answers 400 to a panel form that carries one |
+| R-60 | Medium | `NaN`, `Infinity`, `1d` and hexadecimal text were accepted as numbers and judged normal, so a reading could avoid its limits. A signed-in user could also send `1e-999999999`, which grew to about a gigabyte of text when it was written out. `DecimalText` is now the one rule for what a number is |
+
+Three smaller ones went with them: an integration key could avoid its limit of two downloads at once by
+percent-encoding the path; work kept from a late tablet took its completion time from that tablet's clock even when
+the clock ran ahead; and two transaction annotations of `UserService` sat on the wrong methods, with no effect.
+
+**For whoever runs the server.** The deployment reminder above still holds: those settings are changed on the
+installation, not in the code.
+
+**Verification (2026-12-26).** The full suite ran in two halves: 3,971 tests in 351 classes, one failure. It was real:
+`EveryRefusalIsInPersianTest` found that a new refusal of `AttachmentService` had no Persian text. The text was added, and that
+test and the ones around it passed again; the whole suite was not repeated after that one line. All 17 files of `src/test/js` pass.
+The four S3 test classes run against a SeaweedFS container.
+
+Then live: this server on an empty PostgreSQL migrated V1 to V80, with the production build of the app in a browser. The server
+process was stopped twice while the app was in use. A round with two waiting photographs, a draft with one and a form with one arrived
+22 seconds after the server answered, once each, with nobody touching the tablet. While it was down again a round was given to
+another operator, another was cancelled and a form's unit was removed: the first operator's readings were kept for review and the
+second operator's round was untouched, the other two were shown as refused with their reason, and the form went by itself once
+its unit was back. In the panel 59 pages, five Excel files, a Word print and the Word upload checks were opened; a file with
+`INCLUDEPICTURE` cut in two inside a comment was refused.
+
+**After the second review, the same day.** The full suite: 4,004 tests in 353 classes, no failure; the 17 files of `src/test/js` pass.
+A first run had two: the refusal of R-57 had no Persian text, and an older test still expected `Infinity` to be accepted on a field
+without a limit (R-60 changes that on purpose, [schema.md](schema.md)). Live, on an empty database: the new «محدودهٔ جستجو» of a
+stage's asset field was set in the panel and obeyed on the tablet's page, where its hint still said «کل کارخانه»; the server now
+sends the limit and the hint names it. The offline checks are in the PWA's register.
+
+**Not tested:** the APK on a real tablet, an NFC chip or a camera; an object store other than SeaweedFS; LDAPS; a load of many tablets.
 
 ### Classification by category (both repositories)
 
@@ -2367,9 +2432,9 @@ architecture review is `SA-01`–`SA-04` in the
 
 | Priority | Id | Category | Area | Fix Risk | Est. Effort | Title | Status |
 |---|---|---|---|---|---|---|---|
-| **P0** | [A-01](#a-01) | **Architecture** | Transaction / I/O boundary | **Medium** (paired with R-48) | 0.25 d (+ R-48) | Enforce strict separation between non-transactional I/O (`InputStream`, `BlobStore`, `HttpClient`) and short DB transactions | Open |
-| **P1** | [A-02](#a-02) | **Architecture** | Error contract | **Medium** (`ErrorTranslator` compat) | 2–3 d | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC, `startsWith(...)`) with typed `DomainException` + `ErrorCode` | Open |
-| **P1** | [A-03](#a-03) | **Architecture** | Modularity / Maintainability | **Medium** (incremental split) | 4–6 d | Split core God classes (`FieldValidationSupport` 1,949 LOC, `LogSheetService` 1,859 LOC, `LogSheetWebController` 1,748 LOC, `AttachmentService` 1,534 LOC) | Open |
+| **P0** | [A-01](#a-01) | **Architecture** | Transaction / I/O boundary | **Medium** (paired with R-48) | 0.25 d (+ R-48) | Enforce strict separation between non-transactional I/O (`InputStream`, `BlobStore`, `HttpClient`) and short DB transactions | **Fixed (2026-12-26)** |
+| **P1** | [A-02](#a-02) | **Architecture** | Error contract | **Medium** (`ErrorTranslator` compat) | 2–3 d | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC, `startsWith(...)`) with typed `DomainException` + `ErrorCode` | Open: new code only |
+| **P1** | [A-03](#a-03) | **Architecture** | Modularity / Maintainability | **Medium** (incremental split) | 4–6 d | Split core God classes (`FieldValidationSupport` 1,949 LOC, `LogSheetService` 1,859 LOC, `LogSheetWebController` 1,748 LOC, `AttachmentService` 1,534 LOC) | Open: when a file is next changed |
 | **P2** | [A-04](#a-04) | **Architecture** | Packaging / Enforcement | **Very Low** | 0.5–1 d | Converge core packages toward feature modules (matching `printing/`, `reporting/`, `excuse/`) and add `ArchUnit` boundary tests | Open |
 | **P2** | [A-05](#a-05) | **Architecture** | Cross-repo contract | **Very Low** | 1 d | Maintain shared JSON test fixtures and explicit wire error codes for logic duplicated in Java and TypeScript | Open |
 | **P2 (Deferred)** | [A-06](#a-06) | **Architecture** | Horizontal scaling (HA) | **N/A** (deferred) | — | Documented single-instance in-memory state coupling (`SessionRegistry`, `LoginAttemptService`, `lookupWindows`, `downloadSlots`, semaphores, `@Scheduled`) | Deferred (single-node by design) |

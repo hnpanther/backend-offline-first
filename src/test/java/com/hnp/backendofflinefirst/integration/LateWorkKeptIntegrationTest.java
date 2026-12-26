@@ -481,6 +481,21 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    void lateProgressFromATabletWhoseClockRunsFastIsNotKeptInTheFuture() throws Exception {
+        Fixture f = seed();
+        pastDeadline(f);
+        long day = 24 * 60 * 60 * 1000L;
+
+        progress(f, f.token(), """
+                {"assetId":%d,"classId":null,"formData":{"temp":40},"updatedAt":%d}
+                """.formatted(f.asset1(), System.currentTimeMillis() + 30 * day));
+
+        // Accepting this work makes that time the round's completion time.
+        assertThat(voidRepository.findByLogSheetId(f.sheetId()).get(0).getCompletedAt())
+                .isLessThan(System.currentTimeMillis() + day);
+    }
+
+    @Test
     void lateProgressFromSomebodyElseIsNotKept() throws Exception {
         Fixture f = seed();
         Fixture other = seed();

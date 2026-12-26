@@ -98,6 +98,10 @@ public class SubFunctionWebController {
         form.setCreatedAt(now);
         form.setUpdatedAt(now);
         applyParent(form, parentRef);
+        masterDataScopeService.requireNewSubFunction(null, form.getParentId());
+        masterDataScopeService.requireNewMainFunction(null, form.getMainFunctionId());
+        masterDataScopeService.requireNewPlantSystem(null, form.getSystemId());
+        masterDataScopeService.requireNewLocation(null, form.getLocationId());
         hierarchyService.saveSubFunction(form);
         ra.addFlashAttribute("successMessage", FaMessages.subFunctionCreated());
         return "redirect:/sub-functions";
@@ -121,6 +125,10 @@ public class SubFunctionWebController {
             e.setNameFa(form.getNameFa());
             e.setTag(form.getTag());
             applyParent(e, parentRef);
+            masterDataScopeService.requireNewSubFunction(priorParentId, e.getParentId());
+            masterDataScopeService.requireNewMainFunction(priorMainFunctionId, e.getMainFunctionId());
+            masterDataScopeService.requireNewPlantSystem(priorSystemId, e.getSystemId());
+            masterDataScopeService.requireNewLocation(priorLocationId, e.getLocationId());
             e.setUpdatedAt(System.currentTimeMillis());
             hierarchyService.saveSubFunction(e, priorMainFunctionId, priorSystemId, priorLocationId, priorParentId);
         });

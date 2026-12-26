@@ -726,6 +726,19 @@ public final class OutboundActionDefinition {
 
         public static final String LOCATION = "Location";
 
+        /**
+         * Answer headers that carry a credential or a session of the other system. The number read
+         * from the chosen header is shown on the need's page and goes into the Excel file, so with
+         * one of these the button would publish a secret (issue R-49).
+         */
+        private static final Set<String> SECRET_HEADERS = Set.of("set-cookie", "set-cookie2", "cookie",
+                "authorization", "proxy-authorization", "www-authenticate", "proxy-authenticate",
+                "authentication-info", "proxy-authentication-info");
+
+        private static boolean isSecretHeader(String name) {
+            return name != null && SECRET_HEADERS.contains(name.trim().toLowerCase(Locale.ROOT));
+        }
+
         public AnswerMapping {
             externalIdPointer = pointer(externalIdPointer, "/externalId", "شمارهٔ خارجی");
             urlPointer = pointer(urlPointer, "/url", "پیوند");
@@ -749,6 +762,10 @@ public final class OutboundActionDefinition {
             if (externalIdHeader != null && !OutboundCredentialPolicy.HEADER_NAME.matcher(externalIdHeader).matches()) {
                 throw new IllegalArgumentException("نام هدر شمارهٔ خارجی نامعتبر است.");
             }
+            if (isSecretHeader(externalIdHeader)) {
+                throw new IllegalArgumentException("هدر «" + externalIdHeader
+                        + "» اطلاعات ورود سامانهٔ مقصد را دارد و نمی‌تواند شمارهٔ درخواست باشد.");
+            }
         }
 
         public static AnswerMapping defaults() {
@@ -768,8 +785,11 @@ public final class OutboundActionDefinition {
                 return defaults();
             }
             JsonNode node = read(json, "{}");
+            // Saved before such a header was refused: the request is still delivered and its answer
+            // read, without that header.
+            String header = text(node.get("externalIdHeader"));
             return new AnswerMapping(text(node.get("externalId")), text(node.get("url")), text(node.get("message")),
-                    text(node.get("successPointer")), text(node.get("successEquals")), text(node.get("externalIdHeader")));
+                    text(node.get("successPointer")), text(node.get("successEquals")), isSecretHeader(header) ? null : header);
         }
 
         public String toJson() {

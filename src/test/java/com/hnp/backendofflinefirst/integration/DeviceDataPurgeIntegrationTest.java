@@ -41,6 +41,7 @@ class DeviceDataPurgeIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired WebApplicationContext context;
     @Autowired DeviceDataPurgeRepository purgeRepository;
     @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired com.hnp.backendofflinefirst.service.AuditLogPurgeService auditLogPurgeService;
     @Autowired ObjectMapper objectMapper;
 
     MockMvc mockMvc;
@@ -113,6 +114,59 @@ class DeviceDataPurgeIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(stored.getReceivedAt()).isPositive();
         assertThat(rows.stream().filter(r -> r.getClientId().equals(form.get("clientId"))).findFirst().orElseThrow()
                 .getOwnerUsername()).as("an owner nobody knows has no name").isNull();
+    }
+
+    /** Issue R-55: both requests saw the row as new, and the loser answered 500 on the unique index. */
+    @Test
+    void theSameReportSentTwiceAtOnceIsStoredOnceAndBothAreAccepted() throws Exception {
+        String token = signIn();
+        for (int round = 0; round < 5; round++) {
+            purgeRepository.deleteAll();
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (int i = 0; i < 40; i++) items.add(item("ROUND", "بازدید " + i));
+            List<Map<String, Object>> reversed = new ArrayList<>(items).reversed();
+            var start = new java.util.concurrent.CyclicBarrier(2);
+            try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+                var first = pool.submit(() -> { start.await(); return report(token, items).andReturn().getResponse().getStatus(); });
+                var second = pool.submit(() -> { start.await(); return report(token, reversed).andReturn().getResponse().getStatus(); });
+                assertThat(List.of(first.get(20, java.util.concurrent.TimeUnit.SECONDS), second.get(20, java.util.concurrent.TimeUnit.SECONDS)))
+                        .containsOnly(204);
+            }
+            assertThat(purgeRepository.count()).isEqualTo(40);
+        }
+    }
+
+    /** Issue R-54. */
+    @Test
+    void pastTheDailyCeilingATabletIsToldToWaitAndARepeatIsStillAccepted() throws Exception {
+        String token = signIn();
+        Map<String, Object> known = item("ROUND", "پیش از سقف");
+        report(token, List.of(known)).andExpect(status().isNoContent());
+        jdbcTemplate.update("""
+                INSERT INTO device_data_purges (client_id, kind, purged_at, received_at, reported_by_user_id)
+                SELECT 'filler-' || n, 'ROUND', 1, (SELECT max(received_at) FROM device_data_purges),
+                       (SELECT id FROM users WHERE username = 'admin')
+                  FROM generate_series(2, ?) n""", com.hnp.backendofflinefirst.service.DeviceDataPurgeService.MAX_DAILY_ITEMS);
+
+        report(token, List.of(item("ROUND", "تازه"))).andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code").value("DATA_PURGE_LIMITED"));
+        // A lost answer: the tablet may drop what the server already has.
+        report(token, List.of(known)).andExpect(status().isNoContent());
+        // A day later there is room again.
+        jdbcTemplate.update("UPDATE device_data_purges SET received_at = received_at - 86400001");
+        report(token, List.of(item("ROUND", "تازه"))).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void theAuditPurgeRemovesReportsPastTheAuditRetentionAndKeepsTheRest() {
+        store(DeviceDataPurgeKind.ROUND, "قدیمی");
+        store(DeviceDataPurgeKind.ROUND, "تازه");
+        long cutoff = System.currentTimeMillis() - 1_000_000;
+        jdbcTemplate.update("UPDATE device_data_purges SET received_at = ? WHERE title = 'قدیمی'", cutoff - 1);
+        jdbcTemplate.update("UPDATE device_data_purges SET received_at = ? WHERE title = 'تازه'", cutoff);
+
+        assertThat(auditLogPurgeService.deleteDeviceReportsBefore(cutoff, 100)).isEqualTo(1);
+        assertThat(purgeRepository.findAll()).extracting(DeviceDataPurge::getTitle).containsExactly("تازه");
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException;
 import com.hnp.backendofflinefirst.dto.ApiErrorResponse;
 import com.hnp.backendofflinefirst.service.AttachmentIdTakenException;
 import com.hnp.backendofflinefirst.storage.StorageUnavailableException;
+import com.hnp.backendofflinefirst.service.DeviceDataPurgeService;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.ui.FaMessages;
 import lombok.extern.slf4j.Slf4j;
@@ -75,6 +76,13 @@ public class ApiExceptionHandler {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage()),
                         com.hnp.backendofflinefirst.service.FormVerificationService.TooManyLookupsException.CODE));
+    }
+
+    /** The daily ceiling of removed-work reports; the tablet keeps its rows and asks again later. */
+    @ExceptionHandler(DeviceDataPurgeService.TooManyReportsException.class)
+    public ResponseEntity<ApiErrorResponse> tooManyPurgeReports(DeviceDataPurgeService.TooManyReportsException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage()), DeviceDataPurgeService.TooManyReportsException.CODE));
     }
 
     @ExceptionHandler(ClientUpgradeRequiredException.class)

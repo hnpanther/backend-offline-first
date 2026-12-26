@@ -22,9 +22,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,6 +37,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Reference documents (V60, roadmap §61 A): PDF files a template, a form, an asset or an asset
@@ -67,6 +70,7 @@ public class ReferenceDocumentService {
     private final AssetClassRepository assetClassRepository;
     private final LogSheetAccessService logSheetAccessService;
     private final LogSheetEntryRepository logSheetEntryRepository;
+    private final PlatformTransactionManager transactionManager;
     private final long maxFileSizeBytes;
 
     public ReferenceDocumentService(ReferenceDocumentRepository documentRepository,
@@ -79,6 +83,7 @@ public class ReferenceDocumentService {
                                     AssetClassRepository assetClassRepository,
                                     LogSheetAccessService logSheetAccessService,
                                     LogSheetEntryRepository logSheetEntryRepository,
+                                    PlatformTransactionManager transactionManager,
                                     @Value("${app.reference-documents.max-file-size-bytes:52428800}") long maxFileSizeBytes) {
         this.documentRepository = documentRepository;
         this.linkRepository = linkRepository;
@@ -90,6 +95,7 @@ public class ReferenceDocumentService {
         this.assetClassRepository = assetClassRepository;
         this.logSheetAccessService = logSheetAccessService;
         this.logSheetEntryRepository = logSheetEntryRepository;
+        this.transactionManager = transactionManager;
         this.maxFileSizeBytes = maxFileSizeBytes;
     }
 
@@ -171,7 +177,6 @@ public class ReferenceDocumentService {
      * bundle and its asset history), and the document must be linked to the round's template,
      * to one of its assets, or to the class of one of them.
      */
-    @Transactional(readOnly = true)
     public OpenedDocument openForRound(Long logSheetId, Long documentId) {
         LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(logSheetId);
         ReferenceDocument document = requireActive(documentId);
@@ -197,7 +202,6 @@ public class ReferenceDocumentService {
      * A document of a form: whoever may fill the form (its own fill rule), or whoever may manage
      * forms in the panel ({@code GET:/forms}), as the form's own pages allow.
      */
-    @Transactional(readOnly = true)
     public OpenedDocument openForForm(Long formId, Long documentId) {
         if (!SecurityUtils.hasPermission(PermissionCodes.GET_FORMS)) {
             formAccessService.requireFillableForm(SecurityUtils.currentUserId(), formId);
@@ -212,7 +216,6 @@ public class ReferenceDocumentService {
      * rule, {@code GET:/form-submissions/{id}} plus its unit scope) may read the documents of the
      * form it belongs to — the same sentence the filing's fill page showed when it was written.
      */
-    @Transactional(readOnly = true)
     public OpenedDocument openForSubmission(Long submissionId, Long documentId) {
         Long formId = formAccessService.requireVisible(SecurityUtils.currentUserId(), submissionId)
                 .getFormDefinitionId();
@@ -220,7 +223,6 @@ public class ReferenceDocumentService {
     }
 
     /** A document seen from its owner's management page, under the owner's read rule. */
-    @Transactional(readOnly = true)
     public OpenedDocument openForOwner(Owner owner, Long documentId) {
         requireReadable(owner);
         return openLinked(owner, documentId);
@@ -235,24 +237,27 @@ public class ReferenceDocumentService {
     }
 
     /** Publishes a new document on this owner, last in its list. */
-    @Transactional
     public ReferenceDocumentDto upload(Owner owner, String title, String description,
                                        InputStream content, String originalFileName) throws IOException {
         requireManageable(owner);
         String fileName = cleanFileName(originalFileName);
         String cleanTitle = cleanTitle(title, fileName);
         String cleanDescription = cleanDescription(description);
-        ReferenceDocument document = storeNew(content, fileName, cleanTitle, cleanDescription, 1, null);
-        ReferenceDocumentLink link = new ReferenceDocumentLink();
-        link.setDocumentId(document.getId());
-        link.setOwnerType(owner.type());
-        link.setOwnerId(owner.id());
-        link.setSortOrder(linkRepository.maxSortOrder(owner.type(), owner.id()) + 1);
-        link.setCreatedAt(document.getUploadedAt());
-        link = linkRepository.save(link);
-        log.info("Reference document {} «{}» published on {} {} ({} bytes)", document.getId(), cleanTitle,
-                owner.type(), owner.id(), document.getSizeBytes());
-        return ReferenceDocumentDto.of(document, link);
+        return storeThenRecord(content, stored -> {
+            requireManageable(owner);
+            ReferenceDocument document = documentRepository.save(
+                    newDocument(stored, fileName, cleanTitle, cleanDescription, 1, null));
+            ReferenceDocumentLink link = new ReferenceDocumentLink();
+            link.setDocumentId(document.getId());
+            link.setOwnerType(owner.type());
+            link.setOwnerId(owner.id());
+            link.setSortOrder(linkRepository.maxSortOrder(owner.type(), owner.id()) + 1);
+            link.setCreatedAt(document.getUploadedAt());
+            link = linkRepository.save(link);
+            log.info("Reference document {} «{}» published on {} {} ({} bytes)", document.getId(), cleanTitle,
+                    owner.type(), owner.id(), document.getSizeBytes());
+            return ReferenceDocumentDto.of(document, link);
+        });
     }
 
     /**
@@ -260,38 +265,49 @@ public class ReferenceDocumentService {
      * the old row moved to it, the old row withdrawn. The caller must be able to manage every
      * owner the document is shown on, because all of them change. A blank title keeps the old one.
      */
-    @Transactional
     public ReferenceDocumentDto replace(Owner owner, Long documentId, String title, String description,
                                         InputStream content, String originalFileName) throws IOException {
+        // Refused before the file is read; decided again, on the locked row, when it is recorded.
+        requireReplaceable(owner, requireActive(documentId));
+        String fileName = cleanFileName(originalFileName);
+        String newTitle = title == null || title.isBlank() ? null : cleanTitle(title, fileName);
+        String newDescription = cleanDescription(description);
+        return storeThenRecord(content, stored -> {
+            ReferenceDocument old = documentRepository.findByIdForUpdate(documentId)
+                    .filter(ReferenceDocument::isActive)
+                    .orElseThrow(DocumentNotFoundException::new);
+            List<ReferenceDocumentLink> links = requireReplaceable(owner, old);
+            ReferenceDocument next = documentRepository.save(newDocument(stored, fileName,
+                    newTitle == null ? old.getTitle() : newTitle,
+                    description == null ? old.getDescription() : newDescription,
+                    old.getRevision() + 1, old.getId()));
+            old.setActive(false);
+            old.setUpdatedAt(next.getUploadedAt());
+            ReferenceDocumentLink same = null;
+            for (ReferenceDocumentLink link : links) {
+                link.setDocumentId(next.getId());
+                if (link.getOwnerType() == owner.type() && link.getOwnerId().equals(owner.id())) {
+                    same = link;
+                }
+            }
+            linkRepository.saveAll(links);
+            log.info("Reference document {} replaced by {} (revision {}) on {} owner(s)", old.getId(), next.getId(),
+                    next.getRevision(), links.size());
+            return ReferenceDocumentDto.of(next, same);
+        });
+    }
+
+    /** The document is shown on this owner, and the caller may change every owner it is shown on. */
+    private List<ReferenceDocumentLink> requireReplaceable(Owner owner, ReferenceDocument document) {
         requireManageable(owner);
-        ReferenceDocument old = documentRepository.findByIdForUpdate(documentId)
-                .filter(ReferenceDocument::isActive)
-                .orElseThrow(DocumentNotFoundException::new);
-        List<ReferenceDocumentLink> links = linkRepository.findByDocumentId(old.getId());
+        List<ReferenceDocumentLink> links = linkRepository.findByDocumentId(document.getId());
         if (links.stream().noneMatch(l -> l.getOwnerType() == owner.type() && l.getOwnerId().equals(owner.id()))) {
             throw new DocumentNotFoundException();
         }
         for (ReferenceDocumentLink link : links) {
             requireManageable(new Owner(link.getOwnerType(), link.getOwnerId()));
         }
-        String fileName = cleanFileName(originalFileName);
-        String cleanTitle = title == null || title.isBlank() ? old.getTitle() : cleanTitle(title, fileName);
-        String cleanDescription = description == null ? old.getDescription() : cleanDescription(description);
-        ReferenceDocument next = storeNew(content, fileName, cleanTitle, cleanDescription,
-                old.getRevision() + 1, old.getId());
-        old.setActive(false);
-        old.setUpdatedAt(next.getUploadedAt());
-        ReferenceDocumentLink same = null;
-        for (ReferenceDocumentLink link : links) {
-            link.setDocumentId(next.getId());
-            if (link.getOwnerType() == owner.type() && link.getOwnerId().equals(owner.id())) {
-                same = link;
-            }
-        }
-        linkRepository.saveAll(links);
-        log.info("Reference document {} replaced by {} (revision {}) on {} owner(s)", old.getId(), next.getId(),
-                next.getRevision(), links.size());
-        return ReferenceDocumentDto.of(next, same);
+        return links;
     }
 
     /** Changes the title, the description and this owner's display order — never the bytes. */
@@ -437,26 +453,33 @@ public class ReferenceDocumentService {
     }
 
     /**
-     * Streams the bytes into the store and writes the row. The file is written first; if the
-     * transaction then fails, it is removed — a row never names a missing file, and a file no
-     * row names is not left behind.
+     * Streams the bytes into the store with no transaction open — a 50 MB file on its way to a bucket
+     * must not hold a connection (issue R-48) — and then writes its rows in one. If that transaction
+     * rolls back the file is removed: a row never names a missing file, and a file no row names is not
+     * left behind. When it is not known whether it committed, the file stays.
      */
-    private ReferenceDocument storeNew(InputStream content, String fileName, String title, String description,
-                                       int revision, Long supersedes) throws IOException {
+    private ReferenceDocumentDto storeThenRecord(InputStream content,
+                                                 Function<ReferenceDocumentStorage.StoredDocument, ReferenceDocumentDto> record)
+            throws IOException {
         if (content == null) {
             throw new ReferenceDocumentStorage.RejectedDocumentException("فایلی انتخاب نشده است.");
         }
         ReferenceDocumentStorage.StoredDocument stored = storage.store(content, maxFileSizeBytes);
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+        return new TransactionTemplate(transactionManager).execute(status -> {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
-                public void afterCompletion(int status) {
-                    if (status != STATUS_COMMITTED) {
+                public void afterCompletion(int completion) {
+                    if (completion == STATUS_ROLLED_BACK) {
                         storage.deleteQuietly(stored.storageKey());
                     }
                 }
             });
-        }
+            return record.apply(stored);
+        });
+    }
+
+    private static ReferenceDocument newDocument(ReferenceDocumentStorage.StoredDocument stored, String fileName,
+                                                 String title, String description, int revision, Long supersedes) {
         long now = System.currentTimeMillis();
         ReferenceDocument document = new ReferenceDocument();
         document.setTitle(title);
@@ -472,7 +495,7 @@ public class ReferenceDocumentService {
         document.setUploadedByUserId(SecurityUtils.currentUserId());
         document.setUploadedAt(now);
         document.setUpdatedAt(now);
-        return documentRepository.save(document);
+        return document;
     }
 
     /** The uploaded name without any directory part, bounded; never used as a path. */

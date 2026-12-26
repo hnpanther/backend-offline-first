@@ -10,10 +10,11 @@ import com.hnp.backendofflinefirst.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -35,6 +36,12 @@ public class DeviceDataPurgeService {
 
     /** Rows in one request; the tablet sends the rest in the next ones. */
     public static final int MAX_ITEMS = 100;
+    /**
+     * Rows one user may add in a day (issue R-54). A tablet keeps at most 500 waiting, so this is four
+     * full tablets; past it the answer is 429, and a tablet keeps its rows and asks again later.
+     */
+    public static final int MAX_DAILY_ITEMS = 2_000;
+    private static final long DAY_MS = 86_400_000L;
     static final int MAX_TITLE = 255;
     static final int MAX_FILES = 100_000;
     private static final Pattern CLIENT_ID = Pattern.compile("[A-Za-z0-9-]{8,64}");
@@ -43,6 +50,16 @@ public class DeviceDataPurgeService {
     private final DeviceDataPurgeRepository purgeRepository;
     private final ApiSessionRepository apiSessionRepository;
     private final UserRepository userRepository;
+    private final JdbcTemplate jdbc;
+
+    /** Thrown past {@link #MAX_DAILY_ITEMS}; answered 429. */
+    public static final class TooManyReportsException extends RuntimeException {
+        public static final String CODE = "DATA_PURGE_LIMITED";
+
+        TooManyReportsException() {
+            super("Too many data purge reports in one day. Try again later.");
+        }
+    }
 
     /** One reported row, as the tablet sends it. Ids that are not numbers never reach here. */
     public record Item(String clientId, String kind, Long logSheetId, Long formSubmissionId, String title,
@@ -71,32 +88,33 @@ public class DeviceDataPurgeService {
 
         Set<String> stored = new HashSet<>(purgeRepository.findStoredClientIds(
                 items.stream().map(Item::clientId).toList()));
-        List<DeviceDataPurge> rows = new ArrayList<>();
-        for (Item item : items) {
-            if (!stored.add(item.clientId())) {
-                continue;
-            }
-            DeviceDataPurge row = new DeviceDataPurge();
-            row.setClientId(item.clientId());
-            row.setKind(DeviceDataPurgeKind.valueOf(item.kind()));
-            row.setLogSheetId(item.logSheetId());
-            row.setFormSubmissionId(item.formSubmissionId());
-            row.setTitle(title(item.title()));
-            row.setFileCount(item.fileCount() == null ? 0 : item.fileCount());
-            row.setOwnerUserId(item.ownerUserId());
-            row.setOwnerUsername(item.ownerUserId() == null ? null : names.get(item.ownerUserId()));
-            row.setLastActivityAt(item.lastActivityAt());
-            row.setPurgedAt(item.purgedAt());
-            row.setReceivedAt(now);
-            row.setReportedByUserId(reporterUserId);
-            row.setReportedByUsername(session.getUsername());
-            row.setDeviceId(session.getDeviceId());
-            row.setDeviceLabel(session.getDeviceLabel());
-            row.setAppVersion(appVersion);
-            rows.add(row);
+        // In one order for every request, so two that carry the same rows wait for each other and never
+        // deadlock.
+        List<Item> fresh = items.stream().filter(item -> stored.add(item.clientId()))
+                .sorted(Comparator.comparing(Item::clientId)).toList();
+        if (fresh.isEmpty()) {
+            return 0;
         }
-        purgeRepository.saveAll(rows);
-        return rows.size();
+        if (purgeRepository.countByReportedByUserIdAndReceivedAtGreaterThan(reporterUserId, now - DAY_MS) >= MAX_DAILY_ITEMS) {
+            throw new TooManyReportsException();
+        }
+        int added = 0;
+        for (Item item : fresh) {
+            // The same report sent twice at once passes the check above in both requests; the second
+            // stores nothing and is answered like any repeat (issue R-55).
+            added += jdbc.update("""
+                    INSERT INTO device_data_purges (client_id, kind, log_sheet_id, form_submission_id, title, file_count,
+                        owner_user_id, owner_username, last_activity_at, purged_at, received_at,
+                        reported_by_user_id, reported_by_username, device_id, device_label, app_version)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT (client_id) DO NOTHING
+                    """, item.clientId(), item.kind(), item.logSheetId(), item.formSubmissionId(), title(item.title()),
+                    item.fileCount() == null ? 0 : item.fileCount(), item.ownerUserId(),
+                    item.ownerUserId() == null ? null : names.get(item.ownerUserId()), item.lastActivityAt(),
+                    item.purgedAt(), now, reporterUserId, session.getUsername(), session.getDeviceId(),
+                    session.getDeviceLabel(), appVersion);
+        }
+        return added;
     }
 
     private static void validate(Item item) {

@@ -31,8 +31,9 @@ import java.util.Locale;
  *       application's own host is an ordinary receiver at a plant with one server, and refusing it
  *       sent administrators to a property they could not set from the panel. The cost is that an
  *       administrator can now point a webhook at a service on this host — the database port, the
- *       panel itself; the dispatcher still keeps no response body and follows no redirect, and a
- *       site that wants loopback closed sets the allow-list, which then decides alone.</li>
+ *       panel itself. No redirect is followed, and an alarm webhook keeps nothing of the answer; a
+ *       request from a maintenance need does (see below). A site that wants loopback closed sets
+ *       the allow-list, which then decides alone.</li>
  *   <li><b>{@code app.alarm.webhook.allowed-hosts}</b>, when set, is the complete list of hosts an
  *       endpoint may name — {@code hooks.example.com}, {@code *.plant.local} or an address. The
  *       production setting: it moves «where may alarms go» back under the control of whoever
@@ -45,8 +46,12 @@ import java.util.Locale;
  *       when it connects; that window is milliseconds, and the allow-list closes it.</li>
  * </ol>
  *
- * <p>The dispatcher adds the fourth: it never follows a redirect and never records what a receiver
- * answered — only the status code — so the delivery log cannot be used to read another service.
+ * <p>The senders add the fourth: none follows a redirect, and the alarm dispatcher records only the
+ * status code, so its delivery log cannot be used to read another service. <b>That does not hold for
+ * a maintenance need's request</b> ({@code NeedActionDelivery}, V71): its purpose is to bring back a
+ * number, a link and a message, read from bounded places the administrator names. Whoever may define
+ * a button can therefore read those few values out of any JSON service that answers a POST and that
+ * this policy lets through. {@code require-allowed-hosts} is what closes that (issue R-49).
  */
 @Component
 public class AlarmWebhookTargetPolicy {

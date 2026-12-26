@@ -1,6 +1,5 @@
 package com.hnp.backendofflinefirst.service;
 
-import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
 import com.hnp.backendofflinefirst.repository.UnitOperatorRepository;
 import com.hnp.backendofflinefirst.repository.UnitSupervisorRepository;
@@ -85,16 +84,7 @@ public class OperationalUnitScopeService {
     private Set<Long> expandDownward(Set<Long> seeds) {
         if (seeds.isEmpty()) return Set.of();
         Set<Long> accessible = new HashSet<>(seeds);
-        List<OperationalUnit> allUnits = operationalUnitRepository.findAll();
-        boolean changed = true;
-        while (changed) {
-            changed = false;
-            for (OperationalUnit unit : allUnits) {
-                if (unit.getParentId() != null && accessible.contains(unit.getParentId()) && accessible.add(unit.getId())) {
-                    changed = true;
-                }
-            }
-        }
+        accessible.addAll(operationalUnitRepository.findIdsWithDescendants(seeds));
         return accessible;
     }
 

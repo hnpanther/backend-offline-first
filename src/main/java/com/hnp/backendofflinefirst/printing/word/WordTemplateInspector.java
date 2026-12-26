@@ -28,13 +28,15 @@ public class WordTemplateInspector {
     public record Inspected(byte[] content, List<String> markers, List<String> fonts, List<String> warnings) {
     }
 
-    private static final Pattern FETCHING_FIELD = Pattern.compile(
-            "\\b(INCLUDEPICTURE|INCLUDETEXT|IMPORT|DDE|DDEAUTO|LINK|DATABASE|MACROBUTTON|RD)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern SAFE_LINK = Pattern.compile("^(https?|mailto):.*", Pattern.CASE_INSENSITIVE);
 
     public Inspected inspect(byte[] content, MarkerCatalog catalog) {
         WordPackage file = WordPackage.open(content);
         refuseActiveContent(file);
+        requireOrdinaryBody(file);
+        for (String part : file.xmlParts()) {
+            WordFields.refuseFetching(file.bytes(part));
+        }
         dropAttachedTemplate(file);
 
         List<String> problems = new ArrayList<>();
@@ -42,7 +44,6 @@ public class WordTemplateInspector {
         Set<String> names = new LinkedHashSet<>();
         for (String part : file.textParts()) {
             org.w3c.dom.Document document = file.xml(part);
-            refuseFetching(document);
             // A content control bound to the file's own properties would put its old text back on opening.
             for (Element binding : WordPackage.words(document, "dataBinding")) {
                 binding.getParentNode().removeChild(binding);
@@ -89,37 +90,41 @@ public class WordTemplateInspector {
         }
     }
 
-    /** Word would look for that other template on every opening — a network request from the reader's machine. */
-    private static void dropAttachedTemplate(WordPackage file) {
-        String rels = "word/_rels/settings.xml.rels";
-        if (!file.has(rels)) {
-            return;
-        }
-        for (Element link : WordPackage.elements(file.xml(rels), WordPackage.RELATIONSHIPS, "Relationship")) {
-            if (link.getAttribute("Type").endsWith("/attachedTemplate")) {
-                link.getParentNode().removeChild(link);
-            }
-        }
-        if (file.has("word/settings.xml")) {
-            for (Element element : WordPackage.words(file.xml("word/settings.xml"), "attachedTemplate")) {
-                element.getParentNode().removeChild(element);
-            }
+    /**
+     * The body Word opens is the one the package names, not the one called {@code document.xml}. A file
+     * that names another one would be checked on a page nobody sees (issue R-50).
+     */
+    private static void requireOrdinaryBody(WordPackage file) {
+        List<Element> bodies = !file.has("_rels/.rels") ? List.of()
+                : WordPackage.elements(file.xml("_rels/.rels"), WordPackage.RELATIONSHIPS, "Relationship").stream()
+                .filter(link -> link.getAttribute("Type").endsWith("/officeDocument")).toList();
+        if (bodies.size() != 1 || !WordPackage.MAIN.equals(WordPackage.partName(bodies.getFirst().getAttribute("Target")))) {
+            throw new RejectedTemplateException("متن اصلی این فایل ورد در جای معمول خود نیست. فایل را در Word باز و دوباره با قالب docx ذخیره کنید.");
         }
     }
 
-    private static void refuseFetching(org.w3c.dom.Document document) {
-        if (!WordPackage.words(document, "altChunk").isEmpty()) {
-            throw new RejectedTemplateException("داخل فایل ورد یک سند دیگر درج شده است. متن آن را مستقیم در فایل بگذارید.");
-        }
-        Map<Element, StringBuilder> codes = new IdentityHashMap<>();
-        for (Element code : WordPackage.words(document, "instrText")) {
-            codes.computeIfAbsent(WordPackage.ancestor(code, "p"), p -> new StringBuilder()).append(code.getTextContent());
-        }
-        boolean fetching = codes.values().stream().anyMatch(code -> FETCHING_FIELD.matcher(code).find())
-                || WordPackage.words(document, "fldSimple").stream()
-                .anyMatch(field -> FETCHING_FIELD.matcher(field.getAttributeNS(W, "instr")).find());
-        if (fetching) {
-            throw new RejectedTemplateException("فایل ورد فیلدی دارد که محتوا را از جای دیگری می‌خواند. آن را حذف کنید.");
+    /**
+     * Word would look for that other template on every opening — a network request from the reader's
+     * machine. The glossary has settings of its own, so every part's links are looked at.
+     */
+    private static void dropAttachedTemplate(WordPackage file) {
+        for (String rels : file.names()) {
+            if (!rels.toLowerCase(Locale.ROOT).endsWith(".rels")) {
+                continue;
+            }
+            boolean dropped = false;
+            for (Element link : WordPackage.elements(file.xml(rels), WordPackage.RELATIONSHIPS, "Relationship")) {
+                if (link.getAttribute("Type").endsWith("/attachedTemplate")) {
+                    link.getParentNode().removeChild(link);
+                    dropped = true;
+                }
+            }
+            String owner = rels.replaceFirst("(?i)_rels/([^/]+)\\.rels$", "$1");
+            if (dropped && file.has(owner)) {
+                for (Element element : WordPackage.words(file.xml(owner), "attachedTemplate")) {
+                    element.getParentNode().removeChild(element);
+                }
+            }
         }
     }
 

@@ -252,14 +252,6 @@ public class UserService {
     }
 
     /**
-     * True when {@code userId} is an active ADMIN and no other active user holds that role.
-     *
-     * <p>Public so the users page can grey out the delete button rather than offering one that
-     * always fails. The service check stays regardless: the page is a courtesy, the guard is
-     * the rule.
-     */
-    @Transactional(readOnly = true)
-    /**
      * The page-wide answer to {@link #isLastActiveAdministrator}, in two queries instead of two
      * per row. Returns the subset of {@code candidateIds} whose deletion would leave the system
      * with no administrator.
@@ -270,6 +262,7 @@ public class UserService {
      * when no active administrator exists — which is the safe direction to err, and is what the
      * per-row method already did.
      */
+    @Transactional(readOnly = true)
     public Set<Long> lastActiveAdministratorIds(Collection<Long> candidateIds) {
         if (candidateIds == null || candidateIds.isEmpty()) {
             return Set.of();
@@ -292,6 +285,14 @@ public class UserService {
         return last;
     }
 
+    /**
+     * True when {@code userId} is an active ADMIN and no other active user holds that role.
+     *
+     * <p>Public so the users page can grey out the delete button rather than offering one that
+     * always fails. The service check stays regardless: the page is a courtesy, the guard is
+     * the rule.
+     */
+    @Transactional(readOnly = true)
     public boolean isLastActiveAdministrator(Long userId) {
         boolean isAdminNow = userRoleRepository.findRoleCodesByUserId(userId)
                 .contains(SystemRoleCapabilities.ADMIN);

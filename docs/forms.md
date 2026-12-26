@@ -441,7 +441,7 @@ on another cell of this one, is refused with the same message as a missing heade
 
 Panel search of an asset column is the field's asset URL with `column`. Parameters of the
 bound asset are `GET /forms/{id}/line-parameters` before a draft and
-`GET /form-submissions/{id}/line-parameters` after it, both under
+`GET /form-submissions/{id}/line-parameters` after it (the first only for a form this person may fill), both under
 `POST:/form-submissions/draft`. The tablet uses
 `GET /api/forms/{id}/fields/{key}/parameters?assetId=`, reusing `GET:/api/forms/{id}`,
 and the same assets URL with `column`. Signature, location, video, audio and a nested
@@ -706,11 +706,19 @@ lookup answer is: a stage is recorded online with the person on the screen, who 
 Both are searched on the server through the lookup — `GET
 /api/form-verifications/checks/{checkId}/list-items?stage=&fieldKey=&q=` (the stage field's list
 only, active items, 20 at most) and `…/assets?…` (the plant-wide asset search of V56, two letters
-or more, an asset's code, name and tag and never its readings) — with the same guards as a stage
+or more, an asset's code, name and tag and never its readings; **or only the issuing unit's assets**, below) — with the same guards as a stage
 file: the caller's own lookup, at most 30 minutes old, a filing that authorises a use, a field of
 that type. Nothing of a list or the register is stored on the tablet for a stage. **A signature
 carries no hash** of what it covers, unlike a form's: a use is written once and never edited, so the
 drawing is bound to the use's own person and server time by being in the same row.
+
+**An asset field may be limited to the unit that issued the filing** (2026-12-26, no migration). «محدودهٔ جستجو» beside the
+field: «همهٔ تجهیزات فعال کارخانه» (the default, and what every field stored before means) or «فقط تجهیزات واحد صادرکنندهٔ فرم و
+زیرواحدهایش», stored as `unitAssetsOnly: true`. The unit is the filing's, **not the verifier's**: a safety officer or a guard has
+no equipment. An asset counts as the unit's by its place or by one of the unit's templates. The rule is in `resolveChoices`
+as well as in the search, so another unit's asset sent directly is refused and nothing is recorded. The lookup's answer carries
+`unitAssetsOnly: true` on such a field, only so that the tablet's hint can say where it searches; an older app is limited all the
+same and says «کل کارخانه».
 
 The server **locks the filing** (the lock void and unapprove take), judges it again at that moment,
 **judges the stage's rules under the same lock** — so two tablets pressing «پایان کار» at once give
@@ -764,7 +772,7 @@ stage is marked «(بستن فرم)». A date-and-time field starts at «now» w
 photograph field opens the camera, compresses the picture and uploads it at once, with a
 thumbnail that can be removed. A reference-list field searches the server as the person types and
 shows each item's code and detail (several at once for «چند انتخاب»); an asset field searches the
-plant from two letters; «امضا» is a pad whose «ثبت امضا» uploads the drawing; «ویدئو» and «صدا»
+plant, or the issuing unit when the field says so, from two letters; «امضا» is a pad whose «ثبت امضا» uploads the drawing; «ویدئو» and «صدا»
 record in the app with the camera or microphone and upload when «پایان ضبط» is pressed
 (`components/forms/StageRichFieldInputs.tsx`). Required fields are named before anything is sent. A fresh lookup
 of the same filing keeps what was entered and the photographs, so an answer that went stale or a

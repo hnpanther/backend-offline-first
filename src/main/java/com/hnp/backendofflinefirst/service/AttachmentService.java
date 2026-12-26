@@ -25,9 +25,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -41,6 +43,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Creating, reading and deleting log-sheet attachments.
@@ -68,6 +73,7 @@ public class AttachmentService {
     private final FormFieldService formFieldService;
     private final AttachmentStorageService storageService;
 
+    private final PlatformTransactionManager transactionManager;
     private final AppSettingsService appSettingsService;
     private final com.hnp.backendofflinefirst.repository.FormVerificationCheckRepository verificationCheckRepository;
 
@@ -104,7 +110,6 @@ public class AttachmentService {
      * the first upload won, and a differing retry almost certainly means a client bug rather
      * than a genuine correction.
      */
-    @Transactional
     /**
      * Reads an upload straight from the request, refusing an oversized one before it is buffered.
      *
@@ -142,7 +147,6 @@ public class AttachmentService {
      * overload above from anything reading a request: by the time this is called the memory has
      * already been spent, and the size check below can only decide whether to keep it.
      */
-    @Transactional
     public Attachment upload(String attachmentId,
                              Long logSheetId,
                              Long assetId,
@@ -151,6 +155,13 @@ public class AttachmentService {
                              Integer width,
                              Integer height,
                              Long durationMs) throws IOException {
+        return upload(attachmentId, logSheetId, assetId, fieldKey, content, width, height, durationMs, row -> { });
+    }
+
+    /** @param recorded runs with the row, in the transaction that found or wrote it */
+    private Attachment upload(String attachmentId, Long logSheetId, Long assetId, String fieldKey, byte[] content,
+                              Integer width, Integer height, Long durationMs, Consumer<Attachment> recorded)
+            throws IOException {
         if (attachmentId == null || attachmentId.isBlank()) {
             throw new IllegalArgumentException("Attachment id is required.");
         }
@@ -165,7 +176,62 @@ public class AttachmentService {
         // Silently stripping unusable characters let two ids name a single file; see
         // {@link AttachmentIds} for what that cost.
         String canonicalId = AttachmentIds.canonicalise(attachmentId);
+        return storeThenRecord(canonicalId, content, stored -> {
+            Placement placement = placeOnLogSheet(attachmentId, canonicalId, logSheetId, assetId, fieldKey, content,
+                    width, height, durationMs, stored);
+            if (placement.row() != null) {
+                recorded.accept(placement.row());
+            }
+            return placement;
+        });
+    }
 
+    /** Bytes already in the store, under the key and type a row for them would record. */
+    private record StoredBytes(String storageKey, String mimeType) {
+    }
+
+    /** What a look at the request came to: the row it ends at, or the type of the file to store for it. */
+    private record Placement(Attachment row, String mimeType) {
+    }
+
+    /**
+     * Stores an upload with no database connection held while the store is written (issue R-48).
+     *
+     * <p>{@code place} runs twice, each time in a short transaction of its own. The first time it is
+     * given nothing and only decides — the file is already here, may be added, or is refused — so
+     * nothing is stored for a request that would be refused. The bytes are then written with no
+     * transaction open: on an object store that takes as long as the network does, and it used to
+     * keep a pool connection and the round's row lock for all of it. The second time {@code place}
+     * decides again from the start, because the round may have been approved, handed over or filled
+     * up meanwhile, and writes the row.
+     *
+     * <p>When the second step refuses, or the server stops between the two, a file is left that no row
+     * names. It is <b>not</b> deleted here: the same photograph sent twice at once has one key, and
+     * the other request may just have recorded it. {@code AttachmentSweepService} removes it after its
+     * grace period, as it always did for a rollback.
+     */
+    private Attachment storeThenRecord(String canonicalId, byte[] content, Function<StoredBytes, Placement> place)
+            throws IOException {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        Placement planned = Objects.requireNonNull(transaction.execute(status -> place.apply(null)));
+        if (planned.row() != null) {
+            return planned.row();
+        }
+        StoredBytes stored = new StoredBytes(
+                storageService.store(canonicalId, content, planned.mimeType()), planned.mimeType());
+        return Objects.requireNonNull(transaction.execute(status -> place.apply(stored))).row();
+    }
+
+    /** The bytes were stored as the type the field asked for then; a field changed meanwhile asks again. */
+    private static void requireSameType(StoredBytes stored, String mimeType) {
+        if (!stored.mimeType().equals(mimeType)) {
+            throw new IllegalStateException("The field changed while its file was being uploaded.");
+        }
+    }
+
+    private Placement placeOnLogSheet(String attachmentId, String canonicalId, Long logSheetId, Long assetId,
+                                      String fieldKey, byte[] content, Integer width, Integer height, Long durationMs,
+                                      StoredBytes stored) {
         // Looked up as sent first: a row written before ids were canonicalised may be in upper
         // case, and it must still resolve to an idempotent hit rather than a second insert that
         // would collide on the storage key.
@@ -175,7 +241,7 @@ public class AttachmentService {
             existing = attachmentRepository.findById(canonicalId);
         }
         if (existing.isPresent()) {
-            return answerRetry(existing.get(), logSheetId, assetId, fieldKey, canonicalId);
+            return new Placement(answerRetry(existing.get(), logSheetId, assetId, fieldKey, canonicalId), null);
         }
 
         Destination destination = authoriseNewFile(logSheetId, assetId, fieldKey, canonicalId);
@@ -213,12 +279,15 @@ public class AttachmentService {
         // Evidence must never take a slot from, or reclaim a file of, the round's new owner — so
         // it is counted against its own void, under the same ceiling (issue B-04 §4).
         if (evidenceFor == null) {
-            enforceCount(owner, fieldKey, kind, maxForField);
+            enforceCount(owner, fieldKey, kind, maxForField, stored != null);
         } else {
             enforceEvidenceCount(owner, fieldKey, kind, evidenceFor, maxForField);
         }
 
-        String storageKey = storageService.store(canonicalId, content, detected);
+        if (stored == null) {
+            return new Placement(null, detected);
+        }
+        requireSameType(stored, detected);
 
         Attachment attachment = new Attachment();
         attachment.setId(canonicalId);
@@ -232,11 +301,11 @@ public class AttachmentService {
         attachment.setWidth(kind == AttachmentKind.IMAGE ? width : null);
         attachment.setHeight(kind == AttachmentKind.IMAGE ? height : null);
         attachment.setDurationMs(kind == AttachmentKind.IMAGE ? null : durationMs);
-        attachment.setStorageKey(storageKey);
+        attachment.setStorageKey(stored.storageKey());
         attachment.setUploadedAt(System.currentTimeMillis());
         attachment.setCreatedByUserId(SecurityUtils.currentUserId());
         attachment.setVoidSubmissionId(evidenceFor != null ? evidenceFor.getId() : null);
-        return attachmentRepository.save(attachment);
+        return new Placement(attachmentRepository.save(attachment), detected);
     }
 
     /** Where a new file is going, and the void it is evidence for when the sheet has moved on. */
@@ -408,8 +477,11 @@ public class AttachmentService {
      *
      * References and bytes can arrive in either order. Preserve displaced bytes in a
      * bounded reserve of one additional field allowance until the sweep rechecks the owner.
+     *
+     * @param reclaim false only asks whether there is room: nothing is marked before the new file
+     *                is safely stored
      */
-    private void enforceCount(MediaOwner owner, String fieldKey, AttachmentKind kind, int max) {
+    private void enforceCount(MediaOwner owner, String fieldKey, AttachmentKind kind, int max, boolean reclaim) {
         List<Attachment> rows = attachmentsFor(owner, fieldKey).stream()
                 .filter(a -> a.getKind() == kind).toList();
         if (rows.size() < max) return;
@@ -417,8 +489,9 @@ public class AttachmentService {
         Set<String> protectedIds = protectedAttachmentIds(owner, fieldKey);
         List<Attachment> active = new ArrayList<>();
         for (Attachment row : rows) {
-            if (protectedIds.contains(storedId(row.getId()))) row.setReclaimedAt(null);
-            if (row.getReclaimedAt() == null) active.add(row);
+            boolean named = protectedIds.contains(storedId(row.getId()));
+            if (named && reclaim) row.setReclaimedAt(null);
+            if (named || row.getReclaimedAt() == null) active.add(row);
         }
         int needed = active.size() + 1 - max;
         if (needed <= 0) return;
@@ -430,6 +503,7 @@ public class AttachmentService {
             throw new IllegalStateException(
                     "تعداد پیوست این فیلد به حد مجاز رسیده است (حداکثر " + max + ").");
         }
+        if (!reclaim) return;
         long now = System.currentTimeMillis();
         candidates.forEach(row -> row.setReclaimedAt(now));
     }
@@ -665,18 +739,15 @@ public class AttachmentService {
      * Metadata plus the file to stream, refused unless the caller may see the owning sheet.
      * The bytes are not read here (issue B-15): a 20 MB video used to be held whole in heap per
      * viewer, and a {@code byte[]} body cannot answer a {@code Range} request.
+     *
+     * <p>No transaction of its own: asking the store whether the file is there is a request over the
+     * network when the store is a bucket, and must not hold a connection (issue R-48).
      */
-    @Transactional(readOnly = true)
     public DownloadedAttachment download(String attachmentId) throws IOException {
         Attachment attachment = attachmentRepository.findById(attachmentId)
                 .orElseThrow(() -> new IllegalArgumentException("Attachment not found."));
         requireAttachmentReadable(attachment);
-
-        if (!storageService.exists(attachment.getStorageKey())) {
-            // Row without bytes: recoverable only by re-upload, so say so rather than 500.
-            throw new IllegalStateException("Attachment file is missing from storage.");
-        }
-        return new DownloadedAttachment(attachment, storageService.resource(attachment.getStorageKey()));
+        return openStored(attachment);
     }
 
     private void requireAttachmentReadable(Attachment attachment) {
@@ -803,17 +874,21 @@ public class AttachmentService {
     }
 
     /**
-     * Stores a photograph for one stage field of one lookup; the caller ({@code FormVerificationService})
-     * has already decided the lookup, the filing and the field allow it. {@code full} answers whether
-     * the lookup already holds as many unclaimed photographs for the field as it may.
+     * Where a stage photograph goes, decided by {@code FormVerificationService}: the lookup's stage and
+     * field, and whether that field already holds as many unclaimed photographs as it may.
      */
-    @Transactional
-    public Attachment storeVerificationFile(String attachmentId, Long checkId, String stage, String fieldKey,
-                                            AttachmentKind kind, InputStream content, Integer width, Integer height,
-                                            Long userId, java.util.function.BooleanSupplier full) throws IOException {
-        if (kind == null) {
-            throw new IllegalArgumentException("Attachment kind is required.");
-        }
+    public record VerificationSlot(String stage, String fieldKey, AttachmentKind kind, boolean full) {
+    }
+
+    /**
+     * Stores a photograph for one stage field of one lookup. {@code slot} decides that the lookup, the
+     * filing and the field allow it; it runs before the bytes are read and again, under the lookup's
+     * lock, when the row is written — so two photographs sent at once cannot both take the last place
+     * (issue R-55).
+     */
+    public Attachment storeVerificationFile(String attachmentId, Long checkId, InputStream content, Integer width,
+                                            Integer height, Long userId, Supplier<VerificationSlot> slot)
+            throws IOException {
         if (attachmentId == null || attachmentId.isBlank()) {
             throw new IllegalArgumentException("Attachment id is required.");
         }
@@ -821,49 +896,77 @@ public class AttachmentService {
             throw new IllegalArgumentException("Attachment file is empty.");
         }
         String canonicalId = AttachmentIds.canonicalise(attachmentId);
-        Optional<Attachment> existing = attachmentRepository.findById(canonicalId);
-        if (existing.isPresent()) {
-            Attachment row = existing.get();
-            if (Objects.equals(row.getVerificationCheckId(), checkId) && Objects.equals(row.getVerificationStage(), stage)
-                    && Objects.equals(row.getFieldKey(), fieldKey) && Objects.equals(row.getCreatedByUserId(), userId)) {
-                return row;
-            }
-            throw new AttachmentIdTakenException();
-        }
-        if (full.getAsBoolean()) {
-            throw new IllegalStateException("Attachment count limit reached for this field.");
+        Attachment already = new TransactionTemplate(transactionManager).execute(
+                status -> verificationFileOf(canonicalId, checkId, userId, slot.get()));
+        if (already != null) {
+            return already;
         }
         byte[] bytes = AttachmentStorageService.readAtMost(content, maxFileSizeBytes);
         if (bytes.length == 0) {
             throw new IllegalArgumentException("Attachment file is empty.");
         }
+        return storeThenRecord(canonicalId, bytes, stored ->
+                placeOnVerification(canonicalId, checkId, slot.get(), bytes, width, height, userId, stored));
+    }
+
+    /** The stored row of a photograph sent again, or null when it is new and there is room for it. */
+    private Attachment verificationFileOf(String canonicalId, Long checkId, Long userId, VerificationSlot slot) {
+        if (slot.kind() == null) {
+            throw new IllegalArgumentException("Attachment kind is required.");
+        }
+        Optional<Attachment> existing = attachmentRepository.findById(canonicalId);
+        if (existing.isPresent()) {
+            Attachment row = existing.get();
+            if (Objects.equals(row.getVerificationCheckId(), checkId) && Objects.equals(row.getVerificationStage(), slot.stage())
+                    && Objects.equals(row.getFieldKey(), slot.fieldKey()) && Objects.equals(row.getCreatedByUserId(), userId)) {
+                return row;
+            }
+            throw new AttachmentIdTakenException();
+        }
+        if (slot.full()) {
+            throw new IllegalStateException("Attachment count limit reached for this field.");
+        }
+        return null;
+    }
+
+    private Placement placeOnVerification(String canonicalId, Long checkId, VerificationSlot slot, byte[] bytes,
+                                          Integer width, Integer height, Long userId, StoredBytes stored) {
+        Attachment already = verificationFileOf(canonicalId, checkId, userId, slot);
+        if (already != null) {
+            return new Placement(already, null);
+        }
+        AttachmentKind kind = slot.kind();
         enforceSizeForKind(kind, bytes.length);
         // A tablet records sound and video as WebM, whose container is the same for both.
         String detected = AttachmentStorageService.resolveWebmType(AttachmentStorageService.detectMimeType(bytes), kind);
         if (detected == null || !AttachmentStorageService.matchesKind(detected, kind)) {
             throw new IllegalArgumentException("Attachment type does not match the field: expected " + kind + ".");
         }
-        String storageKey = storageService.store(canonicalId, bytes, detected);
+        if (stored == null) {
+            return new Placement(null, detected);
+        }
+        requireSameType(stored, detected);
         Attachment row = new Attachment();
         row.setId(canonicalId);
         row.setVerificationCheckId(checkId);
-        row.setVerificationStage(stage);
-        row.setFieldKey(fieldKey);
+        row.setVerificationStage(slot.stage());
+        row.setFieldKey(slot.fieldKey());
         row.setKind(kind);
         row.setMimeType(detected);
         row.setSizeBytes((long) bytes.length);
         row.setSha256(AttachmentStorageService.sha256Hex(bytes));
         row.setWidth(kind == AttachmentKind.IMAGE ? width : null);
         row.setHeight(kind == AttachmentKind.IMAGE ? height : null);
-        row.setStorageKey(storageKey);
+        row.setStorageKey(stored.storageKey());
         row.setUploadedAt(System.currentTimeMillis());
         row.setCreatedByUserId(userId);
-        return attachmentRepository.save(row);
+        return new Placement(attachmentRepository.save(row), detected);
     }
 
     /** The bytes of a row the caller has already authorised, streamed. */
     public DownloadedAttachment openStored(Attachment row) throws IOException {
         if (!storageService.exists(row.getStorageKey())) {
+            // Row without bytes: recoverable only by re-upload, so say so rather than 500.
             throw new IllegalStateException("Attachment file is missing from storage.");
         }
         return new DownloadedAttachment(row, storageService.resource(row.getStorageKey()));
@@ -931,7 +1034,6 @@ public class AttachmentService {
      * Deletion stays draft-only. Log-sheet upload is {@link #upload}; this method is not on
      * that path and must not grow a rule into it.
      */
-    @Transactional
     public Attachment uploadForFormSubmission(String attachmentId,
                                               Long formSubmissionId,
                                               String fieldKey,
@@ -946,7 +1048,6 @@ public class AttachmentService {
                 width, height, durationMs, null, null);
     }
 
-    @Transactional
     public Attachment uploadForFormSubmission(String attachmentId,
                                               Long formSubmissionId,
                                               String fieldKey,
@@ -964,7 +1065,6 @@ public class AttachmentService {
                 width, height, durationMs, lineRowId, lineColumnKey);
     }
 
-    @Transactional
     public Attachment uploadForFormSubmission(String attachmentId,
                                               Long formSubmissionId,
                                               String fieldKey,
@@ -976,7 +1076,6 @@ public class AttachmentService {
                 width, height, durationMs, null, null);
     }
 
-    @Transactional
     public Attachment uploadForFormSubmission(String attachmentId,
                                               Long formSubmissionId,
                                               String fieldKey,
@@ -1004,6 +1103,14 @@ public class AttachmentService {
 
         String canonicalId = AttachmentIds.canonicalise(attachmentId);
         Long userId = SecurityUtils.currentUserId();
+        return storeThenRecord(canonicalId, content, stored -> placeOnForm(attachmentId, canonicalId, userId,
+                formSubmissionId, fieldKey, content, width, height, durationMs, blankToNull(lineRowId),
+                blankToNull(lineColumnKey), stored));
+    }
+
+    private Placement placeOnForm(String attachmentId, String canonicalId, Long userId, Long formSubmissionId,
+                                  String fieldKey, byte[] content, Integer width, Integer height, Long durationMs,
+                                  String rowId, String columnKey, StoredBytes stored) {
         FormSubmission submission = formAccessService.requireVisibleForUpdate(userId, formSubmissionId);
         Optional<Attachment> existing = attachmentRepository.findById(attachmentId);
         if (existing.isEmpty() && !canonicalId.equals(attachmentId)) {
@@ -1013,13 +1120,11 @@ public class AttachmentService {
             Attachment row = existing.get();
             if (Objects.equals(row.getFormSubmissionId(), formSubmissionId)
                     && Objects.equals(row.getFieldKey(), fieldKey)) {
-                return row;
+                return new Placement(row, null);
             }
             throw new AttachmentIdTakenException();
         }
 
-        String rowId = blankToNull(lineRowId);
-        String columnKey = blankToNull(lineColumnKey);
         authoriseFormAttachment(userId, submission, fieldKey, canonicalId, rowId, columnKey);
 
         List<FieldDefinition> fields = formFieldService.resolveForSubmission(submission);
@@ -1052,7 +1157,10 @@ public class AttachmentService {
             throw new IllegalStateException("Attachment count limit reached for this field.");
         }
 
-        String storageKey = storageService.store(canonicalId, content, detected);
+        if (stored == null) {
+            return new Placement(null, detected);
+        }
+        requireSameType(stored, detected);
         Attachment attachment = new Attachment();
         attachment.setId(canonicalId);
         attachment.setFormSubmissionId(formSubmissionId);
@@ -1068,10 +1176,10 @@ public class AttachmentService {
         attachment.setWidth(kind == AttachmentKind.IMAGE ? width : null);
         attachment.setHeight(kind == AttachmentKind.IMAGE ? height : null);
         attachment.setDurationMs(kind == AttachmentKind.IMAGE ? null : durationMs);
-        attachment.setStorageKey(storageKey);
+        attachment.setStorageKey(stored.storageKey());
         attachment.setUploadedAt(System.currentTimeMillis());
         attachment.setCreatedByUserId(userId);
-        return attachmentRepository.save(attachment);
+        return new Placement(attachmentRepository.save(attachment), detected);
     }
 
     /**
@@ -1180,7 +1288,6 @@ public class AttachmentService {
      * the surface where a file and its reference were written at two different moments, and it is
      * the only one that needs this.
      */
-    @Transactional
     public Attachment uploadFromWebFill(String attachmentId,
                                         Long logSheetId,
                                         Long assetId,
@@ -1189,14 +1296,17 @@ public class AttachmentService {
                                         Integer width,
                                         Integer height,
                                         Long durationMs) throws IOException {
-        Attachment saved = upload(attachmentId, logSheetId, assetId, fieldKey, content,
-                width, height, durationMs);
-        // Also runs on the idempotent hit, which makes re-sending a file the natural way to repair
-        // a reference that went missing before this existed.
-        adoptIntoFieldReference(
-                logSheetAccessService.requireWritableLogSheet(saved.getLogSheetId()),
-                saved.getAssetId(), saved.getFieldKey(), null);
-        return saved;
+        if (content == null) {
+            throw new IllegalArgumentException("Attachment file is empty.");
+        }
+        // The reading names the file in the transaction that records it, or neither happens. Also runs
+        // on the idempotent hit, which makes re-sending a file the natural way to repair a reference
+        // that went missing before this existed.
+        return upload(attachmentId, logSheetId, assetId, fieldKey,
+                AttachmentStorageService.readAtMost(content, maxFileSizeBytes), width, height, durationMs,
+                row -> adoptIntoFieldReference(
+                        logSheetAccessService.requireWritableLogSheet(row.getLogSheetId()),
+                        row.getAssetId(), row.getFieldKey(), null));
     }
 
     /**
@@ -1417,6 +1527,11 @@ public class AttachmentService {
     @Transactional(readOnly = true)
     public List<Attachment> findForLogSheet(Long logSheetId) {
         return attachmentRepository.findByLogSheetIdOrderByUploadedAtAsc(logSheetId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Attachment> findForFormSubmission(Long submissionId) {
+        return attachmentRepository.findByFormSubmissionIdOrderByUploadedAtAsc(submissionId);
     }
 
 

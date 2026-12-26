@@ -14,7 +14,6 @@ import com.hnp.backendofflinefirst.storage.StorageUnavailableException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -46,7 +45,7 @@ import java.util.Set;
  * <p>The bytes are streamed from the {@code BlobStore}, never read into memory. A row whose file is
  * missing is a {@code 404} with its own message; a store that does not answer is a {@code 503}
  * ({@link StorageUnavailableException}), so the consumer retries rather than concluding the file is
- * gone.
+ * gone. No method here opens a transaction: the store is asked with no connection held (issue R-48).
  */
 @Service
 @RequiredArgsConstructor
@@ -72,7 +71,6 @@ public class IntegrationAttachmentService {
     /** The row (for the headers) and its bytes to stream. */
     public record OpenedAttachment(Attachment attachment, Resource content) {}
 
-    @Transactional(readOnly = true)
     public OpenedAttachment openForLogSheet(Long logSheetId, String attachmentId, IntegrationKeyScope scope,
                                             boolean attachmentAccess) throws IOException {
         requireGrant(attachmentAccess);
@@ -92,7 +90,6 @@ public class IntegrationAttachmentService {
         return open(row);
     }
 
-    @Transactional(readOnly = true)
     public OpenedAttachment openForFormSubmission(Long filingId, String attachmentId, IntegrationFormScope scope,
                                                   boolean attachmentAccess) throws IOException {
         requireGrant(attachmentAccess);

@@ -1,10 +1,12 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.entity.Location;
+import com.hnp.backendofflinefirst.entity.LocationUnit;
 import com.hnp.backendofflinefirst.entity.MainFunction;
 import com.hnp.backendofflinefirst.entity.PlantSystem;
 import com.hnp.backendofflinefirst.entity.SubFunction;
 import com.hnp.backendofflinefirst.repository.LocationRepository;
+import com.hnp.backendofflinefirst.repository.LocationUnitRepository;
 import com.hnp.backendofflinefirst.repository.MainFunctionRepository;
 import com.hnp.backendofflinefirst.repository.PlantSystemRepository;
 import com.hnp.backendofflinefirst.repository.SubFunctionRepository;
@@ -18,8 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
 import java.util.Set;
+import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * The four hierarchy lists, narrowed to the operational units the caller may see.
@@ -57,6 +62,7 @@ public class MasterDataScopeService {
     private final PlantSystemRepository plantSystemRepository;
     private final MainFunctionRepository mainFunctionRepository;
     private final SubFunctionRepository subFunctionRepository;
+    private final LocationUnitRepository locationUnitRepository;
 
     @Transactional(readOnly = true)
     public Page<Location> findVisibleLocations(String q, Pageable pageable) {
@@ -154,6 +160,44 @@ public class MasterDataScopeService {
 
     public void requireVisibleSubFunction(Long id) {
         requireVisibleSubFunctions(id == null ? Set.of() : Set.of(id));
+    }
+
+    /**
+     * Where a record is being put, not only which record it is: without this a unit-scoped editor could
+     * hang equipment or a place under another unit's. Asked only of a parent that changes — a unit's own
+     * place may well sit under one that is not the unit's.
+     */
+    public void requireNewLocation(Long before, Long after) {
+        if (!Objects.equals(before, after)) requireVisibleLocation(after);
+    }
+
+    public void requireNewPlantSystem(Long before, Long after) {
+        if (!Objects.equals(before, after)) requireVisiblePlantSystem(after);
+    }
+
+    public void requireNewMainFunction(Long before, Long after) {
+        if (!Objects.equals(before, after)) requireVisibleMainFunction(after);
+    }
+
+    public void requireNewSubFunction(Long before, Long after) {
+        if (!Objects.equals(before, after)) requireVisibleSubFunction(after);
+    }
+
+    /** A unit-scoped editor may give a place to their own units, or take it from them, and no others. */
+    public void requireOwnUnitChanges(Long locationId, Collection<Long> wanted) {
+        Set<Long> mine = assetAccessService.visibleUnitIds();
+        if (mine == null) {
+            return;
+        }
+        Set<Long> before = locationId == null ? Set.of() : locationUnitRepository.findByLocationId(locationId).stream()
+                .map(LocationUnit::getUnitId).collect(Collectors.toSet());
+        Set<Long> after = wanted == null ? Set.of()
+                : wanted.stream().filter(Objects::nonNull).collect(Collectors.toSet());
+        boolean others = Stream.concat(before.stream().filter(id -> !after.contains(id)),
+                after.stream().filter(id -> !before.contains(id))).anyMatch(id -> !mine.contains(id));
+        if (others) {
+            throw new AccessDeniedException("This operational unit is outside the operational units you administer.");
+        }
     }
 
     /**

@@ -428,20 +428,7 @@ public final class SignatureValues {
     }
 
     private static BigDecimal asDecimal(Object value) {
-        try {
-            if (value instanceof BigDecimal d) {
-                return d;
-            }
-            if (value instanceof Number n) {
-                return new BigDecimal(n.toString());
-            }
-            if (value instanceof String s && !s.isBlank()) {
-                return new BigDecimal(s.trim());
-            }
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
-        return null;
+        return DecimalText.parse(value);
     }
 
     private static String sha256Hex(String text) {

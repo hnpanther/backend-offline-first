@@ -47,11 +47,13 @@ public final class FormVerificationDtos {
 
     /**
      * One field a stage asks for (V75). {@code options} only for {@code select}; {@code list} the
-     * reference list's code, only for {@code lookup} and {@code lookupmulti}.
+     * reference list's code, only for {@code lookup} and {@code lookupmulti}. {@code unitAssetsOnly} is
+     * true for an {@code asset} field limited to the issuing unit and absent otherwise; it only words
+     * the hint on the tablet, the search and the save apply the limit themselves.
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record StageFieldView(String key, String label, String type, boolean required, List<String> options,
-                                 String list) {
+                                 String list, Boolean unitAssetsOnly) {
     }
 
     /** A reference-list item a stage field may choose, from the server's search (2026-12-20). */

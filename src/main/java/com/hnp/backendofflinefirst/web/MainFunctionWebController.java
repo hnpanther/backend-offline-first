@@ -92,6 +92,9 @@ public class MainFunctionWebController {
         form.setCreatedAt(now);
         form.setUpdatedAt(now);
         applyParent(form, parentRef);
+        masterDataScopeService.requireNewMainFunction(null, form.getParentId());
+        masterDataScopeService.requireNewPlantSystem(null, form.getSystemId());
+        masterDataScopeService.requireNewLocation(null, form.getLocationId());
         hierarchyService.saveMainFunction(form);
         ra.addFlashAttribute("successMessage", FaMessages.mainFunctionCreated());
         return "redirect:/main-functions";
@@ -113,6 +116,9 @@ public class MainFunctionWebController {
             e.setName(form.getName());
             e.setNameFa(form.getNameFa());
             applyParent(e, parentRef);
+            masterDataScopeService.requireNewMainFunction(priorParentId, e.getParentId());
+            masterDataScopeService.requireNewPlantSystem(priorSystemId, e.getSystemId());
+            masterDataScopeService.requireNewLocation(priorLocationId, e.getLocationId());
             e.setUpdatedAt(System.currentTimeMillis());
             hierarchyService.saveMainFunction(e, priorSystemId, priorLocationId, priorParentId);
         });
