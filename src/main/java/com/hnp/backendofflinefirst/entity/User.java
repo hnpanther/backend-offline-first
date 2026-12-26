@@ -54,6 +54,17 @@ public class User {
     @Column(name = "phone_number", length = 15)
     private String phoneNumber;
 
+    /** Optional; blank or unique case-insensitively (V82, ux_users_email_lower). */
+    @Column(name = "email", length = 254)
+    private String email;
+
+    /**
+     * A one-time code follows the password (V82). Counts only while the setting is on; needs a phone
+     * number or an e-mail address (ck_users_otp_needs_contact).
+     */
+    @Column(name = "otp_enabled", nullable = false)
+    private boolean otpEnabled;
+
     @Column(name = "nfc_tag_id", length = 50)
     private String nfcTagId;
 

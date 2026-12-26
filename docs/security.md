@@ -524,6 +524,9 @@ whole plant, so no unit narrows it. The first opens the list, its Excel file and
 marks a tablet as not operational or operational again, which only stops or restarts the warning. An
 administrator may grant either from the Roles page; a role duplicated from ADMIN carries them.
 
+**V81: `GET:/clock-reports`, and V82: `GET:/otp-settings`, `POST:/otp-settings` and `POST:/otp-settings/test`, are ADMIN's alone
+too.** The first names people and tablets across the plant. The others decide how everybody signs in and hold a credential.
+
 Worth reusing when a new permission is "whoever already has X should have this too". It does not
 replace §2b — the `permissions` row itself is still an explicit `INSERT`, and V1's blanket
 `CROSS JOIN` still does not cover rows a later migration adds, which is why ADMIN and HIGH_USER
@@ -1328,6 +1331,7 @@ hold a row the page would not show:
 | `GET:/audit-logs/export`, `/web-sessions/export`, `/api-sessions/export`, `/login-attempts/export` | the list's `GET` | the page's filters; a web session is named by 12 characters of its digest, never its id |
 | `GET:/device-data-purges/export` | the list's `GET` | V77; the page's search and kind filters |
 | `GET:/silent-tablets/export` | the list's `GET` (ADMIN) | V80; the page's search and view; plant-wide, like the page |
+| `GET:/clock-reports/export` | the list's `GET` (ADMIN) | V81; the page's filters; plant-wide, like the page |
 | `GET:/lookup-lists/export`, `/log-sheet-categories/export`, `/forms/export`, `/batch-import/export`, `/reference-documents/export` | the list's `GET` (`/reference-documents` under its any-owner read) | the page's own query; the batch-import file is the reader's own jobs, as the page |
 
 **Form readings in an asset's history (V67)** widen nothing. The asset-parameter report, the asset
@@ -1768,7 +1772,7 @@ runtime string building, and no `createNativeQuery` with an interpolated argumen
 
 Four checks. All of them are cheap and should be repeated after touching permissions.
 
-**Every handler is guarded** — should list only `/login`, `/api/auth/login`, `/api/health`, and the four device-enrolment endpoints (`/api/auth/challenge`, `/api/devices/enrollment-requests`, `/api/devices/enrollment-requests/confirm`, `/api/devices/enrollment-requests/wipe-confirm` — §3c):
+**Every handler is guarded** — should list only `/login`, `/login/otp`, `/login/otp/resend`, `/api/auth/login`, `/api/auth/otp`, `/api/auth/otp/resend`, `/api/health`, and the four device-enrolment endpoints (`/api/auth/challenge`, `/api/devices/enrollment-requests`, `/api/devices/enrollment-requests/confirm`, `/api/devices/enrollment-requests/wipe-confirm` — §3c):
 
 ```bash
 grep -rn "@PreAuthorize" -L src/main/java/com/hnp/backendofflinefirst/web src/main/java/com/hnp/backendofflinefirst/controller
@@ -2385,6 +2389,28 @@ the permissions lived.
 The deliberate non-behaviours are still deliberate: **a role change does not revoke the mobile
 session**, and `UserDeactivationRevokesSessionsIntegrationTest` asserts both halves — that the
 token keeps working, and that it carries the new role's access on the next call.
+
+<a id="sign-in-code"></a>
+## A one-time code after the password (V82)
+
+What it does, its limits and the receiver's contract are in [sign-in-code.md](sign-in-code.md). What holds it:
+
+- **A right password alone is nothing.** On the panel the authentication is taken out of the context before the session is made
+  and only the id of the awaited code is kept; on the tablet the answer is `202` without a token. So somebody who knows only the
+  password cannot end the owner's session either. The session id changes when the code is accepted.
+- **The account is read again with the code.** One closed, or a tablet revoked, while the code was on its way does not get in.
+- **Guessing:** five tries a code and ten codes an hour are at most fifty guesses in a million an hour, by somebody who already has
+  the password.
+- **No code is written anywhere:** not in a table, a log line, the audit trail or an exception. It is posted directly and never
+  through an outbox, whose rows keep the payload.
+- **There is no way round it but the setting.** A receiver that is down refuses the sign-in. That is why at least one active
+  administrator must stay without the tick, and why switching the setting is written to the log and the audit trail.
+- The two anonymous calls are held to the small JSON body limit, and the app's nginx limits them per address with the other sign-in calls.
+
+**Passwords in the panel's log (found and closed 2026-12-26).** `LoggingAspect` writes the arguments of the panel's handlers, and
+`LogSanitizer` masks by field name. A handler that takes a password as a bare `String` has no field, so creating a user or
+changing a password on the panel wrote it to `app.log` in the clear. Arguments are now masked by the parameter's name as well.
+**Log files from before the upgrade may still hold such passwords**: see [deployment.md](deployment.md#v82-upgrade).
 
 ## A session that cannot reach the server (V28)
 

@@ -20,6 +20,7 @@ the same commit.
 | [docs/roadmap.md](docs/roadmap.md) | Design proposals, implementation status and acceptance criteria. |
 | [docs/issue.md](docs/issue.md) | Investigation findings and remediation status. |
 | [docs/integration-api.md](docs/integration-api.md) | External read-only API contract, authentication and response examples — and its one write, a request's later status (§18). |
+| [docs/sign-in-code.md](docs/sign-in-code.md) | The one-time code after the password (V82): switching it on, its limits, the tablet's calls and **the contract of the service that receives the message** |
 | [docs/outbound-requests.md](docs/outbound-requests.md) | The guide for a system that **receives** a request from a maintenance need («ارتباط با سامانه‌های دیگر», V71): the three bodies (standard, mapped, both — V72), the headers and signature, what an answer does, reporting a later status. |
 | [docs/alarms.md](docs/alarms.md) | Alarm evaluation, response lifecycle and webhook delivery. |
 | [src/test/resources/ldap-tls/README.md](src/test/resources/ldap-tls/README.md) | LDAP TLS test certificates and fixture maintenance. |
@@ -221,6 +222,13 @@ This project implements a periodic industrial inspection ("round") system where:
   server for 24 hours (a setting) while its user has open rounds, or while it last reported undelivered work, is listed for
   the system administrator and counted on the dashboard. A tablet that is broken or in the cupboard is marked «غیرعملیاتی»
   with a note and raises no notice. See [docs/reports.md](docs/reports.md#silent-tablets).
+- ✅ **A tablet with a wrong clock is told, and its work is marked (V81).** After a flat battery a tablet may come back with an old
+  date. The app warns on every page until the clock is set or the server is reached; the work is delivered as always, the round's page
+  says the time is not certain, and «اختلاف ساعت تبلت‌ها» lists every such round and form for the administrator. See
+  [docs/reports.md](docs/reports.md#clock-reports).
+- ✅ **A one-time code after the password, for the users chosen (V82).** The panel holds the address of a message service, its
+  credential and the text; the person types the six digits on the panel or the tablet. Off by default. See
+  [docs/sign-in-code.md](docs/sign-in-code.md).
 - ✅ **Asset search does not care how a name was typed (V80).** «ی/ي», «ک/ك», half spaces and Persian or Latin digits are
   the same in every page that searches for an asset.
 - ✅ **A log sheet can ask questions of its own.** Beside the readings taken per asset, a round
@@ -2205,6 +2213,7 @@ All values below can be set in `application.properties` or overridden with **env
 | `server.port` | `SERVER_PORT` | `8081` |
 | `app.cors.allowed-origins` | `APP_CORS_ALLOWED_ORIGINS` | `*` (comma-separated list to restrict, e.g. `https://pwa.example.com,http://localhost:5173`) |
 | `app.auth.jwt.secret` | `APP_AUTH_JWT_SECRET` | `dev-only-change-me-use-long-random-secret-key!!` |
+| `app.otp.type` | `APP_OTP_TYPE` | `otp` — the fixed `type` of every one-time code message (V82, [docs/sign-in-code.md](docs/sign-in-code.md)) |
 | `app.outbound.secrets-key` | `APP_OUTBOUND_SECRETS_KEY` | *(empty)* — 32 bytes of Base64 (`openssl rand -base64 32`) sealing the credentials of other systems (V71); required at boot once one is stored ([docs/deployment.md](docs/deployment.md)) |
 | `app.auth.login-attempt.max-attempts` | `APP_AUTH_LOGIN_ATTEMPT_MAX_ATTEMPTS` | `5` |
 | `app.auth.login-attempt.lock-minutes` | `APP_AUTH_LOGIN_ATTEMPT_LOCK_MINUTES` | `15` |
@@ -2236,7 +2245,7 @@ All values below can be set in `application.properties` or overridden with **env
 | `app.sync.late-delivery-notice-hours` | `APP_SYNC_LATE_DELIVERY_NOTICE_HOURS` | `72` — V28: a round reaching the server this long after its completion says so on its page; display only |
 | `app.http.max-json-body-bytes` | `APP_HTTP_MAX_JSON_BODY_BYTES` | `67108864` (64 MB) — deliberately loose, because the PWA pushes every pending sheet in one unchunked batch and a 413 would wedge a long-offline tablet forever; the ceiling on a JSON request body. **Does not apply to attachments**: uploads are `multipart/form-data` and the filter keys on content type |
 | `app.http.max-anonymous-json-body-bytes` | `APP_HTTP_MAX_ANONYMOUS_JSON_BODY_BYTES` | `65536` (64 KB) — the ceiling for paths reachable before authenticating |
-| `app.http.anonymous-json-paths` | `APP_HTTP_ANONYMOUS_JSON_PATHS` | `/api/auth/login,/api/auth/challenge,/api/devices/enrollment-requests,/api/devices/enrollment-requests/confirm,/api/devices/enrollment-requests/wipe-confirm` (the last since V28) — comma-separated, matched exactly; keep in step with the `permitAll` JSON endpoints (`AnonymousJsonPathsIntegrationTest` checks). **If you override it, keep the device-enrolment paths in it**, or those endpoints parse up to 64 MB before authentication |
+| `app.http.anonymous-json-paths` | `APP_HTTP_ANONYMOUS_JSON_PATHS` | `/api/auth/login,/api/auth/challenge,/api/auth/otp,/api/auth/otp/resend,/api/devices/enrollment-requests,/api/devices/enrollment-requests/confirm,/api/devices/enrollment-requests/wipe-confirm` (the last since V28) — comma-separated, matched exactly; keep in step with the `permitAll` JSON endpoints (`AnonymousJsonPathsIntegrationTest` checks). **If you override it, keep the device-enrolment paths in it**, or those endpoints parse up to 64 MB before authentication |
 | `app.audit.retention.scheduled.enabled` | `APP_AUDIT_RETENTION_SCHEDULED_ENABLED` | `true` — the nightly `audit_log` purge; `false` leaves only the button on the settings page |
 | `app.audit.retention.scheduled.cron` | `APP_AUDIT_RETENTION_SCHEDULED_CRON` | `0 0 4 * * *` |
 | `app.audit.retention.scheduled.zone` | `APP_AUDIT_RETENTION_SCHEDULED_ZONE` | `Asia/Tehran` |
@@ -2432,6 +2441,7 @@ All endpoints below require an authenticated session (Spring Security) and are p
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/api/auth/login` | Log in and receive the user's roles/permissions. Optional `deviceLabel` in the body names the device in the admin session list; the login **supersedes** any other active session of that user |
+| `POST` | `/api/auth/otp`, `/api/auth/otp/resend` | The one-time code, when the login answered `202 OTP_REQUIRED` (V82) |
 | `GET`  | `/api/health` | Service health check (no auth required) |
 | `GET`  | `/api/bootstrap` | **Preferred** — lightweight session context (see [Mobile bootstrap](#mobile-bootstrap-not-a-full-catalog)) |
 | `GET`  | `/api/log-sheets/inbox` | Fetch the inbox: assigned log sheets + the unit's available pool |

@@ -99,8 +99,10 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 
 | V79 | `V79__required_answers_accepted_submissions_and_excuses.sql` | **Three rules about how a round ends** (2026-12-24, roadmap §44, §47). `require_round_answers` on `log_sheet_templates` and frozen onto `log_sheets` (**false** everywhere: nothing changes until it is switched on). On `log_sheet_void_submissions`, `origin`, the three `accepted_*` columns and `displaced_round`, so a supervisor can make a kept submission the main one. [Four tables of excuses](#excuses-v79), the two columns that mirror the current excuse on the round, and `idx_log_sheets_expired_due`. Five permissions, each derived from one a role already holds ([security.md](security.md#round-endings-v79)). |
 | V80 | `V80__silent_tablets_and_persian_asset_search.sql` | **Tablets that stopped contacting the server, and a Persian-aware asset search** (2026-12-24, PWA roadmap §9, issue R-32). [`tablet_watch_exclusions`](#silent-tablets-v80), the setting `device.silent_alert_hours` (24, 1–720), and two permissions granted to **ADMIN only**. On `asset_entries`, the stored generated column `search_text` and one trigram index over it, `idx_asset_entries_search_trgm`, in place of V56's index over active assets. On `api_sessions`, `idx_api_sessions_user_newest` and `idx_api_sessions_device_newest` replace the two single-column indexes they contain. Adding the column **rewrites `asset_entries`** ([deployment.md](deployment.md#v80-upgrade)). |
+| V81 | `V81__device_clock_reports.sql` | **Work recorded while a tablet's clock was wrong** (2026-12-26, roadmap §72). [`device_clock_reports`](#clock-reports-v81), filled once from what V28 had already kept on rounds and void submissions, and one permission for **ADMIN only**. |
+| V82 | `V82__sign_in_code.sql` | **A one-time code after the password** (2026-12-26, roadmap §73). `users.email` (unique without regard to case) and `users.otp_enabled`, which needs a phone number or an e-mail address; the one-row table [`otp_settings`](#otp-settings-v82); three permissions for **ADMIN only**. Off until it is switched on and a user is ticked. Codes are in no table. |
 
-**The next new change is `V81__*.sql`.** Which of V4–V80 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V83__*.sql`.** Which of V4–V82 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -541,6 +543,30 @@ nothing else: the tablet goes on working.
 **Silence itself is stored nowhere.** `SilentTabletQuery` reads it from `devices`, `api_sessions`, the tablet
 register and `log_sheets` when the page or the dashboard opens; what counts as silent is in
 [reports.md](reports.md#silent-tablets).
+
+<a id="clock-reports-v81"></a>
+## `device_clock_reports` (V81)
+
+One row per round completion or final form submit whose time was not simply the tablet's own clock; the full DDL is in the
+appendix. Exactly one of `log_sheet_id` and `form_submission_id` is set, and the row goes with it.
+
+| `issue` | Meaning | `stored_at` is |
+|---|---|---|
+| `BEHIND_SERVER` | offline, the tablet showed a time before its last contact with the server; `behind_ms` says how much | that last contact: **not the true time** |
+| `FUTURE_REPLACED` | the reported time (`reported_at`) lay in the server's future | the receipt time |
+| `CORRECTED` | the clock was wrong by five minutes or more and the app corrected it (`offset_ms`) | right |
+
+`behind_ms` and `offset_ms` are the tablet's own account. `device_id` and `device_label` come from the sender's session, never
+from the request body. `kept_for_review` marks a submission the round did not take. **No row changes a stored time, refuses
+work or feeds a report**; it is written in the transaction that stores the work, so a retry adds none. Rows from before V81 have
+no device, and `BEHIND_SERVER` is unknown for them. Read at [`/clock-reports`](reports.md#clock-reports).
+
+<a id="otp-settings-v82"></a>
+## `otp_settings` (V82)
+
+One row (`id = 1`): whether the code is on, the address, the header name, the header value encrypted with
+`APP_OUTBOUND_SECRETS_KEY` (`header_value_enc`) and the text of the message. A CHECK refuses `enabled` while any of them is
+missing. What it does is in [sign-in-code.md](sign-in-code.md). **The codes themselves are in memory and in no table.**
 
 ## `device_auth_challenges` (V13)
 
@@ -4701,6 +4727,33 @@ CREATE TABLE device_auth_challenges (
 CREATE INDEX idx_device_auth_challenges_device ON device_auth_challenges USING btree (device_id, created_at DESC);
 CREATE INDEX idx_device_auth_challenges_expires ON device_auth_challenges USING btree (expires_at);
 
+CREATE TABLE device_clock_reports (
+    id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    issue              character varying(20) NOT NULL,
+    log_sheet_id       bigint,
+    form_submission_id bigint,
+    kept_for_review    boolean DEFAULT false NOT NULL,
+    user_id            bigint,
+    device_id          bigint,
+    device_label       character varying(255),
+    stored_at          bigint NOT NULL,
+    reported_at        bigint,
+    behind_ms          bigint,
+    offset_ms          bigint,
+    received_at        bigint NOT NULL,
+    CONSTRAINT device_clock_reports_pkey PRIMARY KEY (id),
+    CONSTRAINT device_clock_reports_device_id_fkey FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE SET NULL,
+    CONSTRAINT device_clock_reports_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE CASCADE,
+    CONSTRAINT device_clock_reports_log_sheet_id_fkey FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT device_clock_reports_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_device_clock_reports_issue CHECK (((issue)::text = ANY ((ARRAY['BEHIND_SERVER'::character varying, 'FUTURE_REPLACED'::character varying, 'CORRECTED'::character varying])::text[]))),
+    CONSTRAINT ck_device_clock_reports_one_subject CHECK ((num_nonnulls(log_sheet_id, form_submission_id) = 1))
+);
+CREATE INDEX idx_device_clock_reports_form_submission ON device_clock_reports USING btree (form_submission_id) WHERE (form_submission_id IS NOT NULL);
+CREATE INDEX idx_device_clock_reports_log_sheet ON device_clock_reports USING btree (log_sheet_id) WHERE (log_sheet_id IS NOT NULL);
+CREATE INDEX idx_device_clock_reports_received ON device_clock_reports USING btree (received_at DESC, id DESC);
+COMMENT ON TABLE device_clock_reports IS 'V81: round completions and form filings recorded while the tablet''s clock was wrong, and why.';
+
 CREATE TABLE device_data_purges (
     id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
     client_id            character varying(64) NOT NULL,
@@ -5846,6 +5899,22 @@ CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON operational_units REF
 CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON operational_units FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
 CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON operational_units REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
 
+CREATE TABLE otp_settings (
+    id                 smallint NOT NULL,
+    enabled            boolean DEFAULT false NOT NULL,
+    url                character varying(2000),
+    header_name        character varying(64),
+    header_value_enc   text,
+    message            character varying(500),
+    updated_at         bigint,
+    updated_by_user_id bigint,
+    CONSTRAINT otp_settings_pkey PRIMARY KEY (id),
+    CONSTRAINT otp_settings_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_otp_settings_complete CHECK (((NOT enabled) OR ((url IS NOT NULL) AND (header_name IS NOT NULL) AND (header_value_enc IS NOT NULL) AND (message IS NOT NULL)))),
+    CONSTRAINT ck_otp_settings_one_row CHECK ((id = 1))
+);
+COMMENT ON TABLE otp_settings IS 'V82: where a one-time sign-in code is posted, its credential (encrypted) and the text of the message. One row.';
+
 CREATE TABLE outbound_actions (
     id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
     label              character varying(100) NOT NULL,
@@ -6179,13 +6248,19 @@ CREATE TABLE users (
     org_unit             character varying(150),
     org_position         character varying(150),
     must_change_password boolean DEFAULT false NOT NULL,
+    email                character varying(254),
+    otp_enabled          boolean DEFAULT false NOT NULL,
     CONSTRAINT users_pkey PRIMARY KEY (id),
     CONSTRAINT uk_users_username UNIQUE (username),
-    CONSTRAINT ck_users_auth_type CHECK (((auth_type)::text = ANY ((ARRAY['LOCAL'::character varying, 'ACTIVE_DIRECTORY'::character varying, 'HYBRID'::character varying])::text[])))
+    CONSTRAINT ck_users_auth_type CHECK (((auth_type)::text = ANY ((ARRAY['LOCAL'::character varying, 'ACTIVE_DIRECTORY'::character varying, 'HYBRID'::character varying])::text[]))),
+    CONSTRAINT ck_users_otp_needs_contact CHECK (((NOT otp_enabled) OR (phone_number IS NOT NULL) OR (email IS NOT NULL)))
 );
+CREATE UNIQUE INDEX ux_users_email_lower ON users USING btree (lower((email)::text));
 CREATE UNIQUE INDEX ux_users_national_code ON users USING btree (national_code);
 CREATE UNIQUE INDEX ux_users_nfc_tag_id_lower ON users USING btree (lower((nfc_tag_id)::text));
 CREATE UNIQUE INDEX ux_users_personnel_code_lower ON users USING btree (lower((personnel_code)::text));
 CREATE UNIQUE INDEX ux_users_phone_number ON users USING btree (phone_number);
+COMMENT ON COLUMN users.email IS 'V82: optional; blank or unique, case-insensitively.';
+COMMENT ON COLUMN users.otp_enabled IS 'V82: a one-time code follows the password, while otp_settings.enabled.';
 ```
 <!-- schema-ddl:end -->

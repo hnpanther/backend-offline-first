@@ -119,12 +119,14 @@ class PackageBoundariesTest {
         assertUsers(partOf("excuse/"), in("excuse/repository/"), Set.of(JPA_CONFIG,
                 // Reads the reason that stands on a printed round.
                 "printing/document/PrintDocumentAssembler"));
+        assertUsers(partOf("deviceclock/"), in("deviceclock/repository/"), Set.of());
+        assertUsers(partOf("otp/"), in("otp/repository/"), Set.of(JPA_CONFIG));
     }
 
     @Test
     void rulesAndTablesKnowNothingOfServicesAndPages() {
         assertUsers(in("service/", "web/", "controller/", "ui/", "config/", "security/", "aspect/",
-                        "printing/", "reporting/", "excuse/", "util/", "audit/", "dto/", "logging/", "storage/",
+                        "printing/", "reporting/", "excuse/", "deviceclock/", "otp/", "util/", "audit/", "dto/", "logging/", "storage/",
                         "mapper/", "BackendOfflineFirstApplication"),
                 name -> in("service/", "web/", "controller/").test(name)
                         // Pure functions on an answer; they stand in `service` for historical reasons.

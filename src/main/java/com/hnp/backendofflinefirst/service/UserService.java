@@ -17,6 +17,7 @@ import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.security.SystemRoleCapabilities;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import com.hnp.backendofflinefirst.otp.service.OtpSettingsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.Collection;
 import java.util.HashSet;
@@ -42,6 +44,9 @@ public class UserService {
     public static final int NATIONAL_CODE_MAX_LEN = 15;
     public static final int PHONE_NUMBER_MAX_LEN = 15;
     public static final int NFC_TAG_MAX_LEN = 50;
+    public static final int EMAIL_MAX_LEN = 254;
+    /** A plain ASCII address; whether it exists is for the message to find out. */
+    private static final Pattern EMAIL = Pattern.compile("[!-?A-~]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+");
     /** Must match the column widths in V4 — a longer value would be a database error, not a message. */
     public static final int ORG_UNIT_MAX_LEN = 150;
     public static final int ORG_POSITION_MAX_LEN = 150;
@@ -59,6 +64,7 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final ApiSessionService apiSessionService;
     private final WebSessionService webSessionService;
+    private final OtpSettingsService otpSettings;
 
     /**
      * What an edit did beyond writing the row, so the page can tell the administrator.
@@ -93,7 +99,7 @@ public class UserService {
 
     @Transactional
     public User create(String username, String fullName, String personnelCode, String shift,
-                       String nationalCode, String phoneNumber, String nfcTagId,
+                       String nationalCode, String phoneNumber, String email, boolean otpEnabled, String nfcTagId,
                        String orgUnit, String orgPosition,
                        String password, UserAuthType authType, boolean active, List<Long> roleIds) {
         if (userRepository.existsByUsername(username)) {
@@ -106,6 +112,7 @@ public class UserService {
         user.setFullName(trimToNull(fullName));
         applyStaffFields(user, personnelCode, shift);
         applyContactFields(user, nationalCode, phoneNumber, nfcTagId);
+        applySignInCode(user, email, otpEnabled);
         applyOrganizationFields(user, orgUnit, orgPosition);
         user.setPasswordHash(resolvePasswordHash(password, resolvedAuthType));
         user.setAuthType(resolvedAuthType);
@@ -153,7 +160,7 @@ public class UserService {
      */
     @Transactional
     public UserUpdateOutcome update(Long id, String username, String fullName, String personnelCode, String shift,
-                       String nationalCode, String phoneNumber,
+                       String nationalCode, String phoneNumber, String email, boolean otpEnabled,
                        String nfcTagId, String orgUnit, String orgPosition,
                        UserAuthType authType, boolean active, List<Long> roleIds) {
         User user = userRepository.findById(id)
@@ -170,6 +177,7 @@ public class UserService {
         user.setFullName(trimToNull(fullName));
         applyStaffFields(user, personnelCode, shift);
         applyContactFields(user, nationalCode, phoneNumber, nfcTagId);
+        applySignInCode(user, email, otpEnabled);
         applyOrganizationFields(user, orgUnit, orgPosition);
         assertNotOrphaningAdministration(id, active, roleIds);
         user.setAuthType(authType != null ? authType : UserAuthType.LOCAL);
@@ -177,6 +185,7 @@ public class UserService {
         user.setUpdatedAt(System.currentTimeMillis());
         userRepository.save(user);
         roleService.assignRolesToUser(id, roleIds);
+        assertAnAdministratorNeedsNoCode(null);
 
         boolean deactivated = wasActive && !active;
         int revokedApi = 0;
@@ -249,6 +258,20 @@ public class UserService {
         }
         throw new IllegalStateException(
                 "This is the last active administrator and must keep the ADMIN role while active.");
+    }
+
+    /**
+     * Refuses a change after which every active administrator would sign in with a one-time code (V82):
+     * when messages stop arriving, nobody could then reach the page that switches the code off.
+     *
+     * @param leavingId a user about to be deleted, or null when the change is already written
+     */
+    private void assertAnAdministratorNeedsNoCode(Long leavingId) {
+        List<Long> administrators = userRoleRepository.findActiveUserIdsWithRole(SystemRoleCapabilities.ADMIN).stream()
+                .filter(id -> !id.equals(leavingId)).toList();
+        if (!administrators.isEmpty() && !userRepository.existsByIdInAndOtpEnabledFalse(administrators)) {
+            throw new IllegalStateException("At least one active administrator must sign in without a one-time code.");
+        }
     }
 
     /**
@@ -379,6 +402,32 @@ public class UserService {
         user.setNfcTagId(normalizedNfcTagId);
     }
 
+    /**
+     * The e-mail address and the one-time code (V82), after the phone number is set. A person who
+     * already has the code keeps it while the setting is off; it cannot be given to a new one then.
+     */
+    public void applySignInCode(User user, String email, boolean otpEnabled) {
+        String address = normalizeOptional(email, "E-mail address", EMAIL_MAX_LEN);
+        if (address != null) {
+            if (!EMAIL.matcher(address).matches()) {
+                throw new IllegalArgumentException("Invalid e-mail address: " + address);
+            }
+            userRepository.findByEmailIgnoreCase(address).ifPresent(existing -> {
+                if (!Objects.equals(user.getId(), existing.getId())) {
+                    throw new IllegalArgumentException("Duplicate e-mail address: " + address);
+                }
+            });
+        }
+        if (otpEnabled && address == null && user.getPhoneNumber() == null) {
+            throw new IllegalArgumentException("A one-time code needs a phone number or an e-mail address.");
+        }
+        if (otpEnabled && !user.isOtpEnabled() && !otpSettings.isEnabled()) {
+            throw new IllegalArgumentException("The one-time code is switched off in its settings.");
+        }
+        user.setEmail(address);
+        user.setOtpEnabled(otpEnabled);
+    }
+
     public static String normalizeOptional(String value, String fieldLabel, int maxLen) {
         if (value == null || value.isBlank()) {
             return null;
@@ -450,6 +499,7 @@ public class UserService {
         if (isLastActiveAdministrator(id)) {
             throw new IllegalStateException("This is the last active administrator and cannot be deleted.");
         }
+        assertAnAdministratorNeedsNoCode(id);
         if (unitSupervisorRepository.existsByUserId(id) || unitOperatorRepository.existsByUserId(id)) {
             throw new IllegalStateException("This user is assigned to operational units and cannot be deleted.");
         }

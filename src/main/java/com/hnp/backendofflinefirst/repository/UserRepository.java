@@ -78,6 +78,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByPersonnelCodeIgnoreCase(String personnelCode);
     Optional<User> findByNationalCode(String nationalCode);
     Optional<User> findByPhoneNumber(String phoneNumber);
+    Optional<User> findByEmailIgnoreCase(String email);
+    boolean existsByIdInAndOtpEnabledFalse(java.util.Collection<Long> ids);
     Optional<User> findByNfcTagIdIgnoreCase(String nfcTagId);
     java.util.List<User> findAllByOrderByIdDesc();
 
@@ -178,6 +180,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
                 OR EXISTS (SELECT 1 FROM log_sheet_excuse_events WHERE created_by_user_id        = :userId)
                 OR EXISTS (SELECT 1 FROM log_sheet_excuse_events WHERE cancelled_by_user_id      = :userId)
                 OR EXISTS (SELECT 1 FROM log_sheet_void_submissions WHERE accepted_by_user_id    = :userId)
+                OR EXISTS (SELECT 1 FROM device_clock_reports  WHERE user_id                     = :userId)
+                OR EXISTS (SELECT 1 FROM otp_settings          WHERE updated_by_user_id          = :userId)
             """, nativeQuery = true)
     boolean isReferencedAnywhere(@Param("userId") Long userId);
 }

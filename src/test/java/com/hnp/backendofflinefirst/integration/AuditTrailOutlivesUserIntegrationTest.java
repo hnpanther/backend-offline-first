@@ -282,7 +282,7 @@ class AuditTrailOutlivesUserIntegrationTest extends AbstractPostgresIntegrationT
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         Long operatorRoleId = roleRepository.findByCode("OPERATOR").orElseThrow().getId();
         return userService.create("audit-user-" + suffix, "کاربر ممیزی", "AU-" + suffix,
-                null, null, null, null, null, null,
+                null, null, null, null, false, null, null, null,
                 "audit-secret-12345", UserAuthType.LOCAL, true, List.of(operatorRoleId));
     }
 

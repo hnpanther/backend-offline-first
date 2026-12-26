@@ -27,6 +27,7 @@ class FormSubmissionServiceTest {
     @Mock FormSubmissionActionLogger actionLogger;
     @Mock FormAccessService access;
     @Mock InstructionBlockService instructionBlocks;
+    @Mock com.hnp.backendofflinefirst.deviceclock.service.DeviceClockReports clockReports;
     @InjectMocks FormSubmissionService service;
 
     private FormSubmission draft;

@@ -1,5 +1,7 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.deviceclock.domain.ClockEvidence;
+import com.hnp.backendofflinefirst.deviceclock.service.DeviceClockReports;
 import com.hnp.backendofflinefirst.domain.EntrySeverityEvaluator;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.LogSheetActionType;
@@ -109,6 +111,7 @@ public class LogSheetService {
     private final PlatformTransactionManager transactionManager;
     private final LogSheetAccessService logSheetAccessService;
     private final RoundExcuses roundExcuses;
+    private final DeviceClockReports clockReports;
 
     /**
      * One transaction per batch item — see {@link #submitBatch}. Built lazily rather than injected
@@ -355,6 +358,7 @@ public class LogSheetService {
         // tablet completed again must not keep the clock note of its previous completion.
         logSheetRepository.recordCompletionClock(
                 serverId, reportedIfReplaced(dto, completedAt), dto.getClientClockOffsetMs());
+        clockReports.ofRound(serverId, false, clockEvidence(dto, completedAt), currentUserId, now);
         mergeMobileEntryUpdates(sheet, dto.getEntries(), currentUserId);
         // The round's own answers, on a FRESH read. `tryApplyCompletion` moved the row through a
         // bulk update with clearAutomatically, so the instance above is detached and still says
@@ -1186,6 +1190,11 @@ public class LogSheetService {
         return reported != null && reported > storedCompletedAt ? reported : null;
     }
 
+    private static ClockEvidence clockEvidence(LogSheetDto dto, long storedCompletedAt) {
+        return new ClockEvidence(storedCompletedAt, reportedIfReplaced(dto, storedCompletedAt),
+                dto.getClientClockBehindMs(), dto.getClientClockOffsetMs());
+    }
+
     /** The refusal text a late completion carries; ErrorTranslator renders it in Persian. */
     public static final String DEADLINE_PASSED = "This log sheet completion deadline has passed.";
 
@@ -1289,6 +1298,7 @@ public class LogSheetService {
         kept.setSheetFormData(sheetFormData);
         kept.setPayloadHash(fingerprint);
         voidSubmissionRepository.save(kept);
+        clockReports.ofRound(sheet.getId(), true, clockEvidence(dto, completedAt), userId, now);
 
         // A key some other action already carries (anybody's) is not recorded again.
         String key = actionLogger.keyTaken(dto.getClientActionId()) ? null : dto.getClientActionId();

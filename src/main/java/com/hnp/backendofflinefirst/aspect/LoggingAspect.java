@@ -164,7 +164,11 @@ public class LoggingAspect {
      * Explicit {@code log.info} / {@link com.hnp.backendofflinefirst.logging.BusinessEventLogger}
      * summaries stay on INFO.
      */
-    @Around("within(com.hnp.backendofflinefirst.service..*)")
+    @Around("within(com.hnp.backendofflinefirst.service..*) "
+            // Their arguments and results are credentials and whole messages, whatever they are called.
+            + "&& !within(com.hnp.backendofflinefirst.service.outbound.OutboundSecretCipher) "
+            + "&& !within(com.hnp.backendofflinefirst.service.outbound.OutboundCredentialPolicy) "
+            + "&& !within(com.hnp.backendofflinefirst.service.alarm.SignedWebhookPost)")
     public Object logService(ProceedingJoinPoint pjp) throws Throwable {
         return logLayer("SVC", pjp, false);
     }
@@ -209,7 +213,8 @@ public class LoggingAspect {
 
         try {
             if (logVerbose) {
-                String args = compactOutput ? argSummary(pjp.getArgs()) : formatArgs(pjp.getArgs());
+                Object[] given = withoutSecrets(pjp);
+                String args = compactOutput ? argSummary(given) : formatArgs(given);
                 if (infoLevel) {
                     log.info(">>> [{}] {} | {} | args={}", layer, site, httpInfo, args);
                 } else {
@@ -391,6 +396,26 @@ public class LoggingAspect {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    /**
+     * The arguments, with a credential that is a method parameter of its own replaced. The sanitizer
+     * finds a secret by the field name written beside it, and a bare {@code String newPassword} has
+     * none: the panel's password forms wrote the new password into {@code app.log} (2026-12-26).
+     */
+    private static Object[] withoutSecrets(ProceedingJoinPoint pjp) {
+        Object[] args = pjp.getArgs();
+        String[] names = pjp.getSignature() instanceof MethodSignature signature ? signature.getParameterNames() : null;
+        if (args == null || names == null) {
+            return args;
+        }
+        Object[] shown = args.clone();
+        for (int i = 0; i < shown.length && i < names.length; i++) {
+            if (shown[i] != null && LogSanitizer.isSecretName(names[i])) {
+                shown[i] = "***";
+            }
+        }
+        return shown;
     }
 
     private String formatArgs(Object[] args) {

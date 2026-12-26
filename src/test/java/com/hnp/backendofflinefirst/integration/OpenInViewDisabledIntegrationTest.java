@@ -107,7 +107,7 @@ class OpenInViewDisabledIntegrationTest extends AbstractPostgresIntegrationTest 
             "/", "/asset-entries", "/asset-classes", "/locations", "/plant-systems",
             "/main-functions", "/sub-functions", "/operational-units", "/users", "/roles",
             "/log-sheets", "/log-sheet-templates", "/nfc-fault-reports", "/asset-status-requests",
-            "/audit-logs", "/api-sessions", "/device-data-purges", "/silent-tablets", "/web-sessions", "/login-attempts", "/settings",
+            "/audit-logs", "/api-sessions", "/device-data-purges", "/silent-tablets", "/clock-reports", "/otp-settings", "/web-sessions", "/login-attempts", "/settings",
             "/reports", "/reports/overview", "/reports/compliance", "/reports/exceptions",
             "/reports/data-quality", "/reports/workforce", "/reports/actions",
             "/reports/asset-parameters", "/reports/asset-history"
@@ -117,7 +117,7 @@ class OpenInViewDisabledIntegrationTest extends AbstractPostgresIntegrationTest 
             "GET:/plant-systems", "GET:/main-functions", "GET:/sub-functions",
             "GET:/operational-units", "GET:/users", "GET:/roles", "GET:/log-sheets",
             "GET:/log-sheet-templates", "GET:/nfc-fault-reports", "GET:/asset-status-requests",
-            "GET:/audit-logs", "GET:/api-sessions", "GET:/device-data-purges", "GET:/silent-tablets", "POST:/silent-tablets/operational", "GET:/web-sessions", "GET:/login-attempts",
+            "GET:/audit-logs", "GET:/api-sessions", "GET:/device-data-purges", "GET:/silent-tablets", "GET:/clock-reports", "GET:/otp-settings", "POST:/silent-tablets/operational", "GET:/web-sessions", "GET:/login-attempts",
             "GET:/settings", "GET:/reports"
     })
     void everyPanelPageRendersWithoutASessionOpenDuringRendering(String path) throws Exception {

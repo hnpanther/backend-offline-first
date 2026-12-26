@@ -470,6 +470,8 @@ it once for validation and persistence, and reuses it on delivery/retry. A form 
 10:00 with a date of 09:58 and a five-minute lookback remains valid when synced at 14:00.
 A later deliberate edit/finalization is a new recording time and revalidates the answers.
 Panel writes use server time. Legacy mobile requests without deviceTimeAt use server time.
+A final submit also carries `clientClockOffsetMs` and `clientClockBehindMs` (V81). They are listed at
+[`/clock-reports`](reports.md#clock-reports) when the tablet's clock was wrong, and decide nothing.
 
 The client-provided time is a business rule reference, **not proof of when work occurred**.
 It does not control access, lifecycle, server timestamps or audit attribution. An arbitrary

@@ -21,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — a one-time code or the organisation's identity provider at sign-in, §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -141,7 +141,7 @@ parameter belongs as against a machine parameter. Read both before changing `ass
 | The integration API bounds **response size** (`app.integration.max-page-size`, hard ceiling 1,000) | [log-sheets.md](log-sheets.md#third-party-integration-api--integrationv1log-sheets-and-since-v68-integrationv1form-submissions) |
 | The mobile batch bounds **items per request** (`app.sync.batch-max-items`, 500) | `LogSheetService.submitBatch` |
 | An API key's `last_used_at` write is throttled so a per-minute poller does not cause a write per request | `ApiKeyService.LAST_USED_THROTTLE_MS` |
-| The four endpoints reachable **without a session** — `/api/auth/login`, `/api/auth/challenge` and both device-enrolment calls — are limited **per client address** by the PWA's Docker nginx (since `mfdcs-pwa:1.0.2`: `PWA_AUTH_RATE` 60/min, `PWA_AUTH_BURST` 30, then `429` with a Persian JSON message). Measured: 45 rapid sign-ins → 33 answered, 12 refused, the rest of `/api` and signed-in calls unaffected | the PWA's `docker/nginx/templates/default.conf.template`, [issue.md](issue.md) B-06 |
+| The endpoints reachable **without a session** — `/api/auth/login`, `/api/auth/challenge`, both device-enrolment calls and, since V82, the two of the one-time code — are limited **per client address** by the PWA's Docker nginx (since `mfdcs-pwa:1.0.2`: `PWA_AUTH_RATE` 60/min, `PWA_AUTH_BURST` 30, then `429` with a Persian JSON message). Measured: 45 rapid sign-ins → 33 answered, 12 refused, the rest of `/api` and signed-in calls unaffected | the PWA's `docker/nginx/templates/default.conf.template`, [issue.md](issue.md) B-06 |
 | **Nothing else limits requests per second, per key, per user or per IP** — not the panel's `/login`, not `/integration/**`, not a client that reaches port 8081 directly, and not the PWA's systemd / WinSW nginx configurations | — |
 
 ## What one refused request actually costs
@@ -10490,17 +10490,18 @@ in place.
 
 ---
 
-# 72. A device clock set wrongly or on purpose — what can be detected, and where — **partly built; the rest recorded 2026-12-19**
+# 72. A device clock set wrongly or on purpose — what can be detected, and where — **the wrong clock is built (V81, 2026-12-26); the native plugin is not**
 
 *Asked 2026-12-18: «how can tampering with the device clock be detected; what are the options?» and
 2026-12-19: «is your answer also effective for the PWA?»*
 
-**What runs today, on both deliveries.** Three layers, none of which trusts the device clock alone:
+**What runs today, on both deliveries.** Four layers, none of which trusts the device clock alone:
 
 | Layer | What it catches | Where |
 |---|---|---|
 | The measured server clock | the app keeps `server − device` from every contact and dates work by `serverNow()`, so a wrong clock with a known offset does no harm | PWA `serverClock.ts` |
 | The floor | `serverNow()` never answers earlier than the server time last seen, so a clock **set back** after the last sync cannot date work before it — across restarts, because the floor is persisted | the same |
+| The warning and the list (V81) | a clock behind the last contact by more than five minutes — what a flat battery leaves — is named on every page of the app; the work recorded meanwhile is delivered, marked, and listed at «اختلاف ساعت تبلت‌ها» | PWA `ClockNotice.tsx`, [reports.md](reports.md#clock-reports) |
 | The server's check (B-17) | a completion or observation time in the server's future is refused or replaced by the server's time | backend, every write path |
 
 **What they cannot catch:** a clock set back by *less* than the time since the last sync, after the
@@ -10533,20 +10534,19 @@ protect against the clock set back past the last sync or forward into the future
 small change made after a restart is not possible in a browser.** Where that matters, the plant
 runs the APK.
 
-**Not built:** the native plugin, `clockState` on the wire (an additive field each way), and the
-review flag. The wire change is additive, so an older tablet keeps working.
+**Not built, and not recommended now (2026-12-26):** the native plugin and `clockState` on the wire. A flat battery, the frequent
+case, resets the native counters as well (`BOOT_COUNT` changes), so the plugin adds nothing to V81 there; it would only settle a
+small deliberate change. It needs a new APK on every tablet. Worth it if such changes are ever suspected.
 
 
 ---
 
 <a id="otp-oidc"></a>
 
-# 73. Signing in with a one-time code, or with the organisation's identity provider (OIDC) — **not built; recorded 2026-12-22**
+# 73. Signing in with a one-time code — **built per user (V82, 2026-12-26)** — or with the organisation's identity provider (OIDC) — **not built**
 
-*Asked for as a possibility for later. Rewritten on 2026-12-23, when the owner said what the code should
-be: made here and handed to a webhook, not an authenticator app.* Two different things that are often
-named together. **OTP** adds a second proof to the sign-in this system already has. **OIDC** (OpenID
-Connect) hands the sign-in to another server, which may ask for its own second factor. A plant with an
+Two different things that are often named together. **OTP** adds a second proof to the sign-in this system already has.
+**OIDC** (OpenID Connect) hands the sign-in to another server, which may ask for its own second factor. A plant with an
 identity provider wants the second and then needs little of the first.
 
 ## What exists today, and what both must fit
@@ -10565,69 +10565,29 @@ identity provider wants the second and then needs little of the first.
   carried.
 - **There is no public internet.** Whatever sends a message to a phone is a system on the plant's own
   network, or one it can reach; this application never talks to an SMS or mail service itself.
-- **A phone number is optional and an e-mail address does not exist.** `users.phone_number` may be blank
-  and is unique when given. There is no e-mail column, and Active Directory is not asked for one.
+- **A phone number and an e-mail address are optional**, and unique when given. Active Directory is asked for neither.
 - With **device enrolment** on (V13), a sign-in from a tablet already needs something you have: that
   tablet's non-extractable key.
 
-## Phase 1 — a one-time code sent through a webhook (recommended first)
+## Phase 1 — a one-time code sent through a webhook — **built (V82)**
 
-**Decided by the owner (2026-12-23):** the application makes the code and posts it, with the user's phone
-number and e-mail address where they exist, to one configured URL. The receiver decides how the person gets
-it: SMS, e-mail or anything else. No authenticator app, no QR code, no recovery codes.
+What it does and the receiver's contract are in [sign-in-code.md](sign-in-code.md). Decided differently from the proposal
+that stood here, by the owner on 2026-12-26 unless said:
 
-1. The person types the username and password, on the panel or the tablet.
-2. After a **right** password the server makes a six-digit code from a secure random source, stores only
-   a keyed hash of it with an expiry (a plain hash of six digits is guessed in a moment), and posts it.
-3. The page asks for the code. A right code signs the person in; the code then never works again.
+| Proposed | Built |
+|---|---|
+| Chosen per role | A tick per user, given only to somebody with a phone number or an e-mail address |
+| The code in a field of its own | The finished text only, written by an administrator, in a fixed body: `phone`, `content`, `email`, `personnelCode`, `type` |
+| A signed request | One header, name and value. The receiver is an existing message service |
+| A table of pending codes, hashed | In memory only (ours): nothing to clean and nothing to read at rest; a restart means signing in again |
+| An account without a phone or e-mail refused at sign-in | It cannot be ticked, so the case does not arise |
+| — | Switching the setting off lets everybody in with the password and keeps the ticks |
 
-```json
-{
-  "event": "auth.code.requested.v1",
-  "username": "ali",
-  "phone": "09120000000",
-  "email": "ali@example.ir",
-  "code": "482913",
-  "expiresInSeconds": 120
-}
-```
+Left: a shared store if there is ever [more than one instance](#19-running-more-than-one-instance--kubernetes-or-any-n-node-deployment), and a rule that requires the
+code of a whole role.
 
-`phone` or `email` is `null` when the account has none. The receiver answers 2xx for «accepted»; that is
-not proof that the person received it, so the page offers «ارسال دوباره» ("send again").
-
-- **Nothing is signed in before the code.** The panel allows one session per user, and a new sign-in ends
-  the previous one. If a right password alone made a session, somebody who knows only the password could
-  throw the owner out. The first step therefore leaves a pending challenge and no authenticated session.
-- **The tablet uses the same two steps.** `POST /api/auth/login` answers `OTP_REQUIRED` with a challenge
-  id, and a second call with the id and the code returns today's JWT. An older app shows the answer as a
-  plain message and cannot sign in, so tablets are updated before the switch is turned on for operators.
-  Only a sign-in asks for a code: never an offline unlock, never a sync.
-- **The code is never stored or logged in the clear.** So it is posted directly and does **not** go through
-  the alarm outbox, whose rows keep the payload. The receiver necessarily sees it: HTTPS, the
-  `X-Webhook-Signature` of `SignedWebhookPost` and the address guard of `AlarmWebhookTargetPolicy` apply,
-  and the receiver's own log must not keep the body. A failed post is reported to the person at once; it
-  is not retried in the background, because a late code is useless.
-- **Limits.** A short life (120 s proposed), five wrong codes end the challenge, a new code ends the one
-  before it, and there is a pause between two sends and a ceiling per user per hour, so nobody's phone can
-  be flooded. Wrong codes count in `LoginAttemptService` beside wrong passwords.
-- **What must be added.** One migration: `users.email` (optional, on the user pages and in the Excel import
-  and export), a table of pending codes, and the settings — the URL, the signing secret (encrypted, as in
-  V71), the switch and the roles it applies to. Off by default.
-
-**Proposed, and still the owner's to decide:**
-
-| Question | Proposal | Why |
-|---|---|---|
-| After the password, or instead of it? | After it | With a username alone, anybody could make the system message anybody else, and the sign-in would rest on the phone only |
-| An account with neither phone nor e-mail | Refused, with a message that an administrator must record one. The panel lists such accounts before the switch is turned on | Letting it in without a code makes a missing number the way around the rule |
-| The webhook does not answer | At least one named local administrator signs in without a code, and that sign-in is audited | Otherwise a dead receiver locks everybody out, the person who could fix it included |
-| Who must use it | Chosen per role; the panel's powerful roles first | On a shared tablet with operators who carry no phone, a code stops the work |
-
-**Size:** medium; backend, panel and tablet, one migration.
-
-*Weighed and set aside:* a time-based code from an authenticator app (TOTP, RFC 6238), which was this
-section's first proposal. It needs no message at all and works with the receiver down, but every person
-must set up an app and keep recovery codes. It stays the fallback if no receiver can be offered.
+*Weighed and set aside:* a time-based code from an authenticator app (TOTP, RFC 6238). It needs no message and works with the
+receiver down, but every person must set up an app and keep recovery codes. It stays the fallback if no receiver can be offered.
 
 ## Phase 2 — sign-in through the organisation's identity provider (OIDC)
 
@@ -10639,8 +10599,7 @@ For a plant that runs AD FS, Keycloak or similar **on its own network**.
 - **The account must exist here already**, linked by the provider's `iss` + `sub`, first matched on one
   claim chosen by the administrator (personnel code or username) and only when exactly one active user
   has it. **Never create an account, and never take a role or a unit from a token** — the rule Active
-  Directory follows today. Not by e-mail: this system holds
-  none today, and the one phase 1 would add is typed by hand and proves nothing.
+  Directory follows today. Not by e-mail: the one held here (V82) is typed by hand and proves nothing.
 - **Local sign-in stays** for at least one administrator. With the provider down nobody else gets into the
   panel, and somebody must.
 - **Sign-out and removal.** Signing out here ends this session, and optionally the provider's. An account
@@ -10691,15 +10650,12 @@ password grant). It would need no page at all, but the OAuth security guidance f
 
 ## What would start it, and what the owner decides
 
-Phase 1: administrators who sign in from outside the control room, a security review asking for a second
-factor, or a shared password found in use. Phase 2: an identity provider on the plant network and a rule
-that people sign in only there. To decide: the four questions in phase 1's table; and, for OIDC, which
-provider and which claim names a person.
+An identity provider on the plant network and a rule that people sign in only there. To decide: which provider, and which
+claim names a person.
 
-**Done means**: tests for a replayed, late, wrong and throttled code, a receiver that is down, an account
-with no phone or e-mail, and no readable code in any log or table; for OIDC, an unknown or doubly matched
-person refused without revealing which, and a provider that is down; `security.md`, `schema.md`, `query.md`, `deployment.md`, the example file and
-both READMEs updated; and an operator's offline round unaffected in a live run with each switched on.
+**Done means**: an unknown or doubly matched person refused without revealing which, and a provider that is down; `security.md`,
+`schema.md`, `query.md`, `deployment.md`, the example file and both READMEs updated; and an operator's offline round unaffected in
+a live run with it switched on.
 
 ---
 

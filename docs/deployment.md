@@ -1070,6 +1070,22 @@ pages appear for the roles that could already reopen or extend a round.
   the first day look through the list once and mark the tablets that are out of use.
 - The upgrade adds no setting to `app.env`.
 
+<a id="v82-upgrade"></a>
+## Tablet clock reports and the sign-in code upgrade (V81, V82)
+
+- Both migrations are quick. V81 copies what the server already knew about wrong clocks into its own table.
+- **Order:** the server, then the web app or the APK, then the settings, then one user. An older app keeps working for everybody
+  without the code; a person with it is told to update the app.
+- `APP_OUTBOUND_SECRETS_KEY` must be set before the credential can be saved, and the server **refuses to start** while the code is on
+  and the key is missing. Without it nobody ticked could sign in.
+- `APP_OTP_TYPE` is the fixed `type` of every message, `otp` unless the receiver expects another word.
+- The receiver's host follows `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`: if that list is set, add the host to it.
+- The app's nginx image limits the two new sign-in calls. An installation with its own nginx configuration should add them beside
+  `/api/auth/login`.
+- **Look at the old log files.** Before this version, a password typed on the panel to create a user or to change a password could be
+  written to `logs/app.log` ([security.md](security.md#sign-in-code)). Delete or restrict the old files and their copies, and change
+  the passwords set that way if others could read them.
+
 ## Related
 
 - [PWA deployment — nginx, certificates, tablets](../../offline-first-pwa/docs/deployment.md)

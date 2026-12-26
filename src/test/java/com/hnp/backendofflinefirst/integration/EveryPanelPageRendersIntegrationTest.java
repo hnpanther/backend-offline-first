@@ -95,7 +95,7 @@ class EveryPanelPageRendersIntegrationTest extends AbstractPostgresIntegrationTe
             "/roles",
             "/settings",
             "/devices",
-            "/device-data-purges", "/silent-tablets",
+            "/device-data-purges", "/silent-tablets", "/clock-reports", "/otp-settings",
             "/tablets",
             "/sub-functions",
             "/users",
@@ -109,7 +109,7 @@ class EveryPanelPageRendersIntegrationTest extends AbstractPostgresIntegrationTe
             "GET:/log-sheet-templates", "GET:/log-sheet-categories", "GET:/login-attempts", "GET:/lookup-lists",
             "GET:/main-functions",
             "GET:/my-inbox", "GET:/nfc-fault-reports", "GET:/operational-units",
-            "GET:/plant-systems", "GET:/reports", "GET:/roles", "GET:/settings", "POST:/settings", "GET:/devices", "GET:/device-data-purges", "GET:/silent-tablets", "POST:/silent-tablets/operational", "GET:/tablets",
+            "GET:/plant-systems", "GET:/reports", "GET:/roles", "GET:/settings", "POST:/settings", "GET:/devices", "GET:/device-data-purges", "GET:/silent-tablets", "GET:/clock-reports", "GET:/otp-settings", "POST:/otp-settings", "POST:/otp-settings/test", "POST:/silent-tablets/operational", "GET:/tablets",
             "GET:/sub-functions", "GET:/users", "GET:/web-sessions",
     })
     void thePageOpensAndIsFullyRendered(String path) throws Exception {

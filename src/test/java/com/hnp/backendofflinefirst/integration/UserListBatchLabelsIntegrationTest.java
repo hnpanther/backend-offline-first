@@ -143,7 +143,7 @@ class UserListBatchLabelsIntegrationTest extends AbstractPostgresIntegrationTest
         Long adminRole = roleIdOf("ADMIN");
         Long operatorRole = roleIdOf("OPERATOR");
         User both = userService.create("zzbatch-two-roles", "zzbatch-two-roles",
-                "PC-zzbatch-two-roles", null, null, null, null, null, null,
+                "PC-zzbatch-two-roles", null, null, null, null, false, null, null, null,
                 "secret123", UserAuthType.LOCAL, true, List.of(adminRole, operatorRole));
 
         mockMvc.perform(get("/users").param("q", "zzbatch-two-roles").param("size", "250"))
@@ -177,7 +177,7 @@ class UserListBatchLabelsIntegrationTest extends AbstractPostgresIntegrationTest
     void aUserWithNoRolesIsAbsentRatherThanMappedToNull() {
         // The template joins this list; a null would render "null" in the roles column.
         User none = userService.create("zzbatch-no-roles", "zzbatch-no-roles",
-                "PC-zzbatch-no-roles", null, null, null, null, null, null,
+                "PC-zzbatch-no-roles", null, null, null, null, false, null, null, null,
                 "secret123", UserAuthType.LOCAL, true, List.of());
 
         var batch = roleService.roleIdsByUserId(List.of(none.getId()));
@@ -210,7 +210,7 @@ class UserListBatchLabelsIntegrationTest extends AbstractPostgresIntegrationTest
 
     private Long createUser(String username, boolean active, Long roleId) {
         User created = userService.create(username, username, "PC-" + username, null,
-                null, null, null, null, null, "secret123", UserAuthType.LOCAL, active, List.of(roleId));
+                null, null, null, false, null, null, null, "secret123", UserAuthType.LOCAL, active, List.of(roleId));
         return created.getId();
     }
 }

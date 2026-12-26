@@ -57,7 +57,8 @@ public class SignedWebhookPost {
     }
 
     /**
-     * What to send. {@code apiKey} may be null; {@code signingSecret} may not. {@code extraHeaders}
+     * What to send. {@code apiKey} may be null, and so may {@code signingSecret} for a receiver that
+     * was given none (V82, the sign-in code): the signature headers are then left out. {@code extraHeaders}
      * — a target system's credential and fixed headers (V71) — are checked by the caller
      * ({@code OutboundCredentialPolicy}) and never override one this class sets.
      */
@@ -68,6 +69,12 @@ public class SignedWebhookPost {
         public Request(String url, String eventId, String eventType, byte[] body,
                        String signingSecret, String apiKey, String userAgent) {
             this(url, eventId, eventType, body, signingSecret, apiKey, userAgent, java.util.List.of());
+        }
+
+        /** For a receiver that knows the sender by {@code extraHeaders} alone. */
+        public static Request unsigned(String url, String eventId, String eventType, byte[] body, String userAgent,
+                                       java.util.List<java.util.Map.Entry<String, String>> extraHeaders) {
+            return new Request(url, eventId, eventType, body, null, null, userAgent, extraHeaders);
         }
     }
 
@@ -103,10 +110,12 @@ public class SignedWebhookPost {
                     .header("Content-Type", "application/json; charset=utf-8")
                     .header("X-Event-Id", request.eventId())
                     .header("X-Event-Type", request.eventType())
-                    .header("X-Webhook-Timestamp", timestamp)
-                    .header("X-Webhook-Signature", "sha256=" + signature(request.signingSecret(), timestamp, request.body()))
                     .header("User-Agent", request.userAgent())
                     .POST(HttpRequest.BodyPublishers.ofByteArray(request.body()));
+            if (request.signingSecret() != null) {
+                builder.header("X-Webhook-Timestamp", timestamp)
+                        .header("X-Webhook-Signature", "sha256=" + signature(request.signingSecret(), timestamp, request.body()));
+            }
             if (request.apiKey() != null && !request.apiKey().isBlank()) {
                 builder.header("X-API-Key", request.apiKey());
             }

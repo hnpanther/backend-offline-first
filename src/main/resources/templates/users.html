@@ -84,6 +84,8 @@
                         <td>
                             <span class="badge bg-info text-dark"
                                   th:text="${user.authType != null ? user.authType.faLabel() : 'محلی'}"></span>
+                            <span th:if="${user.otpEnabled}" class="badge bg-secondary-subtle text-secondary-emphasis"
+                                  title="ورود با کد یک‌بارمصرف">کد یک‌بارمصرف</span>
                         </td>
                         <td>
                             <span th:text="${userRoleLabels.get(user.id) ?: '—'}" class="small"></span>
@@ -187,6 +189,18 @@
                                    autocomplete="off" placeholder="اختیاری">
                         </div>
                         <div class="mb-3">
+                            <label class="form-label" for="addEmail">ایمیل</label>
+                            <input type="email" name="email" class="form-control" id="addEmail" maxlength="254" dir="ltr"
+                                   autocomplete="off" placeholder="اختیاری">
+                        </div>
+                        <div class="form-check mb-3">
+                            <input type="checkbox" name="otpEnabled" value="true" class="form-check-input" id="addOtp"
+                                   th:disabled="${!otpSwitchedOn}">
+                            <label class="form-check-label" for="addOtp">ورود با کد یک‌بارمصرف</label>
+                            <div class="form-text" th:if="${otpSwitchedOn}">بعد از رمز عبور، کد فرستاده‌شده را هم وارد می‌کند. شمارهٔ تماس یا ایمیل لازم است.</div>
+                            <div class="form-text" th:unless="${otpSwitchedOn}">این قابلیت در تنظیمات «ورود با کد یک‌بارمصرف» غیرفعال است و تا فعال نشود، کد پرسیده نمی‌شود.</div>
+                        </div>
+                        <div class="mb-3">
                             <label class="form-label">تگ NFC</label>
                             <input type="text" name="nfcTagId" class="form-control" maxlength="50"
                                    autocomplete="off" placeholder="اختیاری">
@@ -282,6 +296,18 @@
                                    th:value="${editEntity.phoneNumber}" autocomplete="off">
                         </div>
                         <div class="mb-3">
+                            <label class="form-label" for="editEmail">ایمیل</label>
+                            <input type="email" name="email" class="form-control" id="editEmail" maxlength="254" dir="ltr"
+                                   th:value="${editEntity.email}" autocomplete="off">
+                        </div>
+                        <div class="form-check mb-3">
+                            <input type="checkbox" name="otpEnabled" value="true" class="form-check-input" id="editOtp"
+                                   th:checked="${editEntity.otpEnabled}" th:disabled="${!otpSwitchedOn and !editEntity.otpEnabled}">
+                            <label class="form-check-label" for="editOtp">ورود با کد یک‌بارمصرف</label>
+                            <div class="form-text" th:if="${otpSwitchedOn}">بعد از رمز عبور، کد فرستاده‌شده را هم وارد می‌کند. شمارهٔ تماس یا ایمیل لازم است.</div>
+                            <div class="form-text" th:unless="${otpSwitchedOn}">این قابلیت در تنظیمات «ورود با کد یک‌بارمصرف» غیرفعال است و تا فعال نشود، کد پرسیده نمی‌شود.</div>
+                        </div>
+                        <div class="mb-3">
                             <label class="form-label">تگ NFC</label>
                             <input type="text" name="nfcTagId" class="form-control" maxlength="50"
                                    th:value="${editEntity.nfcTagId}" autocomplete="off">
@@ -359,9 +385,9 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
-                    <p class="small text-muted">ستون‌ها به ترتیب: username، personnelCode (الزامی و یکتا)، fullName، nationalCode، phoneNumber، nfcTag، shift، password، authType (LOCAL / ACTIVE_DIRECTORY / HYBRID)، active، roleCodes، orgUnit (واحد سازمانی — اختیاری)، orgPosition (پست سازمانی — اختیاری)</p>
+                    <p class="small text-muted">ستون‌ها به ترتیب: username، personnelCode (الزامی و یکتا)، fullName، nationalCode، phoneNumber، nfcTag، shift، password، authType (LOCAL / ACTIVE_DIRECTORY / HYBRID)، active، roleCodes، orgUnit (واحد سازمانی — اختیاری)، orgPosition (پست سازمانی — اختیاری)، email (اختیاری و یکتا)، otpEnabled (ورود با کد یک‌بارمصرف — true / false، خالی یعنی false)</p>
                     <p class="small text-muted mb-0">
-                        دو ستون آخر بعداً اضافه شده‌اند و به انتهای فایل چسبیده‌اند تا فایل‌های قالبِ قبلی
+                        چهار ستون آخر بعداً اضافه شده‌اند و به انتهای فایل چسبیده‌اند تا فایل‌های قالبِ قبلی
                         همچنان درست ایمپورت شوند. «واحد سازمانی» صرفاً اطلاعات پرسنلی است و ربطی به
                         «واحد عملیاتی» و سطح دسترسی ندارد.
                     </p>

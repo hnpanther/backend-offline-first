@@ -39,6 +39,10 @@ public final class PermissionCodes {
     // ── Mobile API sessions (admin) ────────────────────────────────────────────
     public static final String GET_API_SESSIONS = code("GET", "/api-sessions");
     public static final String GET_DEVICE_DATA_PURGES = code("GET", "/device-data-purges");
+    public static final String GET_OTP_SETTINGS = code("GET", "/otp-settings");
+    public static final String POST_OTP_SETTINGS = code("POST", "/otp-settings");
+    public static final String POST_OTP_SETTINGS_TEST = code("POST", "/otp-settings/test");
+    public static final String GET_CLOCK_REPORTS = code("GET", "/clock-reports");
     public static final String GET_SILENT_TABLETS = code("GET", "/silent-tablets");
     public static final String POST_SILENT_TABLETS_OPERATIONAL = code("POST", "/silent-tablets/operational");
     public static final String POST_API_SESSIONS_REVOKE = code("POST", "/api-sessions/{id}/revoke");

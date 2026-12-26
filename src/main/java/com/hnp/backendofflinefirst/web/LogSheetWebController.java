@@ -144,6 +144,7 @@ public class LogSheetWebController {
     private final com.hnp.backendofflinefirst.service.ReferenceDocumentService referenceDocumentService;
     private final com.hnp.backendofflinefirst.service.InstructionBlockService instructionBlockService;
     private final InstructionBlockEditor instructionBlockEditor;
+    private final com.hnp.backendofflinefirst.deviceclock.service.DeviceClockReports clockReports;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/log-sheets')")
@@ -460,6 +461,7 @@ public class LogSheetWebController {
                 .filter(e -> FieldValidationSeverity.WARNING.name().equals(e.getMaxSeverity())
                         || FieldValidationSeverity.DANGER.name().equals(e.getMaxSeverity()))
                 .count());
+        model.addAttribute("completionUncertain", clockReports.isCompletionUncertain(id, sheet.getCompletedAt()));
         return "log-sheet-detail";
     }
 
@@ -624,6 +626,7 @@ public class LogSheetWebController {
         model.addAttribute("hasEmptyParameters", rows.stream()
                 .flatMap(row -> row.fields().stream())
                 .anyMatch(FormDataViewHelper.FormFieldRow::isEmpty));
+        model.addAttribute("completionUncertain", clockReports.isCompletionUncertain(id, submission.getCompletedAt()));
         putAcceptance(model, sheet, submission);
         return "log-sheet-void-submission";
     }

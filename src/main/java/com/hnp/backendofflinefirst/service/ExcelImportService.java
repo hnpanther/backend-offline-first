@@ -582,7 +582,7 @@ public class ExcelImportService {
 
             for (int i = 1; i <= sheet.getLastRowNum(); i++) {
                 Row row = sheet.getRow(i);
-                if (ExcelUtils.isBlankRow(row, 13)) {
+                if (ExcelUtils.isBlankRow(row, 15)) {
                     stats.blankSkipped++;
                     continue;
                 }
@@ -594,7 +594,7 @@ public class ExcelImportService {
                 // Every consumer of this order — the template in UserWebController, the export
                 // columns, and the modal prose in users.html — must move together.
                 //
-                // orgUnit/orgPosition (11, 12) are **appended** rather than placed next to
+                // orgUnit/orgPosition (11, 12) and email/otpEnabled (13, 14) are **appended** rather than placed next to
                 // `shift`: a file an administrator downloaded before they existed still imports
                 // correctly, because every earlier column keeps its index. Inserting them would
                 // have shifted `password` onward and read one column as another, silently.
@@ -611,6 +611,8 @@ public class ExcelImportService {
                 String roleCodes = cellStr(row, 10);
                 String orgUnit = cellStr(row, 11);
                 String orgPosition = cellStr(row, 12);
+                String email = cellStr(row, 13);
+                String otpEnabledStr = cellStr(row, 14);
 
                 if (ExcelUtils.isEmpty(username)) {
                     result.addError(i + 1, "Username is required.");
@@ -645,6 +647,7 @@ public class ExcelImportService {
                 try {
                     userService.applyStaffFields(user, personnelCode, shift);
                     userService.applyContactFields(user, nationalCode, phoneNumber, nfcTag);
+                    userService.applySignInCode(user, email, parseYes(otpEnabledStr));
                     userService.applyOrganizationFields(user, orgUnit, orgPosition);
                     user.setPasswordHash(userService.resolvePasswordHash(password, authType));
                 } catch (IllegalArgumentException e) {
@@ -902,6 +905,11 @@ public class ExcelImportService {
             ur.setRoleId(roleId);
             userRoleRepository.save(ur);
         }
+    }
+
+    /** Blank or unreadable is no: a column an older file lacks must not switch anything on. */
+    private static boolean parseYes(String value) {
+        return value != null && Set.of("true", "1", "yes", "فعال", "بله").contains(value.trim().toLowerCase(Locale.ROOT));
     }
 
     private boolean parseActive(String value) {

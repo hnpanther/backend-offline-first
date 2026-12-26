@@ -54,6 +54,13 @@ public class LogSheetDto {
     private Long clientClockOffsetMs;
 
     /**
+     * How far the tablet's clock was behind its last contact with the server when the round was
+     * finished (V81); {@code completedAt} is then that contact and not the true time. Null — and absent
+     * from an older app — when the clock was not behind. Evidence only, like the offset above.
+     */
+    private Long clientClockBehindMs;
+
+    /**
      * «پایان ناتمام با دلیل» (V79): why the operator finished with work left. The readings count as
      * always; the reason waits for the supervisor. Null — and absent from an older app — for a round
      * finished normally.

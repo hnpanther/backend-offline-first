@@ -243,10 +243,10 @@ class ReassignedSheetAttributionIntegrationTest extends AbstractPostgresIntegrat
         unit = operationalUnitRepository.save(unit);
 
         operatorOne = userService.create("reassign-op1-" + suffix, "اپراتور اول", "PC1-" + suffix,
-                null, null, null, null, null, null, PASSWORD, UserAuthType.LOCAL, true,
+                null, null, null, null, false, null, null, null, PASSWORD, UserAuthType.LOCAL, true,
                 List.of(operatorRoleId));
         operatorTwo = userService.create("reassign-op2-" + suffix, "اپراتور دوم", "PC2-" + suffix,
-                null, null, null, null, null, null, PASSWORD, UserAuthType.LOCAL, true,
+                null, null, null, null, false, null, null, null, PASSWORD, UserAuthType.LOCAL, true,
                 List.of(operatorRoleId));
         linkOperator(operatorOne.getId(), unit.getId());
         linkOperator(operatorTwo.getId(), unit.getId());

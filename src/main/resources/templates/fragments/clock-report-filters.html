@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- The filters on /clock-reports, for the shared list toolbar's `extraFilters` slot. -->
+<th:block th:fragment="filters">
+    <div class="col-md-2">
+        <label class="form-label small mb-1" for="clockFilterIssue"><i class="bi bi-funnel me-1"></i>وضعیت زمان</label>
+        <select id="clockFilterIssue" name="issue" class="form-select form-select-sm">
+            <option value="" th:selected="${filter.issue() == null}">همه</option>
+            <option th:each="i : ${issues}" th:value="${i.name()}" th:text="${i.labelFa}" th:selected="${filter.issue() == i}"></option>
+        </select>
+    </div>
+    <div class="col-md-2">
+        <label class="form-label small mb-1" for="clockFilterSubject">لاگ‌شیت یا فرم</label>
+        <select id="clockFilterSubject" name="subject" class="form-select form-select-sm">
+            <option value="" th:selected="${filter.subject() == null}">هر دو</option>
+            <option th:each="s : ${subjects}" th:value="${s.name()}" th:text="${s.labelFa}" th:selected="${filter.subject() == s}"></option>
+        </select>
+    </div>
+    <div class="col-md-2">
+        <label class="form-label small mb-1" for="clockFilterUnit">واحد</label>
+        <select id="clockFilterUnit" name="unitId" class="form-select form-select-sm">
+            <option value="" th:selected="${filter.unitId() == null}">همه</option>
+            <option th:each="u : ${units}" th:value="${u.key}" th:text="${u.value}" th:selected="${filter.unitId() == u.key}"></option>
+        </select>
+    </div>
+    <div class="col-md-4">
+        <span class="form-label small mb-1 d-block"><i class="bi bi-calendar-range me-1" aria-hidden="true"></i>زمان دریافت، از / تا</span>
+        <div class="row g-1 enterprise-date-range">
+            <div class="col-6">
+                <div th:replace="~{fragments/persian-datetime-input :: input(name='fromAt', value=${fromInput}, required=false, extraClass='form-control-sm')}"></div>
+            </div>
+            <div class="col-6">
+                <div th:replace="~{fragments/persian-datetime-input :: input(name='toAt', value=${toInput}, required=false, extraClass='form-control-sm')}"></div>
+            </div>
+        </div>
+    </div>
+</th:block>
+
+</body>
+</html>

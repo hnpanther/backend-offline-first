@@ -78,7 +78,8 @@ class UserOrganizationFieldsIntegrationTest extends AbstractPostgresIntegrationT
 
     private static final String[] HEADER = {
             "username", "personnelCode", "fullName", "nationalCode", "phoneNumber", "nfcTag",
-            "shift", "password", "authType", "active", "roleCodes", "orgUnit", "orgPosition"
+            "shift", "password", "authType", "active", "roleCodes", "orgUnit", "orgPosition",
+            "email", "otpEnabled"
     };
 
     // --- schema + service round trip ----------------------------------------
@@ -86,7 +87,7 @@ class UserOrganizationFieldsIntegrationTest extends AbstractPostgresIntegrationT
     @Test
     void bothFieldsSurviveARoundTripThroughTheDatabase() {
         long t = System.nanoTime();
-        User created = userService.create("u-org-" + t, "کاربر", "PC-ORG-" + t, null, null, null, null,
+        User created = userService.create("u-org-" + t, "کاربر", "PC-ORG-" + t, null, null, null, null, false, null,
                 "مهندسی نگهداری و تعمیرات", "کارشناس ارشد ابزار دقیق",
                 "pass123", UserAuthType.LOCAL, true, List.of());
 
@@ -106,7 +107,7 @@ class UserOrganizationFieldsIntegrationTest extends AbstractPostgresIntegrationT
     @Test
     void aUserWithoutThemIsStoredAsNullRatherThanEmptyString() {
         long t = System.nanoTime();
-        User created = userService.create("u-org-none-" + t, "کاربر", "PC-ORGN-" + t, null, null, null, null,
+        User created = userService.create("u-org-none-" + t, "کاربر", "PC-ORGN-" + t, null, null, null, null, false, null,
                 null, null, "pass123", UserAuthType.LOCAL, true, List.of());
 
         assertThat(jdbcTemplate.queryForObject(
@@ -121,7 +122,7 @@ class UserOrganizationFieldsIntegrationTest extends AbstractPostgresIntegrationT
         // `operational_units` decides what they can see. A value here must never appear as a
         // unit membership.
         long t = System.nanoTime();
-        User created = userService.create("u-org-scope-" + t, "کاربر", "PC-ORGS-" + t, null, null, null, null,
+        User created = userService.create("u-org-scope-" + t, "کاربر", "PC-ORGS-" + t, null, null, null, null, false, null,
                 "واحد عملیاتی SOC", null, "pass123", UserAuthType.LOCAL, true, List.of());
 
         Integer supervisorRows = jdbcTemplate.queryForObject(
@@ -226,7 +227,7 @@ class UserOrganizationFieldsIntegrationTest extends AbstractPostgresIntegrationT
         // Thymeleaf failures are runtime failures — a bad expression takes the whole page down
         // with a 500 that no unit test sees. Rendering it here is the guard.
         long t = System.nanoTime();
-        userService.create("u-page-" + t, "کاربر صفحه", "PC-PAGE-" + t, null, null, null, null,
+        userService.create("u-page-" + t, "کاربر صفحه", "PC-PAGE-" + t, null, null, null, null, false, null,
                 "واحد ابزار دقیق", "رئیس کارگاه", "pass123", UserAuthType.LOCAL, true, List.of());
 
         String html = mockMvc.perform(get("/users"))
@@ -249,7 +250,7 @@ class UserOrganizationFieldsIntegrationTest extends AbstractPostgresIntegrationT
         // test would replace exactly those values with the «—» placeholder. Unlikely as a unit
         // name, entirely possible as an imported one.
         long t = System.nanoTime();
-        userService.create("u-off-" + t, "کاربر", "PC-OFF-" + t, null, null, null, null,
+        userService.create("u-off-" + t, "کاربر", "PC-OFF-" + t, null, null, null, null, false, null,
                 "OFF", "no", "pass123", UserAuthType.LOCAL, true, List.of());
 
         String html = mockMvc.perform(get("/users")).andExpect(status().isOk())
@@ -347,7 +348,7 @@ class UserOrganizationFieldsIntegrationTest extends AbstractPostgresIntegrationT
             Row header = wb.getSheetAt(0).getRow(0);
             Row row = wb.getSheetAt(0).createRow(1);
             String[] values = {username, "PC-RT-" + t, "کاربر رفت‌وبرگشت", null, null, null,
-                    "شیفت C", "pass123", "LOCAL", "true", null, "واحد مکانیک", "سرپرست کارگاه"};
+                    "شیفت C", "pass123", "LOCAL", "true", null, "واحد مکانیک", "سرپرست کارگاه", "rt-" + t + "@plant.ir", "false"};
             for (int c = 0; c < header.getLastCellNum(); c++) {
                 if (values[c] != null) row.createCell(c).setCellValue(values[c]);
             }
@@ -364,6 +365,7 @@ class UserOrganizationFieldsIntegrationTest extends AbstractPostgresIntegrationT
         assertThat(saved.getShift()).isEqualTo("شیفت C");
         assertThat(saved.getOrgUnit()).isEqualTo("واحد مکانیک");
         assertThat(saved.getOrgPosition()).isEqualTo("سرپرست کارگاه");
+        assertThat(saved.getEmail()).isEqualTo("rt-" + t + "@plant.ir");
         assertThat(saved.isActive()).isTrue();
     }
 }

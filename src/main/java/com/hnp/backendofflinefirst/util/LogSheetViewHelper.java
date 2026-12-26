@@ -281,6 +281,11 @@ public class LogSheetViewHelper {
                 + "؛ ساعت تبلت درست نبود و زمان دریافت سرور به‌جای آن ثبت شد.";
     }
 
+    /** Finished offline while the tablet showed a time before its last contact with the server (V81). */
+    public String uncertainCompletionNote(boolean uncertain) {
+        return uncertain ? "زمان تکمیل قطعی نیست؛ ساعت تبلت عقب بود و زمان آخرین تماس آن با سرور ثبت شد." : null;
+    }
+
     /** A round that reached the server long after it was completed — offline work arriving late. */
     public String lateDeliveryNote(Long completedAt, Long syncedAt) {
         if (completedAt == null || syncedAt == null) {
@@ -295,7 +300,7 @@ public class LogSheetViewHelper {
     }
 
     /** «۳ ساعت و ۱۲ دقیقه», «۲ روز و ۴ ساعت», «۵ دقیقه» — the two largest units, to the nearest minute, Persian digits. */
-    static String durationFa(long ms) {
+    public static String durationFa(long ms) {
         // Rounded, not truncated: a claim two days ahead arrives a moment later and is still «two days».
         long minutes = Math.round(Math.max(0, ms) / 60_000d);
         long days = minutes / (24 * 60);

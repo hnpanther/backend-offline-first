@@ -178,6 +178,9 @@
                         <th:block th:with="note=${@logSheetView.reportedCompletionNote(logSheet.completedAtReported, logSheet.completedAt)}">
                             <small class="text-danger d-block" data-clock-note="reported" th:if="${note != null}" th:text="${note}"></small>
                         </th:block>
+                        <th:block th:with="note=${@logSheetView.uncertainCompletionNote(completionUncertain)}">
+                            <small class="text-danger d-block" data-clock-note="uncertain" th:if="${note != null}" th:text="${note}"></small>
+                        </th:block>
                         <th:block th:with="note=${@logSheetView.clockOffsetNote(logSheet.clientClockOffsetMs)}">
                             <small class="text-muted d-block" data-clock-note="offset" th:if="${note != null}" th:text="${note}"></small>
                         </th:block>

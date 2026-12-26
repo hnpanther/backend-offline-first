@@ -11,16 +11,26 @@ public final class ClientFeatures {
 
     public static final String HEADER = "X-Client-Features";
     public static final String LAYOUT_V1 = "layout-v1";
+    /** The app asks for the one-time code after the password (V82). */
+    public static final String OTP_V1 = "otp-v1";
 
     private ClientFeatures() {
     }
 
     public static boolean supportsLayout(String header) {
+        return names(header, LAYOUT_V1);
+    }
+
+    public static boolean supportsSignInCode(String header) {
+        return names(header, OTP_V1);
+    }
+
+    private static boolean names(String header, String feature) {
         if (header == null || header.isBlank()) {
             return false;
         }
         for (String part : header.split(",")) {
-            if (LAYOUT_V1.equals(part.trim())) {
+            if (feature.equals(part.trim())) {
                 return true;
             }
         }

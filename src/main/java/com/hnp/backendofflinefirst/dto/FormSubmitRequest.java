@@ -33,4 +33,8 @@ public class FormSubmitRequest {
     private String clientActionId;
     private Map<String, Object> formData;
     private Long deviceTimeAt;
+    /** The clock correction the app applied to {@code deviceTimeAt}, as on a round. Evidence only (V81). */
+    private Long clientClockOffsetMs;
+    /** How far the tablet was behind its last contact with the server, as on a round. Evidence only (V81). */
+    private Long clientClockBehindMs;
 }

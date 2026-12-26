@@ -32,6 +32,7 @@ class EveryRefusalIsInPersianTest {
     /** Never on a panel page or a tablet: start-up checks, storage and crypto internals, and the English integration API. */
     private static final Set<String> NOT_FOR_A_PERSON = Set.of(
             "AlarmWebhookEndpointService.java:Could not serialise the webhook test payload",
+            "OtpSender.java:Could not write a one-time code message",
             "AlarmWebhookOutbox.java:Could not serialise the alarm webhook payload",
             "OutboundActionDefinition.java:Stored outbound action JSON is not valid",
             "OutboundSecretCipher.java:Could not encrypt an outbound secret",

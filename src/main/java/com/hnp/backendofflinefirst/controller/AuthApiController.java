@@ -1,10 +1,19 @@
 package com.hnp.backendofflinefirst.controller;
 
+import com.hnp.backendofflinefirst.domain.ClientFeatures;
+import com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException;
 import com.hnp.backendofflinefirst.dto.ApiErrorResponse;
 import com.hnp.backendofflinefirst.dto.LoginRequest;
 import com.hnp.backendofflinefirst.dto.LoginResponse;
+import com.hnp.backendofflinefirst.dto.OtpRequest;
+import com.hnp.backendofflinefirst.dto.OtpRequiredResponse;
 import com.hnp.backendofflinefirst.dto.device.DeviceDtos;
+import com.hnp.backendofflinefirst.otp.domain.OtpChallenge;
+import com.hnp.backendofflinefirst.otp.domain.OtpChannel;
+import com.hnp.backendofflinefirst.otp.service.OtpSignIn;
+import com.hnp.backendofflinefirst.otp.service.OtpSignInException;
 import com.hnp.backendofflinefirst.security.AppUserDetails;
+import com.hnp.backendofflinefirst.security.AppUserDetailsService;
 import com.hnp.backendofflinefirst.security.ClientAddressResolver;
 import com.hnp.backendofflinefirst.security.JwtService;
 import com.hnp.backendofflinefirst.service.ApiSessionService;
@@ -39,6 +48,8 @@ public class AuthApiController {
     private final ApiSessionService apiSessionService;
     private final DeviceEnrollmentService deviceEnrollmentService;
     private final ClientAddressResolver clientAddressResolver;
+    private final OtpSignIn otpSignIn;
+    private final AppUserDetailsService userDetailsService;
 
     /**
      * Logs a user in on a tablet.
@@ -73,8 +84,20 @@ public class AuthApiController {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new ApiErrorResponse(
                         FaMessages.passwordChangeRequiredBeforeAppLogin(), PASSWORD_CHANGE_REQUIRED));
             }
-            LoginResponse response = buildLoginResponse(auth, request, httpRequest, deviceId);
-            return response != null ? ResponseEntity.ok(response) : ResponseEntity.ok().build();
+            if (!(auth.getPrincipal() instanceof AppUserDetails user)) {
+                return ResponseEntity.ok().build();
+            }
+            if (otpSignIn.isRequiredFor(user.getUser())) {
+                if (!ClientFeatures.supportsSignInCode(httpRequest.getHeader(ClientFeatures.HEADER))) {
+                    // Before a message is sent: this app has no place to type its code.
+                    throw new ClientUpgradeRequiredException("Signing in with a one-time code needs a newer app.");
+                }
+                return ResponseEntity.accepted().body(OtpRequiredResponse.of(
+                        otpSignIn.start(user.getUser(), OtpChannel.TABLET, deviceId), System.currentTimeMillis()));
+            }
+            return ResponseEntity.ok(openSession(user, request.getDeviceLabel(), httpRequest, deviceId));
+        } catch (OtpSignInException e) {
+            return otpError(e);
         } catch (AuthenticationException e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage())));
@@ -82,6 +105,56 @@ public class AuthApiController {
             // The device was revoked between the proof check and the session insert.
             return deviceError(e);
         }
+    }
+
+    /**
+     * The second step for a person with a one-time code (V82): the answer is the sign-in's own.
+     *
+     * <p>The device proved itself with the password, and the sign-in carries its id;
+     * {@code register} still refuses it when it was revoked since.
+     */
+    @PostMapping("/otp")
+    public ResponseEntity<?> signInWithCode(@RequestBody OtpRequest request, HttpServletRequest httpRequest) {
+        try {
+            OtpChallenge done = otpSignIn.verify(request.challengeId(), OtpChannel.TABLET, request.otpCode());
+            if (done.deviceId() == null && deviceEnrollmentService.isEnabled()) {
+                throw OtpSignInException.ended();
+            }
+            return ResponseEntity.ok(openSession(activeUser(done), request.deviceLabel(), httpRequest, done.deviceId()));
+        } catch (OtpSignInException e) {
+            return otpError(e);
+        } catch (DeviceAuthException e) {
+            return deviceError(e);
+        }
+    }
+
+    /** Another code for the same sign-in, a minute after the last. */
+    @PostMapping("/otp/resend")
+    public ResponseEntity<?> resendCode(@RequestBody OtpRequest request) {
+        try {
+            OtpChallenge waiting = otpSignIn.find(request.challengeId(), OtpChannel.TABLET);
+            return ResponseEntity.accepted().body(OtpRequiredResponse.of(otpSignIn.resend(request.challengeId(),
+                    OtpChannel.TABLET, activeUser(waiting).getUser()), System.currentTimeMillis()));
+        } catch (OtpSignInException e) {
+            return otpError(e);
+        }
+    }
+
+    /** Read again: the account may have been closed while its code was on the way. */
+    private AppUserDetails activeUser(OtpChallenge challenge) {
+        return userDetailsService.loadById(challenge.userId()).filter(AppUserDetails::isEnabled)
+                .orElseThrow(OtpSignInException::ended);
+    }
+
+    /** {@code OTP_…} codes are what the app branches on. A failed send is not 503, which a tablet reads as «no server». */
+    private static ResponseEntity<ApiErrorResponse> otpError(OtpSignInException e) {
+        HttpStatus status = switch (e.reason()) {
+            case TOO_SOON, LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
+            case NOT_SENT -> HttpStatus.FAILED_DEPENDENCY;
+            default -> HttpStatus.UNAUTHORIZED;
+        };
+        return ResponseEntity.status(status).body(
+                new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage()), "OTP_" + e.reason().name()));
     }
 
     /**
@@ -94,18 +167,15 @@ public class AuthApiController {
                 System.currentTimeMillis());
     }
 
-    private LoginResponse buildLoginResponse(Authentication auth, LoginRequest request,
-                                             HttpServletRequest httpRequest, Long deviceId) {
-        if (!(auth.getPrincipal() instanceof AppUserDetails user)) {
-            return null;
-        }
+    private LoginResponse openSession(AppUserDetails user, String deviceLabel,
+                                      HttpServletRequest httpRequest, Long deviceId) {
         List<String> roles = new ArrayList<>(user.getRoleCodes());
-        List<String> permissions = auth.getAuthorities().stream()
+        List<String> permissions = user.getAuthorities().stream()
                 .map(a -> a.getAuthority())
                 .toList();
         JwtService.JwtToken token = jwtService.issueToken(user);
         // Registering also supersedes any session the user still holds on another device.
-        apiSessionService.register(user, token, request.getDeviceLabel(),
+        apiSessionService.register(user, token, deviceLabel,
                 httpRequest.getHeader(HttpHeaders.USER_AGENT), clientAddressResolver.resolve(httpRequest), deviceId);
         return new LoginResponse(
                 user.getUsername(),

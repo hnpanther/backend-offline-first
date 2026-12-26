@@ -2,6 +2,10 @@ package com.hnp.backendofflinefirst.integration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hnp.backendofflinefirst.deviceclock.domain.ClockIssue;
+import com.hnp.backendofflinefirst.deviceclock.domain.ClockReport;
+import com.hnp.backendofflinefirst.deviceclock.domain.ClockReportFilter;
+import com.hnp.backendofflinefirst.deviceclock.service.DeviceClockReports;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.AssignmentType;
 import com.hnp.backendofflinefirst.domain.GenerationMode;
@@ -50,6 +54,7 @@ import com.hnp.backendofflinefirst.support.TestPrincipals;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -111,6 +116,10 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired JwtService jwtService;
     @Autowired UnitSupervisorRepository unitSupervisorRepository;
     @Autowired com.hnp.backendofflinefirst.repository.AttachmentRepository attachmentRepository;
+
+    @Autowired DeviceClockReports clockReports;
+    @Autowired jakarta.persistence.EntityManager entityManager;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     MockMvc mockMvc;
 
@@ -747,6 +756,136 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(again.getStatus()).isEqualTo(LogSheetStatus.SUBMITTED);
         assertThat(again.getCompletedAtReported()).isNull();
         assertThat(again.getClientClockOffsetMs()).isNull();
+    }
+
+    // V81 — «اختلاف ساعت تبلت‌ها»
+
+    @Test
+    void aRoundFinishedWhileTheTabletWasBehindItsLastContactIsListedAndItsPageSaysTheTimeIsNotCertain() throws Exception {
+        Fixture f = seed();
+        long lastContact = System.currentTimeMillis() - 7_200_000L;
+        String answers = entry(f.asset1(), Map.of("temp", 31));
+        assertThat(submitBehind(f, f.token(), "behind-1", lastContact, 90_000_000L, answers)
+                .get("outcome").asText()).as("the clock never decides whether work is accepted").isEqualTo("SUBMITTED");
+        // The answer was lost and the tablet sends the same round again.
+        assertThat(submitBehind(f, f.token(), "behind-1", lastContact, 90_000_000L, answers)
+                .get("outcome").asText()).isEqualTo("DUPLICATE");
+
+        ApiSession session = sessionOf(f.token());
+        assertThat(clockReports.list(allOf(f), PageRequest.of(0, 10)).getContent()).singleElement().satisfies(r -> {
+            assertThat(r.issue()).isEqualTo(ClockIssue.BEHIND_SERVER);
+            assertThat(r.storedAt()).isEqualTo(lastContact);
+            assertThat(r.behindMs()).isEqualTo(90_000_000L);
+            assertThat(r.keptForReview()).isFalse();
+            assertThat(r.deviceLabel()).isEqualTo(session.getDeviceLabel());
+            assertThat(r.unitName()).isNotBlank();
+        });
+        assertThat(adminPage("/log-sheets/" + f.sheetId(), "GET:/log-sheets/{id}"))
+                .contains("data-clock-note=\"uncertain\"").contains("زمان تکمیل قطعی نیست");
+
+        // Reopened and finished again on a sane clock: the note was about the first completion only.
+        assignmentService.reopenSubmittedWithExtend(f.sheetId(), supervisorOf(f),
+                System.currentTimeMillis() + 3_600_000L, ActionSource.WEB, "clock");
+        submit(f, f.token(), "behind-1-again", System.currentTimeMillis(), entry(f.asset1(), Map.of("temp", 32)));
+        assertThat(adminPage("/log-sheets/" + f.sheetId(), "GET:/log-sheets/{id}"))
+                .doesNotContain("data-clock-note=\"uncertain\"");
+        assertThat(clockReports.list(allOf(f), PageRequest.of(0, 10)).getTotalElements()).isEqualTo(1);
+    }
+
+    @Test
+    void aRefusedRoundIsListedToo() throws Exception {
+        Fixture f = seed();
+        pastDeadline(f);
+        long lastContact = System.currentTimeMillis();
+        JsonNode r = submitBehind(f, f.token(), "behind-2", lastContact, 400_000L, entry(f.asset1(), Map.of("temp", 33)));
+
+        assertThat(r.get("kept").asBoolean()).isTrue();
+        assertThat(clockReports.list(allOf(f), PageRequest.of(0, 10)).getContent()).singleElement()
+                .satisfies(row -> assertThat(row.keptForReview()).isTrue());
+        Long voidId = voidRepository.findByLogSheetId(f.sheetId()).getFirst().getId();
+        assertThat(adminPage("/log-sheets/" + f.sheetId() + "/void-submissions/" + voidId, "GET:/log-sheets/{id}"))
+                .contains("data-clock-note=\"uncertain\"");
+    }
+
+    @Test
+    void aFewMinutesOfDriftAreNotListedAndEveryIssueIsNamed() throws Exception {
+        Fixture drift = seed();
+        submitBehind(drift, drift.token(), "behind-3", System.currentTimeMillis(), 299_999L, entry(drift.asset1(), Map.of("temp", 1)));
+        assertThat(clockReports.list(allOf(drift), PageRequest.of(0, 10)).getContent()).isEmpty();
+
+        Fixture ahead = seed();
+        submitWithClock(ahead, "ahead", System.currentTimeMillis() + 86_400_000L, 0L, entry(ahead.asset1(), Map.of("temp", 1)));
+        Fixture corrected = seed();
+        submitWithClock(corrected, "corrected", System.currentTimeMillis(), 7_200_000L, entry(corrected.asset1(), Map.of("temp", 1)));
+
+        assertThat(clockReports.list(allOf(ahead), PageRequest.of(0, 10)).getContent())
+                .extracting(ClockReport::issue).containsExactly(ClockIssue.FUTURE_REPLACED);
+        assertThat(clockReports.list(allOf(corrected), PageRequest.of(0, 10)).getContent())
+                .extracting(ClockReport::issue).containsExactly(ClockIssue.CORRECTED);
+
+        String page = adminPage("/clock-reports?q=" + corrected.sheetId(), "GET:/clock-reports");
+        assertThat(page).contains("data-clock-report=").contains("۲ ساعت عقب").contains("ساعت اشتباه؛ برنامه اصلاح کرد</span>");
+        assertThat(adminPage("/clock-reports?q=" + corrected.sheetId() + "&issue=BEHIND_SERVER", "GET:/clock-reports"))
+                .doesNotContain("data-clock-report=");
+        assertThat(adminPage("/clock-reports?subject=FORM&unitId=" + corrected.unitId(), "GET:/clock-reports"))
+                .doesNotContain("data-clock-report=");
+        assertThat(adminPage("/clock-reports?toAt=1000&q=" + corrected.sheetId(), "GET:/clock-reports"))
+                .doesNotContain("data-clock-report=");
+    }
+
+    @Test
+    void aNonsenseClockFromATabletStillLeavesAPageThatOpens() throws Exception {
+        Fixture f = seed();
+        submitWithClock(f, "nonsense", Long.MAX_VALUE, Long.MIN_VALUE, entry(f.asset1(), Map.of("temp", 1)));
+
+        assertThat(adminPage("/clock-reports?q=" + f.sheetId(), "GET:/clock-reports")).contains("data-clock-report=");
+    }
+
+    /** V81's backfill, run again over what V28 recorded. */
+    @Test
+    void theUpgradeListsWhatWasAlreadyKnown() throws Exception {
+        Fixture f = seed();
+        submitWithClock(f, "old-1", System.currentTimeMillis(), -900_000L, entry(f.asset1(), Map.of("temp", 1)));
+        Fixture refused = seed();
+        pastDeadline(refused);
+        submitWithClock(refused, "old-2", System.currentTimeMillis() + 86_400_000L, 0L, entry(refused.asset1(), Map.of("temp", 1)));
+        entityManager.flush();
+        jdbc.update("DELETE FROM device_clock_reports");
+
+        String migration = new org.springframework.core.io.ClassPathResource("db/migration/V81__device_clock_reports.sql")
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        jdbc.execute(migration.substring(migration.indexOf("INSERT INTO device_clock_reports"), migration.indexOf("INSERT INTO permissions")));
+
+        assertThat(clockReports.list(allOf(f), PageRequest.of(0, 10)).getContent()).singleElement()
+                .satisfies(r -> assertThat(r.issue()).isEqualTo(ClockIssue.CORRECTED));
+        assertThat(clockReports.list(allOf(refused), PageRequest.of(0, 10)).getContent()).singleElement().satisfies(r -> {
+            assertThat(r.issue()).isEqualTo(ClockIssue.FUTURE_REPLACED);
+            assertThat(r.keptForReview()).isTrue();
+            assertThat(r.deviceLabel()).isNull();
+        });
+    }
+
+    private static ClockReportFilter allOf(Fixture f) {
+        return new ClockReportFilter(null, null, null, f.unitId(), null, null);
+    }
+
+    private String adminPage(String url, String authority) throws Exception {
+        entityManager.flush();
+        entityManager.clear();
+        return mockMvc.perform(get(url).with(user(TestPrincipals.of(userRepository.findByUsername("admin").orElseThrow(),
+                        Set.of("ADMIN"), List.of(authority)))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private JsonNode submitBehind(Fixture f, String token, String key, long completedAt, long behindMs, String entriesJson)
+            throws Exception {
+        String body = """
+                {"logSheets":[{"serverId":%d,"localId":"local-1","clientActionId":"%s","completedAt":%d,
+                  "submittedAt":%d,"clientClockBehindMs":%d,"operatorName":"Op","entries":[%s]}]}
+                """.formatted(f.sheetId(), key + "-" + f.sheetId(), completedAt, completedAt, behindMs, entriesJson);
+        return objectMapper.readTree(mockMvc.perform(post("/api/log-sheets/batch").contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token).content(body))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get(0);
     }
 
     @Test

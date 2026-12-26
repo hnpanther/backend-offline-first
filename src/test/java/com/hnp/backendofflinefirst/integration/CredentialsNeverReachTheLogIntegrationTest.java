@@ -132,7 +132,7 @@ class CredentialsNeverReachTheLogIntegrationTest extends AbstractPostgresIntegra
         operatorUsername = "log-leak-op-" + suffix;
         Long operatorRoleId = roleRepository.findByCode("OPERATOR").orElseThrow().getId();
         var user = userService.create(operatorUsername, "اپراتور آزمون", "PC-" + suffix, null,
-                null, null, null, null, null,
+                null, null, null, false, null, null, null,
                 OPERATOR_PASSWORD, UserAuthType.LOCAL, true, List.of(operatorRoleId));
         operatorId = user.getId();
     }

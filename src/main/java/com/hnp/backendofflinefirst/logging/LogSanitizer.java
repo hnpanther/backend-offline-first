@@ -42,7 +42,11 @@ public final class LogSanitizer {
                     // Device enrolment's one-time code. Listed by name rather than by adding
                     // "code" to the words above, which would mask unitCode, personnelCode and
                     // every other code this application records.
-                    + "|enrollmentCode";
+                    + "|enrollmentCode"
+                    // V82: the one-time sign-in code, for the same reason.
+                    + "|otpCode";
+
+    private static final Pattern SECRET_NAME = Pattern.compile(SECRET_FIELD_NAME, Pattern.CASE_INSENSITIVE);
 
     private static final Pattern JSON_SECRET_FIELDS = Pattern.compile(
             "(\"(?:" + SECRET_FIELD_NAME + ")\"\\s*:\\s*)\"[^\"]*\"",
@@ -61,6 +65,11 @@ public final class LogSanitizer {
             Pattern.CASE_INSENSITIVE);
 
     private LogSanitizer() {}
+
+    /** Whether a value of this name is a credential — for a value that stands alone, without its name beside it. */
+    public static boolean isSecretName(String name) {
+        return name != null && SECRET_NAME.matcher(name).matches();
+    }
 
     public static String sanitize(String input) {
         if (input == null || input.isBlank()) {

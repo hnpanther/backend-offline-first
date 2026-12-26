@@ -1,5 +1,7 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.deviceclock.domain.ClockEvidence;
+import com.hnp.backendofflinefirst.deviceclock.service.DeviceClockReports;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.ClientFeatures;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
@@ -78,6 +80,7 @@ public class FormSubmissionService {
     private final UserRepository userRepository;
     private final InstructionBlockService instructionBlocks;
     private final FormVerificationService verification;
+    private final DeviceClockReports clockReports;
 
     @Value("${app.sync.batch-max-items:500}")
     private int batchMaxItems;
@@ -462,8 +465,8 @@ public class FormSubmissionService {
         FormVerificationService.SubmitStamp stamp = verification.prepareSubmit(submission, form, incoming);
 
         long now = nextUpdate(submission);
-        long observedAt = observationTime(request.getDeviceTimeAt() != null
-                ? request.getDeviceTimeAt() : submission.getDeviceTimeAt(), now);
+        Long deviceTime = request.getDeviceTimeAt() != null ? request.getDeviceTimeAt() : submission.getDeviceTimeAt();
+        long observedAt = observationTime(deviceTime, now);
         applyAnswers(submission, incoming, userId, source, now, observedAt);
         // Do not dirty a managed entity until validation and answer stamping have succeeded.
         submission.setReporterUnitId(filingUnitId);
@@ -478,6 +481,11 @@ public class FormSubmissionService {
         FormSubmission saved = submissionRepository.save(submission);
         verification.applyIdNumber(saved, stamp);
         actionLogger.record(saved.getId(), FormSubmissionActionType.SUBMIT, source, userId, null, clientActionId);
+        if (source == ActionSource.MOBILE) {
+            clockReports.ofForm(saved.getId(), new ClockEvidence(observedAt,
+                    deviceTime != null && deviceTime > observedAt ? deviceTime : null,
+                    request.getClientClockBehindMs(), request.getClientClockOffsetMs()), userId, now);
+        }
         syncFormSamples(saved);
         return saved;
     }

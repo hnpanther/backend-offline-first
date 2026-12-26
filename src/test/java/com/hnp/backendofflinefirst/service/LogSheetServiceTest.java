@@ -98,6 +98,7 @@ class LogSheetServiceTest {
     @Mock(lenient = true) LogSheetAccessService logSheetAccessService;
 
     @Mock com.hnp.backendofflinefirst.excuse.service.RoundExcuses roundExcuses;
+    @Mock com.hnp.backendofflinefirst.deviceclock.service.DeviceClockReports clockReports;
     @Mock RoundAnswerWriter roundAnswerWriter;
     @InjectMocks LogSheetService logSheetService;
 

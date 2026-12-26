@@ -3,7 +3,10 @@ package com.hnp.backendofflinefirst.config;
 import com.hnp.backendofflinefirst.security.ApiAccessDeniedHandler;
 import com.hnp.backendofflinefirst.security.ApiAuthenticationEntryPoint;
 import com.hnp.backendofflinefirst.security.AppAuthenticationProvider;
+import com.hnp.backendofflinefirst.otp.service.OtpSignIn;
 import com.hnp.backendofflinefirst.security.AppUserDetails;
+import com.hnp.backendofflinefirst.security.AppUserDetailsService;
+import com.hnp.backendofflinefirst.security.PanelSignInCode;
 import com.hnp.backendofflinefirst.web.support.PasswordChangeRequiredInterceptor;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.security.IntegrationApiKeyFilter;
@@ -195,6 +198,10 @@ public class WebSecurityConfig {
                         // pre-authentication body ceiling); add one here, add it there too.
                         .requestMatchers(HttpMethod.POST,
                                 "/api/auth/challenge",
+                                // V82: the code after a right password. The sign-in's id is random
+                                // and known only to the tablet that typed it.
+                                "/api/auth/otp",
+                                "/api/auth/otp/resend",
                                 "/api/devices/enrollment-requests",
                                 "/api/devices/enrollment-requests/confirm",
                                 // V28: a revoked tablet's signed «my data is gone». Its sessions
@@ -217,7 +224,9 @@ public class WebSecurityConfig {
     @Order(2)
     public SecurityFilterChain webSecurityFilterChain(HttpSecurity http, SessionRegistry sessionRegistry,
                                                       AuthenticationSuccessHandler loginSuccessHandler,
-                                                      AuthenticationManager authenticationManager) throws Exception {
+                                                      AuthenticationManager authenticationManager,
+                                                      OtpSignIn otpSignIn, AppUserDetailsService users) throws Exception {
+        PanelSignInCode signInCode = new PanelSignInCode(otpSignIn, users, loginSuccessHandler);
         http
                 // Explicit manager (same single-provider, no-parent instance the API chain uses)
                 // instead of .authenticationProvider(...) — the latter lets HttpSecurity's builder
@@ -225,7 +234,8 @@ public class WebSecurityConfig {
                 // which also resolves to this same provider bean. On a failed login that means
                 // additionalAuthenticationChecks() (and LoginAttemptService.recordFailure) runs
                 // twice: once against the local provider, once again via parent fallback.
-                .authenticationManager(authenticationManager)
+                .authenticationManager(signInCode.afterPassword(authenticationManager))
+                .with(signInCode, Customizer.withDefaults())
                 // Immediately after the security context is restored, and therefore *around*
                 // CsrfFilter and AuthorizationFilter. Those two produce the denials worth
                 // logging, and both are handled inside this chain — an ordinary servlet filter
@@ -241,7 +251,7 @@ public class WebSecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         // favicon.png must be public or the browser requests it on the login
                         // page, gets redirected to /login, and shows no icon at all.
-                        .requestMatchers("/login", "/favicon.png", "/css/**", "/js/**", "/fonts/**", "/vendor/**", "/webjars/**").permitAll()
+                        .requestMatchers("/login", PanelSignInCode.PAGE, PanelSignInCode.PAGE + "/resend", "/favicon.png", "/css/**", "/js/**", "/fonts/**", "/vendor/**", "/webjars/**").permitAll()
                         // Public probes for load balancers / watchdogs — status only, no component detail.
                         .requestMatchers("/actuator/health/liveness", "/actuator/health/readiness").permitAll()
                         // Everything else under /actuator/** (full health, metrics) is admin-only.
@@ -264,7 +274,7 @@ public class WebSecurityConfig {
                         .usernameParameter("username")
                         .passwordParameter("password")
                         .successHandler(loginSuccessHandler)
-                        .failureUrl("/login?error")
+                        .failureHandler(PanelSignInCode::failed)
                         .permitAll())
                 .logout(logout -> logout
                         .logoutUrl("/logout")

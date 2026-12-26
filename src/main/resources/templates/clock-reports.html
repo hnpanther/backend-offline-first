@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>اختلاف ساعت تبلت‌ها</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li class="active" aria-current="page">اختلاف ساعت تبلت‌ها</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-4 page-header enterprise-page-header">
+        <h4 class="page-title mb-0"><i class="bi bi-clock-history me-2"></i>اختلاف ساعت تبلت‌ها</h4>
+        <a th:replace="~{fragments/list-toolbar :: exportLink('/clock-reports/export')}"></a>
+    </div>
+
+    <div class="alert alert-light border small">
+        <i class="bi bi-info-circle me-1"></i>
+        لاگ‌شیت‌ها و فرم‌هایی که هنگام ثبتشان ساعت تبلت پنج دقیقه یا بیشتر اختلاف داشته است. خودِ داده‌ها پذیرفته شده‌اند.
+        در «زمان قطعی نیست» تبلت آفلاین بوده و زمانی عقب‌تر از آخرین تماسش با سرور نشان می‌داده؛ زمان همان آخرین تماس ثبت
+        شده و زمان واقعی بین آن و «زمان دریافت» است. ساعت و منطقهٔ زمانی این تبلت‌ها را درست کنید.
+    </div>
+
+    <th:block th:with="extraFilters=~{fragments/clock-report-filters :: filters}">
+        <div th:replace="~{fragments/list-toolbar :: search(basePath='/clock-reports')}"></div>
+    </th:block>
+
+    <div class="card enterprise-data-card">
+        <div class="card-body p-0">
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="enterprise-table-viewport">
+            <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="clock-reports">
+                <thead class="table-light">
+                    <tr>
+                        <th>شناسه</th>
+                        <th class="enterprise-primary-column">کار</th>
+                        <th>وضعیت زمان</th>
+                        <th>اختلاف ساعت</th>
+                        <th>دستگاه و کاربر</th>
+                        <th>واحد</th>
+                        <th>زمان ثبت‌شده</th>
+                        <th>زمان دریافت</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="r : ${reports}" th:attr="data-clock-report=${r.id()}">
+                        <td class="enterprise-technical-cell" dir="auto"><code th:text="${r.id()}"></code></td>
+                        <td class="enterprise-primary-cell">
+                            <span th:text="${r.title()} ?: '—'"></span>
+                            <div class="small" th:if="${r.subject().name() == 'ROUND'}">
+                                <a sec:authorize="hasAuthority('GET:/log-sheets/{id}')" th:href="@{/log-sheets/{id}(id=${r.subjectId()})}">لاگ‌شیت <bdi th:text="${r.subjectId()}"></bdi></a>
+                                <span sec:authorize="!hasAuthority('GET:/log-sheets/{id}')" class="text-muted">لاگ‌شیت <bdi th:text="${r.subjectId()}"></bdi></span>
+                                <span class="text-muted" th:if="${r.keptForReview()}">— ثبت نگه‌داشته‌شده برای بررسی</span>
+                            </div>
+                            <div class="small" th:unless="${r.subject().name() == 'ROUND'}">
+                                <a sec:authorize="hasAuthority('GET:/form-submissions/{id}')" th:href="@{/form-submissions/{id}(id=${r.subjectId()})}">ثبت فرم <bdi th:text="${r.subjectId()}"></bdi></a>
+                                <span sec:authorize="!hasAuthority('GET:/form-submissions/{id}')" class="text-muted">ثبت فرم <bdi th:text="${r.subjectId()}"></bdi></span>
+                            </div>
+                        </td>
+                        <td>
+                            <span class="badge status-badge" th:text="${r.issue().labelFa}"
+                                  th:classappend="${r.issue().name() == 'CORRECTED'} ? 'bg-secondary-subtle text-secondary-emphasis' : 'bg-danger-subtle text-danger-emphasis'"></span>
+                        </td>
+                        <td class="text-nowrap" th:text="${differences.get(r)}"></td>
+                        <td>
+                            <span th:text="${r.deviceLabel()} ?: '—'"></span>
+                            <div class="small text-muted" th:if="${r.deviceId() != null}">دستگاه ثبت‌شدهٔ <bdi th:text="${r.deviceId()}"></bdi></div>
+                            <div class="small text-muted" th:text="${r.userName()} ?: '—'"></div>
+                        </td>
+                        <td th:text="${r.unitName()} ?: '—'"></td>
+                        <td class="text-nowrap">
+                            <span th:text="${@dateUtils.format(r.storedAt())}"></span>
+                            <div class="small text-muted" th:if="${r.reportedAt() != null}">تبلت گفت: <span th:text="${@dateUtils.format(r.reportedAt())}"></span></div>
+                        </td>
+                        <td class="text-nowrap" th:text="${@dateUtils.format(r.receivedAt())}"></td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(reports)}" class="enterprise-empty-row">
+                        <td colspan="8" class="text-center text-muted py-5 enterprise-empty-cell">موردی با اختلاف ساعت ثبت نشده است</td>
+                    </tr>
+                </tbody>
+            </table>
+            </div>
+            <div th:replace="~{fragments/list-toolbar :: pagination(basePath='/clock-reports')}"></div>
+        </div>
+    </div>
+
+</div>
+</body>
+</html>

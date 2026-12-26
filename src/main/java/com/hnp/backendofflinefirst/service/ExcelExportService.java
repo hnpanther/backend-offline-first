@@ -66,6 +66,8 @@ public class ExcelExportService {
                         roleCodesByUser.getOrDefault(u.getId(), ""),
                         u.getOrgUnit(),
                         u.getOrgPosition(),
+                        u.getEmail(),
+                        u.isOtpEnabled() ? "true" : "false",
                         dateUtils.format(u.getCreatedAt()),
                         dateUtils.format(u.getUpdatedAt())
                 })
@@ -75,7 +77,7 @@ public class ExcelExportService {
         write(response, "users-export.xlsx", "users",
                 new String[]{"id", "username", "personnelCode", "fullName", "nationalCode", "phoneNumber",
                         "nfcTag", "shift", "authType", "active", "roleCodes", "orgUnit", "orgPosition",
-                        "createdAt", "updatedAt"}, rows);
+                        "email", "otpEnabled", "createdAt", "updatedAt"}, rows);
     }
 
     public void exportRoles(HttpServletResponse response) throws IOException {

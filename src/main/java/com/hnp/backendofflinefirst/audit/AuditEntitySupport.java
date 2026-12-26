@@ -106,7 +106,9 @@ public final class AuditEntitySupport {
             "passwordHash", "password", "secretHash", "codeHash", "apiKey", "signingSecret",
             // V71: a target system's credential and its fixed headers. Ciphertext, but the trail
             // needs only that they changed.
-            "authSecretEnc", "valueStored"
+            "authSecretEnc", "valueStored",
+            // V82: the credential of the sign-in code's receiver.
+            "headerValueEnc"
     );
 
     private AuditEntitySupport() {

@@ -49,6 +49,7 @@ class UserServiceTest {
     // user rules, and every one of them would otherwise need to know about sessions.
     @Mock ApiSessionService apiSessionService;
     @Mock WebSessionService webSessionService;
+    @Mock com.hnp.backendofflinefirst.otp.service.OtpSettingsService otpSettings;
 
     @InjectMocks UserService userService;
 
@@ -58,7 +59,7 @@ class UserServiceTest {
         when(passwordEncoder.encode("pass123")).thenReturn("hashed");
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        User created = userService.create("operator1", "Operator One", uniquePersonnelCode(), "شیفت A", null, null, null,
+        User created = userService.create("operator1", "Operator One", uniquePersonnelCode(), "شیفت A", null, null, null, false, null,
                 null, null, "pass123", UserAuthType.LOCAL, true, List.of(50L));
 
         assertThat(created.getUsername()).isEqualTo("operator1");
@@ -70,7 +71,7 @@ class UserServiceTest {
     void createRejectsDuplicateUsername() {
         when(userRepository.existsByUsername("admin")).thenReturn(true);
 
-        assertThatThrownBy(() -> userService.create("admin", "X", uniquePersonnelCode(), "شیفت A", null, null, null,
+        assertThatThrownBy(() -> userService.create("admin", "X", uniquePersonnelCode(), "شیفت A", null, null, null, false, null,
                 null, null, "pass", UserAuthType.LOCAL, true, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("admin");
@@ -82,7 +83,7 @@ class UserServiceTest {
         when(passwordEncoder.encode("pass123")).thenReturn("hashed");
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        User created = userService.create("op2", "Op", uniquePersonnelCode(), "شیفت A", "0012345678", "09121234567", "NFC-USER-1",
+        User created = userService.create("op2", "Op", uniquePersonnelCode(), "شیفت A", "0012345678", "09121234567", null, false, "NFC-USER-1",
                 null, null, "pass123", UserAuthType.LOCAL, true, null);
 
         assertThat(created.getNationalCode()).isEqualTo("0012345678");
@@ -94,17 +95,17 @@ class UserServiceTest {
     void createRejectsContactFieldsLongerThanLimit() {
         when(userRepository.existsByUsername("op3")).thenReturn(false);
 
-        assertThatThrownBy(() -> userService.create("op3", "Op", uniquePersonnelCode(), "شیفت A", "1234567890123456", null, null,
+        assertThatThrownBy(() -> userService.create("op3", "Op", uniquePersonnelCode(), "شیفت A", "1234567890123456", null, null, false, null,
                 null, null, "pass", UserAuthType.LOCAL, true, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("National code");
 
-        assertThatThrownBy(() -> userService.create("op3", "Op", uniquePersonnelCode(), "شیفت A", null, "1234567890123456", null,
+        assertThatThrownBy(() -> userService.create("op3", "Op", uniquePersonnelCode(), "شیفت A", null, "1234567890123456", null, false, null,
                 null, null, "pass", UserAuthType.LOCAL, true, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Phone number");
 
-        assertThatThrownBy(() -> userService.create("op3", "Op", uniquePersonnelCode(), "شیفت A", null, null, "x".repeat(51),
+        assertThatThrownBy(() -> userService.create("op3", "Op", uniquePersonnelCode(), "شیفت A", null, null, null, false, "x".repeat(51),
                 null, null, "pass", UserAuthType.LOCAL, true, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("NFC tag");
@@ -117,7 +118,7 @@ class UserServiceTest {
         existing.setId(1L);
         when(userRepository.findByNationalCode("0012345678")).thenReturn(Optional.of(existing));
 
-        assertThatThrownBy(() -> userService.create("op4", "Op", uniquePersonnelCode(), "شیفت A", "0012345678", null, null,
+        assertThatThrownBy(() -> userService.create("op4", "Op", uniquePersonnelCode(), "شیفت A", "0012345678", null, null, false, null,
                 null, null, "pass", UserAuthType.LOCAL, true, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("0012345678");
@@ -130,7 +131,7 @@ class UserServiceTest {
         existing.setId(1L);
         when(userRepository.findByPhoneNumber("09121234567")).thenReturn(Optional.of(existing));
 
-        assertThatThrownBy(() -> userService.create("op5", "Op", uniquePersonnelCode(), "شیفت A", null, "09121234567", null,
+        assertThatThrownBy(() -> userService.create("op5", "Op", uniquePersonnelCode(), "شیفت A", null, "09121234567", null, false, null,
                 null, null, "pass", UserAuthType.LOCAL, true, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("09121234567");
@@ -143,7 +144,7 @@ class UserServiceTest {
         existing.setId(1L);
         when(userRepository.findByNfcTagIdIgnoreCase("NFC-USER-1")).thenReturn(Optional.of(existing));
 
-        assertThatThrownBy(() -> userService.create("op6", "Op", uniquePersonnelCode(), "شیفت A", null, null, "NFC-USER-1",
+        assertThatThrownBy(() -> userService.create("op6", "Op", uniquePersonnelCode(), "شیفت A", null, null, null, false, "NFC-USER-1",
                 null, null, "pass", UserAuthType.LOCAL, true, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("NFC-USER-1");
@@ -161,7 +162,7 @@ class UserServiceTest {
         when(userRepository.findByPhoneNumber("09121234567")).thenReturn(Optional.of(existing));
         when(userRepository.findByNfcTagIdIgnoreCase("NFC-USER-1")).thenReturn(Optional.of(existing));
 
-        userService.update(7L, "op7", "Op", uniquePersonnelCode(), null, "0012345678", "09121234567", "NFC-USER-1",
+        userService.update(7L, "op7", "Op", uniquePersonnelCode(), null, "0012345678", "09121234567", null, false, "NFC-USER-1",
                 null, null, UserAuthType.LOCAL, true, null);
 
         assertThat(existing.getNationalCode()).isEqualTo("0012345678");
@@ -179,7 +180,7 @@ class UserServiceTest {
         when(userRepository.findById(7L)).thenReturn(Optional.of(existing));
         when(userRepository.findByNfcTagIdIgnoreCase("NFC-USER-1")).thenReturn(Optional.of(other));
 
-        assertThatThrownBy(() -> userService.update(7L, "op7", "Op", uniquePersonnelCode(), null, null, null, "NFC-USER-1",
+        assertThatThrownBy(() -> userService.update(7L, "op7", "Op", uniquePersonnelCode(), null, null, null, null, false, "NFC-USER-1",
                 null, null, UserAuthType.LOCAL, true, null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("NFC-USER-1");
@@ -255,7 +256,7 @@ class UserServiceTest {
         when(passwordEncoder.encode(anyString())).thenReturn("placeholder");
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        User created = userService.create("ad.user", "AD User", uniquePersonnelCode(), "شیفت A", null, null, null,
+        User created = userService.create("ad.user", "AD User", uniquePersonnelCode(), "شیفت A", null, null, null, false, null,
                 null, null, null, UserAuthType.ACTIVE_DIRECTORY, true, null);
 
         assertThat(created.getAuthType()).isEqualTo(UserAuthType.ACTIVE_DIRECTORY);
@@ -298,12 +299,12 @@ class UserServiceTest {
 
     @Test
     void createRequiresAPersonnelCode() {
-        assertThatThrownBy(() -> userService.create("op-nopc", "Op", null, null, null, null, null,
+        assertThatThrownBy(() -> userService.create("op-nopc", "Op", null, null, null, null, null, false, null,
                 null, null, "pass123", UserAuthType.LOCAL, true, List.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Personnel code is required.");
 
-        assertThatThrownBy(() -> userService.create("op-blankpc", "Op", "   ", null, null, null, null,
+        assertThatThrownBy(() -> userService.create("op-blankpc", "Op", "   ", null, null, null, null, false, null,
                 null, null, "pass123", UserAuthType.LOCAL, true, List.of()))
                 .as("whitespace is not a personnel code")
                 .isInstanceOf(IllegalArgumentException.class)
@@ -316,7 +317,7 @@ class UserServiceTest {
         existing.setId(9L);
         when(userRepository.findByPersonnelCodeIgnoreCase("emp-1")).thenReturn(Optional.of(existing));
 
-        assertThatThrownBy(() -> userService.create("op-dup", "Op", "emp-1", null, null, null, null,
+        assertThatThrownBy(() -> userService.create("op-dup", "Op", "emp-1", null, null, null, null, false, null,
                 null, null, "pass123", UserAuthType.LOCAL, true, List.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Duplicate personnel code");
@@ -332,7 +333,7 @@ class UserServiceTest {
         // The lookup returns the very same user — self-match must not be a duplicate.
         when(userRepository.findByPersonnelCodeIgnoreCase("EMP-7")).thenReturn(Optional.of(existing));
 
-        userService.update(7L, "op7", "Op", "EMP-7", null, null, null, null,
+        userService.update(7L, "op7", "Op", "EMP-7", null, null, null, null, false, null,
                 null, null, UserAuthType.LOCAL, true, List.of());
 
         assertThat(existing.getPersonnelCode()).isEqualTo("EMP-7");
@@ -342,11 +343,11 @@ class UserServiceTest {
     void personnelCodeIsTrimmedAndLengthLimited() {
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        User created = userService.create("op-trim", "Op", "  EMP-42  ", null, null, null, null,
+        User created = userService.create("op-trim", "Op", "  EMP-42  ", null, null, null, null, false, null,
                 null, null, "pass123", UserAuthType.LOCAL, true, List.of());
         assertThat(created.getPersonnelCode()).isEqualTo("EMP-42");
 
-        assertThatThrownBy(() -> userService.create("op-long", "Op", "x".repeat(51), null, null, null, null,
+        assertThatThrownBy(() -> userService.create("op-long", "Op", "x".repeat(51), null, null, null, null, false, null,
                 null, null, "pass123", UserAuthType.LOCAL, true, List.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Personnel code must be at most");
@@ -356,16 +357,16 @@ class UserServiceTest {
     void shiftIsOptionalFreeTextAndBlankBecomesNull() {
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        User withShift = userService.create("op-shift", "Op", uniquePersonnelCode(), " شیفت شب ", null, null, null,
+        User withShift = userService.create("op-shift", "Op", uniquePersonnelCode(), " شیفت شب ", null, null, null, false, null,
                 null, null, "pass123", UserAuthType.LOCAL, true, List.of());
         assertThat(withShift.getShift()).isEqualTo("شیفت شب");
 
-        User blankShift = userService.create("op-noshift", "Op", uniquePersonnelCode(), "   ", null, null, null,
+        User blankShift = userService.create("op-noshift", "Op", uniquePersonnelCode(), "   ", null, null, null, false, null,
                 null, null, "pass123", UserAuthType.LOCAL, true, List.of());
         assertThat(blankShift.getShift()).as("blank normalises to null, never empty string").isNull();
 
         assertThatThrownBy(() -> userService.create("op-longshift", "Op", uniquePersonnelCode(), "x".repeat(101),
-                null, null, null, null, null, "pass123", UserAuthType.LOCAL, true, List.of()))
+                null, null, null, false, null, null, null, "pass123", UserAuthType.LOCAL, true, List.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Shift must be at most");
     }
@@ -379,7 +380,7 @@ class UserServiceTest {
     void organizationalFieldsArePersistedAndTrimmed() {
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        User created = userService.create("op-org", "Op", uniquePersonnelCode(), null, null, null, null,
+        User created = userService.create("op-org", "Op", uniquePersonnelCode(), null, null, null, null, false, null,
                 "  مهندسی نگهداری و تعمیرات  ", "  کارشناس ارشد ابزار دقیق  ",
                 "pass123", UserAuthType.LOCAL, true, List.of());
 
@@ -393,12 +394,12 @@ class UserServiceTest {
         // between NULL and '' and every reader has to check for both.
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        User none = userService.create("op-org-none", "Op", uniquePersonnelCode(), null, null, null, null,
+        User none = userService.create("op-org-none", "Op", uniquePersonnelCode(), null, null, null, null, false, null,
                 null, null, "pass123", UserAuthType.LOCAL, true, List.of());
         assertThat(none.getOrgUnit()).isNull();
         assertThat(none.getOrgPosition()).isNull();
 
-        User blank = userService.create("op-org-blank", "Op", uniquePersonnelCode(), null, null, null, null,
+        User blank = userService.create("op-org-blank", "Op", uniquePersonnelCode(), null, null, null, null, false, null,
                 "   ", "\t", "pass123", UserAuthType.LOCAL, true, List.of());
         assertThat(blank.getOrgUnit()).isNull();
         assertThat(blank.getOrgPosition()).isNull();
@@ -407,13 +408,13 @@ class UserServiceTest {
     @Test
     void organizationalFieldsAreRejectedWhenTooLongForTheColumn() {
         // A readable message beats a database constraint violation surfacing as a 500.
-        assertThatThrownBy(() -> userService.create("op-org-long", "Op", uniquePersonnelCode(), null, null, null, null,
+        assertThatThrownBy(() -> userService.create("op-org-long", "Op", uniquePersonnelCode(), null, null, null, null, false, null,
                 "x".repeat(UserService.ORG_UNIT_MAX_LEN + 1), null,
                 "pass123", UserAuthType.LOCAL, true, List.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Organizational unit");
 
-        assertThatThrownBy(() -> userService.create("op-org-long2", "Op", uniquePersonnelCode(), null, null, null, null,
+        assertThatThrownBy(() -> userService.create("op-org-long2", "Op", uniquePersonnelCode(), null, null, null, null, false, null,
                 null, "x".repeat(UserService.ORG_POSITION_MAX_LEN + 1),
                 "pass123", UserAuthType.LOCAL, true, List.of()))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -424,7 +425,7 @@ class UserServiceTest {
     void organizationalFieldsAcceptTheColumnWidthExactly() {
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        User created = userService.create("op-org-max", "Op", uniquePersonnelCode(), null, null, null, null,
+        User created = userService.create("op-org-max", "Op", uniquePersonnelCode(), null, null, null, null, false, null,
                 "x".repeat(UserService.ORG_UNIT_MAX_LEN), "y".repeat(UserService.ORG_POSITION_MAX_LEN),
                 "pass123", UserAuthType.LOCAL, true, List.of());
 
@@ -438,9 +439,9 @@ class UserServiceTest {
         // data, not a duplicate to reject — and no uniqueness lookup should even be attempted.
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        userService.create("op-a", "A", uniquePersonnelCode(), null, null, null, null,
+        userService.create("op-a", "A", uniquePersonnelCode(), null, null, null, null, false, null,
                 "واحد برق", "تکنسین", "pass123", UserAuthType.LOCAL, true, List.of());
-        User second = userService.create("op-b", "B", uniquePersonnelCode(), null, null, null, null,
+        User second = userService.create("op-b", "B", uniquePersonnelCode(), null, null, null, null, false, null,
                 "واحد برق", "تکنسین", "pass123", UserAuthType.LOCAL, true, List.of());
 
         assertThat(second.getOrgUnit()).isEqualTo("واحد برق");
@@ -457,7 +458,7 @@ class UserServiceTest {
         when(userRepository.findById(7L)).thenReturn(Optional.of(existing));
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        userService.update(7L, "op7", "Op", "EMP-7", null, null, null, null,
+        userService.update(7L, "op7", "Op", "EMP-7", null, null, null, null, false, null,
                 null, null, UserAuthType.LOCAL, true, List.of());
 
         assertThat(existing.getOrgUnit()).isNull();

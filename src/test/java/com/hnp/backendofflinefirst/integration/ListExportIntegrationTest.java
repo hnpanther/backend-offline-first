@@ -231,7 +231,7 @@ class ListExportIntegrationTest extends AbstractPostgresIntegrationTest {
     @WithAppUser(roles = "ADMIN", authorities = {
             "GET:/audit-logs", "GET:/nfc-fault-reports", "GET:/asset-status-requests", "GET:/alarm-rules",
             "GET:/alarm-webhooks", "GET:/devices", "GET:/tablets", "GET:/web-sessions", "GET:/api-sessions",
-            "GET:/device-data-purges", "GET:/silent-tablets", "GET:/login-attempts", "GET:/integration-keys", "GET:/lookup-lists", "GET:/log-sheet-categories",
+            "GET:/device-data-purges", "GET:/silent-tablets", "GET:/clock-reports", "GET:/login-attempts", "GET:/integration-keys", "GET:/lookup-lists", "GET:/log-sheet-categories",
             "GET:/forms", "GET:/batch-import", "POST:/settings"})
     void everyListFileOpensWithItsIdFirst() throws Exception {
         Map<String, String> firstHeader = Map.ofEntries(
@@ -247,6 +247,7 @@ class ListExportIntegrationTest extends AbstractPostgresIntegrationTest {
                 Map.entry("/api-sessions/export", "شناسه"),
                 Map.entry("/device-data-purges/export", "شناسه"),
                 Map.entry("/silent-tablets/export", "شناسه"),
+                Map.entry("/clock-reports/export", "شناسه"),
                 Map.entry("/login-attempts/export", "نام کاربری"),
                 Map.entry("/integration-keys/export", "شناسه"),
                 Map.entry("/lookup-lists/export", "شناسه"),

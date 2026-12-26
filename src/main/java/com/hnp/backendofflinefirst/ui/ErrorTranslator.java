@@ -281,6 +281,9 @@ public final class ErrorTranslator {
         if ("This form needs a newer app.".equals(english)) {
             return "برای این فرم نسخهٔ جدید برنامه لازم است.";
         }
+        if ("Signing in with a one-time code needs a newer app.".equals(english)) {
+            return "حساب شما با کد یک‌بارمصرف وارد می‌شود و این نسخهٔ برنامه جایی برای کد ندارد. برنامه را به‌روزرسانی کنید.";
+        }
         if ("This round needs a newer app.".equals(english)) {
             return "برای این کار نسخهٔ جدید برنامه لازم است.";
         }
@@ -944,6 +947,22 @@ public final class ErrorTranslator {
         if (english.startsWith("Duplicate phone number:")) {
             return "شماره تماس تکراری است:" + english.substring("Duplicate phone number:".length());
         }
+        if (english.startsWith("Duplicate e-mail address:")) {
+            return "ایمیل تکراری است:" + english.substring("Duplicate e-mail address:".length());
+        }
+        if (english.startsWith("Invalid e-mail address:")) {
+            return "نشانی ایمیل درست نیست:" + english.substring("Invalid e-mail address:".length());
+        }
+        if (english.startsWith("E-mail address must be at most")) {
+            return "ایمیل حداکثر ۲۵۴ کاراکتر می‌تواند باشد.";
+        }
+        if (english.startsWith("Unknown marker in the message text:")) {
+            return "نشانهٔ ناشناخته در متن پیام:" + english.substring("Unknown marker in the message text:".length())
+                    + " — فقط {code}، {name} و {minutes} پذیرفته می‌شود.";
+        }
+        if (english.startsWith("The message text must be at most")) {
+            return "متن پیام حداکثر ۵۰۰ نویسه می‌تواند باشد.";
+        }
         if (english.startsWith("National code must be at most")) {
             return "کد ملی حداکثر ۱۵ کاراکتر می‌تواند باشد.";
         }
@@ -1107,6 +1126,25 @@ public final class ErrorTranslator {
             return FaMessages.apiAccessDenied();
         }
         return switch (english) {
+            case "A one-time code needs a phone number or an e-mail address." ->
+                    "برای ورود با کد یک‌بارمصرف، کاربر باید شمارهٔ تماس یا ایمیل داشته باشد.";
+            case "The one-time code is switched off in its settings." ->
+                    "ورود با کد یک‌بارمصرف در تنظیمات غیرفعال است؛ تا فعال نشود، برای کاربر تازه‌ای انتخاب نمی‌شود.";
+            case "At least one active administrator must sign in without a one-time code." ->
+                    "دست‌کم یک مدیر سیستم فعال باید بدون کد یک‌بارمصرف وارد شود تا اگر ارسال پیام قطع شد، سامانه در دسترس بماند.";
+            case "The message text is required." -> "متن پیام را بنویسید.";
+            case "The message text must contain {code} exactly once." -> "متن پیام باید {code} را دقیقاً یک بار داشته باشد.";
+            case "The address, both header fields and the message text are required to switch the code on." ->
+                    "برای فعال شدن، نشانی، نام هدر، مقدار هدر و متن پیام همه لازم‌اند.";
+            case "The settings are incomplete." -> "تنظیمات کامل نیست.";
+            case "A one-time code is required." -> "کد یک‌بارمصرف را وارد کنید.";
+            case "The one-time code is wrong." -> "کد واردشده درست نیست.";
+            case "This one-time code is no longer valid. Sign in again." -> "اعتبار این کد تمام شده است. دوباره وارد شوید.";
+            case "A new one-time code cannot be sent yet." -> "هنوز نمی‌توان کد تازه فرستاد. کمی صبر کنید.";
+            case "Too many one-time codes were sent to this account. Try again later." ->
+                    "برای این حساب کدهای زیادی فرستاده شده است. حداکثر تا یک ساعت دیگر دوباره تلاش کنید.";
+            case "The one-time code could not be sent. Try again later or contact the administrator." ->
+                    "ارسال کد ممکن نشد. کمی بعد دوباره تلاش کنید یا با مدیر سامانه تماس بگیرید.";
             case "Asset code is required." -> "کد دارایی اجباری است.";
             case "location code is required." -> "کد مکان اجباری است.";
             case "plant system code is required." -> "کد سیستم واحد اجباری است.";

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" type="image/png" th:href="@{/favicon.png}">
+    <title>کد ورود</title>
+    <link rel="preload" as="font" type="font/woff2" crossorigin
+          th:href="@{/fonts/vazirmatn/Vazirmatn-Regular.woff2}">
+    <link rel="preload" as="font" type="font/woff2" crossorigin
+          th:href="@{/fonts/vazirmatn/Vazirmatn-Bold.woff2}">
+    <link rel="stylesheet" th:href="@{/webjars/bootstrap/5.3.3/css/bootstrap.rtl.min.css}">
+    <link rel="stylesheet" th:href="@{/webjars/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css}">
+    <link rel="stylesheet" th:href="@{/css/vazirmatn.css}">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <link rel="stylesheet" th:href="@{/css/enterprise.css}">
+</head>
+<body class="enterprise-login-page">
+<div class="login-card enterprise-login-card card border-0 p-4 p-md-5 mx-3">
+    <div class="text-center mb-4">
+        <div class="login-brand"><i class="bi bi-chat-square-dots" aria-hidden="true"></i></div>
+        <h4 class="fw-bold mb-1">کد ورود</h4>
+        <p class="text-muted small mb-0">کد ۶ رقمی به <bdi dir="ltr" class="fw-semibold" th:text="${sentTo}"></bdi> ارسال شد.</p>
+    </div>
+
+    <div th:if="${codeError}" class="alert alert-danger py-2 small" role="alert">
+        <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i><span th:text="${codeError}"></span>
+    </div>
+    <div th:if="${param.resent != null and codeError == null}" class="alert alert-success py-2 small" role="status">
+        <i class="bi bi-check-circle me-1" aria-hidden="true"></i>کد تازه ارسال شد. کد قبلی دیگر کار نمی‌کند.
+    </div>
+
+    <form th:action="@{/login/otp}" method="post">
+        <div class="mb-3">
+            <label for="otpCode" class="form-label">کد ورود</label>
+            <input id="otpCode" type="text" name="otpCode" class="form-control form-control-lg text-center" dir="ltr"
+                   inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus>
+        </div>
+        <button type="submit" class="btn btn-primary enterprise-login-submit w-100 py-2">
+            <span>ورود</span><i class="bi bi-arrow-left" aria-hidden="true"></i>
+        </button>
+    </form>
+
+    <p class="text-muted small text-center mt-3 mb-2" data-otp-valid th:data-seconds="${validSeconds}"
+       data-over="اعتبار کد تمام شد؛ دوباره وارد شوید." data-before="اعتبار کد: "></p>
+    <div class="d-flex justify-content-between align-items-center">
+        <a class="btn btn-link btn-sm px-0" th:href="@{/login}">بازگشت</a>
+        <form th:action="@{/login/otp/resend}" method="post">
+            <button type="submit" class="btn btn-link btn-sm px-0" data-otp-resend th:data-seconds="${resendSeconds}"
+                    data-label="ارسال دوبارهٔ کد">ارسال دوبارهٔ کد</button>
+        </form>
+    </div>
+</div>
+<script th:src="@{/js/submit-once.js}"></script>
+<script th:src="@{/js/otp-countdown.js}"></script>
+</body>
+</html>

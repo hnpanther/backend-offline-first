@@ -34,6 +34,8 @@ class AnonymousJsonPathsIntegrationTest extends AbstractPostgresIntegrationTest 
     private static final List<String> ANONYMOUS_JSON_ENDPOINTS = List.of(
             "/api/auth/login",
             "/api/auth/challenge",
+            "/api/auth/otp",
+            "/api/auth/otp/resend",
             "/api/devices/enrollment-requests",
             "/api/devices/enrollment-requests/confirm",
             // V28 — a revoked tablet's signed wipe confirmation.

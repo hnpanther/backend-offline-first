@@ -76,7 +76,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
         supervisorRoleId = roleRepository.findByCode("SUPERVISOR").orElseThrow().getId();
         String suffix = String.valueOf(System.nanoTime());
         operator = userService.create("revoke-op-" + suffix, "اپراتور آزمون", "PC-" + suffix, null,
-                null, null, null, null, null,
+                null, null, null, false, null, null, null,
                 PASSWORD, UserAuthType.LOCAL, true, List.of(operatorRoleId));
     }
 
@@ -107,7 +107,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
 
     private void update(boolean active, List<Long> roleIds) {
         userService.update(operator.getId(), operator.getUsername(), operator.getFullName(),
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, active, roleIds);
     }
 
@@ -151,7 +151,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
 
         UserService.UserUpdateOutcome outcome = userService.update(
                 operator.getId(), operator.getUsername(), operator.getFullName(),
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, false, List.of(operatorRoleId));
 
         assertThat(outcome.deactivated()).isTrue();
@@ -198,7 +198,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
         String renamed = operator.getUsername() + "-renamed";
         UserService.UserUpdateOutcome outcome = userService.update(
                 operator.getId(), renamed, operator.getFullName(),
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, false, List.of(operatorRoleId));
 
         assertThat(outcome.deactivated()).isTrue();
@@ -216,7 +216,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
     void deactivatingAfterAnEarlierRenameStillClosesTheSession() throws Exception {
         String renamed = operator.getUsername() + "-renamed";
         userService.update(operator.getId(), renamed, operator.getFullName(),
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, true, List.of(operatorRoleId));
         operator.setUsername(renamed);
 
@@ -226,7 +226,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
 
         UserService.UserUpdateOutcome outcome = userService.update(
                 operator.getId(), renamed, operator.getFullName(),
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, false, List.of(operatorRoleId));
 
         assertThat(outcome.revokedApiSessions()).isEqualTo(1);
@@ -239,7 +239,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
     void deletingAfterAnEarlierRenameStillClosesTheSession() throws Exception {
         String renamed = operator.getUsername() + "-renamed";
         userService.update(operator.getId(), renamed, operator.getFullName(),
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, true, List.of(operatorRoleId));
         operator.setUsername(renamed);
 
@@ -272,7 +272,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
         String renamed = operator.getUsername() + "-typo-fixed";
         UserService.UserUpdateOutcome outcome = userService.update(
                 operator.getId(), renamed, operator.getFullName(),
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, true, List.of(operatorRoleId));
         operator.setUsername(renamed);
 
@@ -300,7 +300,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
 
         UserService.UserUpdateOutcome outcome = userService.update(
                 operator.getId(), operator.getUsername(), operator.getFullName(),
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, true, List.of(supervisorRoleId));
 
         assertThat(outcome.rolesChanged()).isTrue();
@@ -334,7 +334,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
         // No roles at all: the account stays active and its session stays open.
         UserService.UserUpdateOutcome outcome = userService.update(
                 operator.getId(), operator.getUsername(), operator.getFullName(),
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, true, List.of());
 
         assertThat(outcome.revokedApiSessions())
@@ -350,7 +350,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
 
         UserService.UserUpdateOutcome outcome = userService.update(
                 operator.getId(), operator.getUsername(), "نام تازه",
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, true, List.of(operatorRoleId));
 
         assertThat(outcome.rolesChanged()).isFalse();
@@ -364,7 +364,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
 
         UserService.UserUpdateOutcome outcome = userService.update(
                 operator.getId(), operator.getUsername(), operator.getFullName(),
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, true, List.of(operatorRoleId));
 
         assertThat(outcome.deactivated())
@@ -380,7 +380,7 @@ class UserDeactivationRevokesSessionsIntegrationTest extends AbstractPostgresInt
 
         UserService.UserUpdateOutcome second = userService.update(
                 operator.getId(), operator.getUsername(), operator.getFullName(),
-                operator.getPersonnelCode(), null, null, null, null, null, null,
+                operator.getPersonnelCode(), null, null, null, null, false, null, null, null,
                 UserAuthType.LOCAL, false, List.of(operatorRoleId));
 
         assertThat(second.deactivated()).isFalse();

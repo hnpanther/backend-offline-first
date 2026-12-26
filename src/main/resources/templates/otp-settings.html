@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>ورود با کد یک‌بارمصرف</title></head>
+<body>
+<!--/* V82 — where a sign-in code is posted. The credential is never shown after it is saved. */-->
+<div id="pageContent">
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li class="active" aria-current="page">ورود با کد یک‌بارمصرف</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
+        <h4 class="page-title mb-0"><i class="bi bi-chat-square-dots me-2" aria-hidden="true"></i>ورود با کد یک‌بارمصرف</h4>
+        <span class="badge" th:classappend="${switchedOn} ? 'bg-success' : 'bg-secondary'" th:text="${switchedOn} ? 'فعال' : 'غیرفعال'"></span>
+    </div>
+
+    <div class="alert alert-light border small">
+        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+        کاربری که در صفحهٔ <a th:href="@{/users}">کاربران</a> برایش «ورود با کد یک‌بارمصرف» انتخاب شده، بعد از رمز عبور باید کد ۶ رقمی را هم وارد کند.
+        کد را همین سامانه می‌سازد و متن کامل پیام را به نشانی زیر می‌فرستد؛ رساندن آن با پیامک یا ایمیل با همان سرویس است.
+        <span th:text="|اکنون ${usersWithCode} کاربر فعال این گزینه را دارند.|"></span>
+        <div th:if="${!#lists.isEmpty(allowedHosts)}" class="mt-1">فقط این میزبان‌ها مجازند:
+            <bdi th:each="h, st : ${allowedHosts}"><code th:text="${h}"></code><span th:if="${!st.last}">، </span></bdi></div>
+        <div th:if="${secretsKeyProblem != null}" class="text-danger mt-1" data-secrets-key-problem>
+            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i><span th:text="${secretsKeyProblem}"></span></div>
+    </div>
+
+    <form th:action="@{/otp-settings}" method="post" class="card mb-4" data-otp-settings
+          th:data-switched-on="${switchedOn}" th:data-users="${usersWithCode}">
+        <div class="card-body">
+            <div class="form-check form-switch mb-3">
+                <input type="checkbox" class="form-check-input" id="otpEnabled" name="enabled" value="true" th:checked="${form.enabled()}">
+                <label class="form-check-label" for="otpEnabled">ورود با کد یک‌بارمصرف فعال باشد</label>
+                <div class="form-text">
+                    فقط وقتی فعال می‌شود که نشانی، هر دو بخش هدر و متن پیام کامل باشند. اگر غیرفعال شود، کاربران انتخاب‌شده فقط با رمز عبور
+                    وارد می‌شوند و انتخابشان برای بعد باقی می‌ماند. اگر فعال باشد و پیام فرستاده نشود، آن کاربران وارد نمی‌شوند.
+                </div>
+            </div>
+            <div class="row g-3">
+                <div class="col-12">
+                    <label class="form-label" for="otpUrl">نشانی (URL)</label>
+                    <input type="url" class="form-control" id="otpUrl" name="url" dir="ltr" maxlength="2000"
+                           th:value="${form.url()}" placeholder="https://messages.example.ir/send" autocomplete="off">
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label" for="otpHeaderName">نام هدر احراز هویت</label>
+                    <input type="text" class="form-control" id="otpHeaderName" name="headerName" dir="ltr" maxlength="64"
+                           th:value="${form.headerName()}" placeholder="X-API-Key" autocomplete="off">
+                </div>
+                <div class="col-md-7">
+                    <label class="form-label" for="otpHeaderSecret">مقدار هدر</label>
+                    <input type="password" class="form-control" id="otpHeaderSecret" name="headerSecret" dir="ltr" maxlength="1000"
+                           autocomplete="new-password" th:placeholder="${credentialStored} ? '•••• (ذخیره شده)' : ''">
+                    <div class="form-text" th:if="${credentialStored}">خالی بماند، مقدار ذخیره‌شده حفظ می‌شود.</div>
+                </div>
+                <div class="col-lg-6">
+                    <label class="form-label" for="otpMessage">متن پیام</label>
+                    <textarea class="form-control" id="otpMessage" name="message" rows="6"
+                              th:attr="maxlength=${maxMessage}" th:text="${form.message()}"></textarea>
+                    <div class="form-text">
+                        <bdi><code>{code}</code></bdi> کد ورود (الزامی، یک بار)، <bdi><code>{name}</code></bdi> نام کاربر،
+                        <bdi><code>{minutes}</code></bdi> مدت اعتبار به دقیقه.
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="form-label">پیش‌نمایش</div>
+                    <div class="border rounded p-3 bg-light" style="white-space: pre-wrap; min-height: 9rem" data-otp-preview
+                         th:data-minutes="${minutes}"></div>
+                    <div class="form-text" data-otp-parts></div>
+                </div>
+            </div>
+        </div>
+        <div class="card-footer bg-transparent" sec:authorize="hasAuthority('POST:/otp-settings')">
+            <button type="submit" class="btn btn-primary">ذخیره</button>
+        </div>
+    </form>
+
+    <form th:action="@{/otp-settings/test}" method="post" class="card" sec:authorize="hasAuthority('POST:/otp-settings/test')">
+        <div class="card-body d-flex justify-content-between align-items-center gap-3 flex-wrap">
+            <div class="small text-muted">پیام آزمایشی با کد نمونه به شمارهٔ تماس و ایمیل خود شما فرستاده می‌شود. اول تنظیمات را ذخیره کنید.</div>
+            <button type="submit" class="btn btn-outline-secondary" th:disabled="${!credentialStored}">ارسال آزمایشی</button>
+        </div>
+    </form>
+
+    <script th:src="@{/js/otp-settings.js}"></script>
+</div>
+</body>
+</html>

@@ -277,6 +277,25 @@ working and delivering. A tablet that was in touch after it was marked says so. 
 a plant area without network look the same. Work finished offline after the last contact is unknown until the
 tablet returns; its rounds are then still open on the server, which is why open rounds count.
 
+<a id="clock-reports"></a>
+## 0c. اختلاف ساعت تبلت‌ها — `/clock-reports` (V81)
+
+Rounds and forms recorded while a tablet's clock was wrong, the last received first. ADMIN's alone, plant-wide, read-only. One row
+is one completion or one final submit: its number and link, unit, person, tablet, what was wrong, by how much, the stored time and
+the receipt time. The filters are the kind, round or form, the unit, the receipt date and a search.
+
+| «مشکل» | What happened | The stored time |
+|---|---|---|
+| زمان قطعی نیست | offline, the clock stood before the tablet's last contact with the server, as after a flat battery | that last contact; the true time is not known |
+| زمان آینده؛ زمان دریافت ثبت شد | the reported time lay in the server's future | the receipt time |
+| ساعت اشتباه؛ برنامه اصلاح کرد | wrong by five minutes or more, and the app knew by how much | right; the tablet needs attention |
+
+Under five minutes nothing is recorded: that is drift. A wrong **time zone** alone is not here, because both sides compare
+instants. The round's own page says the first two in one line beside the completion time. **No report leaves such a round out or
+changes its number**: whether it was on time is still decided by the stored time.
+
+**What it cannot tell:** a clock behind by less than the time since the last contact looks right to the tablet and to the server.
+
 ## 1. داشبورد مدیریتی — `/reports/overview`
 
 Six KPI cards plus a 12-month trend.
@@ -769,6 +788,7 @@ characters cut with «…[بریده شد]», dates in the panel's Jalali format
 | `/web-sessions`, `/api-sessions`, `/login-attempts` | `…/export` | one each; a web session's «شناسه» is the first 12 characters of its digest, never the session id; a login attempt has no id of its own (its identity is user + address) |
 | `/device-data-purges` | `/device-data-purges/export` | one; the page's search and kinds. Undelivered work tablets removed under the age ceiling (V77) — what and whose, never a reading |
 | `/silent-tablets` (V80) | `/silent-tablets/export` | one; the page's search and view, the longest silent first: what the tablet is known by, last user, last contact, open rounds, undelivered work with its breakdown and report time, state and note |
+| `/clock-reports` (V81) | `/clock-reports/export` | one; the page's filters: the round or form, unit, person, tablet, what was wrong, the difference, the stored, reported and receipt times |
 | `/integration-keys` | `/integration-keys/export` | «کلیدها» (with the log-sheet scope and, last, «فرم‌های مجاز»), «درخواست‌ها»; the prefix only, never the key, its hash or its key id |
 | `/print-formats?ownerType=` (V78) | `/print-formats/export?ownerType=&ownerId=` | the formats of one form, template or of the rounds without a template, with the current version; never a file's bytes |
 | `/log-sheet-excuses` (V79) | `/log-sheet-excuses/export` | one; the page's filters, the reader's units: round, unit, kind, reason, comment, who and when, evidence (read / total, last reading), verdict, and whether the approver is the requester |

@@ -438,6 +438,8 @@ Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table
 | `excuse`, `web.excuse` | Why a round was not done or was finished in part (V79). A module of its own: `RoundExcuses` holds the life of one excuse, `ExcuseEvents` those of whole units, `ExcuseReader` the lists and the report. The lifecycle services tell it what happened to a round (`completed`, `overtaken`); it never changes a round's status or readings. |
 | `service` (kept submissions) | `LogSheetVoidAcceptanceService` makes a kept submission the main one (V79). `KeptSubmissionPlanner` works out the difference, for the page and again for the write, so what is stored is what was shown. |
 | `service` (silent tablets) | `SilentTabletService` says which tablets are out of touch with work waiting on them, and keeps the mark that sets one aside (V80). `SilentTabletQuery` is the one statement behind the list, its file and the dashboard count; nothing is scheduled and nothing about silence is stored. |
+| `deviceclock` | Work recorded while a tablet's clock was wrong (V81). `ClockEvidence` decides what was wrong, `DeviceClockReports` records and lists it. The round and form services tell it; it changes no time and refuses nothing. |
+| `otp` | The one-time code after the password (V82). `OtpSignIn` holds the awaited codes in memory, `OtpSender` posts the message, `OtpSettingsService` keeps the one row. `security.PanelSignInCode` is the panel's step and `AuthApiController` the tablet's. |
 | `repository` (asset search) | `AssetSearchTerm` is the only way a typed term becomes an asset search pattern; the statements compare it with `asset_entries.search_text` (V80). |
 | `service.outbound` | Requests to other systems (V71). `NeedActionRequestService` takes a press, `NeedActionBodies` builds the body from `NeedActionFacts` and the closed `OutboundCatalogue`, `NeedActionDelivery` delivers the outbox on its own thread and reads the answer (the form's trial of a sample answer calls the same reader), `OutboundSecretCipher` seals credentials, `NeedRequestStatusService` takes a target's later report. |
 | `service.importjob` | `ImportJobRunner`, `ImportFileStorageService` and `ImportJobWatchdog` manage asynchronous imports, input files and abandoned jobs. |
@@ -469,6 +471,8 @@ Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table
 Each exception is named in the test with its reason, and one that is no longer needed fails it, so the lists only get
 shorter. A failure is answered by moving the new code, not by adding a line to a list. A new module gets a package of
 its own like `excuse`, and its line in this test.
+
+`deviceclock` and `otp` follow the same rules: their stores and repositories are used inside the module only.
 
 **A rule the tablet applies too has one set of cases.** `field-rule-vectors.json` (numbers, severity and state gates,
 entry limits, date windows, file ids), `calculation-vectors.json` and `persian-search-cases.json` are run by both

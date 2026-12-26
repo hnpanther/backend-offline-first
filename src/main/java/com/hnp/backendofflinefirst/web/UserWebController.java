@@ -4,6 +4,7 @@ import com.hnp.backendofflinefirst.dto.ImportResult;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.entity.UserAuthType;
 import com.hnp.backendofflinefirst.repository.UserRepository;
+import com.hnp.backendofflinefirst.otp.service.OtpSettingsService;
 import com.hnp.backendofflinefirst.service.ExcelExportService;
 import com.hnp.backendofflinefirst.service.ExcelImportService;
 import com.hnp.backendofflinefirst.service.RoleService;
@@ -39,6 +40,7 @@ public class UserWebController {
     private final UserUnitMembershipService userUnitMembershipService;
     private final ExcelImportService excelImportService;
     private final ExcelExportService excelExportService;
+    private final OtpSettingsService otpSettings;
 
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/users')")
@@ -57,6 +59,7 @@ public class UserWebController {
         model.addAttribute("users", result.getContent());
         WebListSupport.addPagination(model, result, q, page, pageSize);
         model.addAttribute("roles", roleService.findAllRoles());
+        model.addAttribute("otpSwitchedOn", otpSettings.isEnabled());
         model.addAttribute("authTypes", UserAuthType.values());
         model.addAttribute("userRoleLabels", buildUserRoleLabels(result.getContent()));
         // Which operational units each person belongs to, and as what. Three queries for
@@ -106,14 +109,15 @@ public class UserWebController {
         // Column order must stay in lock-step with ExcelImportService.importUsers and the
         // modal prose in users.html — see the Excel layout rules in AGENTS.md.
         //
-        // orgUnit and orgPosition were **appended**, not slotted in beside `shift` where they
+        // orgUnit, orgPosition (and email, otpEnabled — V82) were **appended**, not slotted in beside `shift` where they
         // belong logically. Anything inserted mid-layout silently shifts every later column of
         // a file an administrator already had: their `password` would be read as `orgUnit` and
         // their `roleCodes` as `active`, and the import would report success. Appending keeps
         // every previously downloaded template importable.
         ExcelUtils.writeTemplate(response, "users-template.xlsx",
                 new String[]{"username", "personnelCode", "fullName", "nationalCode", "phoneNumber", "nfcTag",
-                        "shift", "password", "authType", "active", "roleCodes", "orgUnit", "orgPosition"});
+                        "shift", "password", "authType", "active", "roleCodes", "orgUnit", "orgPosition",
+                        "email", "otpEnabled"});
     }
 
     @PostMapping
@@ -124,6 +128,8 @@ public class UserWebController {
                          @RequestParam(required = false) String shift,
                          @RequestParam(required = false) String nationalCode,
                          @RequestParam(required = false) String phoneNumber,
+                         @RequestParam(required = false) String email,
+                         @RequestParam(defaultValue = "false") boolean otpEnabled,
                          @RequestParam(required = false) String nfcTagId,
                          @RequestParam(required = false) String orgUnit,
                          @RequestParam(required = false) String orgPosition,
@@ -133,7 +139,7 @@ public class UserWebController {
                          @RequestParam(required = false) List<Long> roleIds,
                          RedirectAttributes ra) {
         try {
-            userService.create(username, fullName, personnelCode, shift, nationalCode, phoneNumber, nfcTagId,
+            userService.create(username, fullName, personnelCode, shift, nationalCode, phoneNumber, email, otpEnabled, nfcTagId,
                     orgUnit, orgPosition, password, UserService.parseAuthType(authType), active, roleIds);
             ra.addFlashAttribute("successMessage", FaMessages.userCreated());
         } catch (IllegalArgumentException e) {
@@ -151,6 +157,8 @@ public class UserWebController {
                          @RequestParam(required = false) String shift,
                          @RequestParam(required = false) String nationalCode,
                          @RequestParam(required = false) String phoneNumber,
+                         @RequestParam(required = false) String email,
+                         @RequestParam(defaultValue = "false") boolean otpEnabled,
                          @RequestParam(required = false) String nfcTagId,
                          @RequestParam(required = false) String orgUnit,
                          @RequestParam(required = false) String orgPosition,
@@ -160,7 +168,7 @@ public class UserWebController {
                          RedirectAttributes ra) {
         try {
             UserService.UserUpdateOutcome outcome = userService.update(
-                    id, username, fullName, personnelCode, shift, nationalCode, phoneNumber, nfcTagId,
+                    id, username, fullName, personnelCode, shift, nationalCode, phoneNumber, email, otpEnabled, nfcTagId,
                     orgUnit, orgPosition, UserService.parseAuthType(authType), active, roleIds);
             ra.addFlashAttribute("successMessage", outcome.deactivated()
                     ? FaMessages.userDeactivatedAndSessionsClosed(

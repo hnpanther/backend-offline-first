@@ -143,6 +143,43 @@ class FormSubmissionIntegrationTest extends AbstractPostgresIntegrationTest {
                 .isEqualTo(FormSubmissionService.OUTCOME_OK);
     }
 
+    /** V81: a filing's time is as uncertain as a round's when the tablet's clock was wrong. */
+    @Test
+    void aFilingRecordedOnAWrongClockIsListedAndAcceptedAndAPanelFilingNeverIs() {
+        long now = System.currentTimeMillis();
+        assertThat(clockIssueOf(finalOf("behind", now - 60_000, 3_600_000L, 0L), ActionSource.MOBILE)).isEqualTo("BEHIND_SERVER");
+        assertThat(clockIssueOf(finalOf("future", now + 86_400_000L, null, 0L), ActionSource.MOBILE)).isEqualTo("FUTURE_REPLACED");
+        assertThat(clockIssueOf(finalOf("fixed", now, null, -600_000L), ActionSource.MOBILE)).isEqualTo("CORRECTED");
+        assertThat(clockIssueOf(finalOf("fine", now, 60_000L, 60_000L), ActionSource.MOBILE)).isNull();
+        assertThat(clockIssueOf(finalOf("panel", now, 3_600_000L, 3_600_000L), ActionSource.WEB)).isNull();
+    }
+
+    private FormSubmitRequest finalOf(String key, long deviceTime, Long behindMs, Long offsetMs) {
+        FormSubmitRequest submit = new FormSubmitRequest();
+        submit.setFormDefinitionId(form.getId());
+        submit.setSchemaVersionId(schemas.publish(form.getId(), formFieldService.captureSnapshot(form.getId())));
+        submit.setReporterUnitId(unitA.getId());
+        submit.setLocalId("clock-" + key);
+        submit.setClientActionId("clock-final-" + key);
+        submit.setFormData(Map.of("note", "x"));
+        submit.setDeviceTimeAt(deviceTime);
+        submit.setClientClockBehindMs(behindMs);
+        submit.setClientClockOffsetMs(offsetMs);
+        return submit;
+    }
+
+    private String clockIssueOf(FormSubmitRequest request, ActionSource source) {
+        var result = formSubmissionService.submitFinal(adminUserId, request, source);
+        assertThat(result.getOutcome()).as(result.getMessage()).isEqualTo(FormSubmissionService.OUTCOME_OK);
+        submissionRepository.flush();
+        // A repeat of the delivery adds nothing.
+        formSubmissionService.submitFinal(adminUserId, request, source);
+        List<String> issues = jdbc.queryForList("SELECT issue FROM device_clock_reports WHERE form_submission_id = ?",
+                String.class, result.getSubmissionId());
+        assertThat(issues).hasSizeLessThanOrEqualTo(1);
+        return issues.isEmpty() ? null : issues.getFirst();
+    }
+
     @Test
     void offlineVersionPreservesAnAnswerWhoseLiveFieldWasDisabled() {
         Long version = schemas.publish(form.getId(), formFieldService.captureSnapshot(form.getId()));

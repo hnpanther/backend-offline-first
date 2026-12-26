@@ -1793,6 +1793,11 @@ submission; the round's page and the void page say in a sentence what the tablet
 a round that arrived 72 hours or more after its completion says so too
 ([schema.md](schema.md#log_sheets)). Neither column is ever used to recompute anything.
 
+**A tablet that knows its clock is behind says so (V81).** Offline, with its clock more than five minutes before its own last contact
+with the server, the app stamps that last contact and sends `clientClockBehindMs` with the round (a form's final submit does the
+same). The round is accepted and judged as always; its page says «زمان تکمیل قطعی نیست», and an administrator finds it at
+[`/clock-reports`](reports.md#clock-reports).
+
 **What this does not settle.** A clock set back is still the device's word: the server cannot
 refuse a time in the past, and the app's floor (it never reads earlier than the server time it last
 saw) bounds it only to the last sync. `entrySource` is likewise the device's word (issue B-17).
@@ -2152,6 +2157,7 @@ Supporting endpoints:
 | DELETE | `/api/attachments/{id}` | Delete — writable sheet only, and never on an `APPROVED` round |
 | POST | `/api/nfc-fault-reports/batch` | Sync fault reports |
 | GET | `/api/lookups/{code}/items` | One page of a reference list a lookup field draws from — only for an open round assigned to the caller; offline columns only; logged. See *A field that draws from a reference list* below |
+| POST | `/api/auth/otp`, `/api/auth/otp/resend` | The one-time code of a person who has one, after `202 OTP_REQUIRED` (V82, [sign-in-code.md](sign-in-code.md)) |
 | POST | `/api/auth/login` | Obtain a JWT. Since V28 the answer carries `serverTime`, so the tablet measures its clock from the first moment of a session |
 | GET | `/api/health` | Liveness |
 
