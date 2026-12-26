@@ -1,6 +1,6 @@
 # Open issues — review of 2026-11-16
 
-**Current review:** [December 25 review](#december-25-review) (R-48 to R-56; PWA S-24 to S-30), following [December 24 review](#december-24-review), [December 22 review](#december-22-review), [December 6 review of the working branches](#december-6-review-of-the-working-branches) (R-29 to R-32), and [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
+**Current review:** [December 26 review (V81, V82 and follow-up)](#december-26-review-v81-v82-and-follow-up) (R-61 to R-64; PWA S-32 to S-34), following [December 25 review](#december-25-review) (R-48 to R-60; PWA S-24 to S-31), [December 24 review](#december-24-review), [December 22 review](#december-22-review), [December 6 review of the working branches](#december-6-review-of-the-working-branches) (R-29 to R-32), and [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
 
 A read-only review of this backend and its companion PWA
 (`H:\Project\offline-first-project\offline-first-pwa`) for **security, data loss, bugs and
@@ -2563,3 +2563,108 @@ A code-verified assessment against **OWASP Top 10 (2021)** and **OWASP API Secur
 1. **Immediate (P0/P1):** Fix **[R-48](#r-48)**, **[R-49](#r-49)**, **[S-24](../../offline-first-pwa/docs/issue.md#s-24)**, **[S-25](../../offline-first-pwa/docs/issue.md#s-25)**, **[S-26](../../offline-first-pwa/docs/issue.md#s-26)**, and **[S-29](../../offline-first-pwa/docs/issue.md#s-29)**.
 2. **Hardening (P2):** Fix **[R-50](#r-50)**, **[R-51](#r-51)**, **[R-52](#r-52)**, **[R-54](#r-54)**, and **[R-55](#r-55)**.
 3. **Production gate:** Enable `APP_SECURITY_ENFORCE_PRODUCTION_CONFIG=true`, switch LDAPS from `trust-self-signed=true` to a pinned `app.auth.ldap.truststore`, set `APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS=true` with explicit `allowed-hosts`, restrict `APP_CORS_ALLOWED_ORIGINS`, serve the panel over HTTPS with `SERVER_SERVLET_SESSION_COOKIE_SECURE=true`, and apply nginx `limit_req` to panel `/login` and `/integration/**` if proxied.
+
+---
+
+## December 26 review (V81, V82 and follow-up)
+
+A read-only code audit of commits `5755cc5`, `4d020b5`, and `9b31dc0` (backend) plus `ab87102`,
+`0a4e184`, and `a9785d5` (PWA), verifying the December 25 fixes (`R-48`–`R-60`, `A-01`, `A-04`,
+`A-05`, `S-24`–`S-31`, `SA-01`, `SA-04`) and auditing the newly added **V81 tablet clock reports**,
+**V82 one-time sign-in code (OTP)**, and panel password-log masking. Nothing here has been fixed
+yet; no tests or builds were executed in this pass.
+
+The tablet half is S-32 to S-34 in the
+[PWA register](../../offline-first-pwa/docs/issue.md#december-26-review-v81-v82-and-follow-up).
+
+### Summary (ordered by priority)
+
+| Priority | Id | Category | Severity | Fix Risk | Est. Effort | Title | Status |
+|---|---|---|---|---|---|---|---|
+| **P2** | [R-61](#r-61) | **Security** | Low–Medium | **Very Low** | <0.25 d | `AuthApiController.resendCode` does not re-check device revocation while device enrollment is enforced | Open |
+| **P2** | [R-62](#r-62) | **Security** | Low | **Very Low** | <0.25 d | `OtpSignIn.resend` only restores `waiting.challenge` on `OtpSignInException`, not on unexpected `RuntimeException` | Open |
+| **P2** | [R-63](#r-63) | **Security** | Low | **Very Low** | <0.25 d | `docs/sign-in-code.md` incorrectly states private and loopback hosts are refused when `APP_ALARM_WEBHOOK_ALLOWED_HOSTS` is unset | Open |
+| **P2** | [R-64](#r-64) | **Data Loss / Sync** | Low | **Very Low** | <0.25 d | `OtpContact.maskEmail` assumes `'@'` is present, and `ErrorTranslator` lacks a constraint mapping for `ux_users_email_lower` | Open |
+
+### Classification by category (both repositories — December 26 follow-up)
+
+| Category | Backend items | PWA / APK items | Highest priority | Overall fix risk |
+|---|---|---|---|---|
+| **Security** | [R-61](#r-61) (P2, Very Low), [R-62](#r-62) (P2, Very Low), [R-63](#r-63) (P2, Very Low) | [S-32](../../offline-first-pwa/docs/issue.md#s-32) (P1, Very Low), [S-34](../../offline-first-pwa/docs/issue.md#s-34) (P2, Very Low) | **P1** | **Very Low** (localized fixes + doc alignment) |
+| **Data Loss / Sync** | [R-64](#r-64) (P2, Very Low) | [S-33](../../offline-first-pwa/docs/issue.md#s-33) (P2, Very Low) | **P2** | **Very Low** (uses existing `stopsThePass` + defensive guards) |
+
+### Effort and risk summary (both repositories)
+
+- **All December 26 follow-up items (`R-61`–`R-64`, `S-32`–`S-34`):** **~0.5–1 working day total**, **Very Low risk**.
+- **Previously recorded items intentionally still open:** APK system-CA pinning ([S-26](../../offline-first-pwa/docs/issue.md#s-26), requires rebuild and live tablet TLS verification), opportunistic God-class splits ([A-03](#a-03), [SA-02](../../offline-first-pwa/docs/issue.md#sa-02)), deferred Dexie store split ([SA-03](../../offline-first-pwa/docs/issue.md#sa-03)), and single-node HA state ([A-06](#a-06)). Production deployment settings (`APP_SECURITY_ENFORCE_PRODUCTION_CONFIG=true`, pinned LDAPS truststore, `APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS=true`, `SERVER_SERVLET_SESSION_COOKIE_SECURE=true`) remain an installation-time checklist gate.
+
+---
+
+### R-61
+
+**Category: Security (OTP / Device enrollment · OWASP A07) · Priority: P2 · Severity: Low–Medium · Fix Risk: Very Low (reuses existing device-active check before dispatch) · Est. Effort: <0.25 d — `AuthApiController.resendCode` does not re-check device revocation while device enrollment is enforced.**
+
+*Where.*
+- [AuthApiController.java](../src/main/java/com/hnp/backendofflinefirst/controller/AuthApiController.java) — `signInWithCode` (`:119–130`), `resendCode` (`:133–141`).
+- [DeviceEnrollmentService.java](../src/main/java/com/hnp/backendofflinefirst/service/DeviceEnrollmentService.java).
+
+*What.* When device enrollment is enabled, `POST /api/auth/login` verifies the tablet's signed proof and stamps `deviceId` onto the `OtpChallenge`, and `POST /api/auth/otp` refuses login if that device was revoked meanwhile (inside `apiSessionService.register`). However, `POST /api/auth/otp/resend` only checks `activeUser(waiting)` and never verifies that `waiting.deviceId()` is still enrolled and unrevoked (nor whether `waiting.deviceId() == null` when enrollment was switched on after the challenge started).
+
+*Why it matters.* A tablet revoked immediately after passing the password step can still trigger another outbound SMS/e-mail OTP message during the remaining 2-minute challenge window (impact is bounded by the 2-minute lifetime and `MAX_PER_HOUR = 10`, and it still cannot obtain a JWT).
+
+*Fix.* In `AuthApiController.resendCode`, when `deviceEnrollmentService.isEnabled()`, require `waiting.deviceId() != null` and verify the device is still active/approved (or end the challenge / return `deviceError` if revoked) before calling `otpSignIn.resend(...)`.
+
+*Verify.* Integration test in the OTP auth suite revoking the enrolled device after `/api/auth/login` returns `202` and asserting `POST /api/auth/otp/resend` is refused without invoking `OtpSender`.
+
+---
+
+### R-62
+
+**Category: Security / Reliability (OTP state consistency) · Priority: P2 · Severity: Low · Fix Risk: Very Low (widens rollback guard in `OtpSignIn.resend`) · Est. Effort: <0.25 d — `OtpSignIn.resend` only restores `waiting.challenge` on `OtpSignInException`, not on unexpected `RuntimeException`.**
+
+*Where.* [OtpSignIn.java](../src/main/java/com/hnp/backendofflinefirst/otp/service/OtpSignIn.java) (`:90–125` `resend`).
+
+*What.* Before calling `sendOrGiveBack(user, otpCode, slot)` outside the monitor, `resend` provisionally overwrites `waiting.challenge = renewed(before)` so a concurrent resend tap sees `TOO_SOON` and the challenge does not expire mid-flight. The rollback block catches only `OtpSignInException`. If `sendOrGiveBack` throws a non-`OtpSignInException` `RuntimeException` (for example `IllegalStateException("Could not write a one-time code message")` from `OtpSender.body`), `waiting.challenge` is never restored to `before`, leaving `resendAt` pushed forward by 60 seconds and `expiresAt` extended even though no code was sent.
+
+*Fix.* Restore `waiting.challenge = before` on any `RuntimeException` (or track a `boolean sent` flag and restore in a `finally` block whenever `!sent`).
+
+*Verify.* Unit test in `OtpSignInTest` throwing `IllegalStateException` from the sender during `resend`, asserting `waiting.challenge` (`resendAt` and `expiresAt`) reverts to `before`.
+
+---
+
+### R-63
+
+**Category: Security / Documentation (SSRF policy accuracy · OWASP A10) · Priority: P2 · Severity: Low · Fix Risk: Very Low (documentation correction only) · Est. Effort: <0.25 d — `docs/sign-in-code.md` incorrectly states private and loopback hosts are refused when `APP_ALARM_WEBHOOK_ALLOWED_HOSTS` is unset.**
+
+*Where.*
+- [sign-in-code.md](sign-in-code.md) (`:83–84`).
+- [AlarmWebhookTargetPolicy.java](../src/main/java/com/hnp/backendofflinefirst/service/alarm/AlarmWebhookTargetPolicy.java) (`:20–33`, `:193–204`).
+
+*What.* `docs/sign-in-code.md` ends with: *"The address follows the rules of an alarm webhook (alarms.md): `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`, when set, names every host allowed, and without it a private or loopback address is refused."* In the code, `AlarmWebhookTargetPolicy.isNeverAReceiver` deliberately allows both private network ranges (`10/8`, `192.168/16`, `172.16/12`) and loopback (`127.0.0.0/8`, `::1`, `localhost`) when `allowed-hosts` is empty, refusing only link-local (`169.254/16`, `fe80::/10`), unspecified (`0.0.0.0`, `::`), and multicast addresses (decision of 2026-12-14).
+
+*Why it matters.* Operators reading `sign-in-code.md` could assume loopback and internal LAN hosts are blocked by default without setting `APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS=true` and `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`.
+
+*Fix.* Update line 84 of `docs/sign-in-code.md` to state accurately that without `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`, only link-local, unspecified, and multicast addresses are refused (while private LAN and loopback hosts are permitted unless `APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS=true` / an allow-list is configured).
+
+*Verify.* Documentation review against `AlarmWebhookTargetPolicy.java` and `docs/alarms.md`.
+
+---
+
+### R-64
+
+**Category: Data Loss / Sync (Defensive validation & error translation) · Priority: P2 · Severity: Low · Fix Risk: Very Low (additive null/bounds guard and constraint message) · Est. Effort: <0.25 d — `OtpContact.maskEmail` assumes `'@'` is present, and `ErrorTranslator` lacks a constraint mapping for `ux_users_email_lower`.**
+
+*Where.*
+- [OtpContact.java](../src/main/java/com/hnp/backendofflinefirst/otp/domain/OtpContact.java) (`:25–28` `maskEmail`).
+- [ErrorTranslator.java](../src/main/java/com/hnp/backendofflinefirst/ui/ErrorTranslator.java) (`:1456–1470` `constraintSpecificMessage`).
+- [V82__sign_in_code.sql](../src/main/resources/db/migration/V82__sign_in_code.sql) (`:19` `ux_users_email_lower`).
+
+*What.*
+1. `OtpContact.maskEmail(String email)` computes `int at = email.lastIndexOf('@')` and unconditionally calls `email.charAt(0) + "•••" + email.substring(at)`. While `UserService.applySignInCode` validates e-mail syntax on panel writes, any blank or malformed value inserted outside the panel (legacy import or manual SQL) makes `at <= 0`, causing `StringIndexOutOfBoundsException` during login and blocking sign-in with 500.
+2. `ErrorTranslator.constraintSpecificMessage` maps every other user unique index (`ux_users_personnel_code_lower`, `ux_users_national_code`, `ux_users_phone_number`, `ux_users_nfc_tag_id_lower`) to its specific Persian message, but omits `ux_users_email_lower` (added in V82). Under a concurrent duplicate-email race, users receive the generic duplicate error instead of «ایمیل تکراری است (بدون توجه به حروف بزرگ/کوچک).».
+
+*Fix.*
+1. In `OtpContact.maskEmail`, return `"•••"` (or `null`) if `email.isBlank()` or `at <= 0`.
+2. Add a `detail.contains("ux_users_email_lower")` branch in `ErrorTranslator.constraintSpecificMessage`.
+
+*Verify.* Unit tests in `OtpContactTest` (malformed/blank email) and `ErrorTranslatorTest` (`ux_users_email_lower`).
