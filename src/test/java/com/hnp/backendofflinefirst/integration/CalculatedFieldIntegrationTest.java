@@ -192,7 +192,7 @@ class CalculatedFieldIntegrationTest extends AbstractPostgresIntegrationTest {
         LogSheetVoidSubmission kept = voidSubmissionRepository.findByLogSheetId(f.sheetId()).get(0);
         String shown = objectMapper.writeValueAsString(voidSubmissionViewService.toRows(kept));
         assertThat(shown).as("the reviewer sees the server's arithmetic on what was sent, not the device's text")
-                .contains("2.50").doesNotContain("999");
+                .contains("\"value\":\"2.50\"").doesNotContain("\"value\":\"999");
 
         User supervisor = user(sheet.getOperationalUnitId(), "calc-sv-" + System.nanoTime(), "SUPERVISOR");
         com.hnp.backendofflinefirst.entity.UnitSupervisor link = new com.hnp.backendofflinefirst.entity.UnitSupervisor();

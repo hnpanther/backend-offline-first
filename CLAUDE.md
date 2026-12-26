@@ -84,6 +84,8 @@ Concretely:
 | A panel page, template or script | Stay inside the panel CSP — [docs/security.md](docs/security.md) «Browser headers on the panel» and [AGENTS.md](AGENTS.md) §7. No new inline handler or executable inline script |
 | A tier, a filter chain, or how the pieces connect | [docs/architecture.md](docs/architecture.md) |
 | Anything touching the mobile contract | the PWA's `README.md`, `AGENTS.md` and `docs/` too |
+| A rule the tablet applies too (what is a number, severity, a state gate, an entry or date limit, the files an answer names, a calculation, Persian search) | The shared cases in **both** repositories: `field-rule-vectors.json`, `calculation-vectors.json` or `persian-search-cases.json` |
+| A new module, or a package that starts using another | [docs/architecture.md](docs/architecture.md) «Package boundaries» and `PackageBoundariesTest` |
 
 ## Two standing constraints
 

@@ -66,6 +66,22 @@ class FormSubmissionServiceTest {
         assertThat(draft.getFormData()).containsEntry("note", "original");
     }
 
+    /** The outcome follows from what happened, not from a word in the sentence (issue A-02). */
+    @Test
+    void aFinalFilingIsImmutableAndARefusedAnswerIsNot() {
+        when(fields.fullValidationMessage(eq(draft), eq(request.getFormData()), anyLong()))
+                .thenReturn("The answer of «immutable parts» must be a number.");
+        var refused = service.submitFinal(7L, request, ActionSource.MOBILE);
+        assertThat(refused.getOutcome()).isEqualTo(FormSubmissionService.OUTCOME_VALIDATION_ERROR);
+
+        draft.setStatus(FormSubmissionStatus.SUBMITTED);
+        var again = service.submitFinal(7L, request, ActionSource.MOBILE);
+        assertThat(again.getOutcome()).isEqualTo(FormSubmissionService.OUTCOME_IMMUTABLE);
+        assertThat(again.getMessage()).isEqualTo("Submitted form is immutable.");
+        assertThat(draft.getFormData()).containsEntry("note", "original");
+        verify(repository, never()).save(any());
+    }
+
     @Test
     void rejectedAnswersDoNotDirtyTheManagedFilingUnit() {
         request.setReporterUnitId(2L);

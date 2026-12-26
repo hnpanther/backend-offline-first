@@ -138,8 +138,9 @@ public class FormVerificationService {
 
     /**
      * Reads and checks the number and window from the answers about to be submitted, <em>before</em>
-     * the filing is changed: a refusal here leaves the draft exactly as it was. Messages start with
-     * «Form submission validation», so the tablet treats them as answers to correct.
+     * the filing is changed: a refusal here leaves the draft exactly as it was. It is an
+     * {@link IllegalArgumentException}, which a final submit answers with {@code VALIDATION_ERROR}, so
+     * the tablet treats it as answers to correct.
      */
     public SubmitStamp prepareSubmit(FormSubmission submission, FormDefinition form, Map<String, Object> answers) {
         FormApprovalPolicy policy = FormApprovalPolicy.of(form.getApprovalPolicy());

@@ -1539,9 +1539,11 @@ wrong **here**, for the reasons below.
 ## The organisational fact, which is the decisive one
 
 Microservices are a solution to a **team** problem — several teams needing to release
-independently of one another (Conway's law). This codebase is **328 Java files, ~37,500 lines,
-1,923 tests**, maintained by one person. That is a comfortably sized monolith, not a system
-straining at its seams.
+independently of one another (Conway's law). This codebase was **328 Java files, ~37,500 lines,
+1,923 tests** when this was written, and is 767 files, about 115,000 lines and 4,147 tests on
+2026-12-26, still maintained by one person. That is a monolith one person can hold, not a system
+straining at its seams; what keeps it so is a border the build checks (`PackageBoundariesTest`,
+[architecture.md](architecture.md#package-boundaries)).
 
 ## What is right in the proposal, and what to do instead
 
@@ -2703,7 +2705,7 @@ already weighed there.
 and a shared store for the throttle, or an explicit decision to accept 5×N. The two sweep
 progress views are cosmetic and are solved for free by §19f.
 
-## 19d. The six scheduled jobs, and the one that is already safe
+## 19d. The scheduled jobs, and which are already safe
 
 The status is mixed now, which is why the "five unguarded scheduled jobs" of §12 is out of date:
 
@@ -2713,9 +2715,12 @@ The status is mixed now, which is why the "five unguarded scheduled jobs" of §1
 | **expiry** | safe by construction: a conditional `UPDATE`, so N passes equal one |
 | **import watchdog** | safe by construction: `failStaleRunningJobs(cutoff)` is a conditional `UPDATE`, and a live job's heartbeat keeps it out of the cutoff |
 | audit purge, integration-usage purge, attachment sweep (three nightly crons) | **wasteful, not wrong**: idempotent deletes, run N times. The sweep also walks the whole store N times, which matters once the store is shared and large |
-| `ImportJobRecoveryRunner` (startup, not `@Scheduled`) | **destructive** — see §19a |
+| alarm evaluation, alarm webhooks, requests to other systems, excuses of whole units (added since; checked 2026-12-26) | **safe**: each claims its rows with `FOR UPDATE SKIP LOCKED` |
+| the views of SQL reports (added since) | safe: built under an advisory lock of the database |
+| `ImportJobRecoveryRunner` (startup, not `@Scheduled`) | **destructive** — see §19a, unchanged on 2026-12-26 |
 
-So the job category costs one decision rather than six fixes.
+So the job category costs one decision rather than a fix for each. Two limits are per instance as well: how many
+Word files are built at once (`PrintService`) and how many SQL reports run at once (`ReportRunner`).
 
 ## 19e. What is already ready, and is worth knowing before anybody estimates this
 
@@ -10289,7 +10294,7 @@ instead», §48's outbox and §19's N instances would be done if the conditions 
 ## The answer, in two lines
 
 - **A split into microservices is still declined for this system** (§14), and the numbers have
-  moved further against it since: 635 Java files, about 97,000 lines, 3,628 tests, one maintainer,
+  moved further against it since: 767 Java files, about 115,000 lines, 4,147 tests, one maintainer,
   one plant, one Windows host, no public internet and no infrastructure team. What would change the
   answer is in «What would make it worth starting» below.
 - **Kafka: yes as a second, optional transport beside the webhook — never instead of it, and never
@@ -10338,8 +10343,10 @@ machinery; phase 2 below is where that happens. It is worth doing before a third
 - **Between modules, in-process events** — `ApplicationEventPublisher` with
   `@TransactionalEventListener` (three uses today). «A round completed» publishes an event instead
   of calling alarm evaluation directly.
-- **A test that fails the build** when a dependency points the wrong way — Spring Modulith's
-  verification or ArchUnit, in the shape of the three boundary tests the codebase already has.
+- **A test that fails the build** when a dependency points the wrong way — **built (2026-12-26)**:
+  `PackageBoundariesTest` holds today's borders, including «never another module's repository» for
+  the three modules that have a package of their own. What is left of this phase is moving the
+  older code into modules, one at a time, each with its line in that test.
 - **Docs:** architecture.md gains the module table and the allowed dependency direction; AGENTS.md
   the rule «never read another module's repository».
 

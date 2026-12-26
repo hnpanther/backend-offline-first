@@ -2128,7 +2128,7 @@ fix risk, and estimated implementation effort (including regression tests).
 | **P0** | [R-48](#r-48) | **Performance** | High | **Medium** (storage/rollback safety) | 1–1.5 d | `@Transactional` and row locks held across 25–50 MB upload streams and S3/disk I/O | **Fixed (2026-12-26)** |
 | **P0** | [A-01](#a-01) | **Architecture** | — | **Medium** (paired with R-48) | 0.25 d (+ R-48) | Enforce strict separation between non-transactional I/O (`InputStream`, `BlobStore`, `HttpClient`) and short DB transactions | **Fixed (2026-12-26)** |
 | **P1** | [R-49](#r-49) | **Security** | Medium–High | **Medium** (localhost CMMS compat) | 0.5 d | Loopback target allowance breaks the no-response-body assumption in V71 `NeedActionDelivery` (SSRF) | **Fixed (2026-12-26)**; loopback stays, as decided on 2026-12-14 |
-| **P1** | [A-02](#a-02) | **Architecture** | — | **Medium** (`ErrorTranslator` compat) | 2–3 d | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC) with typed `DomainException` + `ErrorCode` | Open: new code only |
+| **P1** | [A-02](#a-02) | **Architecture** | — | **Medium** (`ErrorTranslator` compat) | 2–3 d | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC) with typed `DomainException` + `ErrorCode` | **First step fixed (2026-12-26)**; the rest in new code only |
 | **P1** | [A-03](#a-03) | **Architecture** | — | **Medium** (large incremental split) | 4–6 d | Split core God classes (`FieldValidationSupport`, `LogSheetService`, `LogSheetWebController`, `AttachmentService`) | Open: when a file is next changed |
 | **P2** | [R-50](#r-50) | **Security** | Medium | **Low** | 0.25–0.5 d | `WordTemplateInspector.refuseFetching` scans only `TEXT_PART` and copies other `.docx` XML parts verbatim | **Fixed (2026-12-26)** |
 | **P2** | [R-51](#r-51) | **Security** | Medium | **Medium** (unit-scope behaviour) | 0.5 d | Verification-stage `ASSET` fields unconditionally search and resolve assets plant-wide | **Kept: decision of 2026-12-20** |
@@ -2137,8 +2137,8 @@ fix risk, and estimated implementation effort (including regression tests).
 | **P2** | [R-54](#r-54) | **Security** | Low–Medium | **Low** | 0.5 d | `POST /api/sync/purges` has no per-session rate cap, resolves arbitrary `ownerUserId` usernames, and `device_data_purges` has no retention purge | **Fixed (2026-12-26)** |
 | **P2** | [R-55](#r-55) | **Data Loss / Sync** | Low–Medium | **Low** | 0.5 d | TOCTOU race on `MAX_UNCLAIMED_PER_FIELD` in `storeVerificationFile` and concurrent duplicate `clientId` race in `DeviceDataPurgeService.record` | **Fixed (2026-12-26)** |
 | **P2** | [R-56](#r-56) | **Performance** | Low | **Very Low** | <0.25 d | `IntegrationApiKeyFilter.downloadSlots` never evicts semaphores for deleted/revoked API keys | **Fixed (2026-12-26)** |
-| **P2** | [A-04](#a-04) | **Architecture** | — | **Very Low** | 0.5–1 d | Converge core packages toward feature modules (`printing/`, `reporting/`, `excuse/`) and add `ArchUnit` boundary tests | Open |
-| **P2** | [A-05](#a-05) | **Architecture** | — | **Very Low** | 1 d | Maintain shared JSON test fixtures and explicit wire error codes for logic duplicated in Java and TypeScript | Open |
+| **P2** | [A-04](#a-04) | **Architecture** | — | **Very Low** | 0.5–1 d | Converge core packages toward feature modules (`printing/`, `reporting/`, `excuse/`) and add `ArchUnit` boundary tests | **Fixed (2026-12-26)**; new modules keep the pattern |
+| **P2** | [A-05](#a-05) | **Architecture** | — | **Very Low** | 1 d | Maintain shared JSON test fixtures and explicit wire error codes for logic duplicated in Java and TypeScript | **Fixed (2026-12-26)** |
 | **P2 (Deferred)** | [A-06](#a-06) | **Architecture** | — | **N/A** (deferred) | — | Single-instance in-memory state coupling (`SessionRegistry`, `LoginAttemptService`, `lookupWindows`, `downloadSlots`, `@Scheduled`) | Deferred |
 
 ### Outcome (2026-12-26)
@@ -2160,9 +2160,12 @@ written; where the two differ, this table is right.
 | R-56 | Very low | A key with no download running has no entry at all, so nothing has to be evicted |
 | A-01 | — | The rule is a test: `NoOutsideIoInTransactionTest` follows every `@Transactional` method to the store and to `HttpClient`, and fails with the path. Its two exceptions are named in it with their reasons |
 
-**Left as they are, on purpose.** A-02 to A-05 are refactoring with no fault behind them. New code uses typed
-errors and its own package; the large classes are split when one of them is next changed for another reason. A-06
-stays deferred while there is one server.
+| A-02 | — | The one place that decided from a sentence no longer does: the last check of a final submit throws a type of its own. Every answer is the one it was: `IMMUTABLE` from that check, and `VALIDATION_ERROR` from the draft check before it, which is what a tablet that sends a finished form again gets. `PackageBoundariesTest` fails when code decides from an exception's text again. The Persian wording of about 1,000 English refusals stays in `ErrorTranslator`: rewriting them all would risk the wording for nothing an operator would see |
+| A-04 | — | `PackageBoundariesTest` reads the compiled classes and holds the borders as they are ([architecture.md](architecture.md#package-boundaries)). Its lists name the 16 handlers that still write through a repository themselves, and may only get shorter |
+| A-05 | Very low | `field-rule-vectors.json`, 134 cases both sides run: what is a number, the verdict on an answer, entry and date limits, and the files an answer names. The server passed them all. The tablet differed in ten, none of which a form can produce today: `0x10` and `0b11` read as numbers, a number of more than 60 digits or an exponent like `1e-999999999`, an empty object taken for an answer, an empty condition that silenced a field, a date bound no date can have, and `NULL` taken for a file's id. The tablet now answers as the server does |
+
+**Left as they are, on purpose.** A-03 is refactoring with no fault behind it: a large class is split when it is next
+changed for another reason, `AttachmentService` first. A-06 stays deferred while there is one server.
 
 **A second review on the same day** read the rest of the system again: every endpoint's access rule, what reaches
 the logs and the pages, bad data at the edge, both delivery paths, the connections to other systems, and unbounded
@@ -2195,6 +2198,12 @@ another operator, another was cancelled and a form's unit was removed: the first
 second operator's round was untouched, the other two were shown as refused with their reason, and the form went by itself once
 its unit was back. In the panel 59 pages, five Excel files, a Word print and the Word upload checks were opened; a file with
 `INCLUDEPICTURE` cut in two inside a comment was refused.
+
+**Verification of A-02, A-04 and A-05 (2026-12-26).** The full suite again: 4,147 tests in 355 classes, one failure, and it was the
+test's own: it looked for «999» in a whole text, and the asset's generated code held it (AGENTS.md #363). It was corrected and its class
+passed; the suite was not repeated for it. All 17 files of `src/test/js` pass. Live, a round and two forms filled with
+both servers off arrived once each, with the severities the tablet had shown. A finished form sent again is answered `DUPLICATE`, or
+refused when the action is new; `0x10` and a missing required answer are refused in Persian, and none of them stored anything.
 
 **After the second review, the same day.** The full suite: 4,004 tests in 353 classes, no failure; the 17 files of `src/test/js` pass.
 A first run had two: the refusal of R-57 had no Persian text, and an older test still expected `Infinity` to be accepted on a field
@@ -2433,10 +2442,10 @@ architecture review is `SA-01`–`SA-04` in the
 | Priority | Id | Category | Area | Fix Risk | Est. Effort | Title | Status |
 |---|---|---|---|---|---|---|---|
 | **P0** | [A-01](#a-01) | **Architecture** | Transaction / I/O boundary | **Medium** (paired with R-48) | 0.25 d (+ R-48) | Enforce strict separation between non-transactional I/O (`InputStream`, `BlobStore`, `HttpClient`) and short DB transactions | **Fixed (2026-12-26)** |
-| **P1** | [A-02](#a-02) | **Architecture** | Error contract | **Medium** (`ErrorTranslator` compat) | 2–3 d | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC, `startsWith(...)`) with typed `DomainException` + `ErrorCode` | Open: new code only |
+| **P1** | [A-02](#a-02) | **Architecture** | Error contract | **Medium** (`ErrorTranslator` compat) | 2–3 d | Replace string-matched exception routing (`ErrorTranslator` 1,505 LOC, `startsWith(...)`) with typed `DomainException` + `ErrorCode` | **First step fixed (2026-12-26)**; the rest in new code only |
 | **P1** | [A-03](#a-03) | **Architecture** | Modularity / Maintainability | **Medium** (incremental split) | 4–6 d | Split core God classes (`FieldValidationSupport` 1,949 LOC, `LogSheetService` 1,859 LOC, `LogSheetWebController` 1,748 LOC, `AttachmentService` 1,534 LOC) | Open: when a file is next changed |
-| **P2** | [A-04](#a-04) | **Architecture** | Packaging / Enforcement | **Very Low** | 0.5–1 d | Converge core packages toward feature modules (matching `printing/`, `reporting/`, `excuse/`) and add `ArchUnit` boundary tests | Open |
-| **P2** | [A-05](#a-05) | **Architecture** | Cross-repo contract | **Very Low** | 1 d | Maintain shared JSON test fixtures and explicit wire error codes for logic duplicated in Java and TypeScript | Open |
+| **P2** | [A-04](#a-04) | **Architecture** | Packaging / Enforcement | **Very Low** | 0.5–1 d | Converge core packages toward feature modules (matching `printing/`, `reporting/`, `excuse/`) and add `ArchUnit` boundary tests | **Fixed (2026-12-26)**; new modules keep the pattern |
+| **P2** | [A-05](#a-05) | **Architecture** | Cross-repo contract | **Very Low** | 1 d | Maintain shared JSON test fixtures and explicit wire error codes for logic duplicated in Java and TypeScript | **Fixed (2026-12-26)** |
 | **P2 (Deferred)** | [A-06](#a-06) | **Architecture** | Horizontal scaling (HA) | **N/A** (deferred) | — | Documented single-instance in-memory state coupling (`SessionRegistry`, `LoginAttemptService`, `lookupWindows`, `downloadSlots`, semaphores, `@Scheduled`) | Deferred (single-node by design) |
 
 #### A-01
@@ -2464,6 +2473,9 @@ architecture review is `SA-01`–`SA-04` in the
 *Refactor.* Introduce a small `DomainException(ErrorCode code, String fallbackMessage, Map<String, Object> args)` hierarchy with a stable `ErrorCode` enum serialized in `ApiErrorResponse.code`. Migrate new features first, then high-churn sync/form paths, keeping `ErrorTranslator` only as a compatibility layer for legacy exceptions.
 
 *Verify.* Extend `EveryRefusalIsInPersianTest` so every `ErrorCode` has a registered Persian template and HTTP status mapping.
+
+*Done (2026-12-26).* Only the branch on a sentence in `FormSubmissionService`, with a test that keeps it the last one.
+`FormVerificationService` never branched on one: its messages only share a prefix.
 
 #### A-03
 

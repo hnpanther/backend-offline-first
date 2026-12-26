@@ -453,6 +453,27 @@ Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table
 
 **Trace a selected parameter.** Template editing reaches `LogSheetTemplateService`. Preview and issuance resolve class and equipment selections through `TemplateParameterPlan`. A generated sheet owns its versioned entry dictionary. Web fill, the mobile bundle and server submission resolve that sheet's fields. When investigating a disputed historical value, inspect the issued field, entry answer and revision before consulting present-day master data. See [log sheets](log-sheets.md), [schema](schema.md) and [administrator SQL](query.md).
 
+### Package boundaries
+
+`PackageBoundariesTest` reads the compiled classes and fails the build when one of these stops being true (issue A-04):
+
+| Rule | Why |
+|---|---|
+| Nothing outside `printing` and `reporting` uses them, apart from their own pages `web.printing` and `web.reporting` | Both can be switched off or taken out without touching a round |
+| The repositories of `printing`, `reporting` and `excuse` are used by that module alone | A table has one owner, and its rules cannot be walked around |
+| `domain`, `entity` and `repository` do not use `service`, `web` or `controller`; `service` does not use `web` or `controller` | A rule can be tested without a page, and a page can change without a rule |
+| `dto.integration` uses nothing of the rest | What other systems read must not change because a column did |
+| A handler in `web` or `controller` writes through a service | Locks, scope and the audit trail are there |
+| Nothing is decided from the sentence of an exception | Rewording a message must not change what a tablet is told |
+
+Each exception is named in the test with its reason, and one that is no longer needed fails it, so the lists only get
+shorter. A failure is answered by moving the new code, not by adding a line to a list. A new module gets a package of
+its own like `excuse`, and its line in this test.
+
+**A rule the tablet applies too has one set of cases.** `field-rule-vectors.json` (numbers, severity and state gates,
+entry limits, date windows, file ids), `calculation-vectors.json` and `persian-search-cases.json` are run by both
+repositories, and a test here fails when the two copies differ (issue A-05). Change the cases in both, then the code.
+
 ### Choosing the owner of a change
 
 | Change | Follow these production classes | First regression to write |

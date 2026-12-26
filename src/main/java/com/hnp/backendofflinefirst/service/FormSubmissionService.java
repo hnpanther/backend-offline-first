@@ -222,13 +222,11 @@ public class FormSubmissionService {
             return accepted(saved, OUTCOME_OK);
         } catch (StaleSubmission ex) {
             return FormSubmitResult.fail(ex.submissionId, request.getLocalId(), OUTCOME_CONFLICT, ex.getMessage());
+        } catch (AlreadySubmitted ex) {
+            return FormSubmitResult.fail(request.getSubmissionId(), request.getLocalId(), OUTCOME_IMMUTABLE, ex.getMessage());
         } catch (IllegalArgumentException | IllegalStateException ex) {
-            String code = ex.getMessage() != null && ex.getMessage().startsWith("Form submission validation")
-                    ? OUTCOME_VALIDATION_ERROR
-                    : (ex.getMessage() != null && ex.getMessage().contains("immutable")
-                    ? OUTCOME_IMMUTABLE
-                    : OUTCOME_VALIDATION_ERROR);
-            return FormSubmitResult.fail(request.getSubmissionId(), request.getLocalId(), code, ex.getMessage());
+            return FormSubmitResult.fail(request.getSubmissionId(), request.getLocalId(), OUTCOME_VALIDATION_ERROR,
+                    ex.getMessage());
         } catch (AccessDeniedException ex) {
             return FormSubmitResult.fail(request.getSubmissionId(), request.getLocalId(), OUTCOME_DENIED,
                     ex.getMessage());
@@ -444,7 +442,7 @@ public class FormSubmissionService {
         formAccessService.assertCanFill(userId, form, filingUnitId);
 
         if (submission.getStatus() != null && submission.getStatus().isFinal()) {
-            throw new IllegalStateException("Submitted form is immutable.");
+            throw new AlreadySubmitted();
         }
 
         resolveSchema(submission, request.getSchemaVersionId(), request.getLegacyFields(), source);
@@ -562,6 +560,13 @@ public class FormSubmissionService {
         StaleSubmission(Long submissionId) {
             super("The form has changed since it was opened. Review the latest server answers.");
             this.submissionId = submissionId;
+        }
+    }
+
+    /** The last check before a final filing would be overwritten; {@code assertCanEditDraft} normally refuses it first. */
+    private static final class AlreadySubmitted extends IllegalStateException {
+        AlreadySubmitted() {
+            super("Submitted form is immutable.");
         }
     }
 
