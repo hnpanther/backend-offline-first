@@ -1465,6 +1465,9 @@ public final class ErrorTranslator {
         if (detail.contains("ux_users_phone_number")) {
             return "شماره تماس تکراری است.";
         }
+        if (detail.contains("ux_users_email_lower")) {
+            return "ایمیل تکراری است (بدون توجه به حروف بزرگ/کوچک).";
+        }
         if (detail.contains("ux_users_nfc_tag_id_lower")) {
             return "تگ NFC تکراری است (بدون توجه به حروف بزرگ/کوچک).";
         }

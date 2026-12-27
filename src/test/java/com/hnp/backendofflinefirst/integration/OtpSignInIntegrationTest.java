@@ -9,9 +9,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hnp.backendofflinefirst.domain.ClientFeatures;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.entity.UserAuthType;
+import com.hnp.backendofflinefirst.otp.domain.OtpChannel;
 import com.hnp.backendofflinefirst.otp.service.OtpSettingsService;
+import com.hnp.backendofflinefirst.otp.service.OtpSignIn;
 import com.hnp.backendofflinefirst.repository.RoleRepository;
 import com.hnp.backendofflinefirst.repository.UserRepository;
+import com.hnp.backendofflinefirst.service.AppSettingsService;
 import com.hnp.backendofflinefirst.service.ExcelImportService;
 import com.hnp.backendofflinefirst.service.UserService;
 import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
@@ -86,6 +89,8 @@ class OtpSignInIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Autowired WebApplicationContext context;
     @Autowired OtpSettingsService settings;
+    @Autowired OtpSignIn otpSignIn;
+    @Autowired AppSettingsService appSettings;
     @Autowired UserService userService;
     @Autowired UserRepository users;
     @Autowired RoleRepository roles;
@@ -327,6 +332,43 @@ class OtpSignInIntegrationTest extends AbstractPostgresIntegrationTest {
         mvc.perform(get("/api/bootstrap").header("Authorization", "Bearer " + token)).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT device_label FROM api_sessions WHERE user_id = ?", String.class, user.getId())).isEqualTo("T-1");
         tabletCode(id, lastCode()).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("OTP_ENDED"));
+    }
+
+    /** Issue R-61: a sign-in left at the code step on a device revoked since sends no more messages. */
+    @Test
+    void aDeviceRevokedAfterThePasswordGetsNoOtherCode() throws Exception {
+        User user = person("OPERATOR", true);
+        Long deviceId = jdbc.queryForObject("INSERT INTO devices (public_key, key_fingerprint, status, requested_at, "
+                + "request_expires_at, approved_at) VALUES ('k', ?, 'APPROVED', 1, 2, 1) RETURNING id", Long.class, suffix);
+        try {
+            String id = otpSignIn.start(user, OtpChannel.TABLET, deviceId).id();
+            resend(id).andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("OTP_TOO_SOON"));
+
+            jdbc.update("UPDATE devices SET status = 'REVOKED', revoked_at = 2, revoke_reason = 'ADMIN' WHERE id = ?", deviceId);
+            resend(id).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("OTP_ENDED"));
+            assertThat(BODIES).hasSize(1);
+        } finally {
+            jdbc.update("DELETE FROM devices WHERE id = ?", deviceId);
+        }
+    }
+
+    /** Enrolment switched on after the password step: this sign-in named no device. */
+    @Test
+    void aSignInWithoutADeviceGetsNoOtherCodeOnceDevicesAreRequired() throws Exception {
+        User user = person("OPERATOR", true);
+        String id = otpSignIn.start(user, OtpChannel.TABLET, null).id();
+        appSettings.saveDeviceEnrollmentEnabled(true);
+        try {
+            resend(id).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("OTP_ENDED"));
+        } finally {
+            appSettings.saveDeviceEnrollmentEnabled(false);
+        }
+        resend(id).andExpect(jsonPath("$.code").value("OTP_TOO_SOON"));
+    }
+
+    private ResultActions resend(String challengeId) throws Exception {
+        return mvc.perform(post("/api/auth/otp/resend").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("challengeId", challengeId))));
     }
 
     @Test

@@ -79,6 +79,14 @@ class ErrorTranslatorTest {
         assertThat(ErrorTranslator.dataIntegrityViolation(ex)).contains("تابع فرعی");
     }
 
+    /** Issue R-64: two administrators saving one address at once get past the service's own check. */
+    @Test
+    void translatesUniqueEmailConstraintViolation() {
+        DataIntegrityViolationException ex = new DataIntegrityViolationException(
+                "could not execute statement [ERROR: duplicate key value violates unique constraint \"ux_users_email_lower\"]");
+        assertThat(ErrorTranslator.dataIntegrityViolation(ex)).isEqualTo("ایمیل تکراری است (بدون توجه به حروف بزرگ/کوچک).");
+    }
+
     @Test
     void translatesCustomLogSheetValidationMessages() {
         assertThat(ErrorTranslator.toFa("Log sheet name is required.")).contains("نام لاگ‌شیت");

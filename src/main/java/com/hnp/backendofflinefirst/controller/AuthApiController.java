@@ -128,11 +128,17 @@ public class AuthApiController {
         }
     }
 
-    /** Another code for the same sign-in, a minute after the last. */
+    /**
+     * Another code for the same sign-in, a minute after the last. A device revoked meanwhile gets no
+     * message (issue R-61): the sign-in is over, and the password step then says what is wrong with it.
+     */
     @PostMapping("/otp/resend")
     public ResponseEntity<?> resendCode(@RequestBody OtpRequest request) {
         try {
             OtpChallenge waiting = otpSignIn.find(request.challengeId(), OtpChannel.TABLET);
+            if (!deviceEnrollmentService.mayStillSignIn(waiting.deviceId())) {
+                throw OtpSignInException.ended();
+            }
             return ResponseEntity.accepted().body(OtpRequiredResponse.of(otpSignIn.resend(request.challengeId(),
                     OtpChannel.TABLET, activeUser(waiting).getUser()), System.currentTimeMillis()));
         } catch (OtpSignInException e) {

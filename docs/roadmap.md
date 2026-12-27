@@ -142,7 +142,7 @@ parameter belongs as against a machine parameter. Read both before changing `ass
 | The mobile batch bounds **items per request** (`app.sync.batch-max-items`, 500) | `LogSheetService.submitBatch` |
 | An API key's `last_used_at` write is throttled so a per-minute poller does not cause a write per request | `ApiKeyService.LAST_USED_THROTTLE_MS` |
 | The endpoints reachable **without a session** — `/api/auth/login`, `/api/auth/challenge`, both device-enrolment calls and, since V82, the two of the one-time code — are limited **per client address** by the PWA's Docker nginx (since `mfdcs-pwa:1.0.2`: `PWA_AUTH_RATE` 60/min, `PWA_AUTH_BURST` 30, then `429` with a Persian JSON message). Measured: 45 rapid sign-ins → 33 answered, 12 refused, the rest of `/api` and signed-in calls unaffected | the PWA's `docker/nginx/templates/default.conf.template`, [issue.md](issue.md) B-06 |
-| **Nothing else limits requests per second, per key, per user or per IP** — not the panel's `/login`, not `/integration/**`, not a client that reaches port 8081 directly, and not the PWA's systemd / WinSW nginx configurations | — |
+| **Nothing else limits requests per second, per key, per user or per IP** — not the panel's `/login`, not `/integration/**`, not a client that reaches port 8081 directly, and not an installation without Docker whose nginx file was copied from the PWA's `docs/deployment.md` before 2026-12-27, when the sign-in limit was added to both examples | — |
 
 ## What one refused request actually costs
 

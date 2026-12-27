@@ -44,5 +44,10 @@ class OtpMessageTest {
         assertThat(OtpContact.masked(user)).isEqualTo("0912•••4567 / a•••@plant.ir");
         user.setPhoneNumber("1234");
         assertThat(OtpContact.masked(user)).startsWith("•••34 /");
+        user.setPhoneNumber(null);
+        for (String written : new String[]{"", " ", "plant.ir", "@plant.ir"}) {
+            user.setEmail(written);
+            assertThat(OtpContact.masked(user)).as("written by SQL: «%s»", written).isEqualTo("•••");
+        }
     }
 }

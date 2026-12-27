@@ -190,17 +190,126 @@ secret if it will verify signatures («کلید امضای تازه» shows one)
 variables** — they do nothing after the import, and the log warns while they remain. If the old
 address was on the same machine, add that host to `APP_ALARM_WEBHOOK_ALLOWED_HOSTS` exactly.
 
-Generate a secret rather than inventing one:
+<a id="settings"></a>
+### Which settings to set, where to write them, and how to make a key
 
-```bash
-# Linux
-openssl rand -base64 48
+Set the first table on every installation, and a row of the second when the site uses that feature. **Every other setting has a
+default that is right for most plants**; [`deploy/app/app.env.example`](../deploy/app/app.env.example) explains each one.
+
+**1. Set on every installation**
+
+| Environment variable | Name in a properties file | What to write | Where the value comes from |
+|---|---|---|---|
+| `APP_AUTH_JWT_SECRET` | `app.auth.jwt.secret` | at least 32 bytes; 64 characters from the command below | [make it](#make-a-key), one per installation |
+| `SPRING_DATASOURCE_URL` | `spring.datasource.url` | `jdbc:postgresql://<database host>:5432/offline_first_db` | your database |
+| `SPRING_DATASOURCE_USERNAME` | `spring.datasource.username` | the application's own role, never `postgres` | [PostgreSQL as a service](#postgresql-as-a-service) |
+| `SPRING_DATASOURCE_PASSWORD` | `spring.datasource.password` | that role's password | [make it](#make-a-key), and give the role the same one |
+| `APP_CORS_ALLOWED_ORIGINS` | `app.cors.allowed-origins` | the address the tablets open, e.g. `https://pwa.plant.local`; several with commas, and the APK's own origin when there is an APK ([deploy/README.md](../deploy/README.md)). **Present and empty** means no other origin; **left out** means every origin | your nginx |
+| `APP_AUTH_LDAP_ENABLED` | `app.auth.ldap.enabled` | `false` without Active Directory; it ships as `true` | the site |
+
+**2. Set when the site uses it**
+
+| When | Environment variable | Name in a properties file | What to write |
+|---|---|---|---|
+| Active Directory | `APP_AUTH_LDAP_URL` | `app.auth.ldap.url` | `ldaps://dc01.site.hnp:636 ldaps://dc02.site.hnp:636` |
+| | `APP_AUTH_LDAP_DOMAIN` | `app.auth.ldap.domain` | the suffix of the user names, e.g. `site.hnp` |
+| | `APP_AUTH_LDAP_TRUST_SELF_SIGNED` | `app.auth.ldap.trust-self-signed` | `false`; it ships as `true` |
+| | `APP_AUTH_LDAP_TRUSTSTORE` | `app.auth.ldap.truststore` | the file with the controllers' certificates, built in [the section on Active Directory](#active-directory-behind-a-load-balancer-with-self-signed-certificates) |
+| | `APP_AUTH_LDAP_TRUSTSTORE_PASSWORD` | `app.auth.ldap.truststore-password` | that file's password: [make it](#make-a-key) before building the file |
+| A credential for another system, or the one-time sign-in code | `APP_OUTBOUND_SECRETS_KEY` | `app.outbound.secrets-key` | **exactly 32 bytes in Base64**, 44 characters: [make it](#make-a-key) |
+| Alarm webhooks, requests to other systems, or the one-time code | `APP_ALARM_WEBHOOK_ALLOWED_HOSTS` | `app.alarm.webhook.allowed-hosts` | the receivers' hosts, e.g. `sms.plant.local,10.20.0.15` |
+| | `APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS` | `app.alarm.webhook.require-allowed-hosts` | `true`: nothing is sent while the list is empty |
+| The panel is reached only through HTTPS | `SERVER_SERVLET_SESSION_COOKIE_SECURE` | `server.servlet.session.cookie.secure` | `true`. Over plain HTTP nobody could then sign in |
+| nginx is on another machine | `APP_SECURITY_TRUSTED_PROXIES` | `app.security.trusted-proxies` | that machine's address with the shipped value, never the plant LAN |
+| Files in an S3 store | `APP_STORAGE_TYPE` | `app.storage.type` | `s3`, with the settings in [Files in an S3 bucket](#files-in-an-s3-bucket) |
+| | `APP_STORAGE_S3_ENDPOINT` | `app.storage.s3.endpoint` | the store's address |
+| | `APP_STORAGE_S3_BUCKET` | `app.storage.s3.bucket` | a bucket that already exists |
+| | `APP_STORAGE_S3_ACCESS_KEY` | `app.storage.s3.access-key` | from the store; do not invent it |
+| | `APP_STORAGE_S3_SECRET_KEY` | `app.storage.s3.secret-key` | from the store; do not invent it |
+| Reports written in SQL | `APP_SQL_REPORTS_ENABLED` | `app.sql-reports.enabled` | `true`, after `report-role.sql` ([V78](#print-formats-and-sql-reports-upgrade-v78)) |
+| | `APP_SQL_REPORTS_DATASOURCE_PASSWORD` | `app.sql-reports.datasource.password` | the password given to that script: [make it](#make-a-key) |
+| Files or logs somewhere other than beside the JAR | `APP_ATTACHMENTS_STORAGE_DIR` | `app.attachments.storage-dir` | a full path, inside the backup |
+| | `APP_IMPORT_STORAGE_PATH` | `app.import.storage-path` | a full path |
+| | `APP_REFERENCE_DOCUMENTS_STORAGE_DIR` | `app.reference-documents.storage-dir` | a full path, inside the backup |
+| | `APP_LOG_PATH` | `app.log.path` | a full path |
+| Port 8081 is taken | `SERVER_PORT` | `server.port` | another port, and the same one in nginx |
+| Everything above is right | `APP_SECURITY_ENFORCE_PRODUCTION_CONFIG` | `app.security.enforce-production-config` | `true`: the server then refuses to start on a shipped default. Turn it on after the first clean start |
+
+In a container `TZ=Asia/Tehran` is needed as well; a service sets `-Duser.timezone=Asia/Tehran` in its definition instead.
+
+**3. Where to write them.** One place per installation, so nobody has to ask which one counts:
+
+| Installation | File | Names |
+|---|---|---|
+| Linux service | `/etc/logsheet.env` ([below](#2-the-environment-file)) | the first column: `APP_AUTH_JWT_SECRET=…` |
+| Windows service | `application-prod.properties` beside the JAR ([below](#where-the-secrets-go)) | the property names: `app.auth.jwt.secret=…` |
+| Docker | `deploy/app/app.env` | the first column |
+
+Never write them into the `application.properties` in the source: it is packed into the JAR, the next version replaces it, and a
+secret there ends up in Git. Five things that go wrong without a useful message:
+
+- **An environment variable wins over the file, even when it is empty.** `APP_OUTBOUND_SECRETS_KEY=` in the environment hides the key in the file.
+- **A Windows path in a properties file takes `/`**, `D:/MyApp/data`. A single `\` is an escape: `D:\MyApp\new` is read as `D:MyApp`, a line break and `ew`.
+- **Letters and digits only in a password you make yourself.** Docker Compose reads `$` in `app.env` as the start of a variable, so
+  `ab$cd` arrives as `ab`. The command for passwords below gives only letters and digits, and Base64 is safe in all three files.
+- **No quotes, and no spaces around `=`.** The `=` at the end of a Base64 key belongs to it.
+- **Read once, at start.** Restart after a change; in Docker, `docker compose up -d`.
+
+<a id="make-a-key"></a>
+**4. Making a key.** Three lengths, one for each kind. Run the command on the server, paste the result, and do not send it by mail or chat.
+
+| For | Linux | Result |
+|---|---|---|
+| `APP_AUTH_JWT_SECRET` | `openssl rand -base64 48` | 64 characters |
+| `APP_OUTBOUND_SECRETS_KEY` | `openssl rand -base64 32` | 44 characters, ending in `=`. No other length is accepted |
+| A password: database, SQL reports, truststore | `openssl rand -hex 24` | 48 letters and digits |
+
+Where `openssl` is missing, `head -c 48 /dev/urandom | base64` is the same thing (48 or 32 bytes). Do not ask `openssl` for more than 48 bytes in Base64:
+it then breaks the value over two lines.
+
+On Windows, in the PowerShell that comes with it (5.1) or a newer one. Nothing has to be installed:
+
+```powershell
+# APP_AUTH_JWT_SECRET
+$b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
 ```
 
 ```powershell
-# Windows
-[Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Max 256 }))
+# APP_OUTBOUND_SECRETS_KEY
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
 ```
+
+```powershell
+# A password
+$b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })
+```
+
+**Not `Get-Random`**, which this guide showed until 2026-12-27: in Windows PowerShell 5.1 it is an ordinary number generator, not one made
+for secrets. A `APP_AUTH_JWT_SECRET` made that way is worth replacing at a quiet hour. For `APP_OUTBOUND_SECRETS_KEY` read the table below first.
+
+To write a key straight into the Linux file without showing it, once per name:
+
+```bash
+echo "APP_AUTH_JWT_SECRET=$(openssl rand -base64 48)" | sudo tee -a /etc/logsheet.env > /dev/null
+```
+
+The database password has to be in two places. Give it to the role, then write it in the settings:
+
+```sql
+ALTER ROLE logsheet PASSWORD '<the value from the command>';
+```
+
+**5. Changing one later**
+
+| Setting | What happens |
+|---|---|
+| `APP_AUTH_JWT_SECRET` | every tablet signs in again once; work not yet sent stays on it |
+| `APP_OUTBOUND_SECRETS_KEY` | every stored credential becomes unreadable and is typed again in the panel, the one-time code's included. Until then no code can be sent, and nobody who needs one can sign in |
+| The database password | the role and the setting together, then a restart |
+
+Keep a copy of these values where the site keeps its passwords, not in the database backup. After the first start look for the
+«CONFIGURATION STILL ON ITS SHIPPED DEFAULTS» block in the log: it names what is still as shipped, such as the JWT secret, the
+database password, the allowed origins and the directory's certificate check. It does not know whether an address is the right one.
 
 ### The directories the service owns
 
@@ -281,7 +390,7 @@ APP_TEMPLATE_GUIDES_STORAGE_DIR=/opt/logsheet/data/template-guides
 SERVER_PORT=8081
 ```
 
-**Every variable the application reads**, with its explanation and default, is in
+Which of these a site needs, and how to make the keys, is in [the settings section](#settings). **Every variable the application reads**, with its explanation and default, is in
 [`deploy/app/app.env.example`](../deploy/app/app.env.example). It is written for Docker, but the
 names are the same here: only the paths and the `.env` note at its end are the container's.
 `DeployEnvExampleTest` keeps it complete.
@@ -611,8 +720,29 @@ Two options, and the choice matters:
   «Local settings»; it is never copied to a server. `local` is the **default** profile, used only
   when none is active, so a service started with no profile logs `profile is active: "local"` and
   finds nothing to load — the file is not in the JAR.)
-- **`<env name="..." value="..."/>` entries in the XML**, one per variable, using the names in the
-  [README's configuration table](../README.md#configuration-applicationproperties).
+- **`<env name="..." value="..."/>` entries in the XML**, one per variable, using the environment names.
+
+A complete `application-prod.properties` for a site with Active Directory. [The settings section](#settings) has the rest, and the
+commands that make the keys:
+
+```properties
+spring.datasource.url=jdbc:postgresql://localhost:5432/offline_first_db
+spring.datasource.username=logsheet
+spring.datasource.password=<a password made for it>
+
+app.auth.jwt.secret=<48 random bytes in Base64>
+app.outbound.secrets-key=<32 random bytes in Base64>
+app.cors.allowed-origins=https://pwa.plant.local
+
+app.auth.ldap.enabled=true
+app.auth.ldap.url=ldaps://dc01.site.hnp:636 ldaps://dc02.site.hnp:636
+app.auth.ldap.domain=site.hnp
+app.auth.ldap.trust-self-signed=false
+app.auth.ldap.truststore=D:/MyApp/backend-offline-first/config/ad-truststore.p12
+app.auth.ldap.truststore-password=<the truststore's password>
+
+app.alarm.webhook.allowed-hosts=sms.plant.local
+```
 
 Either way the file ends up holding the database password, the JWT secret and
 `APP_OUTBOUND_SECRETS_KEY` (V71), so restrict it:
@@ -1080,8 +1210,9 @@ pages appear for the roles that could already reopen or extend a round.
   and the key is missing. Without it nobody ticked could sign in.
 - `APP_OTP_TYPE` is the fixed `type` of every message, `otp` unless the receiver expects another word.
 - The receiver's host follows `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`: if that list is set, add the host to it.
-- The app's nginx image limits the two new sign-in calls. An installation with its own nginx configuration should add them beside
-  `/api/auth/login`.
+- The app's nginx image limits the two new sign-in calls. An installation with its own nginx configuration should take the
+  `limit_req_zone` line and the two sign-in `location` blocks from the PWA's `docs/deployment.md`. A file copied from there before
+  2026-12-27 limits nothing, not even `/api/auth/login` (PWA issue S-34).
 - **Look at the old log files.** Before this version, a password typed on the panel to create a user or to change a password could be
   written to `logs/app.log` ([security.md](security.md#sign-in-code)). Delete or restrict the old files and their copies, and change
   the passwords set that way if others could read them.

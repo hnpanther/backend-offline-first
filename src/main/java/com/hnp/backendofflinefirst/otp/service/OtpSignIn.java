@@ -111,7 +111,8 @@ public class OtpSignIn {
         String otpCode = newCode();
         try {
             sendOrGiveBack(user, otpCode, slot);
-        } catch (OtpSignInException e) {
+        } catch (RuntimeException e) {
+            // Whatever went wrong, no code left: the first one keeps its own time (issue R-62).
             synchronized (this) {
                 Awaited waiting = awaited.get(id);
                 if (waiting != null) {

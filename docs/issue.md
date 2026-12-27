@@ -2571,8 +2571,10 @@ A code-verified assessment against **OWASP Top 10 (2021)** and **OWASP API Secur
 A read-only code audit of commits `5755cc5`, `4d020b5`, and `9b31dc0` (backend) plus `ab87102`,
 `0a4e184`, and `a9785d5` (PWA), verifying the December 25 fixes (`R-48`–`R-60`, `A-01`, `A-04`,
 `A-05`, `S-24`–`S-31`, `SA-01`, `SA-04`) and auditing the newly added **V81 tablet clock reports**,
-**V82 one-time sign-in code (OTP)**, and panel password-log masking. Nothing here has been fixed
-yet; no tests or builds were executed in this pass.
+**V82 one-time sign-in code (OTP)**, and panel password-log masking.
+
+**All seven items were checked against the code and fixed on 2026-12-27**, no migration. Every one was real; three were not quite as written, and
+each says so under *Resolution*. The follow-up found one more, [S-35](../../offline-first-pwa/docs/issue.md#s-35), still open.
 
 The tablet half is S-32 to S-34 in the
 [PWA register](../../offline-first-pwa/docs/issue.md#december-26-review-v81-v82-and-follow-up).
@@ -2581,10 +2583,10 @@ The tablet half is S-32 to S-34 in the
 
 | Priority | Id | Category | Severity | Fix Risk | Est. Effort | Title | Status |
 |---|---|---|---|---|---|---|---|
-| **P2** | [R-61](#r-61) | **Security** | Low–Medium | **Very Low** | <0.25 d | `AuthApiController.resendCode` does not re-check device revocation while device enrollment is enforced | Open |
-| **P2** | [R-62](#r-62) | **Security** | Low | **Very Low** | <0.25 d | `OtpSignIn.resend` only restores `waiting.challenge` on `OtpSignInException`, not on unexpected `RuntimeException` | Open |
-| **P2** | [R-63](#r-63) | **Security** | Low | **Very Low** | <0.25 d | `docs/sign-in-code.md` incorrectly states private and loopback hosts are refused when `APP_ALARM_WEBHOOK_ALLOWED_HOSTS` is unset | Open |
-| **P2** | [R-64](#r-64) | **Data Loss / Sync** | Low | **Very Low** | <0.25 d | `OtpContact.maskEmail` assumes `'@'` is present, and `ErrorTranslator` lacks a constraint mapping for `ux_users_email_lower` | Open |
+| **P2** | [R-61](#r-61) | **Security** | Low–Medium | **Very Low** | <0.25 d | `AuthApiController.resendCode` does not re-check device revocation while device enrollment is enforced | **Fixed 2026-12-27** |
+| **P2** | [R-62](#r-62) | **Security** | Low | **Very Low** | <0.25 d | `OtpSignIn.resend` only restores `waiting.challenge` on `OtpSignInException`, not on unexpected `RuntimeException` | **Fixed 2026-12-27** |
+| **P2** | [R-63](#r-63) | **Security** | Low | **Very Low** | <0.25 d | `docs/sign-in-code.md` incorrectly states private and loopback hosts are refused when `APP_ALARM_WEBHOOK_ALLOWED_HOSTS` is unset | **Fixed 2026-12-27** |
+| **P2** | [R-64](#r-64) | **Data Loss / Sync** | Low | **Very Low** | <0.25 d | `OtpContact.maskEmail` assumes `'@'` is present, and `ErrorTranslator` lacks a constraint mapping for `ux_users_email_lower` | **Fixed 2026-12-27** |
 
 ### Classification by category (both repositories — December 26 follow-up)
 
@@ -2616,6 +2618,8 @@ The tablet half is S-32 to S-34 in the
 
 *Verify.* Integration test in the OTP auth suite revoking the enrolled device after `/api/auth/login` returns `202` and asserting `POST /api/auth/otp/resend` is refused without invoking `OtpSender`.
 
+*Resolution (2026-12-27).* `resendCode` asks `DeviceEnrollmentService.mayStillSignIn(deviceId)` before anything is sent: the device is still approved, or none was named and none is required. The answer is `OTP_ENDED`, not the device error: the code step of an installed app shows a device error as a sentence and stays there, while `OTP_ENDED` takes it back to the password, where the device's state is reported with its remedy. Tests: `OtpSignInIntegrationTest.aDeviceRevokedAfterThePasswordGetsNoOtherCode`, `aSignInWithoutADeviceGetsNoOtherCodeOnceDevicesAreRequired`.
+
 ---
 
 ### R-62
@@ -2629,6 +2633,8 @@ The tablet half is S-32 to S-34 in the
 *Fix.* Restore `waiting.challenge = before` on any `RuntimeException` (or track a `boolean sent` flag and restore in a `finally` block whenever `!sent`).
 
 *Verify.* Unit test in `OtpSignInTest` throwing `IllegalStateException` from the sender during `resend`, asserting `waiting.challenge` (`resendAt` and `expiresAt`) reverts to `before`.
+
+*Resolution (2026-12-27).* The rollback catches `RuntimeException`. The effect was a minute's needless wait; no code was exposed and the hourly count was already given back. Test: `OtpSignInTest.aResendThatFailsUnexpectedlyLeavesTheSignInAsItWas`.
 
 ---
 
@@ -2647,6 +2653,8 @@ The tablet half is S-32 to S-34 in the
 *Fix.* Update line 84 of `docs/sign-in-code.md` to state accurately that without `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`, only link-local, unspecified, and multicast addresses are refused (while private LAN and loopback hosts are permitted unless `APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS=true` / an allow-list is configured).
 
 *Verify.* Documentation review against `AlarmWebhookTargetPolicy.java` and `docs/alarms.md`.
+
+*Resolution (2026-12-27).* The sentence is corrected. The code is unchanged on purpose: refusing private addresses would cut off a message gateway on the plant's own network.
 
 ---
 
@@ -2668,3 +2676,5 @@ The tablet half is S-32 to S-34 in the
 2. Add a `detail.contains("ux_users_email_lower")` branch in `ErrorTranslator.constraintSpecificMessage`.
 
 *Verify.* Unit tests in `OtpContactTest` (malformed/blank email) and `ErrorTranslatorTest` (`ux_users_email_lower`).
+
+*Resolution (2026-12-27).* Both guards added. One cause named above does not exist: the Excel import goes through `UserService.applySignInCode` like the panel, and the column is new in V82, so only SQL by hand can store such an address. The specific message was missing only for two administrators saving at once; the ordinary duplicate already had its own. Tests: `OtpMessageTest.theContactIsShownWithoutItsMiddle`, `ErrorTranslatorTest.translatesUniqueEmailConstraintViolation`.

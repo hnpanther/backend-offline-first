@@ -36,6 +36,7 @@ or Latin keyboard. Nobody is signed in, and no earlier session of theirs is ende
 | Another code | after 60 seconds; the one before it stops working |
 | Messages | ten per user per hour, counting only those the receiver took |
 | The receiver refuses or is silent | the sign-in is refused and says so at once; there is no background retry, because a late code is useless |
+| Another code cannot be sent, for any reason | the first one still works for the rest of its own time, and another may be asked for at once |
 | The panel and a tablet | each has its own awaited code |
 
 **Only a sign-in with the server asks for a code.** A session already on a tablet, offline work, its delivery and the integration
@@ -54,7 +55,8 @@ password again. More than one instance would need a shared store ([roadmap §19]
 
 Refusals carry `code`: `OTP_WRONG_CODE` and `OTP_ENDED` (401), `OTP_TOO_SOON` and `OTP_LIMITED` (429), `OTP_NOT_SENT` (424, not
 503, which a tablet reads as «no server»). With device enrolment on, the proof given with the password is what the code finishes;
-a code asked for without one opens nothing after enrolment is switched on.
+a code asked for without one opens nothing after enrolment is switched on. A device revoked at the code step gets no other message:
+`/otp/resend` answers `OTP_ENDED`, the app returns to the password, and that sign-in says what is wrong with the device.
 
 <a id="receiver"></a>
 ## For the receiver
@@ -81,4 +83,6 @@ One `POST` per code, `Content-Type: application/json; charset=utf-8`, with the r
 - **Do not log the body.** It holds a live code beside the person's number.
 
 The address follows the rules of an alarm webhook ([alarms.md](alarms.md)): `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`, when set, names every host allowed,
-and without it a private or loopback address is refused. Use HTTPS: over plain HTTP the code crosses the network readable.
+and without it any host is accepted except a link-local (cloud metadata), unspecified or multicast address. A private address and the
+server's own are allowed on purpose, because a plant's message gateway is usually there. To close them, set the list, and
+`APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS=true` to send nothing while it is empty. Use HTTPS: over plain HTTP the code crosses the network readable.

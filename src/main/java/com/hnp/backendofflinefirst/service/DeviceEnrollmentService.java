@@ -598,6 +598,18 @@ public class DeviceEnrollmentService {
         return deviceRepository.findByStatusIn(statuses, pageable);
     }
 
+    /**
+     * Whether a sign-in that passed the password step may go on: the device that proved itself is still
+     * approved, or none was needed and none is needed now. {@code register} decides again, under a lock.
+     */
+    @Transactional(readOnly = true)
+    public boolean mayStillSignIn(Long deviceId) {
+        if (deviceId == null) {
+            return !isEnabled();
+        }
+        return find(deviceId).filter(device -> device.getStatus() == DeviceStatus.APPROVED).isPresent();
+    }
+
     @Transactional(readOnly = true)
     public Optional<Device> find(Long deviceId) {
         return deviceId == null ? Optional.empty() : deviceRepository.findById(deviceId);

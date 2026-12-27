@@ -128,6 +128,20 @@ class OtpSignInTest {
         assertThat(signIn.verify(waiting.id(), OtpChannel.PANEL, sent.get(0)).userId()).isEqualTo(7L);
     }
 
+    /** Issue R-62: only a refusal the class knows was undone, so the minute and the longer life stayed. */
+    @Test
+    void aResendThatFailsUnexpectedlyLeavesTheSignInAsItWas() {
+        OtpChallenge waiting = signIn.start(ali, OtpChannel.PANEL, null);
+        now.addAndGet(OtpSignIn.RESEND_AFTER_MS);
+        when(sender.send(any(), anyString(), anyInt())).thenThrow(new IllegalStateException("boom"));
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> signIn.resend(waiting.id(), OtpChannel.PANEL, ali));
+        assertThat(signIn.find(waiting.id(), OtpChannel.PANEL)).isEqualTo(waiting);
+
+        doReturn(null).when(sender).send(any(), anyString(), anyInt());
+        signIn.resend(waiting.id(), OtpChannel.PANEL, ali);
+    }
+
     @Test
     void anAccountGetsABoundedNumberOfMessagesAnHourAndAnOutageDoesNotUseThemUp() {
         when(sender.send(any(), anyString(), anyInt())).thenReturn("HTTP 500");

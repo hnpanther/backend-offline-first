@@ -23,8 +23,12 @@ public final class OtpContact {
                 : phone.substring(0, 4) + "•••" + phone.substring(phone.length() - 4);
     }
 
+    /** The panel and the import refuse an address without a name or «@»; a row written by SQL may hold one (issue R-64). */
     private static String maskEmail(String email) {
         int at = email.lastIndexOf('@');
+        if (at < 1) {
+            return "•••";
+        }
         return email.charAt(0) + "•••" + email.substring(at);
     }
 }

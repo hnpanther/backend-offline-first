@@ -74,6 +74,22 @@ class DeployEnvExampleTest {
         assertThat(undeclared).isEmpty();
     }
 
+    /** The guide pairs each variable with its property name; a Windows installation copies the second. */
+    @Test
+    void theSettingsTablesOfTheGuideNameRealPairs() throws IOException {
+        Map<String, String> real = new LinkedHashMap<>();
+        settings().forEach(setting -> real.put(setting.variable(), setting.property()));
+        Matcher row = Pattern.compile("(?m)^\\|(?:[^|`]*\\|)? `([A-Z][A-Z0-9_]+)` \\| `([a-z][\\w.-]+)` \\|")
+                .matcher(Files.readString(Path.of("docs/deployment.md")));
+        Map<String, String> documented = new LinkedHashMap<>();
+        while (row.find()) {
+            documented.put(row.group(1), row.group(2));
+        }
+        assertThat(documented).hasSizeGreaterThan(25)
+                .containsKeys("APP_AUTH_JWT_SECRET", "SPRING_DATASOURCE_PASSWORD", "APP_OUTBOUND_SECRETS_KEY");
+        assertThat(real).containsAllEntriesOf(documented);
+    }
+
     @ParameterizedTest
     @CsvSource({
             "deploy/app/docker-compose.yml, deploy/app/.env.example",

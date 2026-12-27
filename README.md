@@ -2203,13 +2203,15 @@ Follow the [Docker deployment README](deploy/README.md) for the pinned image, of
 
 ## Configuration (application.properties)
 
-All values below can be set in `application.properties` or overridden with **environment variables**. If an environment variable is not set, the default in the third column applies.
+All values below can be set in `application.properties` or overridden with **environment variables**. If an environment variable is not set, the default in the third column applies. **For an installation** start with
+[docs/deployment.md «Which settings to set»](docs/deployment.md#settings): what each site has to set, in which file, and the commands that make
+the keys on Windows and Linux.
 
 | Property | Environment variable | Default |
 |---|---|---|
 | `spring.datasource.url` | `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/offline_first_db` |
-| `spring.datasource.username` | `SPRING_DATASOURCE_USERNAME` | `postgres` |
-| `spring.datasource.password` | `SPRING_DATASOURCE_PASSWORD` | `postgres` |
+| `spring.datasource.username` | `SPRING_DATASOURCE_USERNAME` | `offline_first_app` |
+| `spring.datasource.password` | `SPRING_DATASOURCE_PASSWORD` | `offline_first_app` |
 | `server.port` | `SERVER_PORT` | `8081` |
 | `app.cors.allowed-origins` | `APP_CORS_ALLOWED_ORIGINS` | `*` (comma-separated list to restrict, e.g. `https://pwa.example.com,http://localhost:5173`) |
 | `app.auth.jwt.secret` | `APP_AUTH_JWT_SECRET` | `dev-only-change-me-use-long-random-secret-key!!` |
@@ -4441,7 +4443,7 @@ off. See [docs/jobs.md](docs/jobs.md#production-readiness-check).
 | What | Ships as | Set it to |
 |---|---|---|
 | `APP_AUTH_JWT_SECRET` | a published development string | ≥32 bytes of real randomness, unique per environment. Changing it invalidates every issued token, so every tablet logs in again once |
-| `SPRING_DATASOURCE_PASSWORD` | `postgres` | a real credential |
+| `SPRING_DATASOURCE_PASSWORD` | `offline_first_app` | a real credential |
 | `APP_CORS_ALLOWED_ORIGINS` | `*` | the PWA's actual origin(s) |
 | `APP_AUTH_LDAP_TRUST_SELF_SIGNED` | `true` | `false`, with the controllers' certificates pinned in `APP_AUTH_LDAP_TRUSTSTORE` (see [Active Directory (LDAP) authentication](#active-directory-ldap-authentication)) |
 | Bootstrap admin | `admin` / `admin123` | change the password at first login. `AdminBootstrapRunner` only creates it when no `ADMIN` exists, so it is not recreated after you change it |
