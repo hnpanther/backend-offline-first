@@ -22,6 +22,9 @@ import lombok.Data;
  *   <tr><td>{@code CANCELLED}</td><td>the round was called off</td></tr>
  *   <tr><td>{@code EXPIRED}</td><td>the deadline passed; the completion path is still open on {@code completedAt}</td></tr>
  *   <tr><td>{@code VALIDATION_ERROR}</td><td>a value the final submit would refuse too</td></tr>
+ *   <tr><td>{@code RETRY_LATER}</td><td>a passing storage fault: nothing was judged, so the device sends
+ *       the same push again. An expired round is pushed once per edit, and an {@code ERROR} here would
+ *       have been the last the server heard of its readings (R-65)</td></tr>
  *   <tr><td>{@code ERROR}</td><td>unknown sheet, foreign asset, missing id</td></tr>
  * </table>
  *
@@ -40,7 +43,7 @@ public class LogSheetProgressResult {
 
     private String error;
 
-    /** {@code SAVED} | {@code NO_CHANGE} | {@code SUPERSEDED} | {@code CANCELLED} | {@code EXPIRED} | {@code VALIDATION_ERROR} | {@code ERROR}. */
+    /** {@code SAVED} | {@code NO_CHANGE} | {@code SUPERSEDED} | {@code CANCELLED} | {@code EXPIRED} | {@code VALIDATION_ERROR} | {@code RETRY_LATER} | {@code ERROR}. */
     private String outcome;
 
     /**

@@ -2203,7 +2203,9 @@ to act on them differently. A refused progress push must never touch a row's loc
 said no" branch ends up marking real, undelivered work as failed.
 
 Outcomes: `SAVED`, `NO_CHANGE` (nothing to report), `SUPERSEDED`, `CANCELLED`, `EXPIRED`,
-`VALIDATION_ERROR`, `ERROR`. Note the absence of `DUPLICATE` — see §3.5. Same per-item,
+`VALIDATION_ERROR`, `RETRY_LATER`, `ERROR`. `RETRY_LATER` is a passing storage fault (a deadlock, a
+lost connection): nothing was judged and the device sends the same push again. Before 2026-12-27 it was
+`ERROR`, and an expired round, pushed once per edit, was never heard of again (R-65). Note the absence of `DUPLICATE` — see §3.5. Same per-item,
 `app.sync.batch-max-items` cap as the batch endpoint. Since V25 an `EXPIRED` answer may carry
 **`kept: true`** — the readings were kept as the round's late-progress row (additive; null
 otherwise).

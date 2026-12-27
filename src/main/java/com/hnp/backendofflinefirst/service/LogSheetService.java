@@ -223,8 +223,17 @@ public class LogSheetService {
             log.error("Progress report failed for log sheet {} (localId {}); the rest of the batch "
                     + "is unaffected: {}", item.getServerId(), item.getLocalId(), e.getMessage(), e);
             return progressResult(item, item.getServerId() != null ? item.getServerId() : item.getId(),
-                    "This progress report could not be processed.", "ERROR", null);
+                    "This progress report could not be processed.",
+                    isRetryableStorageFailure(e) || lostTheRaceForALateRow(e) ? "RETRY_LATER" : "ERROR", null);
         }
+    }
+
+    /** Two late pushes created the round's late-progress row at once (V25); the next push finds it. */
+    private static boolean lostTheRaceForALateRow(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql && "23505".equals(sql.getSQLState())) return true;
+        }
+        return false;
     }
 
     private TransactionTemplate perItemTransaction() {
@@ -1336,8 +1345,8 @@ public class LogSheetService {
      * and is re-sent by design, and a re-send carries only what changed since, so the payload is
      * <b>merged by asset</b> (a newer reading of an asset replaces the older one; assets the push
      * does not mention keep theirs) and the round's own answers are merged by key. V25's partial
-     * unique index makes the one-row rule hold under a race; the losing push gets ERROR from its
-     * per-item transaction and the device retries it on the next pass, when it finds the row.
+     * unique index makes the one-row rule hold under a race; the losing push gets RETRY_LATER from
+     * its per-item transaction, and the device's next pass finds the row.
      *
      * <p>Only reached for the sheet's current assignee — {@code refuseProgressIfNotOpenForThisActor}
      * answers SUPERSEDED to anyone else before EXPIRED — so B-04's claim rule holds by construction.

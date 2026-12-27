@@ -1,6 +1,6 @@
 # Open issues — review of 2026-11-16
 
-**Current review:** [December 26 review (V81, V82 and follow-up)](#december-26-review-v81-v82-and-follow-up) (R-61 to R-64; PWA S-32 to S-34), following [December 25 review](#december-25-review) (R-48 to R-60; PWA S-24 to S-31), [December 24 review](#december-24-review), [December 22 review](#december-22-review), [December 6 review of the working branches](#december-6-review-of-the-working-branches) (R-29 to R-32), and [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
+**Current review:** [December 27 review before production](#december-27-review-before-production) (R-65; PWA S-36 to S-40), following [December 26 review (V81, V82 and follow-up)](#december-26-review-v81-v82-and-follow-up) (R-61 to R-64; PWA S-32 to S-34), following [December 25 review](#december-25-review) (R-48 to R-60; PWA S-24 to S-31), [December 24 review](#december-24-review), [December 22 review](#december-22-review), [December 6 review of the working branches](#december-6-review-of-the-working-branches) (R-29 to R-32), and [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
 
 A read-only review of this backend and its companion PWA
 (`H:\Project\offline-first-project\offline-first-pwa`) for **security, data loss, bugs and
@@ -2574,7 +2574,7 @@ A read-only code audit of commits `5755cc5`, `4d020b5`, and `9b31dc0` (backend) 
 **V82 one-time sign-in code (OTP)**, and panel password-log masking.
 
 **All seven items were checked against the code and fixed on 2026-12-27**, no migration. Every one was real; three were not quite as written, and
-each says so under *Resolution*. The follow-up found one more, [S-35](../../offline-first-pwa/docs/issue.md#s-35), still open.
+each says so under *Resolution*. The follow-up found one more, [S-35](../../offline-first-pwa/docs/issue.md#s-35), fixed the same day.
 
 The tablet half is S-32 to S-34 in the
 [PWA register](../../offline-first-pwa/docs/issue.md#december-26-review-v81-v82-and-follow-up).
@@ -2678,3 +2678,29 @@ The tablet half is S-32 to S-34 in the
 *Verify.* Unit tests in `OtpContactTest` (malformed/blank email) and `ErrorTranslatorTest` (`ux_users_email_lower`).
 
 *Resolution (2026-12-27).* Both guards added. One cause named above does not exist: the Excel import goes through `UserService.applySignInCode` like the panel, and the column is new in V82, so only SQL by hand can store such an address. The specific message was missing only for two administrators saving at once; the ordinary duplicate already had its own. Tests: `OtpMessageTest.theContactIsShownWithoutItsMiddle`, `ErrorTranslatorTest.translatesUniqueEmailConstraintViolation`.
+
+## December 27 review before production
+
+A read of the whole data path of both repositories, with a live disconnect test and an upgrade rehearsal. What was
+run and the five findings on the tablet, one of them serious, are in the
+[PWA register](../../offline-first-pwa/docs/issue.md#december-27-review-before-production-data-loss-corruption-and-sync)
+(S-36 to S-40). The server had one, below. No migration.
+
+| Priority | Id | Category | Severity | Title | Status |
+|---|---|---|---|---|---|
+| **P1** | [R-65](#r-65) | **Data Loss / Sync** | Medium | A passing storage fault answers a progress push `ERROR`, and late readings are not sent again | **Fixed 2026-12-27** |
+
+### R-65
+
+**A passing storage fault answers a progress push `ERROR`, and late readings are not sent again.**
+
+*What.* `saveProgressOneIsolated` answered `ERROR` for every exception. The submit batch has answered `RETRY_LATER` for a
+transient one since R-05. For an open round it made no difference, because its progress is sent again anyway. The readings
+of an expired round are sent once per edit whatever the answer is, so a deadlock or a dropped connection was the
+last the server heard of them. The javadoc of `keepLateProgress` said the losing push of a race is retried; it was
+not.
+
+*Fix.* `RETRY_LATER` when `isRetryableStorageFailure` says so, and for the unique-index collision of two first late pushes.
+The tablet's half is [S-38](../../offline-first-pwa/docs/issue.md#s-38). An older app treats the new word as a refusal, as it treated `ERROR`.
+
+*Tests.* `LogSheetServiceTest.aPassingFaultOnAProgressPushIsAnsweredWithSendItAgain`.

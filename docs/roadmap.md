@@ -8758,6 +8758,12 @@ re-checked. Details: PWA `docs/issue.md`, *Verification on 2026-12-17*.
 **Still open before §62 is done:** the matrix on the **APK and a real Android tablet** — the browser
 is the only delivery run live so far. No data-loss finding known today is open.
 
+**Third pass (2026-12-27, before the first production installation).** S-36 to S-40 and R-65, all fixed the same
+day; the serious one emptied a round that was finished offline and taken back to draft. The browser test was
+run again with every answer of the server lost once, two operators on one tablet and a completion undone, and
+the schema was upgraded to V82 from five older versions with rows in it. Details: PWA `docs/issue.md`,
+*December 27 review before production*. The matrix on the APK is still what is left.
+
 ## What would make it more urgent
 
 It is already the top priority. One more trigger: a report from the field of a reading, answer or

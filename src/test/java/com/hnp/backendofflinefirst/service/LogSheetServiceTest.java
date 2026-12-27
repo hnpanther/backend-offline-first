@@ -210,6 +210,27 @@ class LogSheetServiceTest {
         assertThat(LogSheetService.isRetryableStorageFailure(new java.sql.SQLException("unique", "23505"))).isFalse();
     }
 
+    /**
+     * R-65. The tablet pushes the readings of an expired round once per edit, so an answer that says
+     * «refused» for a passing fault is the last the server hears of them.
+     */
+    @Test
+    void aPassingFaultOnAProgressPushIsAnsweredWithSendItAgain() {
+        authenticateOperator(100L);
+        for (var expected : Map.of("40P01", "RETRY_LATER", "23505", "RETRY_LATER", "22P05", "ERROR").entrySet()) {
+            when(logSheetRepository.findById(77L)).thenThrow(new RuntimeException(
+                    new java.sql.SQLException("storage", expected.getKey())));
+            var item = new com.hnp.backendofflinefirst.dto.LogSheetProgressItem();
+            item.setLocalId("local-1");
+            item.setServerId(77L);
+
+            assertThat(logSheetService.saveProgressBatch(List.of(item)))
+                    .singleElement().extracting("outcome").isEqualTo(expected.getValue());
+            org.mockito.Mockito.reset(logSheetRepository);
+            callersHaveAClaimOnTheirSheet();
+        }
+    }
+
     @AfterEach
     void clearContext() {
         SecurityContextHolder.clearContext();
