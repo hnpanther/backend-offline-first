@@ -283,4 +283,26 @@ class SettingsSwitchesIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(appSettingsService.isImageAnnotationEnabled()).isFalse();
         assertThat(appSettingsService.isNfcStrictSerialMatch()).isTrue();
     }
+
+    @Test
+    @WithAppUser(username = "settings-admin", roles = "ADMIN", authorities = {"GET:/settings", "POST:/settings"})
+    void whatTabletsShowIsSwitchedOffHereAndAStalePageLeavesItAlone() throws Exception {
+        assertThat(appSettingsService.isTabletAssetHistoryEnabled()).isTrue();
+        assertThat(appSettingsService.isTabletDocumentsEnabled()).isTrue();
+        var user = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                .securityContext(org.springframework.security.core.context.SecurityContextHolder.getContext());
+        assertThat(mockMvc.perform(get("/settings").with(user)).andReturn().getResponse().getContentAsString())
+                .contains("name=\"_tabletAssetHistoryEnabled\"", "name=\"tabletAssetHistoryEnabled\"",
+                        "name=\"_tabletDocumentsEnabled\"", "name=\"tabletDocumentsEnabled\"");
+
+        mockMvc.perform(limits().with("_tabletAssetHistoryEnabled", "on").with("_tabletDocumentsEnabled", "on")
+                        .with("tabletDocumentsEnabled", "true").build().with(user))
+                .andExpect(status().is3xxRedirection());
+        assertThat(appSettingsService.isTabletAssetHistoryEnabled()).isFalse();
+        assertThat(appSettingsService.isTabletDocumentsEnabled()).isTrue();
+
+        mockMvc.perform(limits().build().with(user)).andExpect(status().is3xxRedirection());
+        assertThat(appSettingsService.isTabletAssetHistoryEnabled()).isFalse();
+        assertThat(appSettingsService.isTabletDocumentsEnabled()).isTrue();
+    }
 }

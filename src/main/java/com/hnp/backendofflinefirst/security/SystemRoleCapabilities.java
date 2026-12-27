@@ -22,7 +22,7 @@ import java.util.Set;
  *       would go green while asserting the opposite of production behaviour.</li>
  * </ul>
  *
- * <h2>Keep it in step with V3</h2>
+ * <h2>Keep it in step with V3 and V83</h2>
  * The migration is the source of truth for a real database; this map must agree with it.
  * {@code CapabilitySeedIntegrationTest} compares the two against a live schema and fails if
  * they drift, which is the only thing that makes it safe to have the information twice.
@@ -47,19 +47,29 @@ public final class SystemRoleCapabilities {
                     Capabilities.SCOPE_PLANT_WIDE,
                     Capabilities.TEMPLATE_MANAGE,
                     Capabilities.TEMPLATE_VIEW_SUPERVISED,
-                    Capabilities.ASSET_STATUS_DECIDE),
+                    Capabilities.ASSET_STATUS_DECIDE,
+                    Capabilities.TABLET_ASSET_HISTORY,
+                    Capabilities.TABLET_DOCUMENTS),
 
             // Everything else a supervisor does flows from isSupervisorOf, which is a scope
             // check against real unit assignments and is not a capability.
             SUPERVISOR, Set.of(
                     Capabilities.TEMPLATE_VIEW_SUPERVISED,
-                    Capabilities.ASSET_STATUS_DECIDE),
+                    Capabilities.ASSET_STATUS_DECIDE,
+                    Capabilities.TABLET_ASSET_HISTORY,
+                    Capabilities.TABLET_DOCUMENTS),
 
-            // The single thing that separates it from OPERATOR.
-            SENIOR_OPERATOR, Set.of(Capabilities.LOGSHEET_COMPLETE_WEB_SELF),
+            // The first is the single thing that separates it from OPERATOR.
+            SENIOR_OPERATOR, Set.of(
+                    Capabilities.LOGSHEET_COMPLETE_WEB_SELF,
+                    Capabilities.TABLET_ASSET_HISTORY,
+                    Capabilities.TABLET_DOCUMENTS),
 
-            // Every role-code check an operator met used to evaluate false.
-            OPERATOR, Set.of());
+            // Every role-code check an operator met used to evaluate false; what its tablet shows
+            // (V83) is all it holds.
+            OPERATOR, Set.of(
+                    Capabilities.TABLET_ASSET_HISTORY,
+                    Capabilities.TABLET_DOCUMENTS));
 
     /** Capabilities seeded for {@code roleCode}, or empty for a custom/unknown role. */
     public static Set<String> forRole(String roleCode) {

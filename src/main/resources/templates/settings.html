@@ -557,6 +557,44 @@
             </div>
         </div>
 
+        <div class="card mb-4" id="tabletVisibilityCard">
+            <div class="card-header fw-semibold">نمایش سابقه و مستندات در تبلت</div>
+            <div class="card-body">
+                <div class="form-text mb-3">
+                    فقط برای تبلت است و پنل را تغییر نمی‌دهد. گزینهٔ خاموش برای <strong>همه</strong> پنهان می‌کند، حتی
+                    مدیر سامانه. گزینهٔ روشن فقط به نقشی نشان می‌دهد که اختیار آن را در
+                    «<a th:href="@{/roles}">نقش‌ها</a>» دارد؛ برای برداشتن آن از یک گروه، نقش مشابه بسازید و تیکش را
+                    بردارید. تغییر حداکثر تا یک ساعت پس از اتصال تبلت، یا با ورود دوبارهٔ کاربر، اعمال می‌شود.
+                </div>
+                <div class="form-check form-switch">
+                    <input type="hidden" name="_tabletAssetHistoryEnabled" value="on">
+                    <input class="form-check-input" type="checkbox" role="switch"
+                           id="tabletAssetHistoryEnabled" name="tabletAssetHistoryEnabled" value="true"
+                           th:checked="${tabletAssetHistoryEnabled}">
+                    <label class="form-check-label fw-semibold" for="tabletAssetHistoryEnabled">
+                        نمایش سابقهٔ تجهیز در تبلت
+                    </label>
+                </div>
+                <div class="form-text mb-3">
+                    دورها و فرم‌های قبلی تجهیز، «سوابق بیشتر» و قرائت قبلی کنار هر پارامتر. هشدارهای باز، وضعیت سلامت،
+                    اهمیت و نیازهای نگهداری همچنان دیده می‌شوند. اختیار: «مشاهده سابقه تجهیز در تبلت».
+                </div>
+                <div class="form-check form-switch">
+                    <input type="hidden" name="_tabletDocumentsEnabled" value="on">
+                    <input class="form-check-input" type="checkbox" role="switch"
+                           id="tabletDocumentsEnabled" name="tabletDocumentsEnabled" value="true"
+                           th:checked="${tabletDocumentsEnabled}">
+                    <label class="form-check-label fw-semibold" for="tabletDocumentsEnabled">
+                        نمایش مستندات در تبلت
+                    </label>
+                </div>
+                <div class="form-text">
+                    اسناد مرجع قالب، تجهیز، کلاس و فرم. متن‌های راهنمای داخل فرم و لاگ‌شیت همچنان دیده می‌شوند.
+                    اختیار: «مشاهده مستندات در تبلت».
+                </div>
+            </div>
+        </div>
+
         <div class="card mb-4" id="maintenanceNeedCard">
             <div class="card-header fw-semibold">نیاز نگهداری از آلارم</div>
             <div class="card-body">

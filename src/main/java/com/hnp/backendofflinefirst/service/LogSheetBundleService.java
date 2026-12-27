@@ -77,6 +77,7 @@ public class LogSheetBundleService {
     private final ParameterSampleHistory parameterSampleHistory;
     private final AssetCardService assetCardService;
     private final ReferenceDocumentService referenceDocumentService;
+    private final TabletVisibility tabletVisibility;
     /** Null in a unit test that builds this service without the instruction store. */
     private final InstructionBlockService instructionBlocks;
 
@@ -118,10 +119,13 @@ public class LogSheetBundleService {
     public LogSheetBundleDto buildFullBundle(LogSheet sheet) {
         List<LogSheetEntry> rawEntries = logSheetEntryRepository.findByLogSheetId(sheet.getId());
         Map<Long, String> fillerNames = resolveFillerNames(rawEntries);
-        Map<Long, Map<String, String>> previousByAsset = previousReadings(rawEntries, sheet.getId());
+        boolean showsHistory = tabletVisibility.showsAssetHistory();
+        Map<Long, Map<String, String>> previousByAsset = showsHistory
+                ? previousReadings(rawEntries, sheet.getId()) : java.util.Collections.emptyMap();
         Map<Long, com.hnp.backendofflinefirst.dto.AssetCardDto> cards = assetCardService == null
                 ? Map.of()
-                : assetCardService.cardsFor(rawEntries.stream().map(LogSheetEntry::getAssetId).toList(), sheet.getId());
+                : assetCardService.cardsFor(rawEntries.stream().map(LogSheetEntry::getAssetId).toList(), sheet.getId(),
+                        showsHistory);
         List<LogSheetEntryDto> entries = rawEntries.stream()
                 .map(entry -> {
                     LogSheetEntryDto dto = LogSheetEntryMapper.toDto(entry);
@@ -158,7 +162,9 @@ public class LogSheetBundleService {
                 .nfcFaultReports(nfcFaultReports)
                 .attachments(attachments)
                 .signatureStates(signatureVerificationService.statesFor(sheet, rawEntries))
-                .referenceDocuments(referenceDocumentService.forRound(sheet, rawEntries))
+                // Empty, never absent: a tablet keeps the list it has when the bundle carries none.
+                .referenceDocuments(tabletVisibility.showsDocuments()
+                        ? referenceDocumentService.forRound(sheet, rawEntries) : List.of())
                 .layout(layout)
                 .excuse(currentExcuse(sheet))
                 .build();

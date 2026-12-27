@@ -18,6 +18,7 @@ import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.service.AssetAccessService;
 import com.hnp.backendofflinefirst.service.AssetCardService;
+import com.hnp.backendofflinefirst.service.TabletVisibility;
 import com.hnp.backendofflinefirst.service.AssetFieldQueryService;
 import com.hnp.backendofflinefirst.service.LogSheetFieldService;
 import com.hnp.backendofflinefirst.service.LogSheetAccessService;
@@ -47,6 +48,7 @@ public class LogSheetController {
     private final LogSheetBundleService bundleService;
     private final LogSheetEntryRepository logSheetEntryRepository;
     private final AssetCardService assetCardService;
+    private final TabletVisibility tabletVisibility;
     private final LogSheetFieldService sheetFieldService;
     private final AssetFieldQueryService assetFieldQueryService;
     private final AssetAccessService assetAccessService;
@@ -79,7 +81,8 @@ public class LogSheetController {
      * Older accepted rounds of one asset of this round — the asset card's «more history» (V57),
      * online only. Reuses the bundle's authority: the bundle already carries the newest of these
      * rounds, and this is more of the same, for the same round. Refused unless the round is
-     * visible to the caller and names this asset, so it cannot page through any asset's history.
+     * visible to the caller and names this asset, so it cannot page through any asset's history;
+     * refused as well while the tablet does not show history (V83).
      *
      * <p>{@code source} (2026-12-13): {@code round} — the default, and all a tablet before it
      * asks — {@code form} or {@code all}. Accepted form filings are the asset's readings exactly as
@@ -94,6 +97,7 @@ public class LogSheetController {
                                                                 @RequestParam(required = false) Long beforeFilingId,
                                                                 @RequestParam(required = false) String source,
                                                                 @RequestParam(required = false) Integer limit) {
+        tabletVisibility.requireAssetHistory();
         LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(id);
         if (!logSheetEntryRepository.existsByLogSheetIdAndAssetId(sheet.getId(), assetId)) {
             throw new org.springframework.security.access.AccessDeniedException("Asset is not part of this round.");

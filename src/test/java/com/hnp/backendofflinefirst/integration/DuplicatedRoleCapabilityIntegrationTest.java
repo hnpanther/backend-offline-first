@@ -40,6 +40,7 @@ class DuplicatedRoleCapabilityIntegrationTest extends AbstractPostgresIntegratio
 
     @Autowired RoleService roleService;
     @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired com.hnp.backendofflinefirst.service.TabletVisibility tabletVisibility;
 
     @AfterEach
     void clearContext() {
@@ -90,7 +91,9 @@ class DuplicatedRoleCapabilityIntegrationTest extends AbstractPostgresIntegratio
                         Capabilities.SCOPE_PLANT_WIDE,
                         Capabilities.TEMPLATE_MANAGE,
                         Capabilities.TEMPLATE_VIEW_SUPERVISED,
-                        Capabilities.ASSET_STATUS_DECIDE);
+                        Capabilities.ASSET_STATUS_DECIDE,
+                        Capabilities.TABLET_ASSET_HISTORY,
+                        Capabilities.TABLET_DOCUMENTS);
     }
 
     @Test
@@ -111,6 +114,25 @@ class DuplicatedRoleCapabilityIntegrationTest extends AbstractPostgresIntegratio
         assertThat(SecurityUtils.isUnitScopedOnly()).isTrue();
         assertThat(SecurityUtils.hasCapability(Capabilities.SCOPE_PLANT_WIDE)).isFalse();
         assertThat(SecurityUtils.hasCapability(Capabilities.SUPERVISE_ANY_UNIT)).isFalse();
+    }
+
+    /** V83: the way a group is kept from an asset's history — copy the role, untick, save. */
+    @Test
+    void aCopyOfOperatorCanBeKeptFromTheTabletsHistoryAlone() {
+        Role copy = duplicate("OPERATOR");
+        authenticateAs(copy);
+        assertThat(tabletVisibility.showsAssetHistory()).isTrue();
+        assertThat(tabletVisibility.showsDocuments()).isTrue();
+
+        Long history = jdbcTemplate.queryForObject(
+                "SELECT id FROM permissions WHERE code = ?", Long.class, Capabilities.TABLET_ASSET_HISTORY);
+        roleService.updateRole(copy.getId(), copy.getName(), null, roleService.getPermissionIdsForRole(copy.getId())
+                .stream().filter(id -> !id.equals(history)).toList());
+        authenticateAs(copy);
+
+        assertThat(tabletVisibility.showsAssetHistory()).isFalse();
+        assertThat(tabletVisibility.showsDocuments()).isTrue();
+        assertThat(SecurityUtils.hasPermission("GET:/api/log-sheets/{id}/bundle")).isTrue();
     }
 
     @Test

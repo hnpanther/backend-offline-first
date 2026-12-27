@@ -56,7 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * another unit's alarm reduced to its parameter and severity, and the last accepted rounds.
  */
 @Transactional
-@WithAppUser(authorities = {"GET:/api/log-sheets/{id}/bundle", "GET:/asset-entries"})
+@WithAppUser(authorities = {"GET:/api/log-sheets/{id}/bundle", "GET:/asset-entries", "CAP:TABLET_ASSET_HISTORY"})
 class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final long VIEWER_ID = 1L;
@@ -276,6 +276,43 @@ class AssetCardIntegrationTest extends AbstractPostgresIntegrationTest {
                 .filter(row -> pump.getId().equals(row.getAssetId())).findFirst().orElseThrow();
         assertThat(entry.getAssetCard()).isNotNull();
         assertThat(entry.getAssetCard().recentRounds()).hasSize(3);
+    }
+
+    /** V83. The alarm stays: hiding history must never hide what is wrong with the asset now. */
+    private void assertNoHistoryOnTheTablet() {
+        alarm(pump, 101L, "temp", "دما", "DANGER", "OPEN", mine.getId(), "95", "خاموش کنید");
+        LogSheetEntryDto entry = bundles.buildFullBundle(current).getEntries().stream()
+                .filter(row -> pump.getId().equals(row.getAssetId())).findFirst().orElseThrow();
+        AssetCardDto card = entry.getAssetCard();
+        assertThat(card.recentRounds()).isNull();
+        assertThat(card.recentFilings()).isNull();
+        assertThat(card.historyMaxRounds()).isZero();
+        assertThat(entry.getPreviousReadings()).isNull();
+        assertThat(card.alarmLevel()).isEqualTo("DANGER");
+        assertThat(card.alarms()).hasSize(1);
+        assertThat(card.criticality()).isEqualTo("CRITICAL");
+        assertThatThrownBy(() -> mobileSheets.assetHistory(current.getId(), pump.getId(), null, null, null, null, 2))
+                .isInstanceOf(AccessDeniedException.class);
+        // The panel's card is not the tablet's.
+        assertThat(cards.cardsFor(List.of(pump.getId()), current.getId()).get(pump.getId()).recentRounds()).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("the site's switch hides history from a user who holds the capability (V83)")
+    void theSwitchHidesHistoryFromEveryTablet() {
+        LogSheetEntryDto before = bundles.buildFullBundle(current).getEntries().stream()
+                .filter(row -> pump.getId().equals(row.getAssetId())).findFirst().orElseThrow();
+        assertThat(before.getPreviousReadings().get("temp")).startsWith("40");
+        settings.saveTabletAssetHistoryEnabled(false);
+        assertNoHistoryOnTheTablet();
+    }
+
+    @Test
+    @WithAppUser(authorities = {"GET:/api/log-sheets/{id}/bundle"})
+    @DisplayName("a role without the capability sees no history while the switch is on (V83)")
+    void aRoleWithoutTheCapabilitySeesNoHistory() {
+        assertThat(settings.isTabletAssetHistoryEnabled()).isTrue();
+        assertNoHistoryOnTheTablet();
     }
 
     @Test

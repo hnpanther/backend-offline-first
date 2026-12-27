@@ -81,6 +81,7 @@ class ReferenceDocumentIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired LogSheetGenerationService generationService;
     @Autowired LogSheetBundleService bundleService;
     @Autowired FormCatalogService formCatalogService;
+    @Autowired com.hnp.backendofflinefirst.service.AppSettingsService appSettings;
 
     MockMvc mockMvc;
 
@@ -419,6 +420,47 @@ class ReferenceDocumentIntegrationTest extends AbstractPostgresIntegrationTest {
                         org.assertj.core.groups.Tuple.tuple("TEMPLATE", "How to walk"),
                         org.assertj.core.groups.Tuple.tuple("ASSET", "Nameplate"),
                         org.assertj.core.groups.Tuple.tuple("ASSET_CLASS", "Pump manual"));
+    }
+
+    /** V83: off for the site, or a role without the capability — listed nowhere, opened nowhere. */
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {"GET:/log-sheets/{id}", "GET:/api/log-sheets/{id}/bundle",
+            "GET:/api/forms/{id}", "POST:/form-submissions/draft"})
+    void theSwitchClosesDocumentsOnTheTabletAndLeavesThePanelAlone() throws Exception {
+        appSettings.saveTabletDocumentsEnabled(false);
+        try {
+            assertClosedOnTheTabletAndOpenInThePanel("Switch");
+        } finally {
+            // This class commits, so the switch would stay off for every test after it.
+            appSettings.saveTabletDocumentsEnabled(true);
+        }
+    }
+
+    @Test
+    @WithAppUser(authorities = {"GET:/log-sheets/{id}", "GET:/api/log-sheets/{id}/bundle",
+            "GET:/api/forms/{id}", "POST:/form-submissions/draft", "CAP:SCOPE_PLANT_WIDE"})
+    void aRoleWithoutTheCapabilityOpensNoDocumentOnTheTablet() throws Exception {
+        assertClosedOnTheTabletAndOpenInThePanel("Role");
+    }
+
+    private void assertClosedOnTheTabletAndOpenInThePanel(String name) throws Exception {
+        Round round = round(name);
+        ReferenceDocument doc = publish(ReferenceDocumentOwnerType.TEMPLATE, round.templateId(), "How to walk");
+        FormDefinition form = form(name + " form", unit(name).getId());
+        ReferenceDocument formDoc = publish(ReferenceDocumentOwnerType.FORM, form.getId(), "Permit guide");
+
+        // Empty and not null: a tablet keeps the list it holds when the bundle carries none.
+        assertThat(bundleService.buildFullBundle(round.sheetId()).getReferenceDocuments()).isNotNull().isEmpty();
+        assertThat(formCatalogService.fillable(1L, form.getId())).singleElement()
+                .satisfies(dto -> assertThat(dto.getReferenceDocuments()).isEmpty());
+        var user = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
+                .securityContext(org.springframework.security.core.context.SecurityContextHolder.getContext());
+        mockMvc.perform(get("/api/log-sheets/{id}/documents/{documentId}", round.sheetId(), doc.getId()).with(user))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/forms/{id}/documents/{documentId}", form.getId(), formDoc.getId()).with(user))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/log-sheets/{id}/documents/{documentId}", round.sheetId(), doc.getId()).with(user))
+                .andExpect(status().isOk());
     }
 
     @Test

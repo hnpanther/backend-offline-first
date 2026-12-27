@@ -36,6 +36,7 @@ public class FormCatalogService {
     private final LookupListRepository lookups;
     private final FormSchemaService schemas;
     private final ReferenceDocumentService referenceDocuments;
+    private final TabletVisibility tabletVisibility;
     private final InstructionBlockRepository instructionBlocks;
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
@@ -80,8 +81,10 @@ public class FormCatalogService {
         // Reference documents (V60) resolve live, not from the schema: correcting a procedure
         // should reach a filing in progress. One query for every listed form.
         Map<Long, List<com.hnp.backendofflinefirst.dto.ReferenceDocumentDto>> documentsByForm = new HashMap<>();
-        for (var document : referenceDocuments.listFor(com.hnp.backendofflinefirst.domain.ReferenceDocumentOwnerType.FORM, ids)) {
-            documentsByForm.computeIfAbsent(document.ownerId(), ignored -> new ArrayList<>()).add(document);
+        if (tabletVisibility.showsDocuments()) {
+            for (var document : referenceDocuments.listFor(com.hnp.backendofflinefirst.domain.ReferenceDocumentOwnerType.FORM, ids)) {
+                documentsByForm.computeIfAbsent(document.ownerId(), ignored -> new ArrayList<>()).add(document);
+            }
         }
         return forms.stream().map(form -> {
             var id = form.getId();

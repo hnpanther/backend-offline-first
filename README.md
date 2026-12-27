@@ -226,6 +226,9 @@ This project implements a periodic industrial inspection ("round") system where:
   date. The app warns on every page until the clock is set or the server is reached; the work is delivered as always, the round's page
   says the time is not certain, and «اختلاف ساعت تبلت‌ها» lists every such round and form for the administrator. See
   [docs/reports.md](docs/reports.md#clock-reports).
+- ✅ **What a tablet shows (V83).** «تنظیمات» → «نمایش سابقه و مستندات در تبلت» has one switch for an asset's history and one for
+  the reference documents. Off closes it on every tablet; on leaves it to the role, through two capabilities under
+  «اختیارات ویژه». The panel is not affected ([docs/security.md](docs/security.md#tablet-visibility)).
 - ✅ **A one-time code after the password, for the users chosen (V82).** The panel holds the address of a message service, its
   credential and the text; the person types the six digits on the panel or the tablet. Off by default. See
   [docs/sign-in-code.md](docs/sign-in-code.md).
@@ -2473,6 +2476,7 @@ All endpoints below require an authenticated session (Spring Security) and are p
 - `attachmentLimits`, `mobilePolicy` — the ceilings and scanning rules the device follows
 - `deviceRetention` (V24) — how long the tablet keeps its own copy of a round; see
   [How long a round stays on the tablet](#how-long-a-round-stays-on-the-tablet)
+- `tabletVisibility` (V83) — whether this user's tablet shows asset history and reference documents
 - `requiredFormLookups` (V29) — lookup lists named by forms the caller may file, leased the
   same way as a round's lists
 

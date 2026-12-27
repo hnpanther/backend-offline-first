@@ -25,6 +25,7 @@ class BootstrapServiceTest {
     @Mock(lenient = true) AppSettingsService appSettingsService;
     // V29: form lookup lease list. Empty for these unit-scope cases.
     @Mock(lenient = true) LookupGrantService lookupGrantService;
+    @Mock(lenient = true) TabletVisibility tabletVisibility;
 
     @InjectMocks BootstrapService service;
 
@@ -149,6 +150,20 @@ class BootstrapServiceTest {
         assertThat(response.getMobilePolicy()).isNotNull();
         assertThat(response.getMobilePolicy().isImageAnnotationEnabled()).isTrue();
         assertThat(response.getMobilePolicy().isNfcStrictSerialMatch()).isTrue();
+    }
+
+    @Test
+    void bootstrapCarriesWhatThisUsersTabletShows() {
+        when(unitScopeService.getAccessibleUnitIds(305L)).thenReturn(Set.of());
+        when(unitScopeService.getSupervisorScopeUnitIds(305L)).thenReturn(Set.of());
+        when(operationalUnitRepository.findAllById(Set.of())).thenReturn(List.of());
+        when(tabletVisibility.showsAssetHistory()).thenReturn(false);
+        when(tabletVisibility.showsDocuments()).thenReturn(true);
+
+        BootstrapResponse.TabletVisibilityDto sent = service.getBootstrap(305L, true).getTabletVisibility();
+
+        assertThat(sent.isAssetHistory()).isFalse();
+        assertThat(sent.isDocuments()).isTrue();
     }
 
     @Test

@@ -376,7 +376,7 @@ mechanism that would have to be taught to copy itself. They also ride the mobile
 automatically, because it is built from the full authority set — which is what let the PWA drop
 its own role checks with no API change.
 
-## The eleven capabilities
+## The thirteen capabilities
 
 | Capability | Means | ADMIN | HIGH_USER | SUPERVISOR | SENIOR_OP | OPERATOR |
 |---|---|:-:|:-:|:-:|:-:|:-:|
@@ -391,6 +391,34 @@ its own role checks with no API change.
 | `CAP:SUPERVISE_ANY_UNIT` | Supervisor powers across units | ✅ | | | | |
 | `CAP:IMPORT_JOB_VIEW_ALL` | Sees others' import jobs | ✅ | | | | |
 | `CAP:NFC_FAULT_REVIEW` | Marks a fault report reviewed | ✅ | | | | |
+| `CAP:TABLET_ASSET_HISTORY` | «مشاهده سابقه تجهیز در تبلت» — an asset's past readings on the tablet (V83) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `CAP:TABLET_DOCUMENTS` | «مشاهده مستندات در تبلت» — reference documents on the tablet (V83) | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+<a id="tablet-visibility"></a>
+### What a tablet shows: a site switch and a capability (V83)
+
+Two things on the tablet can be closed, and only there: the **history** of an asset (its past rounds and form filings,
+«سوابق بیشتر» and the previous reading under a field) and the **reference documents** (of a template, an asset, a class
+and a form). The rule is `TabletVisibility`, and it is always **both** of these:
+
+| | History | Documents |
+|---|---|---|
+| Switch in «تنظیمات» → «نمایش سابقه و مستندات در تبلت» | `tablet.asset_history_enabled` | `tablet.documents_enabled` |
+| Capability of the role | `CAP:TABLET_ASSET_HISTORY` | `CAP:TABLET_DOCUMENTS` |
+
+- **Switch off:** nobody sees it on a tablet, an administrator included. **Switch on:** whoever holds the capability in
+  any of their roles.
+- After the upgrade both switches are on and every role that could open a round's bundle or the form catalogue holds the
+  capabilities, copies included, so nothing changes until somebody decides. To keep a group out, copy its role with
+  «ساخت نقش مشابه», clear the capability under «اختیارات ویژه» and give the users the copy **instead of** the original:
+  two roles are added together.
+- **The server withholds it; hiding is not left to the app.** The bundle and the form catalogue go out without it, and
+  the three tablet endpoints (`…/assets/{assetId}/history`, `/api/log-sheets/{id}/documents/{documentId}`,
+  `/api/forms/{id}/documents/{documentId}`) answer 403. What a tablet stored earlier it deletes at its next bootstrap; a
+  tablet that never comes back keeps its copy, as with any other data.
+- **Never hidden:** open alarms, maintenance needs, the condition and criticality, and the read-only instructions inside
+  a form. They say what is wrong now, or how to do the work.
+- **The panel is not affected.** Its pages keep their own permissions; somebody who may open the panel sees both there.
 
 Note the asymmetry that survived the migration: `HIGH_USER` is plant-wide for *sight* but still
 confined to the units it supervises when it *writes* a template.
@@ -1233,7 +1261,7 @@ Five more from the 2026-12-07 work reuse in the same way:
 | Endpoint | Reuses | Why that one |
 |---|---|---|
 | `GET:/asset-entries/{id}/edit-form` — the asset edit dialog's form fragment | `POST:/asset-entries/{id}` | Only someone who may save the asset is offered its form; the save itself is unchanged and re-checks everything |
-| `GET:/api/log-sheets/{id}/assets/{assetId}/history` — «سوابق بیشتر» ("more history") on the asset card | `GET:/api/log-sheets/{id}/bundle` | More of the history the bundle already carries, for the same round. Refused unless the round is visible to the caller **and names this asset**, so it cannot page through any asset's history |
+| `GET:/api/log-sheets/{id}/assets/{assetId}/history` — «سوابق بیشتر» ("more history") on the asset card | `GET:/api/log-sheets/{id}/bundle` | **Since V83 also `CAP:TABLET_ASSET_HISTORY` and the site switch** ([what a tablet shows](#tablet-visibility)). More of the history the bundle already carries, for the same round. Refused unless the round is visible to the caller **and names this asset**, so it cannot page through any asset's history |
 | `GET:/api/log-sheets/{id}/fields/{key}/assets` — search for an asset question on the round | `GET:/api/log-sheets/{id}/bundle` | The same round the bundle already delivers. Refused unless the round is visible and the named question is type `asset`. A blank query returns nothing |
 | `GET:/maintenance-needs/{id}` | `GET:/maintenance-needs` | One row of the list |
 | `GET:/asset-conditions/{assetId}` | `GET:/asset-conditions` | One row of the dashboard |
@@ -1347,7 +1375,8 @@ read a document is who may read its owner**: no route opens a document by its id
 the owner it comes through (a round, a form, or on the management page the owner itself), the
 service checks the caller against that owner exactly as the owner's own pages do, and a document
 not linked to that owner is `404`, the same answer as one that does not exist or was withdrawn. A
-document can therefore never be wider than the thing it explains, and a guessed id reaches nothing.
+document can therefore never be wider than the thing it explains, and a guessed id reaches nothing. Since V83 the two
+tablet endpoints also need `CAP:TABLET_DOCUMENTS` and the site switch ([what a tablet shows](#tablet-visibility)).
 
 | Endpoint | Authority | Then checked in `ReferenceDocumentService` |
 |---|---|---|
@@ -1535,7 +1564,7 @@ should be done as deliberately as creating an admin user.
 
 **Status: fixed.** Every access decision now reads a capability or an endpoint permission; a
 duplicated role behaves exactly like its original. See
-[§3](#3-capabilities--access-that-is-not-about-an-endpoint) for the model, the eleven
+[§3](#3-capabilities--access-that-is-not-about-an-endpoint) for the model, the thirteen
 capabilities, and the four rules that keep it working. Covered by
 `NoRoleCodeAuthorizationTest`, `CapabilitySeedIntegrationTest` and
 `DuplicatedRoleCapabilityIntegrationTest`, plus `src/types/auth.test.ts` in the PWA.

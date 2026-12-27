@@ -65,6 +65,11 @@ public final class Capabilities {
     /** May mark an NFC fault report reviewed — an assertion, hence narrower than reading them. */
     public static final String NFC_FAULT_REVIEW = "CAP:NFC_FAULT_REVIEW";
 
+    /** The tablet shows an asset's past readings (V83), while the site's switch is on. */
+    public static final String TABLET_ASSET_HISTORY = "CAP:TABLET_ASSET_HISTORY";
+    /** The tablet lists and opens reference documents (V83), while the site's switch is on. */
+    public static final String TABLET_DOCUMENTS = "CAP:TABLET_DOCUMENTS";
+
     /** Every capability, in the order they appear above. Used by tests and the seed check. */
     public static final List<String> ALL = List.of(
             SCOPE_PLANT_WIDE,
@@ -77,7 +82,9 @@ public final class Capabilities {
             LOGSHEET_COMPLETE_WEB_SELF,
             SUPERVISE_ANY_UNIT,
             IMPORT_JOB_VIEW_ALL,
-            NFC_FAULT_REVIEW);
+            NFC_FAULT_REVIEW,
+            TABLET_ASSET_HISTORY,
+            TABLET_DOCUMENTS);
 
     /** The category every capability row carries, so the Roles UI can group them apart. */
     public static final String CATEGORY = "capability";

@@ -697,6 +697,12 @@ remembered on the device (`localStorage` `assetCard.historySource`, unreadable o
 `idx_form_parameter_readings_asset_history` in one statement for every asset of the round, and two
 more (titles, samples) only when some asset has one.
 
+**Closed on the tablet (V83).** With the switch «نمایش سابقهٔ تجهیز در تبلت» off, or for a role without
+`CAP:TABLET_ASSET_HISTORY`, the bundle's cards carry no `recentRounds` and no `recentFilings`, `historyMaxRounds` is 0
+(which also removes «سوابق بیشتر» from an older app), entries carry no `previousReadings`, and the endpoint below answers
+403. Alarms, needs, condition and criticality stay. The panel's card is not affected
+([security.md](security.md#tablet-visibility)).
+
 **More history, online only.** `GET /api/log-sheets/{id}/assets/{assetId}/history?beforeAt=&beforeSheetId=&beforeFilingId=&source=&limit=`
 returns `{rounds, next}`: older accepted rounds of the asset in the same shape, `limit` 1–50
 (default 20), a keyset cursor (`next` is absent on the last page), never the round itself, and
@@ -738,7 +744,8 @@ the size of the round. Each item is `{id, title, description?, fileName, sizeByt
 ownerType, ownerId, uploadedAt}`: **the listing, never the bytes**, a few hundred bytes a round, so
 the tablet can say what exists while offline. A metadata-only bundle does not carry the field; the
 tablet keeps what it holds when it is absent, and replaces it whole when present (an empty list
-means every document was withdrawn).
+means every document was withdrawn, or that this user's tablet shows none:
+[V83](security.md#tablet-visibility)).
 
 The bytes are `GET /api/log-sheets/{id}/documents/{documentId}` (the bundle's own authority and
 visibility rule; the document must be linked to this round's template, one of its assets or one of
@@ -2149,7 +2156,7 @@ Supporting endpoints:
 |---|---|---|
 | POST | `/api/sync/backlog` | V25: the tablet's count of rounds whose readings the server has received in no form, and the oldest — written to the caller's own `api_sessions` row, shown on «نشست‌های اپ موبایل». `204`; `400` for a count outside 0–100000 |
 | POST | `/api/sync/purges` | V77: undelivered work the tablet removed under [the age ceiling](#data-age-ceiling) — at most 100 `items` (`clientId`, `kind`, `logSheetId`, `formSubmissionId`, `title`, `fileCount`, `ownerUserId`, `lastActivityAt`, `purgedAt`) and `appVersion`. `204`; an item already stored is skipped, also when the same report arrives twice at once; one invalid item refuses the whole report. One user may add 2,000 rows in 24 hours: past that `429` with the code `DATA_PURGE_LIMITED`, and the tablet keeps its rows and tries again ten minutes later (issue R-54). Rows are deleted with the audit log ([jobs.md](jobs.md)) |
-| GET | `/api/bootstrap` | Master data + settings for the device — unit context, `attachmentLimits`, `mobilePolicy`, since V24 `deviceRetention` (see *How long a round stays on the tablet*), and since V28 `offlineSession` (`{limitEnabled, limitHours}`, and since V55 `endAtTokenExpiry` and `tokenGraceMinutes` — [security.md §8](security.md), «A session that cannot reach the server»). `serverTime` sets the tablet's clock correction |
+| GET | `/api/bootstrap` | Master data + settings for the device — unit context, `attachmentLimits`, `mobilePolicy`, since V24 `deviceRetention` (see *How long a round stays on the tablet*), and since V28 `offlineSession` (`{limitEnabled, limitHours}`, and since V55 `endAtTokenExpiry` and `tokenGraceMinutes` — [security.md §8](security.md), «A session that cannot reach the server»). Since V83 also `tabletVisibility` (`{assetHistory, documents}`): what **this user's** tablet shows, the site's switch and their role already combined ([security.md](security.md#tablet-visibility)). `serverTime` sets the tablet's clock correction |
 | GET | `/api/asset-entries/nfc/{nfcTagId}` | Resolve a scanned tag |
 | POST | `/api/asset-entries/{id}/nfc-serial` | Record a chip's hardware serial |
 | POST | `/api/attachments` | Upload media (multipart). Requires the sheet be **writable** — the assignee, or `CAP:LOGSHEET_COMPLETE_WEB_ANY` — not merely visible |

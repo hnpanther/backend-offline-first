@@ -63,6 +63,8 @@ public class SettingsWebController {
         model.addAttribute("imageAnnotationEnabled", appSettingsService.isImageAnnotationEnabled());
         model.addAttribute("nfcStrictSerialMatch", appSettingsService.isNfcStrictSerialMatch());
         model.addAttribute("nfcManualEntryEnabled", appSettingsService.isNfcManualEntryEnabled());
+        model.addAttribute("tabletAssetHistoryEnabled", appSettingsService.isTabletAssetHistoryEnabled());
+        model.addAttribute("tabletDocumentsEnabled", appSettingsService.isTabletDocumentsEnabled());
         model.addAttribute("deviceEnrollmentEnabled", appSettingsService.isDeviceEnrollmentEnabled());
         model.addAttribute("deviceRetention", appSettingsService.getDeviceRetention());
         model.addAttribute("minDeviceSyncedRetentionHours", AppSettingsService.MIN_DEVICE_SYNCED_RETENTION_HOURS);
@@ -140,6 +142,13 @@ public class SettingsWebController {
                        @RequestParam(required = false) Boolean nfcManualEntryEnabled,
                        @RequestParam(value = "_nfcManualEntryEnabled", required = false)
                        String nfcManualEntrySubmitted,
+                       // V83 — what tablets show. Both default to on, so both carry the marker.
+                       @RequestParam(required = false) Boolean tabletAssetHistoryEnabled,
+                       @RequestParam(value = "_tabletAssetHistoryEnabled", required = false)
+                       String tabletAssetHistorySubmitted,
+                       @RequestParam(required = false) Boolean tabletDocumentsEnabled,
+                       @RequestParam(value = "_tabletDocumentsEnabled", required = false)
+                       String tabletDocumentsSubmitted,
                        // Off by default, and the marker matters more here than anywhere: a
                        // stale page posting without it must not switch enrolment on OR off.
                        @RequestParam(required = false) Boolean deviceEnrollmentEnabled,
@@ -221,6 +230,12 @@ public class SettingsWebController {
             if (nfcManualEntrySubmitted != null) {
                 appSettingsService.saveNfcManualEntryEnabled(
                         Boolean.TRUE.equals(nfcManualEntryEnabled));
+            }
+            if (tabletAssetHistorySubmitted != null) {
+                appSettingsService.saveTabletAssetHistoryEnabled(Boolean.TRUE.equals(tabletAssetHistoryEnabled));
+            }
+            if (tabletDocumentsSubmitted != null) {
+                appSettingsService.saveTabletDocumentsEnabled(Boolean.TRUE.equals(tabletDocumentsEnabled));
             }
             if (deviceEnrollmentSubmitted != null) {
                 appSettingsService.saveDeviceEnrollmentEnabled(

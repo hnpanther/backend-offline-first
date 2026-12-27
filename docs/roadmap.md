@@ -21,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -9215,6 +9215,10 @@ passing in both suites and identical in both repositories.
 
 # 65. An asset's history from another system — a web service the server calls while online — **not built; recorded 2026-12-08**
 
+> **Since 2026-12-27 this is one use of [§76](#connected-form)** (U3, an asset looked at), not a connector of its own. Its
+> rules below stay: the server is the only caller, the round must name the asset, the bounds, nothing stored. The table of
+> sources is replaced by the registered systems of V71, and the fixed contract by a `LIST` query. Build it from §76.
+
 *Asked as: an asset, while online, may need to call a web service for its history and bring back
 information for the user to see.*
 
@@ -10980,3 +10984,338 @@ token, a missing scope, a second statement, a write, a base table, a report over
 syncs, a disabled question, and a form published while a report runs; a later migration altering a column a view
 reads; `security.md`, `schema.md`, `query.md`, `reports.md`, `deployment.md`, `backup.md`, `performance.md`, the
 example file and the README updated.
+
+---
+
+<a id="connected-form"></a>
+# 76. Data from other systems: on a form, on an asset, and back again — **not built; designed 2026-12-27, extended the same day**
+
+*Raised as: an operator scans the QR code on a stock item. The item is not in this system, it is in the warehouse system.
+The server asks the warehouse's web service for it, the operator adds their own data, both are stored as one filing, and
+later the supervisor or the operator presses «ارسال به انبار». Then, the same day: an asset's own information may live in
+another system too and should be shown; with a connection it comes at once, without one the code is only scanned and put
+right later, and it must be possible to say whether a connection is required. Many systems will need this.*
+
+So this is **one building block with several uses**, not a warehouse feature. Nothing in it may be written for one system.
+
+| Use | Example | What is kept |
+|---|---|---|
+| **U1 — an item scanned on a form** | stock item, gas cylinder, tool, contractor's card | a copy in the filing |
+| **U2 — an asset chosen on a form** | the pump picked in the form's asset field: its contract, warranty, last overhaul | a copy in the filing |
+| **U3 — an asset looked at, on a round or in the panel** | «اطلاعات از CMMS» beside the asset card: maker, serial, open work orders, last calibration | nothing; it is only shown |
+| **U4 — the filing sent back** | «ارسال به انبار» | the request and its answer |
+
+U3 with a **list** of rows (work orders, trend) is what [§65](#external-asset-history) designed. It becomes a use of this
+block instead of a second connector: see «What changes in §65» below.
+
+## The scenarios, end to end
+
+**A. Warehouse, with a connection.** The operator opens «شمارش کالا» and scans `ITM-4471`. The tablet sends the code to
+**our** server, our server asks the warehouse, and the tablet shows name «بلبرینگ 6205», unit «عدد», stock 40, shelf A-12.
+The operator types the count, takes a photograph and submits. The filing holds the code, the item's data as it was then,
+when and from where it was read, and the operator's answers. In the panel somebody presses «ارسال به انبار» and sees «در
+صف», then «ارسال شد» with the warehouse's document number, or the error and «تلاش دوباره».
+
+**B. Warehouse, without a connection.** The same scan. The tablet writes «کد ثبت شد؛ اطلاعات پس از اتصال دریافت می‌شود»,
+the operator counts and submits. After the sync the server asks the warehouse and completes the filing, marked «در زمان ثبت
+دیده نشده». If the code does not exist there, the filing appears under «استعلام‌های ناموفق», somebody corrects the code with
+a reason, and the server asks again. Until then «ارسال به انبار» is refused, with that reason.
+
+**C. A form where a guess is dangerous.** On «تحویل سیلندر گاز» the field is set to «فقط آنلاین». Without an answer from the
+other system the operator can save a draft but not submit, and the form says so **when it opens**, not at the end.
+
+**D. An asset on a round.** The operator opens pump P-101A. Under the asset card, «اطلاعات از CMMS» has a button; pressed,
+it shows serial, maker, warranty and the last three work orders, with «از CMMS، ساعت ۱۰:۴۲». Offline the section says it
+needs a connection, or shows the copy that came with the round, if that system was set up for it (phase D below).
+
+## The three connection modes
+
+Set **per use** (this field on this form, this section on this class), because the same warehouse query may be essential on
+one form and a convenience on another.
+
+| Mode | Online | Offline, or our server not reachable | Other system down | Final submit |
+|---|---|---|---|---|
+| **«آنلاین در صورت امکان»** (default) | asked at the scan, shown at once | only the code is kept; the server asks after the sync | the code is kept, asked again later | always allowed |
+| **«فقط آنلاین»** | asked at the scan, shown at once | scanning keeps the code in the draft; a clear notice | the same notice, with «تلاش دوباره» | only with an answer the operator saw |
+| **«فقط اسکن، دریافت بعد از ارسال»** | not asked on the tablet | the same | not noticed | always allowed |
+
+- **«Online» means that our server answered this request**, never what the browser believes about the network. The tablet
+  tries, waits at most 7 seconds, and then follows the mode. A tablet with Wi-Fi and a dead server is offline here.
+- «فقط آنلاین» stops the **final submit**, never the work: the draft, its photographs and the code are saved on the tablet
+  and synced as today. When the connection returns the tablet asks for the code by itself; the operator looks at the answer
+  and submits. The server checks the same rule, so an altered app cannot skip it.
+- «فقط اسکن» is for a slow system, for a form filled quickly item after item, or for data the operator must **not** see
+  while counting (a blind count). In that case the values are also not sent to the tablet later.
+- Changing the mode applies to new filings; a draft keeps the mode it started with, as it keeps its fields.
+- **U3 has no mode to choose at first.** It is shown online on demand and stores nothing, so nothing has to be put right
+  later. The offline copy is phase D.
+
+**When the operator must see the data offline**, none of the three helps, because nothing has been asked yet. If the data
+is a list that changes slowly (items, contractors, tools), the answer exists: a reference list ([§31](schema.md#4b-reference-data--lookup-lists)) with
+its lease on the tablet, today filled by Excel. Filling one from a query on a schedule is phase E.
+
+## Putting it right later
+
+A filing that arrives with only a code is complete as field work and incomplete as a record. What happens to it:
+
+1. The server queues the question when it accepts the filing (draft or final) and asks outside any transaction: at once,
+   then after 1, 5, 15 and 60 minutes, then hourly for 24 hours. The hours are a setting of the query.
+2. **Found:** the values are written into that one field, under the filing's row lock, with a line in its history. The
+   answers of the operator are not touched. The tablet receives it with the filing's next refresh.
+3. **Not found, or the code is malformed:** no more attempts, because asking again cannot help. State `NOT_FOUND`.
+4. **No answer after the last attempt:** state `UNAVAILABLE`. «دریافت دوباره» in the panel starts again, for one filing or
+   for everything waiting for one system after a long outage.
+5. **The correction.** «استعلام‌ها» in the panel lists what waits and what failed, with filters by system, form and unit, a
+   count in the sidebar and an Excel file. A person with the new permission «اصلاح کد استعلام» enters the right code and a
+   reason; the original code stays in the history and on the page. Or the filing is reopened to its operator, as today,
+   when only the person who stood there can know.
+6. **Approval** is allowed or refused while a field is open, by one setting per field: «تأیید فقط بعد از تکمیل اطلاعات»
+   (on by default for a form whose approval policy is `REQUIRED`). Sending (U4) is always refused while a field it uses is
+   not `FOUND`.
+
+**A signature.** The hash a signature carries covers the answers. For an external field it covers the code always, and the
+values only when `seenByOperator` is true: that flag is fixed when the filing is submitted. A value written later therefore
+never makes a signature look broken, and a value the signer saw cannot change unnoticed.
+
+## What exists and what does not
+
+| Needed | Today |
+|---|---|
+| A registered system with an address, encrypted credential, fixed headers and signature | ✅ `outbound_targets` (V71, V72), `OutboundCredentialPolicy`, `APP_OUTBOUND_SECRETS_KEY` |
+| Protection against an address inside the network that nobody approved | ✅ `AlarmWebhookTargetPolicy` and `app.alarm.webhook.allowed-hosts`, checked before every request |
+| A body in the other system's own keys, with formats and a preview | ✅ `OutboundActionDefinition.BodyRow` over the closed `OutboundCatalogue` |
+| Sending outside the transaction, retries, one request once, the answer's number and link | ✅ `need_action_requests`, `NeedActionDelivery`, `SignedWebhookPost` |
+| Reading a QR code, a barcode or a tag into a form field; choosing an asset in a form | ✅ |
+| «Kept as a raw code offline, identified by the server after the sync» | ✅ for our own assets: `AssetValues` with `AWAITING` and `RESOLVED`. The same idea is used here |
+| Asking another system a question and using the answer | ❌ nothing calls out to **read**; every call today is a POST whose answer is only a number and a link |
+| A form field, or a section on an asset, that shows another system's data | ❌ |
+| A button on a form filing | ❌ `outbound_actions.subject` allows `MAINTENANCE_NEED` only |
+
+## Decisions, with the reason
+
+1. **Only our server talks to the other system.** The tablet never has its address or its key, the plant's network needs
+   one opening instead of one per tablet, and who may see what stays our rule.
+2. **The server writes the fetched data, never the tablet.** What a tablet claims about an item is ignored; the stamp comes
+   from the row the server stored when it asked. Otherwise anybody could file an invented stock.
+3. **In a filing the data is a copy with a time.** The filing is evidence of what was known. It is not refreshed later;
+   asking again on a draft replaces it and moves the time. On an asset (U3) it is never a copy, always today's answer.
+4. **Field work is never lost to another system's fault.** The strictest mode delays the submit, not the saving.
+5. **Sending is a second step, not part of the submit.** A submit succeeds or fails on our rules alone.
+6. **One press, one document.** Every retry repeats one id in `X-Event-Id`; while a request is open or accepted a second
+   press is refused. The receiver must refuse a repeated id too, because an answer can be lost after it did the work. This
+   is agreed with each team in writing.
+7. **Nothing is undone in the other system.** Voiding or reopening a filing that was sent says so and names the document
+   number. A corrected filing is a new request that names the earlier one (`previousRequestId`).
+8. **Closed lists, no scripts.** An address with named slots, JSON pointers for the answer, mapped rows for a body: no
+   template language, no expression, and one query never feeds another. SOAP, or an answer that needs several calls, gets a
+   small adapter on the organisation's side, the rule of §48 and §66 too.
+9. **What came from another system always says so**: its name and the time, on every screen, file and print.
+
+## Built for many systems
+
+What makes the tenth system as easy as the first:
+
+- **Three layers, each reusable.** *System* (address, credential, limits, owner) → *query* (one question and its named
+  outputs) → *use* (this form field, this class's section, with its mode). Ten forms may use one query; a changed address is
+  one edit.
+- **Everything is configuration.** A new REST and JSON system needs no release and no migration. «کپی» on a query and on a
+  system; an export file without secrets, to carry a definition from the test installation to production.
+- **A query is a draft until its test succeeded.** Publishing makes a numbered version; a change makes a new draft. Uses
+  follow the published version, filings keep the labels and types they were filed with. A query or system in use cannot be
+  deleted, only switched off, and the page lists where it is used before that.
+- **Systems do not harm each other.** Limits, queue share, retry clock and breaker are per system. A dead CMMS does not
+  slow the warehouse, and neither slows a sync: queries have their own small pool of threads.
+- **A page for the state of each system:** last success, answer time, failures in the last day, what waits, whether the
+  breaker is open, and «آزمایش اتصال». The administrator hears of an outage from this page rather than from the field.
+- **Switching a system off** makes U1 and U2 behave as «system down», says «این سامانه موقتاً غیرفعال است», and hides U3.
+- **An environment label**, «آزمایشی» or «عملیاتی», shown wherever the system's data is, so a test address left in
+  production is seen.
+
+Examples, to check the block against real cases before it is built:
+
+| System | Question | Use | Mode that fits |
+|---|---|---|---|
+| Warehouse | item by code, in a warehouse | U1, U4 | online if possible; blind count: scan only |
+| CMMS | asset record; open work orders | U2, U3 | online if possible; the section on demand |
+| Laboratory | result by sample number | U1 | scan only, results come later anyway |
+| Calibration | instrument by serial: valid until | U1 | online required: an expired instrument must not be used |
+| Contractor access, HSE | person by card number: training valid | U1 | online required |
+| Historian | last value of a tag | U3 | on demand |
+| Contracts, warranty | asset by code | U2, U3 | online if possible |
+
+## The query — «استعلام»
+
+Defined under «ارتباط با سامانه‌های دیگر», ADMIN by default. It names a system and holds:
+
+- **the request:** `GET` or `POST`, a fixed path with named slots. A value is URL-encoded and may land only in a path
+  segment, a query value or a body key: never in the host, never in a header. A value that is `.`, `..` or contains a control
+  character is refused;
+- **its inputs**, at most 4. One is the key. The others come from a closed list: another answer of the same form (which
+  warehouse), the filing's unit code, the user's personnel code, a constant. A missing required input asks nothing and says
+  what is missing;
+- **how an asset becomes a key** (U2, U3): the asset's code, its tag, or a table `external_asset_refs (system, asset, ref)`
+  filled by Excel, because another system often numbers equipment differently. An asset with no reference shows «برای این
+  تجهیز در CMMS شناسه‌ای ثبت نشده»;
+- **what a valid code looks like:** a pattern from a closed list, 1–100 characters, and what to cut from a QR that holds
+  more than the code (a prefix, or the part after the last `/`), so a wrong label is refused without a call;
+- **the shape of the answer:** `RECORD`, one item with at most 20 named outputs; or `LIST`, at most 50 rows of them, for U3
+  only. Each output has a key, a Persian label, a type (`text`, `number`, `date`, `yes/no`), a unit and a JSON pointer. A
+  value of the wrong type is shown as missing, never guessed;
+- **«not found»:** status 404, or a pointer that is empty or has a given value;
+- **«آزمایش»:** enter a code, see the outputs and the time taken, nothing stored. A pasted sample offers its pointers, as
+  the button form already does.
+
+**Bounds.** Connect 2 s, answer 5 s, 256 KB, a text of 500 characters, no redirects, 4 calls at once to one system (a
+setting, 1–10); after 5 failures in a row the system is left alone for 30 s and the tablet is told at once. An answer may be
+reused for 60 seconds, 0 turns it off, never across queries. One user may ask 30 times a minute. The call runs with **no
+database transaction open**: a slow system must not hold connections the sync needs.
+
+## On a form — U1 and U2
+
+**The field, «اطلاعات از سامانهٔ دیگر» (`external`).** It names one query, where the key comes from (its own scan box, or the
+form's asset field), the outputs to show, the mode, whether a typed code is allowed beside a scan, and the approval setting.
+First as a header field; inside a line group in phase C.
+
+```json
+{ "type": "external", "code": "ITM-4471", "state": "FOUND", "capture": "QR",
+  "values": { "name": "بلبرینگ 6205", "stock": 40 }, "source": "انبار مرکزی",
+  "fetchedAt": 1798357200000, "seenByOperator": true }
+```
+
+| `state` | Meaning | On the tablet |
+|---|---|---|
+| `PENDING` | only the code is known; the server will ask | «اطلاعات پس از اتصال دریافت می‌شود» |
+| `FOUND` | answered | the values, «از انبار مرکزی، ساعت …» |
+| `NOT_FOUND` | the other system does not know the code | «کالایی با این کد پیدا نشد» with «اسکن دوباره» |
+| `UNAVAILABLE` | no answer after every attempt | «سامانهٔ انبار پاسخ نداد» |
+
+- **A changed key empties the values.** Scanning another item, or changing the asset or the warehouse, puts the field back to
+  `PENDING` in the same step; values of one item never stand beside the code of another. An answer that arrives for the
+  earlier code is dropped, on the tablet and on the server.
+- **A value from the server wins** over the tablet's copy of that field, and only that field; it is no conflict of the
+  operator's answers and never counts as unsent work.
+- An external value can be shown and exported, and can be an input of a query. In the first version it is not an operand of
+  a calculated field, has no band and raises no alarm: numbers of another system are not our measurements.
+
+**Storage.** `external_queries` and `external_query_versions`; `external_lookups`, one row per question: query and version,
+code, user, form or asset, state, outputs, duration, HTTP status, time, next attempt. The filing's value is stamped from
+that row in `FormSubmissionService.applyAnswers`, beside `lookupAnswerService.stamp`; an unchanged value is left alone, so a
+resend cannot renew the time. The other system's raw answer is not kept. Rows no filing names are deleted after 30 days.
+
+**Endpoints.** `POST /api/forms/{id}/fields/{key}/external` with the code, granted with the right to file that form (the
+server checks the form, the unit and that the field exists, as the asset search does), and its twin for the panel's filing
+page. The answer names the lookup; the submit sends that id back and the server takes the values from its own row, if it was
+asked by the same user for the same field and code.
+
+**An app that does not know the type** must not start the form: `external-v1` on `X-Client-Features`, the way `layout-v1`
+works. Work already on such a tablet is still accepted, and its code is asked for by the server.
+
+## On an asset — U3
+
+- **Where:** a section under the asset card on the tablet's fill page, on the panel's fill, detail and asset pages, and
+  beside the asset field of a form. One section per use, titled with the system's name.
+- **For which assets:** chosen classes, or all; at most 5 sections on one asset.
+- **On demand:** nothing is asked when a page opens, a round is generated or a bundle is built. A round of 51 assets must
+  not become 51 calls. An option «باز شدن خودکار» asks when the section itself is scrolled to, for one asset at a time.
+- **Access:** the round must be visible to the caller **and name the asset**, exactly as for «سوابق بیشتر»; in the panel the
+  asset's own rule. On the tablet a third pair joins V83's two: the switch «نمایش اطلاعات سامانه‌های دیگر در تبلت» and
+  `CAP:TABLET_EXTERNAL_INFO` ([security.md](security.md#tablet-visibility)). The endpoint refuses, the page does not only hide.
+- **Nothing is stored** in the round, its bundle, IndexedDB or our database. The log keeps who asked about which asset, when,
+  the state and the duration, not the content.
+- **It judges nothing.** It is not a reading, does not change the condition, and raises no alarm or need. A person who sees
+  «گارانتی تمام شده» acts through the buttons that exist.
+- `GET /api/log-sheets/{id}/assets/{assetId}/external/{useId}?cursor=` and its twin for the panel.
+
+**What changes in §65.** Its decision that the server is the only caller, its access rule, its bounds and «nothing stored»
+stay. Three things move here: its table of sources becomes the registered systems of V71; its fixed v1 contract becomes one
+way to answer a `LIST` query (an adapter that already speaks it needs only pointers); and its refusal of a mapping is
+narrowed to what it was about, a mapping **language**. Pointers to a closed list of outputs came with V71, are tested on the
+page, and compute nothing.
+
+## Sending the filing — U4
+
+- `outbound_actions.subject` also allows `FORM_SUBMISSION`, with the form it belongs to, the states it is offered in
+  (submitted, approved), and **who may press it**: the filer, whoever may approve, or both, always inside their unit scope
+  and with one new permission. A button with no form cannot be saved.
+- The catalogue gains the filing: id, number, form code and title, unit, filer, approver, the times, `answers.<key>` for each
+  question, and `external.<field>.<output>`, `.code`, `.fetchedAt`. A row naming a question that was removed is shown as
+  broken on the button's page and refuses the press. Photographs go as addresses for the integration API (V69), never bytes.
+- One table and one delivery: `need_action_requests` gets `form_submission_id`, `need_id` becomes nullable, a CHECK keeps
+  exactly one, and a second partial unique index keeps one open request per button and filing. `NeedActionDelivery` is made
+  to ask an owner for the names it writes; a second outbox would mean two sets of retry rules.
+- The body is built and stored **at the press**, from the frozen answers. A retry sends the same bytes.
+- The filing's page has the buttons, the state and every attempt. The list has a filter «ارسال‌نشده به …», because the common
+  question at the end of a day is what was forgotten.
+- A later state from the other system comes through the integration API, as for a need (`integration-api.md` §18).
+
+## Phases
+
+| | What ships | Needs a new app |
+|---|---|---|
+| **A1** | systems for reading, queries with test and versions, the state page; the form field (U1) with its three modes, the later resolution, «استعلام‌ها» and the correction | yes |
+| **A2** | the asset as the key (U2), `external_asset_refs` with its Excel, the section on an asset (U3), `RECORD` and `LIST`, the third V83 pair | yes |
+| **B** | sending a filing (U4) | no |
+| **C** | the field inside a line group, so one filing holds many items; the send button on the tablet, online only; sending automatically after approval, off unless chosen | yes |
+| **D** | an offline copy for U3: a worker asks for the assets of rounds that are due, at a slow pace and into a table with an expiry, and the bundle carries what is there with its time. Only for systems switched to it, and only if the other team accepts the load | yes |
+| **E** | a query that fills a reference list on a schedule, for data that must be searchable offline. It reuses the import's preview, threshold and «deactivate, never delete» | no |
+
+A1 comes first because it carries the block and its hardest rules. A2 is small after it. B can follow either. Automatic
+sending is late on purpose: it removes the person who would notice a wrong mapping. The risk is medium and almost all of it
+is in A1: a new kind of field crosses every surface below.
+
+## Where a new field type has to be handled
+
+The definition editor, the draft and final checks, the tablet's form, history and offline store, the panel's filing and
+detail pages, the revisions, the signature's hash, Excel, the print markers, `ReportViewFactory`, the integration API and its
+guide. Each gets a test that a filing with the field is shown and exported in all four states; the type is refused where it
+is not offered.
+
+## What can go wrong
+
+| Case | What must happen |
+|---|---|
+| The other system is slow or down | The operator waits at most 7 s, once, then follows the mode; rounds and sync are not touched |
+| The tablet loses the connection between the scan and the answer | The code is kept as `PENDING`; the server's lookup row is found by the submit or ignored |
+| Fifty tablets reconnect after a day offline, thousands of codes | The queue asks at the system's own limit, newest filings first; the same code within the reuse time is asked once |
+| The code is typed or printed wrongly | `NOT_FOUND`, corrected in the panel or by a new scan; the original stays |
+| The item changed between the scan and the later question | Accepted: the time and «در زمان ثبت دیده نشده» say so |
+| The same filing arrives twice from the tablet | One filing, one lookup stamp, no second send |
+| A filing is voided while its question waits | The question is dropped |
+| The query was changed while drafts are out | The draft keeps its labels and mode; the question uses the published version, and an output it no longer has is shown as missing |
+| Our server stops between the call and the answer of a send | The request goes again with the same id; the receiver refuses the repeat |
+| The credential is refused (401, 403) | No retry; an error on the system's state page |
+| Two people correct one code | The second is told, under the filing's row lock |
+| The answer contains text that looks like HTML or a formula | Shown escaped; written to Excel as text |
+
+## Security and privacy
+
+The code is input from a label anybody can print: it is checked, encoded, and never part of the host. The server's list of
+allowed hosts applies to reading as it does to sending. The credential is written, never shown again and never logged; the
+log has the query's name, the state and the duration, not the values. The other system decides nothing here: what it returns
+is text to show, never a permission, an address to call or a state to set. A link in an answer is shown only for an allowed
+host. If a query returns personal data, the chosen outputs are all that is ever stored, and whoever may read the filing may
+read them; a query marked «اطلاعات شخصی» is offered for «فقط آنلاین» only and is not cached.
+
+## Needed from each system's team, before its first query
+
+1. REST with JSON, or SOAP. With SOAP, who writes and runs the adapter.
+2. A real request and answer for «one item by its code», including «not found» and an error; for U4, for «record this».
+3. How we identify ourselves, and a **test environment** with test data.
+4. Exactly what the QR code or tag contains; for an asset, which number identifies it on their side.
+5. How many questions a minute they accept, and when they are down for maintenance.
+6. For U4: whether a repeated `X-Event-Id` is refused, and what number comes back for a recorded document.
+7. Whether any of the data is personal or confidential.
+
+Without 2 and 3 only the general part can be built, and it would be tested against our own idea of the other system.
+
+## Done means
+
+**A1:** a real item from the test environment is scanned on a tablet in each of the three modes, online, offline, and with
+the other system stopped; the filing is right in the panel, Excel, print and the integration API; a wrong code is corrected
+with its history; a stopped, slow, oversized and lying test server each give the sentence above and no lost work; a sync runs
+at its usual speed while the other system hangs; a second system is added **without a release**, which is the proof that the
+block is general. **A2:** an asset with and without a reference, a list and a record, and V83's matrix (switch and role, on
+and off) for the third pair, by request as well as on the page. **B:** the count arrives once, under a stop of our server in
+the middle, a lost answer and a double press; a refused credential, a reopened and a voided filing are covered. Each phase
+has one migration and updates `forms.md`, `log-sheets.md`, `security.md`, `schema.md`, `query.md`, `jobs.md`,
+`integration-api.md`, `outbound-requests.md` and the README, and the tablet's documents.

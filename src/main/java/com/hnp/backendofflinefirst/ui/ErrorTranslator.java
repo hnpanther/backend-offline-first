@@ -101,6 +101,8 @@ public final class ErrorTranslator {
             Map.entry("operatorId is required.", "اپراتور انتخاب نشده است."),
             Map.entry("This log sheet cannot be completed.", "این لاگ‌شیت در وضعیت فعلی قابل ثبت نهایی نیست."),
             Map.entry("Access to this template is not allowed.", "دسترسی به این قالب مجاز نیست."),
+            Map.entry("Asset history is not shown on the tablet.", "نمایش سابقهٔ تجهیز در تبلت برای شما فعال نیست."),
+            Map.entry("Reference documents are not shown on the tablet.", "نمایش مستندات در تبلت برای شما فعال نیست."),
             Map.entry("Only admin or senior supervisor may create or edit log sheet templates.", "فقط مدیر سامانه یا سرپرست ارشد می‌تواند قالب لاگ‌شیت بسازد یا ویرایش کند."),
             Map.entry("Only admin or senior supervisor may edit or delete log sheet templates.", "فقط مدیر سامانه یا سرپرست ارشد می‌تواند قالب لاگ‌شیت را ویرایش یا حذف کند."),
             Map.entry("This template already has a hand-picked asset list.", "فهرست دارایی‌های این قالب از قبل دستی انتخاب شده است."),

@@ -41,6 +41,13 @@ public class BootstrapResponse {
      */
     private MobilePolicyDto mobilePolicy;
     /**
+     * What this user's tablet shows (V83): the site's switch and the user's capability already
+     * combined, so the tablet applies an answer rather than a rule, and a role changed since the
+     * sign-in counts. Additive: a tablet that never receives it shows both, as before.
+     */
+    private TabletVisibilityDto tabletVisibility;
+
+    /**
      * How long the tablet keeps its own copy of a round (roadmap §41). Carried on bootstrap for
      * the same reason as the two blocks above, and kept in a block of its own because it is
      * neither a ceiling nor a scanning rule: it governs the device's local purge and nothing
@@ -66,6 +73,15 @@ public class BootstrapResponse {
      * none — an older server — does not offer either.
      */
     private List<com.hnp.backendofflinefirst.excuse.dto.ExcuseDtos.ReasonOption> excuseReasons;
+
+    @Data
+    @Builder
+    public static class TabletVisibilityDto {
+        /** Past rounds and filings of an asset, «سوابق بیشتر», and a field's previous reading. */
+        private boolean assetHistory;
+        /** Reference documents of a template, an asset, a class or a form. */
+        private boolean documents;
+    }
 
     @Data
     @Builder

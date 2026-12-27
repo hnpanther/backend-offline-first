@@ -27,6 +27,7 @@ public class BootstrapService {
     private final OperationalUnitRepository operationalUnitRepository;
     private final AppSettingsService appSettingsService;
     private final LookupGrantService lookupGrantService;
+    private final TabletVisibility tabletVisibility;
 
     private static BootstrapResponse.AttachmentLimitsDto toDto(
             AppSettingsService.AttachmentLimits limits) {
@@ -73,6 +74,10 @@ public class BootstrapService {
                         .imageAnnotationEnabled(appSettingsService.isImageAnnotationEnabled())
                         .nfcStrictSerialMatch(appSettingsService.isNfcStrictSerialMatch())
                         .nfcManualEntryEnabled(appSettingsService.isNfcManualEntryEnabled())
+                        .build())
+                .tabletVisibility(BootstrapResponse.TabletVisibilityDto.builder()
+                        .assetHistory(tabletVisibility.showsAssetHistory())
+                        .documents(tabletVisibility.showsDocuments())
                         .build())
                 .deviceRetention(toDto(appSettingsService.getDeviceRetention()))
                 .offlineSession(toDto(appSettingsService.getOfflineSessionLimit(),

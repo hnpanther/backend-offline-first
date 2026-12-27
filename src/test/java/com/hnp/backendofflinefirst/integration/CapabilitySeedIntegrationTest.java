@@ -72,12 +72,14 @@ class CapabilitySeedIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
-    void adminHoldsEveryCapabilityAndOperatorHoldsNone() {
+    void adminHoldsEveryCapabilityAndOperatorOnlyWhatItsTabletShows() {
         // The two ends of the range, stated explicitly: ADMIN is what isAdmin() used to mean,
-        // and OPERATOR is what every role-code check used to evaluate to false for.
+        // and OPERATOR is what every role-code check used to evaluate to false for — it gained
+        // only the two V83 grants, which every role that reads a round on a tablet has.
         assertThat(SystemRoleCapabilities.forRole(SystemRoleCapabilities.ADMIN))
                 .containsExactlyInAnyOrderElementsOf(Capabilities.ALL);
-        assertThat(SystemRoleCapabilities.forRole(SystemRoleCapabilities.OPERATOR)).isEmpty();
+        assertThat(SystemRoleCapabilities.forRole(SystemRoleCapabilities.OPERATOR))
+                .containsExactlyInAnyOrder(Capabilities.TABLET_ASSET_HISTORY, Capabilities.TABLET_DOCUMENTS);
     }
 
     @Test

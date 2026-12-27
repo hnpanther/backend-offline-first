@@ -677,6 +677,36 @@ public class AppSettingsService {
         saveSetting(KEY_NFC_MANUAL_ENTRY_ENABLED, String.valueOf(enabled));
     }
 
+    /**
+     * V83: whether tablets show an asset's past readings, and reference documents. Off hides them
+     * from everyone; on, {@link TabletVisibility} still asks for the user's capability. A missing
+     * or unreadable row reads as on, what every tablet showed before the switch existed.
+     */
+    public static final String KEY_TABLET_ASSET_HISTORY_ENABLED = "tablet.asset_history_enabled";
+    public static final String KEY_TABLET_DOCUMENTS_ENABLED = "tablet.documents_enabled";
+
+    public boolean isTabletAssetHistoryEnabled() {
+        return isOnUnlessTurnedOff(KEY_TABLET_ASSET_HISTORY_ENABLED);
+    }
+
+    @Transactional
+    public void saveTabletAssetHistoryEnabled(boolean enabled) {
+        saveSetting(KEY_TABLET_ASSET_HISTORY_ENABLED, String.valueOf(enabled));
+    }
+
+    public boolean isTabletDocumentsEnabled() {
+        return isOnUnlessTurnedOff(KEY_TABLET_DOCUMENTS_ENABLED);
+    }
+
+    @Transactional
+    public void saveTabletDocumentsEnabled(boolean enabled) {
+        saveSetting(KEY_TABLET_DOCUMENTS_ENABLED, String.valueOf(enabled));
+    }
+
+    private boolean isOnUnlessTurnedOff(String key) {
+        return appSettingRepository.findById(key).map(s -> parseBoolean(s.getValue(), true)).orElse(true);
+    }
+
     public boolean isDeviceEnrollmentEnabled() {
         return appSettingRepository.findById(KEY_DEVICE_ENROLLMENT_ENABLED)
                 .map(s -> parseBoolean(s.getValue(), DEFAULT_DEVICE_ENROLLMENT_ENABLED))

@@ -27,6 +27,8 @@ form. A filing's **detail page** lists the same «مستندات فرم» (2026-
 `GET /form-submissions/{id}/documents/{documentId}`, under the filing's own read rule — so a reviewer
 who may see the filing but not fill the form still opens the guide. Online only in phase 1; offline the buttons are disabled and say so. A document is not an
 answer: it is absent from `form_data`, completeness and exports. Access rules: security.md §4.
+Since V83 the tablet shows them only while «نمایش مستندات در تبلت» is on and the role holds `CAP:TABLET_DOCUMENTS`; otherwise the
+catalogue carries an empty list and the tablet endpoint answers 403 ([security.md](security.md#tablet-visibility)).
 
 ## Reference labels and parent filtering
 

@@ -322,7 +322,7 @@ Needs the network: logging in, claiming or being assigned a sheet, and deliverin
 ## 4.4 Access
 
 Five system roles — ADMIN, HIGH_USER, SUPERVISOR, SENIOR_OPERATOR, OPERATOR — but **no rule keys
-off a role's name.** Access is a set of permission rows, plus eleven `CAP:*` capabilities for the
+off a role's name.** Access is a set of permission rows, plus thirteen `CAP:*` capabilities for the
 rules that are not about an endpoint. On top of that, two scope axes decide *which rows* a
 permission reaches.
 

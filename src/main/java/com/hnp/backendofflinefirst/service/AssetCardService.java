@@ -74,6 +74,15 @@ public class AssetCardService {
      */
     @Transactional(readOnly = true)
     public Map<Long, AssetCardDto> cardsFor(Collection<Long> assetIds, Long excludeSheetId) {
+        return cardsFor(assetIds, excludeSheetId, true);
+    }
+
+    /**
+     * {@code withHistory} false leaves out past rounds and filings and says «سوابق بیشتر» reaches
+     * nothing (V83); alarms, needs, condition and criticality stay, because they are about safety now.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, AssetCardDto> cardsFor(Collection<Long> assetIds, Long excludeSheetId, boolean withHistory) {
         List<Long> ids = distinct(assetIds);
         if (ids.isEmpty()) {
             return Map.of();
@@ -82,8 +91,8 @@ public class AssetCardService {
         Map<Long, List<AssetMaintenanceNeed>> needs = needService.liveForAssets(ids);
         Map<Long, AssetCondition> conditions = conditionService.conditionsFor(ids);
         Set<Long> viewerUnits = live.isEmpty() && needs.isEmpty() ? Set.of() : assetAccessService.visibleUnitIds();
-        int perAsset = appSettingsService.getAssetCardRecentRounds();
-        int historyMaxRounds = appSettingsService.getAssetCardHistoryMaxRounds();
+        int perAsset = withHistory ? appSettingsService.getAssetCardRecentRounds() : 0;
+        int historyMaxRounds = withHistory ? appSettingsService.getAssetCardHistoryMaxRounds() : 0;
         Map<Long, List<AssetCardDto.RecentRound>> rounds = perAsset == 0
                 ? Map.of()
                 : roundsByAsset(ids, Long.MAX_VALUE, Long.MAX_VALUE, excludeSheetId, perAsset);

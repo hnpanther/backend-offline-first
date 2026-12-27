@@ -1217,6 +1217,14 @@ pages appear for the roles that could already reopen or extend a round.
   written to `logs/app.log` ([security.md](security.md#sign-in-code)). Delete or restrict the old files and their copies, and change
   the passwords set that way if others could read them.
 
+## What tablets show (V83)
+
+- The migration adds settings and permission rows only, and changes nothing by itself: both switches are on and every role that
+  read rounds or forms on a tablet has both capabilities ([security.md](security.md#tablet-visibility)).
+- **Order:** the server, then the app. An older app receives nothing that is closed, and drops its stored copy of a round when
+  that round is next refreshed; the new app removes all of its own copies when it next reads its settings from
+  the server: at a sign-in, or within an hour of being online.
+
 ## Related
 
 - [PWA deployment — nginx, certificates, tablets](../../offline-first-pwa/docs/deployment.md)
