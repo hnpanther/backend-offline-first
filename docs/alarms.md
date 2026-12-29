@@ -517,7 +517,8 @@ The history names the source of every reading event the same way: `alarm_events.
 Form-line events written before V66 name no source — which filing each came from was never recorded,
 and guessing from times and values could name the wrong one. A filing's own page lists the alarms
 whose newest evidence or history names it (`LogSheetRelatedAlarms.forFormSubmission`, two indexed
-lookups, at most 50), as a log sheet's page does. The queue's Excel file carries the same «منبع آخرین
+lookups, at most 50) and why each is listed, as a log sheet's page does (*On the log sheet that
+raised it, or ended it*, below). The queue's Excel file carries the same «منبع آخرین
 قرائت» column.
 
 **Searching the queue (2026-12-08).** «جستجو» (`q`) matches the **asset's code, names and tag** as
@@ -581,11 +582,27 @@ validation still requires a closure reason before confirmation, and cancelling r
 Styling
 uses the application's local `operations-pages.css` and bundled Bootstrap; no CDN is involved.
 
-**On the log sheet that raised it.** Under the NFC-fault section, the sheet lists at most 50
-alarms whose current round is this sheet (`alarms.log_sheet_id`) or that have an event naming
-it (`alarm_events.log_sheet_id`). Both columns have a partial index (V61). The page loads
-those ids and then the rows; it does not scan the tables. The link to `/alarms/{id}` needs
-that page's own authority.
+**On the log sheet that raised it, or ended it.** Under the NFC-fault section, the sheet lists at
+most 50 alarms whose current round is this sheet (`alarms.log_sheet_id`) or that have an event
+naming it (`alarm_events.log_sheet_id`). Both columns have a partial index (V61). The page loads
+those ids, then the rows, then this sheet's own events of those alarms; it does not scan the
+tables. The link to `/alarms/{id}` needs that page's own authority. A form filing's page shows the
+same table (`fragments/related-alarms.html`).
+
+An alarm brought back to normal by a round is about that round too, so it stays in the list — and
+since 2026-12-29 each row says what **this record** did (`RelatedAlarm`), because the alarm's own
+«آخرین مقدار» is its newest *breaching* reading and may be another round's:
+
+| Column | What it holds |
+|---|---|
+| «دارایی» | On a log sheet the asset's code, its name in the tooltip; on a form filing the name |
+| «مقدار این لاگ‌شیت» / «مقدار این ارسال» | The value this record contributed, with its breach cause. A round that ended a breach shows its own normal value |
+| «علت نمایش» | The event that names this record: «ایجاد آلارم», «تشدید», «تخطی دوباره», «تکرار تخطی» (the first of these when there are several) or «بازگشت به حالت عادی». A corrected record says what its last value did. «آخرین تخطی» when the alarm's newest breach is here and no event says so (form events before V66) |
+| «وضعیت آلارم» | The state today. An `OPEN` alarm with `returned_to_normal_at` reads «عادی شده، منتظر تأیید» instead of «تعیین تکلیف نشده»: the condition is over and only «دیدم» is missing |
+| «آخرین تخطی» | `last_reading_at`, the alarm's newest breaching reading, wherever it was read |
+
+Breaches come first, then the alarms the record only ended, and the header counts them apart
+(«۳ تخطی»، «۱ عادی‌شده»). Nothing is closed or hidden by this: the lifecycle in §5 is unchanged.
 
 ---
 

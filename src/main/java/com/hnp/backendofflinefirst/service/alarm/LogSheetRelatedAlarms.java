@@ -1,22 +1,26 @@
 package com.hnp.backendofflinefirst.service.alarm;
 
 import com.hnp.backendofflinefirst.entity.Alarm;
+import com.hnp.backendofflinefirst.entity.AlarmEvent;
+import com.hnp.backendofflinefirst.repository.AlarmEventRepository;
 import com.hnp.backendofflinefirst.repository.AlarmRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
- * Alarms a log-sheet page may show beside its NFC faults.
+ * Alarms a log-sheet page may show beside its NFC faults, each with what the round did to it.
  *
  * <p>Two indexed lookups — {@code alarms.log_sheet_id} and {@code alarm_events.log_sheet_id} —
- * then the matching alarm rows by id. The page never scans the alarm tables.
+ * then the matching alarm rows by id and the round's own events. The page never scans the alarm tables.
  */
 @Service
 @RequiredArgsConstructor
@@ -26,34 +30,36 @@ public class LogSheetRelatedAlarms {
     public static final int LIMIT = 50;
 
     private final AlarmRepository alarms;
+    private final AlarmEventRepository events;
 
+    /** Breaches first, then the alarms this round only brought back to normal; newest first in each. */
     @Transactional(readOnly = true)
-    public List<Alarm> forSheet(long sheetId) {
-        return inOrder(alarms.findIdsRelatedToLogSheet(sheetId, LIMIT));
+    public List<RelatedAlarm> forSheet(long sheetId) {
+        List<Long> ids = alarms.findIdsRelatedToLogSheet(sheetId, LIMIT);
+        return ids.isEmpty() ? List.of() : linked(ids,
+                events.findByLogSheetIdAndAlarmIdInOrderByIdAsc(sheetId, ids),
+                alarm -> Objects.equals(alarm.getLogSheetId(), sheetId));
     }
 
     /**
      * The same for a form filing's page (2026-12-12): the alarms whose newest evidence is this
-     * filing, or whose history names it (V66). Two indexed lookups, then the rows by id.
+     * filing, or whose history names it (V66).
      */
     @Transactional(readOnly = true)
-    public List<Alarm> forFormSubmission(long submissionId) {
-        return inOrder(alarms.findIdsRelatedToFormSubmission(submissionId, LIMIT));
+    public List<RelatedAlarm> forFormSubmission(long submissionId) {
+        List<Long> ids = alarms.findIdsRelatedToFormSubmission(submissionId, LIMIT);
+        return ids.isEmpty() ? List.of() : linked(ids,
+                events.findByFormSubmissionIdAndAlarmIdInOrderByIdAsc(submissionId, ids),
+                alarm -> Objects.equals(alarm.getFormSubmissionId(), submissionId));
     }
 
-    private List<Alarm> inOrder(List<Long> ids) {
-        if (ids.isEmpty()) {
-            return List.of();
-        }
+    private List<RelatedAlarm> linked(List<Long> ids, List<AlarmEvent> named, Predicate<Alarm> newestIsHere) {
         Map<Long, Alarm> byId = alarms.findAllById(ids).stream()
                 .collect(Collectors.toMap(Alarm::getId, Function.identity()));
-        List<Alarm> ordered = new ArrayList<>(ids.size());
-        for (Long id : ids) {
-            Alarm alarm = byId.get(id);
-            if (alarm != null) {
-                ordered.add(alarm);
-            }
-        }
-        return ordered;
+        Map<Long, List<AlarmEvent>> eventsOf = named.stream().collect(Collectors.groupingBy(AlarmEvent::getAlarmId));
+        return ids.stream().map(byId::get).filter(Objects::nonNull)
+                .map(alarm -> RelatedAlarm.of(alarm, eventsOf.getOrDefault(alarm.getId(), List.of()), newestIsHere.test(alarm)))
+                .sorted(Comparator.comparing(RelatedAlarm::isBackToNormal))
+                .toList();
     }
 }

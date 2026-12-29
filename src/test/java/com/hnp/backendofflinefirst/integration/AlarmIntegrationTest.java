@@ -398,7 +398,42 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(occurred.getLogSheetId()).isEqualTo(alarm.getLogSheetId());
         assertThat(occurred.getFormSubmissionId()).isNull();
         // The filing's page still lists the alarm through its event, now that a round is the newest evidence.
-        assertThat(relatedAlarms.forFormSubmission(submissionId)).extracting(Alarm::getId).containsExactly(alarm.getId());
+        Long raisedId = alarm.getId();
+        assertThat(relatedAlarms.forFormSubmission(submissionId)).singleElement().satisfies(row -> {
+            assertThat(row.alarm().getId()).isEqualTo(raisedId);
+            assertThat(row.role()).isEqualTo(com.hnp.backendofflinefirst.domain.AlarmEventType.RAISED);
+            assertThat(row.breachCause()).isEqualTo("BAND_DANGER");
+        });
+    }
+
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {"GET:/alarms", "GET:/log-sheets/{id}",
+            com.hnp.backendofflinefirst.security.Capabilities.SCOPE_PLANT_WIDE})
+    @org.junit.jupiter.api.DisplayName("a round that brought an alarm back to normal says so with its own value, not as one of its breaches")
+    void aRoundsPageSaysWhyEachAlarmIsListed() throws Exception {
+        defaultRule("WARNING", 1);
+        Long breaching = round(f.pumpA(), 1, 85);
+        Long normal = round(f.pumpA(), 2, 50);
+
+        var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        String raisedPage = relatedCard(mvc.perform(get("/log-sheets/" + breaching)).andReturn().getResponse().getContentAsString());
+        String code = assetRepository.findById(f.pumpA()).orElseThrow().getAssetCode();
+        assertThat(raisedPage).as("the asset by its code").contains(">" + code + "</code>");
+        assertThat(raisedPage).contains("1 تخطی", "ایجاد آلارم", ">85</bdi>", "عادی شده، منتظر تأیید")
+                .doesNotContain("data-alarm-returns", "تعیین تکلیف نشده");
+
+        String normalPage = relatedCard(mvc.perform(get("/log-sheets/" + normal)).andReturn().getResponse().getContentAsString());
+        assertThat(normalPage).contains("0 تخطی", "1 عادی‌شده", "بازگشت به حالت عادی", ">50</bdi>", "عادی شده، منتظر تأیید")
+                .doesNotContain(">85</bdi>", "تعیین تکلیف نشده");
+    }
+
+    /** The counts and the table of «آلارم‌های مرتبط». */
+    private static String relatedCard(String page) {
+        int from = page.indexOf("data-alarm-breaches");
+        assertThat(from).as("the counts are on the page").isPositive();
+        int end = page.indexOf("</table>", page.indexOf("data-related-alarms", from));
+        assertThat(end).as("the table is on the page").isGreaterThan(from);
+        return page.substring(from, end);
     }
 
     @Test

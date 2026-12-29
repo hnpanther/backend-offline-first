@@ -898,7 +898,10 @@ Each asset row has an operations cell in every status. «گزارش پارامت
 
 Under the NFC-fault section, «آلارم‌های مرتبط با این لاگ شیت» lists at most 50 alarms. The ids
 come from `alarms.log_sheet_id` and `alarm_events.log_sheet_id` (V61, both partial indexes),
-then those rows are loaded by id. The page does not scan the alarm tables. Opening one needs
+then those rows are loaded by id. The page does not scan the alarm tables. Each row shows this
+round's own value and why the alarm is listed («علت نمایش»), a round that only brought an alarm
+back to normal included, after the breaches and counted apart ([alarms.md](alarms.md), *On the log
+sheet that raised it, or ended it*). Opening one needs
 `GET:/alarms/{id}`; without it the id is still shown.
 
 ### The band beside each reading (roadmap §50, step 1)

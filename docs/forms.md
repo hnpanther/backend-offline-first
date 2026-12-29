@@ -201,7 +201,8 @@ line, both naming the filing by its form's title and id («بازرسی روان
 two primary-key lookups for a page) and linking to it for holders of `GET:/form-submissions/{id}`. The
 other way round, the filing's page has a section «آلارم‌ها و نیازهای نگهداری این ارسال»: every need
 raised from it, whatever its state (`MaintenanceNeedService.forFiling`), and every alarm whose newest
-evidence or history names it ([alarms.md](alarms.md), *Where each reading came from*), each linked
+evidence or history names it ([alarms.md](alarms.md), *Where each reading came from*) with this
+filing's own value and why it is listed («علت نمایش»), each linked
 for whoever may open it ([security.md](security.md) §4). The need list's «تجهیز» filter is a search
 box over the assets the viewer may see (`GET /maintenance-needs/options/assets`).
 

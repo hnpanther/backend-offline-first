@@ -531,54 +531,14 @@
                     <span class="log-detail-section-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
                     <div>
                         <h2>آلارم‌های مرتبط با این لاگ شیت</h2>
-                        <p>آلارمی که آخرین قرائت نقض‌کننده‌اش از این لاگ شیت است، یا رخدادی از آن روی این لاگ شیت ثبت شده</p>
+                        <p>آلارم‌هایی که قرائت این لاگ شیت آن‌ها را ایجاد یا تکرار کرده، یا به حالت عادی برگردانده است</p>
                     </div>
                 </div>
-                <span class="log-detail-count" th:text="${#lists.size(relatedAlarms)}">0</span>
+                <div class="d-flex flex-wrap gap-1"><th:block th:replace="~{fragments/related-alarms :: counts(${relatedAlarms})}"></th:block></div>
             </header>
             <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
             <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(relatedAlarms)}">
-                <table class="table log-detail-table mb-0 enterprise-data-table" data-enterprise-table-key="3">
-                    <thead>
-                    <tr>
-                        <th>شناسه</th>
-                        <th>دارایی</th>
-                        <th>پارامتر</th>
-                        <th>آخرین مقدار</th>
-                        <th>وضعیت</th>
-                        <th>آخرین قرائت</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    <tr th:each="a : ${relatedAlarms}">
-                        <td class="text-nowrap">
-                            <!--/* The detail page reuses GET:/alarms. A check for GET:/alarms/{id}
-                                 never matches, so the id rendered as plain text and the row
-                                 could not be opened. */-->
-                            <a sec:authorize="hasAuthority('GET:/alarms')"
-                               th:href="@{/alarms/{id}(id=${a.id})}" th:text="'#' + ${a.id}"></a>
-                            <span sec:authorize="!hasAuthority('GET:/alarms')" th:text="'#' + ${a.id}"></span>
-                        </td>
-                        <td>
-                            <span th:text="${a.assetName} ?: ('#' + ${a.assetId})"></span>
-                        </td>
-                        <td>
-                            <span th:text="${a.fieldLabel} ?: ${a.fieldKey}"></span>
-                            <bdi class="text-muted small ms-1" th:if="${a.fieldUnit != null}" th:text="${a.fieldUnit}"></bdi>
-                        </td>
-                        <td><bdi th:text="${a.lastValue} ?: '—'"></bdi></td>
-                        <td>
-                            <!--/* One line. A newline inside th:text is not an expression, and the
-                                 parse error stops the template before the asset rows are written,
-                                 so the parameters look as if they had disappeared. */-->
-                            <span class="badge status-badge"
-                                  th:classappend="${a.state.name() == 'OPEN' ? 'bg-danger-subtle text-danger-emphasis' : (a.state.name() == 'ACKNOWLEDGED' ? 'bg-warning-subtle text-warning-emphasis' : 'bg-secondary-subtle text-secondary-emphasis')}"
-                                  th:text="${a.state.name() == 'OPEN' ? 'تعیین تکلیف نشده' : (a.state.name() == 'ACKNOWLEDGED' ? 'در حال پیگیری' : 'بسته')}"></span>
-                        </td>
-                        <td th:text="${@dateUtils.format(a.lastReadingAt)}"></td>
-                    </tr>
-                    </tbody>
-                </table>
+                <table th:replace="~{fragments/related-alarms :: table(${relatedAlarms}, 'لاگ‌شیت', 'log-sheet-alarm-links')}"></table>
                 <p th:if="${#lists.size(relatedAlarms) == 50}" class="small text-muted px-3 py-2 mb-0">
                     ۵۰ آلارم جدیدتر نشان داده می‌شود.
                 </p>

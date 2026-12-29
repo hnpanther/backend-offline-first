@@ -247,33 +247,17 @@
                 <span class="log-detail-section-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
                 <div>
                     <h2>آلارم‌ها و نیازهای نگهداری این ارسال</h2>
-                    <p>آلارمی که آخرین قرائتش از این ارسال است یا رخدادی از آن به این ارسال برمی‌گردد، و نیازهایی که از پاسخ‌های این ارسال ثبت شده</p>
+                    <p>آلارم‌هایی که قرائت این ارسال آن‌ها را ایجاد یا تکرار کرده، یا به حالت عادی برگردانده است، و نیازهایی که از پاسخ‌های آن ثبت شده</p>
                 </div>
             </div>
             <span class="log-detail-count" th:text="${#lists.size(relatedAlarms) + #lists.size(relatedNeeds)}">0</span>
         </header>
         <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(relatedAlarms)}">
-            <table class="table log-detail-table mb-0 enterprise-data-table"
-                   data-enterprise-table-key="form-submission-related-alarms" data-form-related-alarms>
-                <caption class="px-3 small text-muted">آلارم‌ها</caption>
-                <thead><tr><th>شناسه</th><th>دارایی</th><th>پارامتر</th><th>آخرین مقدار</th><th>وضعیت</th><th>آخرین قرائت</th></tr></thead>
-                <tbody>
-                <tr th:each="a : ${relatedAlarms}">
-                    <td class="text-nowrap">
-                        <a sec:authorize="hasAuthority('GET:/alarms')" th:href="@{/alarms/{id}(id=${a.id})}" th:text="'#' + ${a.id}"></a>
-                        <span sec:authorize="!hasAuthority('GET:/alarms')" th:text="'#' + ${a.id}"></span>
-                    </td>
-                    <td th:text="${a.assetName} ?: ('#' + ${a.assetId})"></td>
-                    <td><span th:text="${a.fieldLabel} ?: ${a.fieldKey}"></span>
-                        <bdi class="text-muted small ms-1" th:if="${a.fieldUnit != null}" th:text="${a.fieldUnit}"></bdi></td>
-                    <td><bdi th:text="${a.lastValue} ?: '—'"></bdi></td>
-                    <td><span class="badge status-badge"
-                              th:classappend="${a.state.name() == 'OPEN' ? 'bg-danger-subtle text-danger-emphasis' : (a.state.name() == 'ACKNOWLEDGED' ? 'bg-warning-subtle text-warning-emphasis' : 'bg-secondary-subtle text-secondary-emphasis')}"
-                              th:text="${a.state.name() == 'OPEN' ? 'تعیین تکلیف نشده' : (a.state.name() == 'ACKNOWLEDGED' ? 'در حال پیگیری' : 'بسته')}"></span></td>
-                    <td th:text="${@dateUtils.format(a.lastReadingAt)}"></td>
-                </tr>
-                </tbody>
-            </table>
+            <div class="px-3 py-2 small text-muted d-flex flex-wrap align-items-center gap-1" data-form-related-alarms>
+                <span class="me-1">آلارم‌ها</span>
+                <th:block th:replace="~{fragments/related-alarms :: counts(${relatedAlarms})}"></th:block>
+            </div>
+            <table th:replace="~{fragments/related-alarms :: table(${relatedAlarms}, 'ارسال', 'form-submission-alarm-links')}"></table>
         </div>
         <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(relatedNeeds)}">
             <table class="table log-detail-table mb-0 enterprise-data-table"

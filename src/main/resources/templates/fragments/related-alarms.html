@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+
+<!--
+  The alarms of one round or filing: `rows` of RelatedAlarm. Shared by log-sheet-detail.html and
+  form-submission-detail.html. `here` names the record in the headings («لاگ‌شیت» / «ارسال»).
+  The value and the badge under «علت نمایش» are this record's, not the alarm's newest. The badge
+  stands beside the id so that a narrow window does not scroll it out of sight.
+  A log sheet's page names the asset by its code (`assetCodeById`), the name in the tooltip; a page
+  without that map shows the name.
+-->
+<table th:fragment="table(rows, here, tableKey)" class="table log-detail-table mb-0 enterprise-data-table"
+       th:attr="data-enterprise-table-key=${tableKey}" data-related-alarms>
+    <thead>
+    <tr>
+        <th>شناسه</th>
+        <th>علت نمایش</th>
+        <th>دارایی</th>
+        <th>پارامتر</th>
+        <th th:text="'مقدار این ' + ${here}">مقدار این لاگ‌شیت</th>
+        <th>وضعیت آلارم</th>
+        <th>آخرین تخطی</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="row : ${rows}" th:with="a=${row.alarm()}">
+        <td class="text-nowrap">
+            <!--/* The detail page reuses GET:/alarms. A check for GET:/alarms/{id} never matches, so
+                 the id rendered as plain text and the row could not be opened. */-->
+            <a sec:authorize="hasAuthority('GET:/alarms')"
+               th:href="@{/alarms/{id}(id=${a.id})}" th:text="'#' + ${a.id}"></a>
+            <span sec:authorize="!hasAuthority('GET:/alarms')" th:text="'#' + ${a.id}"></span>
+        </td>
+        <td>
+            <span class="badge status-badge"
+                  th:classappend="${row.backToNormal ? 'bg-success-subtle text-success-emphasis' : 'bg-warning-subtle text-warning-emphasis'}"
+                  th:text="${row.roleFa()}"></span>
+        </td>
+        <td th:with="code=${assetCodeById != null ? assetCodeById[a.assetId] : null}">
+            <code th:if="${code != null}" th:text="${code}" th:title="${a.assetName}"></code>
+            <span th:unless="${code != null}" th:text="${a.assetName} ?: ('#' + ${a.assetId})"></span>
+        </td>
+        <td>
+            <span th:text="${a.fieldLabel} ?: ${a.fieldKey}"></span>
+            <bdi class="text-muted small ms-1" th:if="${a.fieldUnit != null}" th:text="${a.fieldUnit}"></bdi>
+        </td>
+        <td>
+            <bdi th:text="${row.value()} ?: '—'"></bdi>
+            <div class="small text-muted" th:if="${row.breachCause() != null}"
+                 th:text="${@readingBreachCause.labelOf(row.breachCause())}"></div>
+        </td>
+        <td>
+            <!--/* One line. A newline inside th:text is not an expression, and the parse error stops
+                 the template before the asset rows are written, so the parameters look as if they
+                 had disappeared. */-->
+            <span class="badge status-badge"
+                  th:classappend="${row.normalUnseen ? 'bg-info-subtle text-info-emphasis' : (a.state.name() == 'OPEN' ? 'bg-danger-subtle text-danger-emphasis' : (a.state.name() == 'ACKNOWLEDGED' ? 'bg-warning-subtle text-warning-emphasis' : 'bg-secondary-subtle text-secondary-emphasis'))}"
+                  th:text="${row.normalUnseen ? 'عادی شده، منتظر تأیید' : (a.state.name() == 'OPEN' ? 'تعیین تکلیف نشده' : (a.state.name() == 'ACKNOWLEDGED' ? 'در حال پیگیری' : 'بسته'))}"></span>
+        </td>
+        <td th:text="${@dateUtils.format(a.lastReadingAt)}"></td>
+    </tr>
+    </tbody>
+</table>
+
+<!-- «۳ تخطی» beside «۱ عادی‌شده»: an alarm this record ended must not be counted as one it has. -->
+<th:block th:fragment="counts(rows)" th:with="returned=${#lists.size(rows.?[backToNormal])}">
+    <span class="log-detail-count" data-alarm-breaches
+          th:text="${#lists.size(rows) - returned} + ' تخطی'">0 تخطی</span>
+    <span class="log-detail-count" data-alarm-returns th:if="${returned > 0}"
+          th:text="${returned} + ' عادی‌شده'">0 عادی‌شده</span>
+</th:block>
+
+</body>
+</html>
