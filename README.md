@@ -121,7 +121,9 @@ This project implements a periodic industrial inspection ("round") system where:
   parameters** that override it — picked from a searchable list showing each parameter's class.
   A parameter is in at most one rule; a switched-off specific rule silences its parameters. One
   asset of a ruled parameter can use a different consecutive count — an exception on that same
-  rule, not a second rule — and a live alarm keeps the count it was raised under. **A rule for
+  rule, not a second rule — and a live alarm keeps the count it was raised under. A rule whose
+  trigger becomes stricter also reaches the alarms already open, on the first reading that breaches
+  the new trigger ([docs/alarms.md](docs/alarms.md) §4). **A rule for
   one asset** (V65) on one or more of its parameters overrides the class and default rules on
   that asset only, and a per-asset switch decides whether the asset's other parameters still
   follow the class and default rules or raise nothing; the asset's page («قواعد آلارم این

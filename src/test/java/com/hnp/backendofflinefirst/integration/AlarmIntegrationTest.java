@@ -1173,6 +1173,92 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(after.getConsecutiveReadings()).as("frozen at raise").isEqualTo(1);
     }
 
+    /** The reported case: alarm 37, raised for danger and never closed, hid every warning after the rule changed. */
+    @Test
+    void anOpenAlarmTakesTheRulesStricterTriggerOnTheReadingThatBreachesIt() {
+        Long rule = defaultRule("DANGER", 1);
+        round(f.pumpA(), 1, 120);
+        round(f.pumpA(), 2, 50);
+        Alarm before = liveOn(f.pumpA(), f.tempField());
+        assertThat(before.getReturnedToNormalAt()).isNotNull();
+
+        editDefault(rule, "WARNING", 1);
+        assertThat(liveOn(f.pumpA(), f.tempField()).getTriggerSeverity())
+                .as("saving the rule re-judges nothing").isEqualTo(FieldValidationSeverity.DANGER);
+        Long warned = round(f.pumpA(), 3, 85);
+
+        Alarm after = liveOn(f.pumpA(), f.tempField());
+        assertThat(after.getId()).isEqualTo(before.getId());
+        assertThat(after.getTriggerSeverity()).isEqualTo(FieldValidationSeverity.WARNING);
+        assertThat(after.getOccurrenceCount()).isEqualTo(2);
+        assertThat(after.getLastValue()).isEqualTo("85");
+        assertThat(after.getLogSheetId()).isEqualTo(warned);
+        assertThat(after.getReturnedToNormalAt()).as("breaching again").isNull();
+        assertThat(eventRepository.findByAlarmIdOrderByOccurredAtAscIdAsc(after.getId()))
+                .filteredOn(e -> warned.equals(e.getLogSheetId()))
+                .extracting(com.hnp.backendofflinefirst.entity.AlarmEvent::getEventType)
+                .containsExactly(com.hnp.backendofflinefirst.domain.AlarmEventType.OCCURRED,
+                        com.hnp.backendofflinefirst.domain.AlarmEventType.REACTIVATED);
+        assertThat(relatedAlarms.forSheet(warned)).singleElement()
+                .satisfies(row -> assertThat(row.value()).isEqualTo("85"));
+    }
+
+    @Test
+    void aFormLineMovesAnOpenAlarmUnderTheStricterRuleToo() {
+        Long rule = defaultRule("DANGER", 1);
+        round(f.pumpA(), 1, 120);
+        round(f.pumpA(), 2, 50);
+        editDefault(rule, "WARNING", 1);
+        long at = day(3);
+        Long submissionId = acceptedForm(at);
+        var reading = sample(submissionId, at, true);
+        reading.setSeverity("WARNING");
+        reading.setValueText("85");
+        formParameterReadingRepository.save(reading);
+
+        alarmQueue.requestForm(submissionId, "COMPLETED");
+        processor.drain();
+
+        Alarm alarm = liveOn(f.pumpA(), f.tempField());
+        assertThat(alarm.getFormSubmissionId()).isEqualTo(submissionId);
+        assertThat(alarm.getReturnedToNormalAt()).isNull();
+        assertThat(relatedAlarms.forFormSubmission(submissionId)).hasSize(1);
+    }
+
+    @Test
+    void anOpenAlarmKeepsItsTermsUntilTheStricterRulesOwnRunIsComplete() {
+        Long rule = defaultRule("DANGER", 1);
+        round(f.pumpA(), 1, 120);
+        round(f.pumpA(), 2, 50);
+        editDefault(rule, "WARNING", 2);
+
+        round(f.pumpA(), 3, 85);
+        assertThat(liveOn(f.pumpA(), f.tempField()).getTriggerSeverity()).isEqualTo(FieldValidationSeverity.DANGER);
+        round(f.pumpA(), 4, 85);
+        Alarm alarm = liveOn(f.pumpA(), f.tempField());
+        assertThat(alarm.getTriggerSeverity()).isEqualTo(FieldValidationSeverity.WARNING);
+        assertThat(alarm.getConsecutiveReadings()).isEqualTo(2);
+        assertThat(alarm.getOccurrenceCount()).isEqualTo(3);
+    }
+
+    @Test
+    void aLooserRuleLeavesAnOpenAlarmAlone() {
+        Long rule = defaultRule("WARNING", 1);
+        round(f.pumpA(), 1, 85);
+        editDefault(rule, "DANGER", 1);
+        round(f.pumpA(), 2, 85);
+
+        Alarm alarm = liveOn(f.pumpA(), f.tempField());
+        assertThat(alarm.getTriggerSeverity()).isEqualTo(FieldValidationSeverity.WARNING);
+        assertThat(alarm.getOccurrenceCount()).isEqualTo(2);
+        assertThat(alarm.getReturnedToNormalAt()).isNull();
+    }
+
+    private void editDefault(Long ruleId, String trigger, int consecutive) {
+        ruleService.update(ruleId, new RuleForm(null, null, null, trigger, consecutive, 1, null,
+                "MEDIUM", "بررسی پارامتر", true), f.supervisor().getId());
+    }
+
     @Test
     void voidingANormalReadingThatSplitTwoRunsCanRaiseTheAlarm() {
         Long rule = rule(f.tempField(), "WARNING", 3, 1, null);

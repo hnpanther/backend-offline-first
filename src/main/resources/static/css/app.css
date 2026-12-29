@@ -2212,14 +2212,14 @@ body.att-lightbox-open { overflow: hidden; }
 .form-data-table .line-reading-head,
 .form-data-table .line-reading-row {
     display: grid;
-    grid-template-columns: minmax(7rem, 1.5fr) minmax(3.5rem, .7fr) minmax(2.5rem, .5fr) minmax(5rem, 1.1fr) auto;
+    grid-template-columns: minmax(7rem, 1.5fr) minmax(3.5rem, .7fr) minmax(2.5rem, .5fr) minmax(5rem, 1.1fr) 4.5rem;
     gap: .25rem .75rem;
     align-items: center;
     padding: .3rem .1rem;
 }
 .form-data-table .line-reading.has-note .line-reading-head,
 .form-data-table .line-reading.has-note .line-reading-row {
-    grid-template-columns: minmax(7rem, 1.5fr) minmax(3.5rem, .7fr) minmax(2.5rem, .5fr) minmax(5rem, 1.1fr) auto minmax(5rem, 1fr);
+    grid-template-columns: minmax(7rem, 1.5fr) minmax(3.5rem, .7fr) minmax(2.5rem, .5fr) minmax(5rem, 1.1fr) 4.5rem minmax(5rem, 1fr);
 }
 .form-data-table .line-reading-head {
     font-size: .72rem;

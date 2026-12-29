@@ -155,11 +155,13 @@ public class AlarmEvaluationService {
                     continue;
                 }
                 Alarm live = liveByPair.get(key);
+                AlarmRule rule = governance.ruleFor(entry.getAssetId(), definition);
                 if (live != null) {
-                    reconcile(live, logSheetId, null, now);
+                    boolean stricter = !voided && isStricter(rule, live) && takeStricterRule(live, rule,
+                            thisRoundsReading(entry, definition.getKey(), sheetCache), exceptions);
+                    reconcile(live, logSheetId, null, stricter, now);
                     continue;
                 }
-                AlarmRule rule = governance.ruleFor(entry.getAssetId(), definition);
                 if (rule == null) {
                     continue;
                 }
@@ -214,7 +216,6 @@ public class AlarmEvaluationService {
         Reading oldest = run.get(run.size() - 1);
 
         Alarm alarm = new Alarm();
-        alarm.setAlarmRuleId(rule.getId());
         alarm.setAssetId(assetId);
         alarm.setFieldDefinitionId(definition.getId());
         alarm.setFieldKey(definition.getKey());
@@ -225,11 +226,7 @@ public class AlarmEvaluationService {
         pointAtNewest(alarm, newest);
         alarm.setState(AlarmState.OPEN);
         alarm.setSeverity(AlarmCondition.worst(run));
-        alarm.setPriority(rule.getPriority());
-        alarm.setTriggerSeverity(rule.getTriggerSeverity());
-        alarm.setConsecutiveReadings(consecutive);
-        alarm.setClearAfterReadings(clearAfter);
-        alarm.setExpectedAction(rule.getExpectedAction());
+        takeTerms(alarm, rule, consecutive, clearAfter);
         alarm.setOccurrenceCount(run.size());
         alarm.setConditionMetAt(metBy.readAt());
         alarm.setFirstReadingAt(oldest.readAt());
@@ -249,7 +246,52 @@ public class AlarmEvaluationService {
                 assetId, definition.getId(), run.size(), alarm.getSeverity());
     }
 
-    private void reconcile(Alarm alarm, Long triggeringSheetId, Long triggeringSubmissionId, long now) {
+    /** Freezes the rule's terms onto the alarm. */
+    private static void takeTerms(Alarm alarm, AlarmRule rule, int consecutive, int clearAfter) {
+        alarm.setAlarmRuleId(rule.getId());
+        alarm.setPriority(rule.getPriority());
+        alarm.setTriggerSeverity(rule.getTriggerSeverity());
+        alarm.setConsecutiveReadings(consecutive);
+        alarm.setClearAfterReadings(clearAfter);
+        alarm.setExpectedAction(rule.getExpectedAction());
+    }
+
+    private static boolean isStricter(AlarmRule rule, Alarm live) {
+        return rule != null && rule.getTriggerSeverity().ordinal() < live.getTriggerSeverity().ordinal();
+    }
+
+    /**
+     * Moves a live alarm under the stricter rule that governs its parameter now, once that rule
+     * would raise an alarm by itself. There is one live alarm per (asset, parameter), so an alarm
+     * raised for {@code DANGER} and never closed would otherwise hide every {@code WARNING} the
+     * plant has since asked to hear about: the old terms call it normal, and a second alarm cannot
+     * be raised beside it.
+     *
+     * <p>Only towards a stricter trigger. A rule that became looser leaves the live alarm alone.
+     */
+    private boolean takeStricterRule(Alarm live, AlarmRule rule, FieldValidationSeverity reading,
+                                     Map<String, AlarmRuleAssetException> exceptions) {
+        if (!AlarmCondition.breaches(reading, rule.getTriggerSeverity())) {
+            return false;
+        }
+        int consecutive = ruleService.consecutiveFor(rule, live.getAssetId(), live.getFieldDefinitionId(), exceptions);
+        Long watermark = alarmRepository.consumedWatermark(live.getAssetId(), live.getFieldDefinitionId());
+        List<Reading> run = AlarmCondition.leadingBreachRun(
+                history.readings(live.getAssetId(), live.getFieldKey(),
+                        watermark == null ? Long.MIN_VALUE : watermark, RAISE_HISTORY_LIMIT),
+                rule.getTriggerSeverity(), rule.getWindowDays());
+        if (AlarmCondition.conditionMetBy(run, consecutive) == null) {
+            return false;
+        }
+        log.info("Alarm {} now follows rule {}: trigger {} instead of {}", live.getId(), rule.getId(),
+                rule.getTriggerSeverity(), live.getTriggerSeverity());
+        takeTerms(live, rule, consecutive,
+                ruleService.clearAfterFor(rule, live.getAssetId(), live.getFieldDefinitionId(), exceptions));
+        return true;
+    }
+
+    /** @param stricter the alarm has just taken a stricter rule; its history says so on this reading */
+    private void reconcile(Alarm alarm, Long triggeringSheetId, Long triggeringSubmissionId, boolean stricter, long now) {
         List<Reading> readings = history.readings(alarm.getAssetId(), alarm.getFieldKey(),
                 alarm.getFirstReadingAt() - 1, LIFETIME_HISTORY_LIMIT);
         boolean truncated = readings.size() >= LIFETIME_HISTORY_LIMIT;
@@ -273,7 +315,8 @@ public class AlarmEvaluationService {
                 && breaching.size() > alarm.getOccurrenceCount();
         boolean escalated = false;
         if (breachedAgain) {
-            lifecycle.recordReading(alarm, AlarmEventType.OCCURRED, fromTrigger, fromTrigger.severity(), null, now, true);
+            lifecycle.recordReading(alarm, AlarmEventType.OCCURRED, fromTrigger, fromTrigger.severity(),
+                    stricter ? "از این قرائت با شرط فعلی قاعده سنجیده می‌شود: هشدار یا بدتر" : null, now, true);
         }
 
         alarm.setOccurrenceCount(breaching.size());
@@ -357,15 +400,15 @@ public class AlarmEvaluationService {
         long now = System.currentTimeMillis();
         for (FormParameterReading sample : byPair.values()) {
             Alarm live = liveByPair.get(pair(sample.getAssetId(), sample.getFieldDefinitionId()));
-            if (live != null) {
-                reconcile(live, null, formSubmissionId, now);
-                continue;
-            }
-            if (withdrawn || !sample.isActive()) {
-                continue;
-            }
+            boolean counts = !withdrawn && sample.isActive();
             AlarmRule rule = governance.ruleFor(sample.getAssetId(), sample.getFieldDefinitionId(), sample.getDataType());
-            if (rule == null) {
+            if (live != null) {
+                boolean stricter = counts && isStricter(rule, live)
+                        && takeStricterRule(live, rule, severity(sample.getSeverity()), exceptions);
+                reconcile(live, null, formSubmissionId, stricter, now);
+                continue;
+            }
+            if (!counts || rule == null) {
                 continue;
             }
             FieldValidationSeverity reading = severity(sample.getSeverity());
@@ -393,7 +436,6 @@ public class AlarmEvaluationService {
         Reading newest = run.get(0);
         Reading oldest = run.get(run.size() - 1);
         Alarm alarm = new Alarm();
-        alarm.setAlarmRuleId(rule.getId());
         alarm.setAssetId(sample.getAssetId());
         alarm.setFieldDefinitionId(sample.getFieldDefinitionId());
         alarm.setFieldKey(sample.getFieldKey());
@@ -404,11 +446,7 @@ public class AlarmEvaluationService {
         pointAtNewest(alarm, newest);
         alarm.setState(AlarmState.OPEN);
         alarm.setSeverity(AlarmCondition.worst(run));
-        alarm.setPriority(rule.getPriority());
-        alarm.setTriggerSeverity(rule.getTriggerSeverity());
-        alarm.setConsecutiveReadings(consecutive);
-        alarm.setClearAfterReadings(clearAfter);
-        alarm.setExpectedAction(rule.getExpectedAction());
+        takeTerms(alarm, rule, consecutive, clearAfter);
         alarm.setOccurrenceCount(run.size());
         alarm.setConditionMetAt(metBy.readAt());
         alarm.setFirstReadingAt(oldest.readAt());

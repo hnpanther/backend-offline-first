@@ -271,7 +271,7 @@
         <span>وضعیت</span>
         <span th:if="${row.hasLineNote()}">توضیح</span>
     </div>
-    <div class="line-reading-row" th:each="line : ${row.lines}" th:class="${'is-' + line.tone}">
+    <div class="line-reading-row" th:each="line : ${row.lines}" th:classappend="${'is-' + line.tone}">
         <span class="line-reading-name" th:text="${line.parameter}"></span>
         <span class="line-reading-value">
             <bdi th:text="${line.value}"></bdi>

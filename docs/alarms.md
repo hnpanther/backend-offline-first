@@ -113,7 +113,8 @@ on the main page.
 Every value is validated in `AlarmRuleService`, with the CHECKs and unique indexes of `V17`/`V18` as the last line — two administrators saving the same parameter at once both pass the check, and the second is refused whole by `uq_alarm_rule_fields_field` with a message, not a 500. A
 rule that has raised an alarm cannot be deleted — its alarms point at it — only switched off.
 Editing a rule changes the alarms it will raise; a live alarm keeps the trigger, consecutive and
-clear-after it was raised under (frozen onto the alarm row).
+clear-after it was raised under (frozen onto the alarm row), with one exception: a trigger that
+became **stricter** also reaches it (§4, *A rule that became stricter*).
 
 **An asset exception (V42)** is a row on the rule that governs the parameter, not a third kind of
 rule and not a private class. It names one asset and one field definition. It replaces that pair's
@@ -355,7 +356,33 @@ A live alarm keeps its identity (asset, parameter) and the trigger, run and clea
 raised under. Moving its parameter into a specific rule or an asset rule, or out of one, or
 switching an asset to «own rules only», changes the alarms raised *from then on*; the live one
 carries on — growing, escalating and clearing by its own frozen terms
-— until it closes. Only switching off **the rule that raised it** closes it (`RULE_DISABLED`).
+— until it closes, unless the rule that governs it now is stricter (next section). Only switching
+off **the rule it follows** (`alarms.alarm_rule_id`) closes it (`RULE_DISABLED`).
+
+### A rule that became stricter
+
+There is one live alarm per (asset, parameter). So an alarm raised for `DANGER` and never closed
+used to hide every `WARNING` after the rule moved to «هشدار یا بدتر»: its frozen terms called the
+warning normal, and no second alarm could be raised beside it. (Reported 2026-12-29: alarm 37 was
+back to normal and waiting for «دیدم» for twelve days, and four warnings of the same pump raised
+nothing.)
+
+Since then a live alarm **takes the terms of the rule that governs its parameter now** — rule,
+trigger, consecutive, clear-after, priority and expected action — when all of these hold:
+
+1. that rule is active and its trigger is stricter than the alarm's;
+2. the round or filing being judged is completed or restored, and its reading breaches that trigger;
+3. the rule's own condition is met — its consecutive readings within its window, after the last
+   reading a closed alarm used up — that is, when it would have raised an alarm by itself.
+
+The alarm is then recomputed under the new trigger over its whole life, so earlier warnings since
+its first reading count too. The reading that moved it is written as «تکرار تخطی» with «از این قرائت با شرط
+فعلی قاعده سنجیده می‌شود: هشدار یا بدتر», an alarm that had returned to normal becomes active again
+(«تخطی دوباره»), and `ALARM_REPEATED` is sent as for any repeated breach. An acknowledged alarm stays
+acknowledged.
+
+Saving a rule re-judges nothing by itself. A rule that became **looser** (`WARNING` → `DANGER`), or
+only changed its counts, leaves a live alarm as it was.
 
 ### Reading the severity of one parameter
 

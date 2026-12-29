@@ -70,7 +70,7 @@
                 <div>
                     <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check2 me-1" aria-hidden="true"></i>ذخیره حالت</button>
                 </div>
-                <div class="small text-muted">آلارم بازی که پیش از این تغییر ایجاد شده، با همان شرط ایجادش ادامه می‌یابد تا رفع یا بسته شود.</div>
+                <div class="small text-muted">آلارم بازی که پیش از این تغییر ایجاد شده، با همان شرط ایجادش ادامه می‌یابد تا رفع یا بسته شود، مگر اینکه قاعدهٔ حاکم سخت‌گیرتر از آن شده باشد.</div>
             </form>
             <p sec:authorize="!hasAuthority('POST:/alarm-rules')" class="mb-0"
                th:text="${ownRulesOnly} ? 'فقط قاعده‌های خود این تجهیز اجرا می‌شود.' : 'قاعده کلاس و قاعده عمومی هم روی پارامترهای دیگر اجرا می‌شود.'"></p>

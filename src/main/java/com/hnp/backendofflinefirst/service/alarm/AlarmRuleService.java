@@ -334,7 +334,8 @@ public class AlarmRuleService {
      * Edits a rule. Its scope is its identity and does not change.
      *
      * <p>Live alarms keep the parameters they were raised under (frozen onto the alarm); the edit
-     * describes the alarms this rule will raise from now on. A parameter taken out of a specific
+     * describes the alarms this rule will raise from now on. A stricter trigger also reaches a live
+     * alarm, on the first reading that completes the new condition (AlarmEvaluationService). A parameter taken out of a specific
      * rule goes back to the default rule. Switching a rule off closes the live alarms it raised —
      * «stop bothering anyone about this» has to include the alarms already in a queue.
      */
