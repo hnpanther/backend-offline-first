@@ -38,7 +38,8 @@
             this.searchEl = root.querySelector('.user-picker__search');
             this.dropdownEl = root.querySelector('.user-picker__dropdown');
             this.hiddenEl = root.querySelector('.user-picker__hidden');
-            this.countEl = root.querySelector('.user-picker__count');
+            // The count sits in the label, beside this element rather than inside it.
+            this.countEl = (root.closest('.user-picker-wrap') || root).querySelector('.user-picker__count');
             this.clearEl = root.querySelector('.user-picker__clear');
 
             this.render();

@@ -43,6 +43,8 @@ class ExcelImportFormatIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired AssetEntryRepository assetEntryRepository;
     @Autowired AssetClassRepository assetClassRepository;
     @Autowired OperationalUnitRepository operationalUnitRepository;
+    @Autowired com.hnp.backendofflinefirst.repository.UserRepository userRepository;
+    @Autowired com.hnp.backendofflinefirst.service.OperationalUnitService operationalUnitService;
 
     private static MockMultipartFile sheetOf(String name, String[]... rows) throws Exception {
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -57,6 +59,48 @@ class ExcelImportFormatIntegrationTest extends AbstractPostgresIntegrationTest {
             return new MockMultipartFile("file", name + ".xlsx",
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", out.toByteArray());
         }
+    }
+
+    // ---- unit staff: unitCode | roleType | username ----
+
+    @Test
+    void theStaffFileMarksMainSupervisorsAndThePlainRoleNeverUnmarksThem() throws Exception {
+        long t = System.nanoTime();
+        long now = System.currentTimeMillis();
+        OperationalUnit unit = new OperationalUnit();
+        unit.setCode("OU-STAFF-" + t);
+        unit.setName("Staff unit");
+        unit.setCreatedAt(now);
+        unit.setUpdatedAt(now);
+        Long unitId = operationalUnitRepository.saveAndFlush(unit).getId();
+        List<Long> users = new java.util.ArrayList<>();
+        for (String name : List.of("staff-a-" + t, "staff-b-" + t, "staff-c-" + t)) {
+            var user = new com.hnp.backendofflinefirst.entity.User();
+            user.setUsername(name);
+            user.setPersonnelCode("PC-" + name);
+            user.setPasswordHash("not-used");
+            user.setActive(true);
+            user.setCreatedAt(now);
+            user.setUpdatedAt(now);
+            users.add(userRepository.saveAndFlush(user).getId());
+        }
+        String[] header = {"unitCode", "roleType", "username"};
+        String code = unit.getCode();
+
+        ImportResult first = importService.importUnitStaff(sheetOf("staff", header,
+                new String[]{code, "سرپرست اصلی", "staff-a-" + t},
+                new String[]{code, "PRIMARY_SUPERVISOR", "staff-b-" + t},
+                new String[]{code, "سرپرست", "staff-c-" + t}));
+        assertThat(first.getErrors()).isEmpty();
+        assertThat(operationalUnitService.primarySupervisorIds(unitId))
+                .containsExactlyInAnyOrder(users.get(0), users.get(1));
+
+        ImportResult second = importService.importUnitStaff(sheetOf("staff", header,
+                new String[]{code, "SUPERVISOR", "staff-a-" + t},
+                new String[]{code, "سرپرست اصلی", "staff-c-" + t}));
+        assertThat(second.getErrors()).isEmpty();
+        assertThat(second.getSuccessCount()).as("one changed").isEqualTo(1);
+        assertThat(operationalUnitService.primarySupervisorIds(unitId)).containsExactlyInAnyOrderElementsOf(users);
     }
 
     // ---- locations: code | name | nameFa | parentCode ----

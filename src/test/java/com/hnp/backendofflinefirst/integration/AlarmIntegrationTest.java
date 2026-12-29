@@ -427,6 +427,40 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("V84: an alarm from a form names the ordinary supervisors on the shift of whoever submitted it")
+    void anAlarmFromAFormNamesSupervisorsByTheFilersShift() throws Exception {
+        long now = System.currentTimeMillis();
+        String name = "form-shift-" + UUID.randomUUID();
+        jdbc.update("INSERT INTO alarm_webhook_endpoints (name, url, signing_secret, created_at, updated_at) "
+                + "VALUES (?, 'http://127.0.0.1:9/none', 'secret', ?, ?)", name, now, now);
+        try {
+            jdbc.update("INSERT INTO unit_supervisors (unit_id, user_id) VALUES (?, ?)", f.unit(), f.otherSupervisor().getId());
+            jdbc.update("UPDATE users SET shift = 'A' WHERE id IN (?, ?)", f.parentSupervisor().getId(), f.supervisor().getId());
+            jdbc.update("UPDATE users SET shift = 'B' WHERE id = ?", f.otherSupervisor().getId());
+            defaultRule("DANGER", 1);
+            long at = day(2);
+            Long submissionId = acceptedForm(at);
+            // Begun by one person on shift A, submitted by another on shift B: the second one counts.
+            jdbc.update("UPDATE form_submissions SET last_saved_by_user_id = ? WHERE id = ?",
+                    f.otherSupervisor().getId(), submissionId);
+            formParameterReadingRepository.save(sample(submissionId, at, true));
+            alarmQueue.requestForm(submissionId, "COMPLETED");
+            processor.drain();
+
+            var body = new com.fasterxml.jackson.databind.ObjectMapper().readTree(jdbc.queryForObject(
+                    "SELECT payload FROM alarm_webhook_deliveries WHERE endpoint_name = ?", String.class, name));
+            assertThat(body.at("/formSubmission/submittedBy/username").asText()).isEqualTo(f.otherSupervisor().getUsername());
+            assertThat(body.at("/operationalUnits/0/relation").asText()).isEqualTo("RESPONSIBLE");
+            assertThat(body.at("/operationalUnits/0/supervisors")).hasSize(1);
+            assertThat(body.at("/operationalUnits/0/supervisors/0/username").asText())
+                    .isEqualTo(f.otherSupervisor().getUsername());
+        } finally {
+            jdbc.update("DELETE FROM alarm_webhook_deliveries WHERE endpoint_name = ?", name);
+            jdbc.update("DELETE FROM alarm_webhook_endpoints WHERE name = ?", name);
+        }
+    }
+
+    @Test
     void voidingTheOnlyFormSampleWithdrawsTheAlarm() {
         Long rule = defaultRule("DANGER", 1);
         long at = day(2);

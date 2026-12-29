@@ -20,6 +20,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -88,9 +90,18 @@ public class OperationalUnitService {
         if (unitIds == null || unitIds.isEmpty()) {
             return Map.of();
         }
+        return supervisorsByUnit(unitIds).entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
+                e -> e.getValue().stream().map(UnitSupervisor::getUserId).toList()));
+    }
+
+    /** The same with each person's «سرپرست اصلی» mark, main supervisors first, in one query. */
+    public Map<Long, List<UnitSupervisor>> supervisorsByUnit(Collection<Long> unitIds) {
+        if (unitIds == null || unitIds.isEmpty()) {
+            return Map.of();
+        }
         return unitSupervisorRepository.findByUnitIdIn(unitIds).stream()
-                .collect(Collectors.groupingBy(UnitSupervisor::getUnitId,
-                        Collectors.mapping(UnitSupervisor::getUserId, Collectors.toList())));
+                .sorted(Comparator.comparing(UnitSupervisor::isPrimary).reversed())
+                .collect(Collectors.groupingBy(UnitSupervisor::getUnitId));
     }
 
     /** Operator ids for a whole page of units, in one query. See {@link #supervisorIdsByUnit}. */
@@ -105,31 +116,39 @@ public class OperationalUnitService {
 
     @Transactional
     public OperationalUnit create(OperationalUnit unit, List<Long> supervisorIds, List<Long> operatorIds) {
+        return create(unit, supervisorIds, operatorIds, List.of());
+    }
+
+    /** Creates a unit with its «سرپرست اصلی» list; see {@link #update(Long, OperationalUnit, List, List, Collection)}. */
+    @Transactional
+    public OperationalUnit create(OperationalUnit unit, List<Long> supervisorIds, List<Long> operatorIds,
+                                  Collection<Long> primarySupervisorIds) {
         String code = requireUniqueCode(null, unit.getCode());
         unit.setCode(code);
         long now = System.currentTimeMillis();
         unit.setCreatedAt(now);
         unit.setUpdatedAt(now);
         OperationalUnit saved = operationalUnitRepository.save(unit);
-        saveAssignments(saved.getId(), supervisorIds, operatorIds, null);
+        saveAssignments(saved.getId(), supervisorIds, operatorIds, primarySupervisorIds);
         return saved;
     }
 
-    /** Updates a unit and keeps its «سرپرست اصلی» if that person is still one of its supervisors. */
+    /** Updates a unit and keeps the «سرپرست اصلی» mark of everybody still in {@code supervisorIds}. */
     @Transactional
     public void update(Long id, OperationalUnit form, List<Long> supervisorIds, List<Long> operatorIds) {
-        update(id, form, supervisorIds, operatorIds, currentPrimarySupervisorId(id));
+        Set<Long> named = supervisorIds == null ? Set.of() : new HashSet<>(supervisorIds);
+        update(id, form, supervisorIds, operatorIds,
+                primarySupervisorIds(id).stream().filter(named::contains).toList());
     }
 
     /**
-     * Updates a unit with its «سرپرست اصلی» (V71) — who «the first supervisor» is when a request to
-     * another system sends one. {@code primarySupervisorId} null: none. A primary who is not among
-     * {@code supervisorIds} is dropped rather than refused: removing a supervisor in the picker
-     * must not make the page fail on a select the administrator did not touch.
+     * Updates a unit with its main supervisors (V71; several since V84) — always named by an alarm,
+     * and first in a request to another system. A main supervisor is a supervisor: the two lists
+     * are added together, and somebody in both is a main one.
      */
     @Transactional
     public void update(Long id, OperationalUnit form, List<Long> supervisorIds, List<Long> operatorIds,
-                       Long primarySupervisorId) {
+                       Collection<Long> primarySupervisorIds) {
         OperationalUnit unit = operationalUnitRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Operational unit not found."));
         if (id.equals(form.getParentId())) {
@@ -141,14 +160,14 @@ public class OperationalUnitService {
         unit.setParentId(form.getParentId());
         unit.setUpdatedAt(System.currentTimeMillis());
         operationalUnitRepository.save(unit);
-        saveAssignments(id, supervisorIds, operatorIds, primarySupervisorId);
+        saveAssignments(id, supervisorIds, operatorIds, primarySupervisorIds);
     }
 
-    /** The unit's «سرپرست اصلی», or null. */
+    /** The unit's main supervisors («سرپرست اصلی»); empty when none is marked. */
     @Transactional(readOnly = true)
-    public Long currentPrimarySupervisorId(Long unitId) {
+    public List<Long> primarySupervisorIds(Long unitId) {
         return unitSupervisorRepository.findByUnitId(unitId).stream()
-                .filter(UnitSupervisor::isPrimary).map(UnitSupervisor::getUserId).findFirst().orElse(null);
+                .filter(UnitSupervisor::isPrimary).map(UnitSupervisor::getUserId).toList();
     }
 
     /**
@@ -267,23 +286,23 @@ public class OperationalUnitService {
     }
 
     private void saveAssignments(Long unitId, List<Long> supervisorIds, List<Long> operatorIds,
-                                 Long primarySupervisorId) {
+                                 Collection<Long> primarySupervisorIds) {
         unitSupervisorRepository.deleteByUnitId(unitId);
         unitOperatorRepository.deleteByUnitId(unitId);
-        // The deletes reach the database before the inserts: a partial unique index on
-        // is_primary (V71) would otherwise see the old primary and the new one at once.
         unitSupervisorRepository.flush();
 
+        Set<Long> primary = new LinkedHashSet<>(primarySupervisorIds == null ? List.of() : primarySupervisorIds);
+        Set<Long> supervisors = new LinkedHashSet<>(primary);
         if (supervisorIds != null) {
-            java.util.Set<Long> seen = new java.util.HashSet<>();
-            for (Long userId : supervisorIds) {
-                if (userId == null || !seen.add(userId)) continue;
-                UnitSupervisor link = new UnitSupervisor();
-                link.setUnitId(unitId);
-                link.setUserId(userId);
-                link.setPrimary(userId.equals(primarySupervisorId));
-                unitSupervisorRepository.save(link);
-            }
+            supervisors.addAll(supervisorIds);
+        }
+        for (Long userId : supervisors) {
+            if (userId == null) continue;
+            UnitSupervisor link = new UnitSupervisor();
+            link.setUnitId(unitId);
+            link.setUserId(userId);
+            link.setPrimary(primary.contains(userId));
+            unitSupervisorRepository.save(link);
         }
         if (operatorIds != null) {
             for (Long userId : operatorIds) {

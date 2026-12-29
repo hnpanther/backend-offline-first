@@ -6,6 +6,7 @@ import com.hnp.backendofflinefirst.domain.AlarmCondition.Reading;
 import com.hnp.backendofflinefirst.domain.AlarmWebhookEvents;
 import com.hnp.backendofflinefirst.domain.AlarmWebhookRuleScope;
 import com.hnp.backendofflinefirst.domain.AlarmWebhookState;
+import com.hnp.backendofflinefirst.domain.PersianSearchNormalizer;
 import com.hnp.backendofflinefirst.entity.Alarm;
 import com.hnp.backendofflinefirst.entity.AlarmRule;
 import com.hnp.backendofflinefirst.entity.AlarmWebhookDelivery;
@@ -13,6 +14,7 @@ import com.hnp.backendofflinefirst.entity.AlarmWebhookEndpoint;
 import com.hnp.backendofflinefirst.entity.AlarmWebhookEndpointRule;
 import com.hnp.backendofflinefirst.entity.AssetClass;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
+import com.hnp.backendofflinefirst.entity.FormSubmission;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.entity.UnitSupervisor;
@@ -22,6 +24,7 @@ import com.hnp.backendofflinefirst.repository.AlarmWebhookEndpointRepository;
 import com.hnp.backendofflinefirst.repository.AlarmWebhookEndpointRuleRepository;
 import com.hnp.backendofflinefirst.repository.AssetClassRepository;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
+import com.hnp.backendofflinefirst.repository.FormSubmissionRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
@@ -79,8 +82,15 @@ import java.util.stream.Collectors;
  *       not see the alarm, but they read the same machine.</li>
  * </ul>
  *
- * <p>Supervisors are the unit's own, active ones only — a deactivated account is somebody who no
- * longer works here, and texting them is a leak, not a notification.
+ * <h2>Which supervisors (V84)</h2>
+ *
+ * <p>In every unit named: its main supervisors («سرپرست اصلی»), always; and of the others only
+ * those on the shift of whoever completed the round the alarm points at — or submitted the filing.
+ * No shift on that person, or nobody sharing it, means no ordinary supervisor. The list may
+ * therefore be empty, and nobody is put in it to fill the gap.
+ *
+ * <p>Only active accounts — a deactivated one is somebody who no longer works here, and texting
+ * them is a leak, not a notification.
  */
 @Component
 @RequiredArgsConstructor
@@ -88,6 +98,7 @@ public class AlarmWebhookOutbox {
 
     public static final String EVENT_RAISED = AlarmWebhookEvents.ALARM_RAISED;
     public static final String EVENT_ESCALATED = AlarmWebhookEvents.ALARM_ESCALATED;
+    public static final String EVENT_REPEATED = AlarmWebhookEvents.ALARM_REPEATED;
     public static final int MAX_EVIDENCE = 20;
     private static final int MAX_UNIT_DEPTH = 32;
 
@@ -108,6 +119,7 @@ public class AlarmWebhookOutbox {
     private final OperationalUnitRepository operationalUnitRepository;
     private final UnitSupervisorRepository unitSupervisorRepository;
     private final UserRepository userRepository;
+    private final FormSubmissionRepository formSubmissionRepository;
     private final com.hnp.backendofflinefirst.repository.AlarmRuleRepository ruleRepository;
     private final com.hnp.backendofflinefirst.service.AssetHierarchyCodes hierarchyCodes;
 
@@ -177,15 +189,21 @@ public class AlarmWebhookOutbox {
         body.put("alarm", alarmPart(alarm));
         body.put("field", fieldPart(alarm));
         body.put("asset", assetPart(alarm));
-        body.put("logSheet", logSheetPart(alarm.getLogSheetId()));
+        LogSheet sheet = alarm.getLogSheetId() == null ? null
+                : logSheetRepository.findById(alarm.getLogSheetId()).orElse(null);
+        // Whoever took the reading the alarm points at: their shift decides which ordinary
+        // supervisors are named.
+        User recordedBy = sheet != null ? user(sheet.getCompletedByUserId()) : filedBy(alarm.getFormSubmissionId());
+        body.put("logSheet", logSheetPart(sheet, recordedBy));
         if (alarm.getFormSubmissionId() != null) {
             Map<String, Object> form = new LinkedHashMap<>();
             form.put("id", alarm.getFormSubmissionId());
             form.put("panelPath", "/form-submissions/" + alarm.getFormSubmissionId());
+            form.put("submittedBy", recordedBy == null ? null : person(recordedBy, false));
             body.put("formSubmission", form);
         }
         body.put("readings", evidencePart(evidence));
-        body.put("operationalUnits", unitsPart(alarm, withContact));
+        body.put("operationalUnits", unitsPart(alarm, recordedBy, withContact));
         return body;
     }
 
@@ -250,11 +268,22 @@ public class AlarmWebhookOutbox {
         return part;
     }
 
-    private Map<String, Object> logSheetPart(Long logSheetId) {
-        if (logSheetId == null) {
+    private User user(Long userId) {
+        return userId == null ? null : userRepository.findById(userId).orElse(null);
+    }
+
+    /** Who gave the filing its answers: the last to save them, which the final submit does too. */
+    private User filedBy(Long submissionId) {
+        FormSubmission filing = submissionId == null ? null
+                : formSubmissionRepository.findById(submissionId).orElse(null);
+        if (filing == null) {
             return null;
         }
-        LogSheet sheet = logSheetRepository.findById(logSheetId).orElse(null);
+        return user(filing.getLastSavedByUserId() != null
+                ? filing.getLastSavedByUserId() : filing.getReportedByUserId());
+    }
+
+    private static Map<String, Object> logSheetPart(LogSheet sheet, User completedBy) {
         if (sheet == null) {
             return null;
         }
@@ -264,8 +293,6 @@ public class AlarmWebhookOutbox {
         part.put("templateName", sheet.getTemplateName());
         part.put("status", sheet.getStatus() == null ? null : sheet.getStatus().name());
         part.put("completedAt", iso(sheet.getCompletedAt()));
-        User completedBy = sheet.getCompletedByUserId() == null
-                ? null : userRepository.findById(sheet.getCompletedByUserId()).orElse(null);
         part.put("completedBy", completedBy == null ? null : person(completedBy, false));
         return part;
     }
@@ -292,7 +319,7 @@ public class AlarmWebhookOutbox {
         return out;
     }
 
-    private List<Map<String, Object>> unitsPart(Alarm alarm, boolean withContact) {
+    private List<Map<String, Object>> unitsPart(Alarm alarm, User recordedBy, boolean withContact) {
         Map<Long, String> relationByUnit = new LinkedHashMap<>();
         Long responsible = alarm.getOperationalUnitId();
         if (responsible != null) {
@@ -338,14 +365,27 @@ public class AlarmWebhookOutbox {
                     continue;
                 }
                 User user = users.get(link.getUserId());
-                if (user != null && user.isActive()) {
-                    supervisors.add(person(user, withContact));
+                if (user != null && user.isActive()
+                        && (link.isPrimary() || sameShift(user, recordedBy))) {
+                    Map<String, Object> supervisor = person(user, withContact);
+                    supervisor.put("primary", link.isPrimary());
+                    supervisors.add(supervisor);
                 }
             }
             part.put("supervisors", supervisors);
             out.add(part);
         }
         return out;
+    }
+
+    /**
+     * Whether an ordinary supervisor shares the shift of whoever took the reading. The shift is
+     * free text on the user, so «ك»/«ک», digits, case and spaces are folded; a blank one matches
+     * nobody, not every other blank.
+     */
+    static boolean sameShift(User supervisor, User recordedBy) {
+        String shift = recordedBy == null ? "" : PersianSearchNormalizer.normalize(recordedBy.getShift());
+        return !shift.isEmpty() && shift.equals(PersianSearchNormalizer.normalize(supervisor.getShift()));
     }
 
     /**
@@ -358,6 +398,7 @@ public class AlarmWebhookOutbox {
         part.put("username", user.getUsername());
         part.put("fullName", user.getFullName());
         part.put("personnelCode", user.getPersonnelCode());
+        part.put("shift", user.getShift());
         if (withContact) {
             part.put("phoneNumber", user.getPhoneNumber());
         }

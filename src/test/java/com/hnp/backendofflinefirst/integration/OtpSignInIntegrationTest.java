@@ -19,6 +19,7 @@ import com.hnp.backendofflinefirst.service.ExcelImportService;
 import com.hnp.backendofflinefirst.service.UserService;
 import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
 import com.hnp.backendofflinefirst.support.TestPrincipals;
+import com.hnp.backendofflinefirst.ui.ImportDisplay;
 import com.sun.net.httpserver.HttpServer;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.AfterAll;
@@ -513,6 +514,49 @@ class OtpSignInIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(users.findByUsername(b).orElseThrow().isOtpEnabled()).isFalse();
         assertThat(users.findByUsername(c)).isEmpty();
         assertThat(result.getErrors()).hasSize(1);
+    }
+
+    @Test
+    void aTickInTheFileIsRefusedWhileTheCodeIsSwitchedOff() throws Exception {
+        String ticked = "imp-off-" + suffix;
+        String plain = "imp-plain-" + suffix;
+        switchCode(false);
+        var result = importer.importUsers(workbook(
+                row(ticked, phone(), ticked + "@plant.ir", "true"), row(plain, phone(), null, "false")));
+        created.add(users.findByUsername(plain).orElseThrow().getId());
+
+        assertThat(users.findByUsername(ticked)).as("not loaded without the code either").isEmpty();
+        assertThat(ImportDisplay.errors(result)).singleElement().asString()
+                .startsWith("ردیف 2:").contains("در تنظیمات غیرفعال است");
+    }
+
+    @Test
+    void everyWordOfTheCodeColumnIsReadOrRefusedNeverGuessed() throws Exception {
+        List<String> on = List.of("TRUE", "1", "yes", "فعال", "بله");
+        List<String> off = List.of("false", "0", "No", "غیرفعال", "خیر", " ");
+        List<String> unknown = List.of("ture", "on", "دارد");
+        List<String[]> rows = new ArrayList<>();
+        for (List<String> words : List.of(on, off, unknown)) {
+            words.forEach(word -> rows.add(row("imp-w" + rows.size() + "-" + suffix, phone(), null, word)));
+        }
+        var result = importer.importUsers(workbook(rows.toArray(String[][]::new)));
+
+        for (int i = 0; i < on.size() + off.size(); i++) {
+            User loaded = users.findByUsername(rows.get(i)[0]).orElseThrow();
+            created.add(loaded.getId());
+            assertThat(loaded.isOtpEnabled()).as(rows.get(i)[14]).isEqualTo(i < on.size());
+        }
+        assertThat(ImportDisplay.errors(result)).hasSize(unknown.size())
+                .allSatisfy(error -> assertThat(error).contains("ستون otpEnabled باید true یا false باشد"));
+    }
+
+    @Test
+    void theUsersPageSaysWhatTheCodeColumnNeeds() throws Exception {
+        var admin = as(person("ADMIN", false), "GET:/users", "POST:/users", "POST:/users/import");
+        String offNow = "این قابلیت الان در تنظیمات غیرفعال است.";
+        mvc.perform(get("/users").with(admin)).andExpect(content().string(not(containsString(offNow))));
+        switchCode(false);
+        mvc.perform(get("/users").with(admin)).andExpect(content().string(containsString(offNow)));
     }
 
     private static String[] row(String name, String phone, String email, String code) {

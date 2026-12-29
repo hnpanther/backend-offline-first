@@ -14,6 +14,8 @@ public final class AlarmWebhookEvents {
 
     public static final String ALARM_RAISED = "ALARM_RAISED";
     public static final String ALARM_ESCALATED = "ALARM_ESCALATED";
+    /** A live alarm breached again at the same or a lower severity (V84) — «تکرار تخطی» in its history. */
+    public static final String ALARM_REPEATED = "ALARM_REPEATED";
     /**
      * Sent only by «ارسال آزمایشی» in the panel, to one endpoint. Never subscribed to and never
      * caused by an alarm, so a receiver can safely acknowledge it and do nothing.
@@ -21,7 +23,7 @@ public final class AlarmWebhookEvents {
     public static final String WEBHOOK_TEST = "WEBHOOK_TEST";
 
     /** What an endpoint may subscribe to, in the order the panel lists them. */
-    public static final List<String> SUBSCRIBABLE = List.of(ALARM_RAISED, ALARM_ESCALATED);
+    public static final List<String> SUBSCRIBABLE = List.of(ALARM_RAISED, ALARM_ESCALATED, ALARM_REPEATED);
 
     private AlarmWebhookEvents() {
     }

@@ -386,6 +386,11 @@
                 </div>
                 <div class="modal-body">
                     <p class="small text-muted">ستون‌ها به ترتیب: username، personnelCode (الزامی و یکتا)، fullName، nationalCode، phoneNumber، nfcTag، shift، password، authType (LOCAL / ACTIVE_DIRECTORY / HYBRID)، active، roleCodes، orgUnit (واحد سازمانی — اختیاری)، orgPosition (پست سازمانی — اختیاری)، email (اختیاری و یکتا)، otpEnabled (ورود با کد یک‌بارمصرف — true / false، خالی یعنی false)</p>
+                    <p class="small text-muted">
+                        اگر otpEnabled برابر true باشد، کاربر باید phoneNumber یا email داشته باشد و «ورود با کد یک‌بارمصرف»
+                        در تنظیمات فعال باشد؛ وگرنه همان ردیف با خطا رد می‌شود.
+                        <span class="text-danger" th:unless="${otpSwitchedOn}">این قابلیت الان در تنظیمات غیرفعال است.</span>
+                    </p>
                     <p class="small text-muted mb-0">
                         چهار ستون آخر بعداً اضافه شده‌اند و به انتهای فایل چسبیده‌اند تا فایل‌های قالبِ قبلی
                         همچنان درست ایمپورت شوند. «واحد سازمانی» صرفاً اطلاعات پرسنلی است و ربطی به

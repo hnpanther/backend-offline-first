@@ -617,7 +617,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         // An edit of the unit that does not post the primary keeps it.
         OperationalUnit form = unitRepository.findById(unitId).orElseThrow();
         unitService.update(unitId, form, List.of(supervisorLow.getId(), supervisorPrimary.getId()), List.of());
-        assertThat(unitService.currentPrimarySupervisorId(unitId)).isEqualTo(supervisorPrimary.getId());
+        assertThat(unitService.primarySupervisorIds(unitId)).containsExactly(supervisorPrimary.getId());
 
         requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
         delivery.drain();

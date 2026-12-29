@@ -32,7 +32,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * Content-Type:        application/json; charset=utf-8
  * X-API-Key:           {the endpoint's API key}        (omitted when it has none)
  * X-Event-Id:          {uuid}                          (the receiver deduplicates on it)
- * X-Event-Type:        ALARM_RAISED | ALARM_ESCALATED | WEBHOOK_TEST
+ * X-Event-Type:        ALARM_RAISED | ALARM_ESCALATED | ALARM_REPEATED | WEBHOOK_TEST
  * X-Webhook-Timestamp: {unix seconds of this attempt}
  * X-Webhook-Signature: sha256={hex HMAC-SHA256 of "timestamp.body" under the signing secret}
  * </pre>

@@ -269,8 +269,10 @@ public class AlarmEvaluationService {
                 .filter(r -> (triggeringSheetId != null && Objects.equals(r.logSheetId(), triggeringSheetId))
                         || (triggeringSubmissionId != null && Objects.equals(r.formSubmissionId(), triggeringSubmissionId)))
                 .findFirst().orElse(null);
-        if (fromTrigger != null && AlarmCondition.breaches(fromTrigger.severity(), trigger)
-                && breaching.size() > alarm.getOccurrenceCount()) {
+        boolean breachedAgain = fromTrigger != null && AlarmCondition.breaches(fromTrigger.severity(), trigger)
+                && breaching.size() > alarm.getOccurrenceCount();
+        boolean escalated = false;
+        if (breachedAgain) {
             lifecycle.recordReading(alarm, AlarmEventType.OCCURRED, fromTrigger, fromTrigger.severity(), null, now, true);
         }
 
@@ -292,6 +294,7 @@ public class AlarmEvaluationService {
             }
             lifecycle.recordReading(alarm, AlarmEventType.ESCALATED, newest, worst, null, now, true);
             webhookOutbox.enqueue(alarm, AlarmWebhookOutbox.EVENT_ESCALATED, breaching, now);
+            escalated = true;
         } else if (worst.ordinal() < alarm.getSeverity().ordinal()) {
             alarm.setSeverity(worst);
             lifecycle.record(alarm, AlarmEventType.DEESCALATED, null, null, worst, null, null, now);
@@ -311,6 +314,13 @@ public class AlarmEvaluationService {
         } else if (alarm.getReturnedToNormalAt() != null) {
             alarm.setReturnedToNormalAt(null);
             lifecycle.recordReading(alarm, AlarmEventType.REACTIVATED, newest, newest.severity(), null, now, true);
+        }
+
+        // One notice per reading: a rise in severity has already said it. A late round older than
+        // the readings that cleared the alarm says nothing about the machine now, so it is
+        // recorded and not sent — the same reason such a round would not raise an alarm.
+        if (breachedAgain && !escalated && clearedBy == null) {
+            webhookOutbox.enqueue(alarm, AlarmWebhookOutbox.EVENT_REPEATED, breaching, now);
         }
 
         alarm.setUpdatedAt(now);

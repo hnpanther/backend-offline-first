@@ -301,7 +301,8 @@ If the run is at least *consecutive* long, an alarm is raised:
 
 Each evaluation recounts every breaching reading since `first_reading_at`:
 
-- **More breaches** → `occurrence_count` grows, `last_value` moves, an `OCCURRED` event.
+- **More breaches** → `occurrence_count` grows, `last_value` moves, an `OCCURRED` event, and since
+  V84 the webhook sends `ALARM_REPEATED` (§7).
 - **A worse one** → `ESCALATED`; an **acknowledged alarm goes back to `OPEN`** (an acknowledgement
   of a warning is not one of a danger), and the webhook sends `ALARM_ESCALATED`.
 - **Clear-after normal readings at the head** → it has *returned to normal*. Acknowledged: it
@@ -341,7 +342,7 @@ have acted on it already — which is the first of the three things below.
 | Not reached | Why, and what it means |
 |---|---|
 | **An alarm already `CLOSED`** | `findLiveForAssets` returns `state <> CLOSED`, so a closed alarm is never reconciled. A void two days later does not reopen it, does not withdraw it, and **does not release its watermark**: it was closed `RESOLVED` or `RETURNED_TO_NORMAL`, not `EVIDENCE_WITHDRAWN`, so those readings stay *spent* even though their round is now void. A new alarm on that parameter needs readings **after** them. |
-| **A webhook already delivered** | Only `ALARM_RAISED` and `ALARM_ESCALATED` are sent (§7). A withdrawal sends nothing, so an SMS or an email the receiving system already raised off that alarm is **not retracted** — the alarm's own page and the queue are the only places the withdrawal shows. |
+| **A webhook already delivered** | Only `ALARM_RAISED`, `ALARM_ESCALATED` and `ALARM_REPEATED` are sent (§7). A withdrawal sends nothing, so an SMS or an email the receiving system already raised off that alarm is **not retracted** — the alarm's own page and the queue are the only places the withdrawal shows. |
 | **The breach report's timing** | `/reports/exceptions` and the dashboard's تخطی‌های امروز filter on the sheet's status *at query time*, so the row disappears the moment the void commits — while the alarm is recomputed **after** the commit, on the alarm thread. For a few seconds the report and the queue disagree, and the queue is the one catching up. (The entry's own `max_severity` is never rewritten; the filter is on the round.) |
 
 **Restoring is the way back.** `restoreVoided` evaluates again, and because `consumedWatermark`
@@ -601,7 +602,7 @@ plant has** — an SMS gateway, a CMMS, the safety officer's system — and each
 | address | absolute `http(s)`, no user name or password in it; checked at save **and before every request** (below) |
 | API key (optional) | sent as `X-API-Key` — the V17 contract, unchanged. Never shown again after it is saved |
 | signing secret | **generated**, shown once, regenerated on demand; the request carries an HMAC of it (below), never the secret |
-| events | `ALARM_RAISED`, `ALARM_ESCALATED`, or both (nothing ticked = every event, including ones added later) |
+| events | any of `ALARM_RAISED`, `ALARM_ESCALATED` and `ALARM_REPEATED` (nothing ticked, or all of them = every event, including ones added later) |
 | which alarms | **همه آلارم‌ها** (every alarm, including rules added later) or **فقط قواعد انتخاب‌شده** — a list of rules, where the default rule is one of the options |
 | phone numbers | whether this receiver's payloads carry supervisors' `phoneNumber` — personal data leaving the plant, so per receiver |
 | active | an inactive receiver is queued nothing new; what was already queued for it **waits, unattempted**, and goes out when it is switched back on |
@@ -686,9 +687,21 @@ is refused (the import warns).
 |---|---|
 | `ALARM_RAISED` | an alarm was created |
 | `ALARM_ESCALATED` | a live alarm's severity rose (warning → danger) |
+| `ALARM_REPEATED` (V84) | «تکرار تخطی»: another reading of a live alarm breached, without raising its severity |
 | `WEBHOOK_TEST` | «ارسال آزمایشی» on the webhooks page — to that receiver only, no alarm behind it; answer it with any 2xx |
 
 Acknowledgements, closures and returns to normal are not sent.
+
+**`ALARM_REPEATED`, exactly.** One is sent for each `OCCURRED` line of the alarm's history, open or
+acknowledged, whether or not it had returned to normal in between. Two cases are not sent: the
+reading that raised the severity (`ALARM_ESCALATED` has already said it), and a late round older than
+the normal readings that cleared the alarm, which is counted but says nothing about the machine now.
+Evaluating a round twice sends nothing twice. Before V84 a second breach of an open alarm reached no
+receiver at all.
+
+**On upgrade to V84** a receiver with no event ticked starts to receive repeats by itself, and so does
+one that had both older events ticked, because «everything ticked» was stored as «every event». A
+receiver that should not get them ticks «ایجاد آلارم» and «تشدید آلارم» only.
 
 ### The request
 
@@ -733,7 +746,7 @@ frameworks verify it in a few lines.
   "logSheet": {
     "id": 9001, "templateId": 3, "templateName": "راند پمپ‌های واحد ۱", "status": "SUBMITTED",
     "completedAt": "2026-11-10T07:58:40.000Z",
-    "completedBy": { "username": "a.saljooghi", "fullName": "احمد سلجوقی", "personnelCode": "4996" }
+    "completedBy": { "username": "a.saljooghi", "fullName": "احمد سلجوقی", "personnelCode": "4996", "shift": "A" }
   },
   "readings": [
     { "logSheetId": 9001, "readAt": "2026-11-10T07:58:40.000Z", "value": "120", "severity": "DANGER" },
@@ -742,9 +755,9 @@ frameworks verify it in a few lines.
   ],
   "operationalUnits": [
     { "id": 3, "code": "OP-01", "name": "واحد عملیاتی ۱", "parentId": 1, "relation": "RESPONSIBLE",
-      "supervisors": [ { "username": "m.karimi", "fullName": "محمد کریمی", "personnelCode": "3120", "phoneNumber": "09120000000" } ] },
+      "supervisors": [ { "username": "m.karimi", "fullName": "محمد کریمی", "personnelCode": "3120", "shift": "A", "phoneNumber": "09120000000", "primary": false } ] },
     { "id": 1, "code": "OP", "name": "بهره‌برداری", "parentId": null, "relation": "PARENT_OF_RESPONSIBLE",
-      "supervisors": [ { "username": "r.ahmadi", "fullName": "رضا احمدی", "personnelCode": "2001", "phoneNumber": "09120000001" } ] },
+      "supervisors": [ { "username": "r.ahmadi", "fullName": "رضا احمدی", "personnelCode": "2001", "shift": null, "phoneNumber": "09120000001", "primary": true } ] },
     { "id": 5, "code": "MAINT", "name": "نگهداری", "parentId": null, "relation": "ALSO_COVERS_ASSET",
       "supervisors": [] }
   ]
@@ -756,13 +769,37 @@ frameworks verify it in a few lines.
 | `alarm.lastValue`, `readings[].value` | the stored value as text; numbers without a trailing `.0`; a multiselect joined with «، » |
 | `readings` | the breaching readings behind the alarm, newest first, at most 20 |
 | `operationalUnits[].relation` | `RESPONSIBLE` — the unit whose round raised it (its supervisors see it in the panel). `PARENT_OF_RESPONSIBLE` — each ancestor (they see it too). `ALSO_COVERS_ASSET` — any other unit whose rounds have covered this asset (they do not see it, but read the same machine). An asset belongs to no unit in this system; responsibility runs through the log sheet ([hierarchy.md](hierarchy.md) §5) |
-| `supervisors` | the unit's **own**, **active** supervisors. `phoneNumber` only when the receiver's «شماره تلفن سرپرستان» is on — two receivers can get two bodies for one event. There is no email column on a user; a receiver that emails maps `personnelCode` itself |
+| `supervisors` | whom to notify, already chosen: *Which supervisors are named*, below. `primary` is «سرپرست اصلی». The list may be empty. `phoneNumber` only when the receiver's «شماره تلفن سرپرستان» is on — two receivers can get two bodies for one event. The email a user may have (V82) is not sent; a receiver that emails maps `personnelCode` itself |
 | `panelPath` | relative — this server does not know the address it is reached by |
-| `formSubmission` | present only when the newest reading is a filing: `id` and `panelPath` (`/form-submissions/{id}`). A round-only payload omits the key, so an older receiver that ignores unknown keys is unchanged |
+| `formSubmission` | present only when the newest reading is a filing: `id`, `panelPath` (`/form-submissions/{id}`) and, since V84, `submittedBy` in the shape of `completedBy`. A round-only payload omits the key, so an older receiver that ignores unknown keys is unchanged |
 | `readings[].formSubmissionId` | present only on a reading that came from a form line. `logSheetId` is null on that reading |
 | `asset.criticality` | present only when the asset has been classified: `CRITICAL`, `IMPORTANT` or `NORMAL`. It is a label, not a severity |
 | `asset.subFunctionCode`, `subFunctionTag`, `mainFunctionCode`, `systemCode`, `locationCode` | 2026-12-13 — where the asset sits, by the codes another system files it under: its sub-function's code and tag, and the main function, system and location above it ([hierarchy.md](hierarchy.md)). **Each only when the asset has that level** — an asset hanging from a location directly carries no `mainFunctionCode` and no `systemCode` key. A nested system or location is named by its own code, never its parents'. One join for the payload (`AssetHierarchyCodes`, from the sub-function's denormalised ancestors). Additive: a receiver that ignores unknown keys is unchanged |
 | internal user ids | never present; `personnelCode` is the join key |
+
+#### Which supervisors are named (V84)
+
+The rule is the same for every unit in `operationalUnits`:
+
+| Who | Named |
+|---|---|
+| a main supervisor («سرپرست اصلی»; a unit may have several) | always, whatever the shift |
+| any other supervisor of the unit | only when their shift equals the shift of whoever completed the round in `logSheet` — or submitted the filing in `formSubmission` |
+| a deactivated account | never |
+
+- No shift on the person who completed it, or nobody on that shift: no ordinary supervisor is named.
+  No main supervisor either: `supervisors` is `[]`, the event is still sent, and nobody is added to
+  fill the gap.
+- «شیفت» is free text on the user. Persian and Arabic letters and digits, letter case and spaces are
+  treated as equal («شيفت 1» = «شیفت ۱»); two blank shifts are not a match.
+- The shift is read when the event happens. For a repeat or an escalation it is the shift of the
+  round that repeated or escalated it, not of the one that raised the alarm.
+- **On upgrade, mark the main supervisors** (unit's edit dialog, or `PRIMARY_SUPERVISOR` /
+  «سرپرست اصلی» in the staff Excel file) and check the shifts of operators and supervisors. Until
+  then a unit with neither names nobody. Before V84 every active supervisor was named.
+
+This decides who an alarm names and nothing else: every supervisor of the unit still sees the alarm in
+the panel ([hierarchy.md](hierarchy.md)).
 
 **The body is built when the event happens and stored verbatim.** A retry an hour later sends the
 same bytes — the supervisors of the unit *then*, the reading *then* — rather than a new
@@ -785,7 +822,7 @@ description.
   «ارسال دوباره» on each failed row whose receiver still exists, and «ارسال دوبارهٔ همهٔ ناموفق‌ها» —
   of the chosen receiver or of all, at most 500 a press, oldest first, each requeued in its own
   transaction with its attempts reset. Its Excel file carries the page's filters. The receivers
-  page keeps its latest 50 and links here. Never a payload, a key or a secret.
+  page shows the same log without filters, paged since V84 (25 / 50 / 100 / 250), and links here. Never a payload, a key or a secret.
 - **Deleting a receiver** fails what was still waiting for it («Endpoint deleted before
   delivery.») and keeps every row under the receiver's frozen name; such a row cannot be resent.
 - **At-least-once.** A process killed between the receiver's 2xx and the «delivered» write sends

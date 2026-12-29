@@ -17,8 +17,8 @@ public class UnitSupervisor {
     private Long userId;
 
     /**
-     * V71 «سرپرست اصلی»: at most one per unit (a partial unique index). The supervisor a request
-     * to another system sends when it sends only the first.
+     * «سرپرست اصلی» (V71; several per unit since V84). An alarm names every one of them whatever
+     * the shift, and a request to another system puts them first. It changes no access.
      */
     @Column(name = "is_primary", nullable = false)
     private boolean primary;

@@ -232,10 +232,11 @@ one with a `kind` column.
 word means. Being an operator of a unit means working in that unit. If operators inherited
 downward, attaching one operator to a top-level unit would silently hand them the whole plant.
 
-**«سرپرست اصلی» changes nothing here (V71).** A unit may mark one of its supervisors as primary
-(`unit_supervisors.is_primary`). It decides only which supervisor a request to another system sends
-when it sends one; the primary supervisor sees and does exactly what any supervisor of the unit
-does, and inheritance downward is unchanged.
+**«سرپرست اصلی» changes nothing here (V71, V84).** A unit may mark one or more of its supervisors as
+main (`unit_supervisors.is_primary`). It decides only who an alarm's webhook names
+([alarms.md](alarms.md) «Which supervisors are named») and who comes first in a request to another
+system; a main supervisor sees and does exactly what any supervisor of the unit does, and inheritance
+downward is unchanged.
 
 ## One person who is both supervisor and operator of the same unit
 

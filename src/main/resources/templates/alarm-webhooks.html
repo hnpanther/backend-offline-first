@@ -52,7 +52,7 @@
 
     <div class="alert alert-light border small">
         <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-        هر آلارم تازه یا تشدیدشده برای <strong>همه گیرنده‌های فعالی</strong> که آن رویداد را انتخاب کرده‌اند جداگانه
+        هر آلارم تازه، تشدیدشده یا تکرارشده برای <strong>همه گیرنده‌های فعالی</strong> که آن رویداد را انتخاب کرده‌اند جداگانه
         ارسال می‌شود؛ خرابی یکی، ارسال به بقیه را عقب نمی‌اندازد. هر درخواست <bdi><code>X-Event-Id</code></bdi> دارد
         (گیرنده باید تکراری‌ها را با آن کنار بگذارد) و با کلید امضای همان گیرنده امضا می‌شود
         (<bdi><code>X-Webhook-Timestamp</code></bdi> و <bdi><code>X-Webhook-Signature</code></bdi>).
@@ -257,10 +257,17 @@
     </div>
 
     <!--/* ── Deliveries ──────────────────────────────────────────────────── */-->
-    <div class="card enterprise-data-card">
+    <div class="card enterprise-data-card" id="deliveries">
         <div class="card-header bg-transparent fw-semibold d-flex flex-wrap gap-2 align-items-center">
             <span><i class="bi bi-send me-1" aria-hidden="true"></i>آخرین ارسال‌ها</span>
             <span class="text-muted small ms-auto">در صف: <span th:text="${pendingDeliveries}">0</span> — ناموفق: <span th:text="${failedDeliveries}">0</span></span>
+            <form th:action="@{/alarm-webhooks} + '#deliveries'" method="get" class="d-flex align-items-center gap-2 fw-normal">
+                <label for="webhookDeliveryPageSize" class="small text-muted text-nowrap mb-0">تعداد در صفحه</label>
+                <select id="webhookDeliveryPageSize" name="size" class="form-select form-select-sm enterprise-page-size" data-auto-submit>
+                    <option th:each="sz : ${T(com.hnp.backendofflinefirst.ui.WebListSupport).PAGE_SIZES}"
+                            th:value="${sz}" th:text="${sz}" th:selected="${pageSize == sz}"></option>
+                </select>
+            </form>
             <!--/* V70: the whole log, with filters, Excel and «ارسال دوبارهٔ همهٔ ناموفق‌ها». */-->
             <a class="btn btn-sm btn-outline-secondary" th:href="@{/alarm-deliveries}" data-all-deliveries>
                 <i class="bi bi-list-ul me-1" aria-hidden="true"></i>همهٔ ارسال‌ها
@@ -311,12 +318,13 @@
                             </form>
                         </td>
                     </tr>
-                    <tr th:if="${#lists.isEmpty(deliveries)}" class="enterprise-empty-row">
+                    <tr th:if="${totalElements == 0}" class="enterprise-empty-row">
                         <td colspan="9" class="text-center text-muted py-3 enterprise-empty-cell">هنوز ارسالی نبوده است</td>
                     </tr>
                 </tbody>
             </table>
             </div>
+            <div th:replace="~{fragments/list-toolbar :: pagination(basePath='/alarm-webhooks')}"></div>
         </div>
     </div>
 

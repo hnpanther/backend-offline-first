@@ -2,6 +2,7 @@ package com.hnp.backendofflinefirst.web;
 
 import com.hnp.backendofflinefirst.ui.DeliveryErrorText;
 import com.hnp.backendofflinefirst.ui.ListExportSupport;
+import com.hnp.backendofflinefirst.ui.WebListSupport;
 import com.hnp.backendofflinefirst.util.ExcelUtils;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -20,7 +21,6 @@ import com.hnp.backendofflinefirst.service.alarm.AlarmWebhookTargetPolicy;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -51,8 +51,6 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class AlarmWebhookWebController {
 
-    static final int DELIVERY_PAGE = 50;
-
     private final AlarmWebhookEndpointService endpointService;
     private final AlarmWebhookDeliveryRepository deliveryRepository;
     private final AlarmWebhookDispatcher dispatcher;
@@ -64,6 +62,7 @@ public class AlarmWebhookWebController {
     static final Map<String, String> EVENT_LABELS = Map.of(
             AlarmWebhookEvents.ALARM_RAISED, "ایجاد آلارم",
             AlarmWebhookEvents.ALARM_ESCALATED, "تشدید آلارم",
+            AlarmWebhookEvents.ALARM_REPEATED, "تکرار تخطی",
             AlarmWebhookEvents.WEBHOOK_TEST, "ارسال آزمایشی");
 
     public record EventOption(String name, String label) {}
@@ -103,7 +102,10 @@ public class AlarmWebhookWebController {
 
     @GetMapping("/alarm-webhooks")
     @PreAuthorize("hasAuthority('GET:/alarm-webhooks')")
-    public String page(@RequestParam(required = false) Long edit, Model model) {
+    public String page(@RequestParam(required = false) Long edit,
+                       @RequestParam(defaultValue = "0") int page,
+                       @RequestParam(required = false) Integer size,
+                       Model model) {
         List<AlarmWebhookEndpoint> endpoints = endpointService.all();
         AlarmWebhookEndpoint editing = edit == null ? null
                 : endpoints.stream().filter(e -> e.getId().equals(edit)).findFirst().orElse(null);
@@ -129,8 +131,11 @@ public class AlarmWebhookWebController {
         model.addAttribute("eventLabels", EVENT_LABELS);
         model.addAttribute("allowedHosts", targetPolicy.allowedHosts());
         model.addAttribute("webhooksBlockedUntilAllowList", targetPolicy.blockedUntilAllowListIsSet());
-        model.addAttribute("deliveries", deliveryRepository
-                .findAllByOrderByIdDesc(PageRequest.of(0, DELIVERY_PAGE)).getContent());
+        var deliveries = deliveryRepository.findAllByOrderByIdDesc(WebListSupport.unsortedPageable(page, size));
+        model.addAttribute("deliveries", deliveries.getContent());
+        WebListSupport.addPagination(model, deliveries, null, page, deliveries.getSize());
+        // The log is the second card of a long page: its links come back to it, not to the top.
+        model.addAttribute("listAnchor", "#deliveries");
         model.addAttribute("pendingDeliveries", deliveryRepository.countByState(AlarmWebhookState.PENDING));
         model.addAttribute("failedDeliveries", deliveryRepository.countByState(AlarmWebhookState.FAILED));
         return "alarm-webhooks";
@@ -138,8 +143,7 @@ public class AlarmWebhookWebController {
 
     /**
      * «خروجی اکسل» (roadmap §67): the receivers as the page lists them and the delivery log,
-     * newest first, up to the export ceiling (the page shows only the latest
-     * {@value #DELIVERY_PAGE}). <b>Never</b> the API key, the signing secret or a payload —
+     * newest first, up to the export ceiling, whatever page is open. <b>Never</b> the API key, the signing secret or a payload —
      * the payload carries supervisors' phone numbers — not even masked: «کلید API» says only
      * whether one is set, as on the page. Reuses {@code GET:/alarm-webhooks}.
      */

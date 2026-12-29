@@ -147,7 +147,10 @@ This project implements a periodic industrial inspection ("round") system where:
   sub-function (and tag), main function, system and location when it has them; how many times a
   delivery is tried before it is left failed is a number in «تنظیمات» (empty = 10); and
   «ارسال‌های وب‌هوک» lists every delivery — sent, waiting, failed — filtered by state, receiver and
-  alarm, with Excel, «ارسال دوباره» per row and «ارسال دوبارهٔ همهٔ ناموفق‌ها».
+  alarm, with Excel, «ارسال دوباره» per row and «ارسال دوبارهٔ همهٔ ناموفق‌ها». Since `V84` another
+  breach of an open alarm is sent too (`ALARM_REPEATED`, «تکرار تخطی»), and a unit may have several
+  «سرپرست اصلی»: an alarm names all of them, and of the other supervisors only those on the shift of
+  whoever completed the round ([docs/alarms.md](docs/alarms.md) «Which supervisors are named»).
   **From an alarm to a round** (`V70`): «صدور لاگ‌شیت برای این تجهیز» on an alarm opens the
   custom-sheet dialog on the log-sheet list with the alarm's asset chosen and the right unit
   selected; the supervisor may add equipment and saves it as usual. The alarm lists the rounds
@@ -770,7 +773,7 @@ Bulk/async cascade is **not** implemented yet; prefer operational discipline ove
 
 | Entity (continued) | Columns |
 |---|---|
-| users | `username`, `fullName`, `nationalCode`, `phoneNumber`, `nfcTag`, `password`, `authType`, `active`, `roleCodes` |
+| users | `username`, `personnelCode`, `fullName`, `nationalCode`, `phoneNumber`, `nfcTag`, `shift`, `password`, `authType`, `active`, `roleCodes`, `orgUnit`, `orgPosition`, `email`, `otpEnabled` (blank → `false`; `true` is refused while the one-time code is off in its settings, [docs/sign-in-code.md](docs/sign-in-code.md)) |
 
 **Tests:** `AssetHierarchyServiceTest` (unit) and `AssetHierarchyCascadeIntegrationTest` (PostgreSQL + Flyway) cover nesting, cascade, scope walks, cycle validation, FK delete guards, and asset sync touches. Schema uniqueness (including one asset per sub-function) is covered in `SchemaConstraintsIntegrationTest`.
 
@@ -3914,7 +3917,7 @@ Only types the current user may import (per existing `POST:.../import` permissio
 | Asset classes | `/asset-classes/import-template` (one column, `name`; each row is a top-level class) |
 | Users | `/users/import-template` |
 | Operational units | `/operational-units/import-template` |
-| Unit staff (supervisors/operators) | `/operational-units/import-staff-template` |
+| Unit staff (supervisors, main supervisors, operators — `roleType` `SUPERVISOR`, `PRIMARY_SUPERVISOR` or `OPERATOR`) | `/operational-units/import-staff-template` |
 
 ### How it works
 

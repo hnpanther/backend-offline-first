@@ -13,8 +13,16 @@ class AlarmWebhookEventsTest {
     void nothingTickedAndEverythingTickedAreBothStoredAsEveryEvent() {
         assertThat(AlarmWebhookEvents.column(null)).isNull();
         assertThat(AlarmWebhookEvents.column(List.of())).isNull();
-        assertThat(AlarmWebhookEvents.column(List.of("ALARM_ESCALATED", "ALARM_RAISED"))).isNull();
+        assertThat(AlarmWebhookEvents.column(List.of("ALARM_ESCALATED", "ALARM_REPEATED", "ALARM_RAISED"))).isNull();
         assertThat(AlarmWebhookEvents.subscribes(null, "ALARM_RAISED")).isTrue();
+        assertThat(AlarmWebhookEvents.subscribes(null, "ALARM_REPEATED")).isTrue();
+    }
+
+    @Test
+    void theTwoOlderEventsTogetherAreASubsetSoTheRepeatCanBeSwitchedOff() {
+        String column = AlarmWebhookEvents.column(List.of("ALARM_ESCALATED", "ALARM_RAISED"));
+        assertThat(column).isEqualTo("ALARM_RAISED,ALARM_ESCALATED");
+        assertThat(AlarmWebhookEvents.subscribes(column, "ALARM_REPEATED")).isFalse();
     }
 
     @Test

@@ -71,12 +71,15 @@
                         </td>
                         <td class="d-none d-md-table-cell"
                             th:text="${parentLabels[unit.id]}"></td>
-                        <td class="d-none d-lg-table-cell">
-                            <span th:each="name : ${supervisorNamesByUnit.get(unit.id)}"
-                                  class="badge badge-chip-info me-1 mb-1" th:text="${name}"></span>
+                        <td class="d-none d-lg-table-cell enterprise-chips-cell">
+                            <span th:each="s : ${supervisorNamesByUnit.get(unit.id)}"
+                                  class="badge badge-chip-info me-1 mb-1"
+                                  th:attr="title=${s.primary ? 'سرپرست اصلی' : null},data-primary-supervisor=${s.primary ? 'true' : null}"><i
+                                    th:if="${s.primary}" class="bi bi-star-fill me-1" aria-hidden="true"></i><span
+                                    th:text="${s.name}"></span><span th:if="${s.primary}"> (اصلی)</span></span>
                             <span th:if="${#lists.isEmpty(supervisorNamesByUnit.get(unit.id))}" class="text-muted">—</span>
                         </td>
-                        <td class="d-none d-lg-table-cell">
+                        <td class="d-none d-lg-table-cell enterprise-chips-cell">
                             <span th:each="name : ${operatorNamesByUnit.get(unit.id)}"
                                   class="badge badge-chip-secondary me-1 mb-1" th:text="${name}"></span>
                             <span th:if="${#lists.isEmpty(operatorNamesByUnit.get(unit.id))}" class="text-muted">—</span>
@@ -132,7 +135,10 @@
                         </div>
                         <div class="row">
                             <div class="col-md-6 mb-3">
+                                <div th:replace="~{fragments/user-picker :: picker('primarySupervisorIds', '', 'سرپرستان اصلی')}"></div>
+                                <div class="form-text mb-3">هر آلارم این واحد برای همهٔ آن‌ها فرستاده می‌شود، در هر شیفتی که باشند.</div>
                                 <div th:replace="~{fragments/user-picker :: picker('supervisorIds', '', 'سرپرستان')}"></div>
+                                <div class="form-text">آلارم فقط برای کسی فرستاده می‌شود که شیفتش با شیفت تکمیل‌کنندهٔ لاگ شیت یکی باشد.</div>
                             </div>
                             <div class="col-md-6 mb-3">
                                 <div th:replace="~{fragments/user-picker :: picker('operatorIds', '', 'اپراتورها')}"></div>
@@ -184,15 +190,12 @@
                         </div>
                         <div class="row">
                             <div class="col-md-6 mb-3">
+                                <!--/* Tells an emptied picker from a page that never had it (the controller). */-->
+                                <input type="hidden" name="primarySupervisorsShown" value="true">
+                                <div th:replace="~{fragments/user-picker :: picker('primarySupervisorIds', ${editPrimarySupervisorCsv}, 'سرپرستان اصلی')}"></div>
+                                <div class="form-text mb-3">هر آلارم این واحد برای همهٔ آن‌ها فرستاده می‌شود، در هر شیفتی که باشند. در درخواست به سامانهٔ دیگر هم «نخستین سرپرست» از میان آن‌هاست.</div>
                                 <div th:replace="~{fragments/user-picker :: picker('supervisorIds', ${editSupervisorCsv}, 'سرپرستان')}"></div>
-                                <label class="form-label mt-2" for="primarySupervisorId">سرپرست اصلی</label>
-                                <select class="form-select form-select-sm" id="primarySupervisorId" name="primarySupervisorId">
-                                    <option value="">— تعیین نشده —</option>
-                                    <option th:each="option : ${editSupervisorOptions}"
-                                            th:value="${option.key}" th:text="${option.value}"
-                                            th:selected="${option.key == editPrimarySupervisorId}"></option>
-                                </select>
-                                <div class="form-text">وقتی درخواستی به سامانهٔ دیگر «نخستین سرپرست» را می‌فرستد، همین شخص فرستاده می‌شود. از میان سرپرستان ذخیره‌شده انتخاب می‌شود؛ سرپرستی که اینجا حذف شود، اصلی هم نمی‌ماند.</div>
+                                <div class="form-text">آلارم فقط برای کسی فرستاده می‌شود که شیفتش با شیفت تکمیل‌کنندهٔ لاگ شیت یکی باشد. کسی که در هیچ‌کدام از دو فهرست نباشد، سرپرست این واحد نیست.</div>
                             </div>
                             <div class="col-md-6 mb-3">
                                 <div th:replace="~{fragments/user-picker :: picker('operatorIds', ${editOperatorCsv}, 'اپراتورها')}"></div>
@@ -235,7 +238,7 @@
                 <div class="modal-header"><h5 class="modal-title">ورود سرپرست/اپراتور واحدها</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
                 <div class="modal-body">
-                    <p class="small text-muted">ستون‌ها: unitCode، roleType (SUPERVISOR/OPERATOR یا سرپرست/اپراتور)، username</p>
+                    <p class="small text-muted">ستون‌ها: unitCode، roleType (SUPERVISOR/PRIMARY_SUPERVISOR/OPERATOR یا سرپرست/سرپرست اصلی/اپراتور)، username</p>
                     <a href="/operational-units/import-staff-template" class="btn btn-sm btn-outline-secondary mb-3">
                         <i class="bi bi-download me-1"></i>دانلود قالب
                     </a>

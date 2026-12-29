@@ -952,6 +952,9 @@ public final class ErrorTranslator {
         if (english.startsWith("Duplicate e-mail address:")) {
             return "ایمیل تکراری است:" + english.substring("Duplicate e-mail address:".length());
         }
+        if (english.startsWith("Invalid otpEnabled value:")) {
+            return "مقدار ستون otpEnabled باید true یا false باشد:" + english.substring("Invalid otpEnabled value:".length());
+        }
         if (english.startsWith("Invalid e-mail address:")) {
             return "نشانی ایمیل درست نیست:" + english.substring("Invalid e-mail address:".length());
         }

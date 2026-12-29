@@ -29,9 +29,9 @@ import java.util.Set;
  * <ul>
  *   <li>Units: the need's own; or it and every unit above it, nearest first; or the nearest unit,
  *       walking up, that has any supervisor.</li>
- *   <li>Within a unit: the «سرپرست اصلی» first, then the rest by personnel code — so «the first»
- *       is the primary when one is marked and the lowest code otherwise, and the preview says
- *       which.</li>
+ *   <li>Within a unit: the «سرپرست اصلی» ones first, then the rest, each group by personnel code —
+ *       so «the first» is the main supervisor with the lowest code when any is marked and the
+ *       lowest code otherwise, and the preview says which.</li>
  *   <li>Only active accounts with a personnel code; a skipped one is counted in the note. A person
  *       supervising two units in range appears once, at the nearest.</li>
  * </ul>

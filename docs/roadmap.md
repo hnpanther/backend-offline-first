@@ -21,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, [§77](#login-captcha) — a captcha at sign-in) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -6068,7 +6068,7 @@ NEW ──► TRIAGED ──┬── no action (with a reason)
 | `nfc_fault_reports` | **the right shape** — created on the device, `client_action_id` idempotency, a review queue — but `log_sheet_id NOT NULL`, and only for a broken chip |
 | The tablet | **no flow that starts outside a round.** `NfcInspectPage` is admin-only and online-only; the `subFunctions` and `assetEntries` stores are filled only from round bundles (AGENTS.md, «Mobile data») |
 | `attachments` | `log_sheet_id NOT NULL` — a photo with no round has nowhere to go. **The largest blocker** (§13, §22c) |
-| Webhooks (V21) | only `ALARM_RAISED` and `ALARM_ESCALATED`; the delivery machinery — receivers, HMAC, `X-Event-Id`, at-least-once — is reusable as it stands |
+| Webhooks (V21) | only `ALARM_RAISED`, `ALARM_ESCALATED` and, since V84, `ALARM_REPEATED`; the delivery machinery — receivers, HMAC, `X-Event-Id`, at-least-once — is reusable as it stands |
 
 ## Options
 
@@ -6763,7 +6763,7 @@ not code. Nothing about *who owns which data* (§39's ISA-95 table) changes.
 | **An outbox** — the event written in the triggering transaction, delivered apart from it, at least once, `X-Event-Id` for the receiver to deduplicate, backoff, a give-up, «ارسال دوباره», `FOR UPDATE SKIP LOCKED` | built for **alarms only** — `alarm_webhook_deliveries` (V17), [alarms.md §7](alarms.md) |
 | **Receivers registered in the panel** — several, each with its own key, a generated signing secret behind `X-Webhook-Signature`, its events, and the SSRF guard (`AlarmWebhookTargetPolicy` + `app.alarm.webhook.allowed-hosts`) | built for alarms only — `alarm_webhook_endpoints` (V21) |
 | **Pull** — `/integration/v1/**`, incremental, with business identifiers and the shape filters | built — [integration-api.md](integration-api.md) |
-| Any event other than `ALARM_RAISED` / `ALARM_ESCALATED` | none |
+| Any event other than `ALARM_RAISED` / `ALARM_ESCALATED` / `ALARM_REPEATED` | none |
 | Kafka, or any broker | none |
 
 So this is **generalising what alarms already do**, not a new mechanism.
@@ -10053,7 +10053,7 @@ Decisions that make it deterministic:
 
 - **«The first» needs an order, and `unit_supervisors` has none** (its key is `(unit_id, user_id)`).
   2b adds **«سرپرست اصلی»**: `unit_supervisors.is_primary`, at most one per unit (a partial unique
-  index), set on the unit's page. `FIRST` is the primary supervisor of the nearest unit in the
+  index; V84 dropped it, a unit may have several), set on the unit's page. `FIRST` is the primary supervisor of the nearest unit in the
   chosen range; with no primary marked there, the first by personnel code — and the unit's page and
   the action's preview both say «سرپرست اصلی تعیین نشده؛ نخستین بر اساس کد پرسنلی ارسال می‌شود»,
   so nobody discovers the rule from a work order that went to the wrong person. `ALL` lists each
@@ -10432,7 +10432,7 @@ backup, and a container runtime — which the single Windows host with WinSW doe
 
 ---
 
-# 70. Soft delete for log sheets and form filings — **declined (2026-12-19): voiding is the deletion this system needs**
+# 70. Soft delete for log sheets and form filings — **declined (2026-12-19), checked again 2026-12-29 with the same answer; three small gaps to close, not built**
 
 *Asked 2026-12-18: «we have two important entities, forms and log sheets. For deleting them, is a
 soft delete right, or is voiding enough?»*
@@ -10452,9 +10452,12 @@ integrator asks of a wrong one is «what happened to it», not «pretend it neve
   query already branches on it.
 - **An integration pull must see the removal.** `window=UPDATED` delivers a `VOIDED` filing, so
   the receiving system can retract it. A row that silently stops matching is never retracted.
-- **Every foreign key into these rows is `RESTRICT`** (attachments, revisions, alarms, needs, uses,
-  checks). A hard delete would have to cascade through all of them — the opposite of §3b's rule
-  that deleting never removes work.
+- **A hard delete would take the evidence with it.** *(Corrected 2026-12-29: this said that every foreign
+  key into these rows is `RESTRICT`. It is not.)* Eleven keys into `log_sheets` and six into
+  `form_submissions` are `ON DELETE CASCADE`: the readings, revisions, action log, attachment rows, void
+  submissions and excuses go without a word. The alarm links become `NULL`. Only maintenance needs and the
+  lookups of a permit (`form_verification_checks`, `form_verification_uses`) refuse. What protects a
+  round today is that no server code deletes one, not the database.
 
 **What really deletes, and stays as it is:** a never-submitted draft discarded by its author; the
 wipe of a revoked device (V28); deactivating a person (never deleting their work).
@@ -10464,6 +10467,52 @@ wipe of a revoked device (V28); deactivating a person (never deleting their work
 or a retention period after which old field data must go (build a dated purge that exports first
 and runs per table in the order of its foreign keys, with `query.md` blocks). Neither is a soft
 delete.
+
+## Checked again, 2026-12-29
+
+*Asked: «is a soft delete for log sheets and forms the right thing, what is the plan, and what is the standard?»*
+
+**What the standards ask for** is what a status with a history gives, and not what a `deleted_at` gives. Neither text
+binds this plant; they are the usual yardsticks for field records.
+
+| Source | What it asks | Here |
+|---|---|---|
+| [21 CFR 11.10(e)](https://www.ecfr.gov/current/title-21/chapter-I/subchapter-A/part-11/subpart-B/section-11.10), the strictest common rule for electronic records | time-stamped trails of who created, changed or deleted; a change must not obscure what was recorded before | the action logs, the revisions and `audit_log` |
+| ISO 15489-1, records management, by the terms in the [UN Archives glossary](https://archives.un.org/en/node/240) (the standard itself was not read) | a record stays complete and unaltered; destroying it is a *disposition*, decided by a retention rule | voiding keeps it whole; there is no retention rule yet |
+
+**What each kind of record needs**, and what it has:
+
+| | Way out | State |
+|---|---|---|
+| A round raised by mistake, not started | cancel, with a reason | built (reason required since 2026-12-22) |
+| A completed round that is wrong | void, restorable | built; **the reason is optional** |
+| A submitted or approved filing that is wrong | void, or return to the filer | built; the reason is required only when the form requires approval |
+| A draft filing nobody submitted | its author deletes it | built; a real delete, written to `audit_log` |
+| A template, form or asset no longer used | switch it off | built |
+| Years-old records | a dated purge by a retention rule | not built, no rule exists |
+
+**The gaps, in order of value.** They are the plan; a `deleted_at` column is not part of it.
+
+1. **A reason for every void.** On the operational database all 21 voided rounds have none: the record says who and when,
+   and never why, which is the first question about it. `voidSubmitted` refuses a blank reason, as `cancel` already does,
+   and `review` refuses it for every form, not only `REQUIRED` ones; both dialogs mark the box as required. Old rows
+   stay as they are and read «بدون دلیل ثبت‌شده». No migration. Restoring stays optional.
+2. **The database refuses a real delete.** A `BEFORE DELETE` trigger on `log_sheets` refuses every row, and one on
+   `form_submissions` every row that is not a `DRAFT`, unless the transaction says `SET LOCAL app.record_purge = 'on'`;
+   a statement trigger does the same for `TRUNCATE`. It stops an accident by an administrator's SQL or by later code, not somebody who
+   means it. One migration; the tests that clean up with `DELETE` need the setting, which is most of the work.
+3. **«ابطال‌شده» and «لغوشده» out of the way.** If what bothers people is that such rows fill the list, that is a display matter:
+   «همه» becomes «جاری» without them, the pills with their own rows stay, and the Excel file follows the page as always. Only
+   if users ask; a hidden row is also a row somebody will report as lost.
+4. **Retention, when the organisation has a rule.** First a written decision per kind of record: how many years, and who
+   approves. Then a purge that is off by default, shows a count first, never takes a record an open alarm, need or
+   permit still names, exports before it deletes, removes the files from the store, and leaves a line of what went and by whose decision.
+
+**Order:** 1 now, it is small and closes a real hole in the record. 2 with the next migration. 3 and 4 only when asked for.
+**Done means**, for 1 and 2: a void without a reason is refused in the panel and by request, for a round and for both kinds of
+form; an already voided record still opens, prints and restores; `DELETE` in `psql` on a round and on a submitted filing fails
+with a clear sentence; a draft's discard and the full suite still pass. `log-sheets.md`, `forms.md`, `schema.md` and
+`query.md` change with it.
 
 ---
 
@@ -11319,3 +11368,78 @@ and off) for the third pair, by request as well as on the page. **B:** the count
 the middle, a lost answer and a double press; a refused credential, a reopened and a voided filing are covered. Each phase
 has one migration and updates `forms.md`, `log-sheets.md`, `security.md`, `schema.md`, `query.md`, `jobs.md`,
 `integration-api.md`, `outbound-requests.md` and the README, and the tablet's documents.
+
+---
+
+<a id="login-captcha"></a>
+# 77. A captcha at sign-in, on the panel and the tablet, without the internet — **not built; planned 2026-12-29**
+
+*Asked: a captcha that works only when `application.properties` allows it; the settings then say whether the panel, the
+tablet, both or neither ask for it; and it must work fully offline.*
+
+## What it is for, and what it is not
+
+Wrong passwords are limited today per name and address (5) and per name (50) for 15 minutes (`LoginAttemptService`). **Nothing
+limits one address that tries one common password on a thousand names.** A captcha makes that slow. It does not replace the
+limits, and a picture of digits does not stop somebody who runs text recognition on it: it raises the cost, no more.
+
+With device enrolment on, a tablet nobody approved is refused before its password is looked at, so there the captcha adds little.
+**Start with the panel only.**
+
+## Two switches
+
+| Where | Value | Meaning |
+|---|---|---|
+| `application.properties` | `app.login.captcha.enabled=${APP_LOGIN_CAPTCHA_ENABLED:false}` | while `false` nothing is asked anywhere, whatever the panel says |
+| «تنظیمات» → «کپچا در ورود» (`login.captcha_scope`) | `NONE` «هیچ‌کدام» (default), `PANEL` «فقط پنل», `TABLET` «فقط تبلت», `BOTH` «هر دو» | who is asked |
+
+While the property is `false` the box in the settings is shown disabled, with the name of the property. **The property is also the way
+back in**: if a fault in the captcha keeps everybody out, an administrator of the server sets it to `false` and restarts.
+
+## How it works
+
+1. **The server draws it.** Five digits as a PNG of about 200×70 and 3 KB, in under 2 ms (measured 2026-12-29). Lines of our own shapes, turned
+   and bent, with noise; **no font**, because the server image has none (`deploy/Dockerfile` removes `fontconfig`). Drawing shapes
+   was tried in `eclipse-temurin:25…jre` with the font packages removed, and works. No library, no outside service.
+2. **The answer stays on the server**, in memory like the one-time codes: a random id, the answer, the channel, 2 minutes,
+   **one use**, right or wrong. At most 10,000 waiting in all and 30 per address, so asking for pictures cannot fill the
+   memory or push out other people's. A restart only means a new picture. More than one instance needs a shared store (§19).
+3. **It is checked before the password.** A wrong or old answer never reaches the password check: it is no failed attempt, locks
+   nobody, and makes no call to the directory. The message is about the picture only.
+4. **Asked every time**, not after some wrong passwords: whoever tries each name once never reaches such a count.
+5. Persian, Arabic and Latin digits are read alike, as for the one-time code. «تصویر جدید» replaces the picture.
+6. **Not asked again** on the one-time code's page, and never for the integration API, whose key is not guessed by hand.
+
+**Panel.** `GET /login/captcha` answers the picture with `no-store`; its id lives in the session of the login page. A filter before
+the password filter checks it on `POST /login`. The CSP needs no change (`img-src 'self'`).
+
+**Tablet.** Only an online sign-in asks. An open session, offline work and its delivery know nothing of it.
+
+| Call | Answer |
+|---|---|
+| `POST /api/auth/captcha` | `{"required":false}`, or `{"required":true,"captchaId","image","validSeconds"}` with the PNG as base64 |
+| `POST /api/auth/login` | takes `captchaId` and `captchaAnswer` too. Refusals: `CAPTCHA_REQUIRED`, `CAPTCHA_WRONG` (400, never 401, which an app reads as a wrong password) |
+
+An app that does not name `captcha-v1` on `X-Client-Features` is told to update (409), as for `otp-v1`. **Every tablet is therefore updated
+before «تبلت» is chosen**, and the settings page says so. The new path joins `app.http.anonymous-json-paths` and the permitted
+paths of the API chain. With enrolment on the order is device, captcha, password.
+
+## Steps
+
+1. **Server:** the generator, the store with its limits, the property (with `app.env.example`), the setting (the next free migration: one
+   `app_settings` row).
+2. **Panel:** the login page, the filter, Persian messages.
+3. **Tablet:** the call and the box on `LoginPage`, in both repositories.
+4. **Tests and documents:** `security.md`, `sign-in-code.md`, `schema.md`, `deployment.md`, the README and the PWA's documents.
+
+Steps 1 and 2 are useful alone; 3 can follow when somebody wants it on tablets.
+
+## Done means
+
+Right, wrong, late, repeated and missing answers, on both channels; all four settings with the property on and off; a wrong
+captcha leaves the attempt counters untouched; the store stays bounded under a flood; an older app gets the update message; the
+one-time code after a captcha; a sign-in with the internet blocked, in the published server image. A person reads twenty pictures
+on a tablet in daylight without a mistake, which is the check that decides how strong the noise may be.
+
+**What it costs people:** one more thing to type at every sign-in, and nobody with poor sight can pass it alone. That is the reason
+the setting starts at «هیچ‌کدام».

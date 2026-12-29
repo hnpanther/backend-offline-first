@@ -102,8 +102,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V81 | `V81__device_clock_reports.sql` | **Work recorded while a tablet's clock was wrong** (2026-12-26, roadmap §72). [`device_clock_reports`](#clock-reports-v81), filled once from what V28 had already kept on rounds and void submissions, and one permission for **ADMIN only**. |
 | V82 | `V82__sign_in_code.sql` | **A one-time code after the password** (2026-12-26, roadmap §73). `users.email` (unique without regard to case) and `users.otp_enabled`, which needs a phone number or an e-mail address; the one-row table [`otp_settings`](#otp-settings-v82); three permissions for **ADMIN only**. Off until it is switched on and a user is ticked. Codes are in no table. |
 | V83 | `V83__tablet_history_and_documents.sql` | **An asset's history and the reference documents, closed on the tablet** (2026-12-27). Rows only, no table changes: two `app_settings` rows, `tablet.asset_history_enabled` and `tablet.documents_enabled` (both `true`), and the capabilities `CAP:TABLET_ASSET_HISTORY` and `CAP:TABLET_DOCUMENTS`, granted to every role that already read a round's bundle or the form catalogue ([security.md](security.md#tablet-visibility)). |
+| V84 | `V84__repeated_alarm_event_and_main_supervisors.sql` | **A repeated breach is sent, and a unit has several main supervisors** (2026-12-29). `ck_alarm_webhook_endpoints_events` accepts `ALARM_REPEATED`; `ux_unit_supervisors_primary` is dropped, so `unit_supervisors.is_primary` may be true for several people of a unit. No row is changed ([alarms.md](alarms.md) §7). |
 
-**The next new change is `V84__*.sql`.** Which of V4–V83 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V85__*.sql`.** Which of V4–V84 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -645,13 +646,14 @@ flat match for operators. See [hierarchy.md](hierarchy.md).
 `idx_*_user_id` serves the hot direction: "which units does the person making this request
 belong to?", resolved on nearly every scoped query.
 
-**`unit_supervisors.is_primary`** (V71) marks «سرپرست اصلی», the supervisor a request to another
-system sends when it sends only one (`UnitSupervisorResolver`, count «اولی»). At most one per unit
-(`ux_unit_supervisors_primary`, partial on `is_primary`); false for every link that existed before,
-in which case «the first» is the lowest personnel code. Chosen in the unit's edit dialog; an edit
-that does not post the field keeps the stored choice, and a primary removed from the supervisors
-stops being primary. It changes no access: a primary supervisor sees exactly what any supervisor
-of the unit sees.
+**`unit_supervisors.is_primary`** (V71) marks «سرپرست اصلی». Since V84 a unit may have several (the
+unique index `ux_unit_supervisors_primary` is gone). An alarm's webhook names every one of them
+whatever the shift ([alarms.md](alarms.md) «Which supervisors are named»), and a request to another
+system puts them first: when it sends only one, that is the main supervisor with the lowest personnel
+code, or the lowest code of all when nobody is marked (`UnitSupervisorResolver`). Chosen in the unit's
+dialog, in a list of its own beside «سرپرستان»: the two lists are added together, and whoever is in
+neither is not a supervisor. An edit that does not post the list keeps the stored marks. It changes no
+access: a main supervisor sees exactly what any supervisor of the unit sees.
 
 ---
 
@@ -3297,7 +3299,7 @@ CREATE TABLE alarm_webhook_endpoints (
     signing_secret           VARCHAR(100)  NOT NULL,           -- generated; HMAC key, never sent
     active                   BOOLEAN NOT NULL DEFAULT TRUE,
     include_contact_details  BOOLEAN NOT NULL DEFAULT TRUE,
-    event_types              VARCHAR(100),                     -- NULL = every alarm event
+    event_types              VARCHAR(100),                     -- NULL = every alarm event (ALARM_REPEATED since V84)
     rule_scope               VARCHAR(20) NOT NULL DEFAULT 'ALL', -- ALL | SELECTED
     created_at BIGINT NOT NULL, created_by_user_id BIGINT, updated_at BIGINT NOT NULL
 );
@@ -4157,7 +4159,7 @@ CREATE TABLE alarm_webhook_endpoints (
     created_by_user_id      bigint,
     updated_at              bigint NOT NULL,
     CONSTRAINT alarm_webhook_endpoints_pkey PRIMARY KEY (id),
-    CONSTRAINT ck_alarm_webhook_endpoints_events CHECK (((event_types IS NULL) OR ((event_types)::text ~ '^(ALARM_RAISED|ALARM_ESCALATED)(,(ALARM_RAISED|ALARM_ESCALATED))*$'::text))),
+    CONSTRAINT ck_alarm_webhook_endpoints_events CHECK (((event_types IS NULL) OR ((event_types)::text ~ '^(ALARM_RAISED|ALARM_ESCALATED|ALARM_REPEATED)(,(ALARM_RAISED|ALARM_ESCALATED|ALARM_REPEATED))*$'::text))),
     CONSTRAINT ck_alarm_webhook_endpoints_name CHECK ((length(btrim((name)::text)) > 0)),
     CONSTRAINT ck_alarm_webhook_endpoints_rule_scope CHECK (((rule_scope)::text = ANY ((ARRAY['ALL'::character varying, 'SELECTED'::character varying])::text[]))),
     CONSTRAINT ck_alarm_webhook_endpoints_url CHECK (((url)::text ~* '^https?://'::text))
@@ -6215,7 +6217,6 @@ CREATE TABLE unit_supervisors (
     CONSTRAINT fk_unit_supervisors_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT
 );
 CREATE INDEX idx_unit_supervisors_user_id ON unit_supervisors USING btree (user_id);
-CREATE UNIQUE INDEX ux_unit_supervisors_primary ON unit_supervisors USING btree (unit_id) WHERE is_primary;
 CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON unit_supervisors REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
 CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON unit_supervisors REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
 CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON unit_supervisors FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();

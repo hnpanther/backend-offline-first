@@ -200,6 +200,9 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
     private List<FieldDefinitionSnapshot> snapshot;
     private long t0;
     private final List<Long> endpointIds = new ArrayList<>();
+    private final List<User> extraUsers = new ArrayList<>();
+    /** Who completes the rounds {@link #saveRound} writes; nobody unless a test says so. */
+    private Long completedBy;
     private Long endpointId;
     private String signingSecret;
     private String suffix;
@@ -246,7 +249,9 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
         jdbc.update("DELETE FROM asset_classes WHERE id = ?", classId);
         jdbc.update("DELETE FROM sub_functions WHERE id = ?", subFunctionId);
         jdbc.update("DELETE FROM locations WHERE id = ?", locationId);
-        for (User u : List.of(supervisor, parentSupervisor)) {
+        List<User> people = new ArrayList<>(extraUsers);
+        people.addAll(List.of(supervisor, parentSupervisor));
+        for (User u : people) {
             jdbc.update("DELETE FROM unit_supervisors WHERE user_id = ?", u.getId());
             jdbc.update("DELETE FROM users WHERE id = ?", u.getId());
         }
@@ -816,6 +821,7 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
         sheet.setOrigin(GenerationMode.MANUAL);
         sheet.setFieldDefinitionsSnapshot(snapshot);
         sheet.setCompletedAt(completedAt);
+        sheet.setCompletedByUserId(completedBy);
         sheet.setSubmittedAt(completedAt + 1_000L);
         sheet.setSyncStatus("SYNCED");
         sheet.setCreatedAt(completedAt - DAY / 2);
@@ -858,8 +864,9 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
 
         supervisor = saveUser("wh-sup-" + suffix, "سرپرست وب‌هوک", "09120001234");
         parentSupervisor = saveUser("wh-psup-" + suffix, "سرپرست مادر", "09120005678");
-        jdbc.update("INSERT INTO unit_supervisors (unit_id, user_id) VALUES (?, ?)", unit, supervisor.getId());
-        jdbc.update("INSERT INTO unit_supervisors (unit_id, user_id) VALUES (?, ?)", parentUnit, parentSupervisor.getId());
+        // Main supervisors: named whatever the shift, so the tests about anything else see them.
+        jdbc.update("INSERT INTO unit_supervisors (unit_id, user_id, is_primary) VALUES (?, ?, TRUE)", unit, supervisor.getId());
+        jdbc.update("INSERT INTO unit_supervisors (unit_id, user_id, is_primary) VALUES (?, ?, TRUE)", parentUnit, parentSupervisor.getId());
 
         Location location = new Location();
         location.setCode("WHLOC-" + suffix);
@@ -931,6 +938,189 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
         user.setCreatedAt(now);
         user.setUpdatedAt(now);
         return userRepository.save(user);
+    }
+
+    // ------------------------------------------------ V84: the repeated breach, and who is named
+
+    @Test
+    void aBreachOfAnOpenAlarmIsPostedAgainOncePerReading() throws Exception {
+        rule("DANGER");
+        round(1, 120);
+        dispatcher.drain();
+        Long second = round(2, 130);
+        dispatcher.drain();
+
+        assertThat(RECEIVED).extracting(Received::eventType).containsExactly("ALARM_RAISED", "ALARM_REPEATED");
+        JsonNode repeated = JSON.readTree(RECEIVED.get(1).body());
+        assertThat(repeated.at("/alarm/id").asLong()).isEqualTo(liveAlarm().getId());
+        assertThat(repeated.at("/alarm/occurrenceCount").asInt()).isEqualTo(2);
+        assertThat(repeated.at("/alarm/lastValue").asText()).isEqualTo("130");
+        assertThat(repeated.at("/logSheet/id").asLong()).isEqualTo(second);
+        assertThat(repeated.get("readings")).hasSize(2);
+        assertThat(RECEIVED.get(0).eventId()).isNotEqualTo(RECEIVED.get(1).eventId());
+
+        // The same round judged again is the same reading: nothing is sent for it.
+        alarmQueue.request(second, "COMPLETED");
+        processor.drain();
+        dispatcher.drain();
+        assertThat(RECEIVED).hasSize(2);
+    }
+
+    @Test
+    void aBreachAfterTheAlarmReturnedToNormalIsPostedAndANormalReadingIsNot() {
+        rule("DANGER");
+        round(1, 120);
+        round(2, 50);
+        assertThat(eventTypes()).containsExactly("ALARM_RAISED");
+        round(3, 125);
+        assertThat(eventTypes()).containsExactly("ALARM_RAISED", "ALARM_REPEATED");
+    }
+
+    @Test
+    void aLateBreachOlderThanTheReadingThatClearedTheAlarmIsRecordedAndNotPosted() {
+        rule("DANGER");
+        round(1, 120);
+        round(3, 50);
+        round(2, 125);
+        assertThat(liveAlarm().getOccurrenceCount()).as("it counts").isEqualTo(2);
+        assertThat(eventTypes()).as("and says nothing about the machine now").containsExactly("ALARM_RAISED");
+    }
+
+    @Test
+    void anEscalationIsNotPostedASecondTimeAsARepeatAndAReceiverMayLeaveRepeatsOut() {
+        rule("WARNING");
+        round(1, 85);
+        round(2, 120);
+        assertThat(eventTypes()).containsExactly("ALARM_RAISED", "ALARM_ESCALATED");
+        jdbc.update("UPDATE alarm_webhook_endpoints SET event_types = 'ALARM_RAISED,ALARM_ESCALATED' WHERE id = ?", endpointId);
+        round(3, 121);
+        assertThat(eventTypes()).containsExactly("ALARM_RAISED", "ALARM_ESCALATED");
+        jdbc.update("UPDATE alarm_webhook_endpoints SET event_types = 'ALARM_REPEATED' WHERE id = ?", endpointId);
+        round(4, 122);
+        assertThat(eventTypes()).containsExactly("ALARM_RAISED", "ALARM_ESCALATED", "ALARM_REPEATED");
+    }
+
+    @Test
+    void everyMainSupervisorIsNamedAndOfTheOthersOnlyThoseOnTheCompletersShift() throws Exception {
+        User secondMain = supervisorOnShift("main2", "C", true, unit);
+        User sameShift = supervisorOnShift("same", "شیفت ۱", false, unit);
+        supervisorOnShift("other", "شیفت ۲", false, unit);
+        supervisorOnShift("blank", "  ", false, unit);
+        supervisorOnShift("none", null, false, unit);
+        User left = supervisorOnShift("left", "شیفت ۱", false, unit);
+        jdbc.update("UPDATE users SET active = FALSE WHERE id = ?", left.getId());
+        User parentSameShift = supervisorOnShift("psame", "شیفت ۱", false, parentUnit);
+        supervisorOnShift("pother", "شیفت ۲", false, parentUnit);
+        // Typed on another keyboard: Arabic yeh, a Latin digit, a trailing space.
+        completedBy = userOnShift("operator", "شيفت 1 ").getId();
+
+        rule("DANGER");
+        round(1, 120);
+        JsonNode body = JSON.readTree(onlyDelivery(liveAlarm()).getPayload());
+
+        JsonNode responsible = unitWithRelation(body.get("operationalUnits"), "RESPONSIBLE").get("supervisors");
+        assertThat(responsible).extracting(s -> s.get("username").asText())
+                .containsExactlyInAnyOrder(supervisor.getUsername(), secondMain.getUsername(), sameShift.getUsername());
+        assertThat(responsible).filteredOn(s -> s.get("primary").asBoolean())
+                .extracting(s -> s.get("username").asText())
+                .containsExactlyInAnyOrder(supervisor.getUsername(), secondMain.getUsername());
+        assertThat(unitWithRelation(body.get("operationalUnits"), "PARENT_OF_RESPONSIBLE").get("supervisors"))
+                .extracting(s -> s.get("username").asText())
+                .containsExactlyInAnyOrder(parentSupervisor.getUsername(), parentSameShift.getUsername());
+    }
+
+    @Test
+    void theShiftOfTheRoundThatRepeatedTheBreachDecidesForTheRepeat() throws Exception {
+        User a = supervisorOnShift("a", "A", false, unit);
+        User b = supervisorOnShift("b", "B", false, unit);
+        jdbc.update("UPDATE unit_supervisors SET is_primary = FALSE WHERE unit_id = ?", unit);
+        rule("DANGER");
+        completedBy = userOnShift("opa", "A").getId();
+        round(1, 120);
+        completedBy = userOnShift("opb", "B").getId();
+        round(2, 125);
+
+        List<AlarmWebhookDelivery> rows = deliveryRepository.findByAlarmIdOrderByIdAsc(liveAlarm().getId());
+        assertThat(rows).hasSize(2);
+        assertThat(responsibleNames(rows.get(0))).containsExactly(a.getUsername());
+        assertThat(responsibleNames(rows.get(1))).containsExactly(b.getUsername());
+    }
+
+    @Test
+    void withNoShiftOnTheCompleterOnlyMainSupervisorsAreNamedAndWithNoneTheListIsEmpty() throws Exception {
+        supervisorOnShift("a", "A", false, unit);
+        supervisorOnShift("none", null, false, unit);
+        completedBy = userOnShift("op", null).getId();
+        rule("DANGER");
+        round(1, 120);
+        assertThat(responsibleNames(onlyDelivery(liveAlarm()))).containsExactly(supervisor.getUsername());
+
+        jdbc.update("UPDATE unit_supervisors SET is_primary = FALSE WHERE unit_id = ?", unit);
+        round(2, 125);
+        var rows = deliveryRepository.findByAlarmIdOrderByIdAsc(liveAlarm().getId());
+        assertThat(responsibleNames(rows.getLast())).as("nobody is put there to fill the gap").isEmpty();
+    }
+
+    @Test
+    void theReceiversPagePagesItsDeliveries() throws Exception {
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < 60; i++) {
+            jdbc.update("INSERT INTO alarm_webhook_deliveries (event_id, event_type, payload, state, next_attempt_at, "
+                    + "created_at, endpoint_id, endpoint_name) VALUES (?, 'WEBHOOK_TEST', '{}', 'DELIVERED', ?, ?, ?, ?)",
+                    UUID.randomUUID().toString(), now, now, endpointId, String.format("row-%02d-%s", i, suffix));
+        }
+        String first = webhooksPage(null, null);
+        assertThat(first).contains("row-59-" + suffix, "row-35-" + suffix).doesNotContain("row-34-" + suffix)
+                .contains("/alarm-webhooks?page=1&amp;size=25#deliveries").contains("id=\"deliveries\"");
+        String second = webhooksPage("1", null);
+        assertThat(second).contains("row-34-" + suffix, "row-10-" + suffix).doesNotContain("row-35-" + suffix);
+        assertThat(webhooksPage("0", "50")).contains("row-10-" + suffix).doesNotContain("row-09-" + suffix);
+        // A page past the end, and sizes nobody offers, still answer.
+        assertThat(webhooksPage("9999", null)).contains("این صفحه موردی ندارد").doesNotContain("هنوز ارسالی نبوده است");
+        assertThat(webhooksPage("-3", "-1")).contains("row-59-" + suffix);
+    }
+
+    private String webhooksPage(String page, String size) throws Exception {
+        var principal = new com.hnp.backendofflinefirst.security.AppUserDetails(supervisor, java.util.Set.of("ADMIN"),
+                java.util.Set.of("GET:/alarm-webhooks", com.hnp.backendofflinefirst.security.Capabilities.SCOPE_PLANT_WIDE));
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+                .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity()).build();
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/alarm-webhooks")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(principal));
+        if (page != null) {
+            request.param("page", page);
+        }
+        if (size != null) {
+            request.param("size", size);
+        }
+        return mvc.perform(request).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+    }
+
+    private List<String> eventTypes() {
+        return deliveryRepository.findByAlarmIdOrderByIdAsc(liveAlarm().getId()).stream()
+                .map(AlarmWebhookDelivery::getEventType).toList();
+    }
+
+    private static List<String> responsibleNames(AlarmWebhookDelivery delivery) throws Exception {
+        List<String> names = new ArrayList<>();
+        unitWithRelation(JSON.readTree(delivery.getPayload()).get("operationalUnits"), "RESPONSIBLE")
+                .get("supervisors").forEach(s -> names.add(s.get("username").asText()));
+        return names;
+    }
+
+    private User userOnShift(String name, String shift) {
+        User user = saveUser("wh-" + name + "-" + suffix, name, "0912" + String.format("%07d", 7_000_000 + extraUsers.size()));
+        user.setShift(shift);
+        user = userRepository.save(user);
+        extraUsers.add(user);
+        return user;
+    }
+
+    private User supervisorOnShift(String name, String shift, boolean main, Long unitId) {
+        User user = userOnShift(name, shift);
+        jdbc.update("INSERT INTO unit_supervisors (unit_id, user_id, is_primary) VALUES (?, ?, ?)", unitId, user.getId(), main);
+        return user;
     }
 
     // ------------------------------------------------------------------ V70: attempts and the list

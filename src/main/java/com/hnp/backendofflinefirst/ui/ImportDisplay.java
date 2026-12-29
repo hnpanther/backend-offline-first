@@ -84,7 +84,7 @@ public final class ImportDisplay {
             return "کاربر یافت نشد: " + english.substring("User not found:".length()).trim();
         }
         if (english.startsWith("Invalid role type")) {
-            return "نوع نقش نامعتبر است (SUPERVISOR یا OPERATOR): "
+            return "نوع نقش نامعتبر است (SUPERVISOR، PRIMARY_SUPERVISOR یا OPERATOR): "
                     + english.substring(english.indexOf(':') + 1).trim();
         }
         if (english.startsWith("Role code not found:")) {
@@ -158,7 +158,8 @@ public final class ImportDisplay {
             case "Could not read Excel file." -> "خواندن فایل اکسل ممکن نشد.";
             case "Excel file has no data rows." -> "فایل اکسل فاقد ردیف داده است.";
             case "Excel sheet is empty." -> "برگه اکسل خالی است.";
-            default -> english;
+            // Most of a row's refusals come from the owning service, whose words live there.
+            default -> ErrorTranslator.toFa(english);
         };
     }
 }

@@ -647,7 +647,7 @@ public class ExcelImportService {
                 try {
                     userService.applyStaffFields(user, personnelCode, shift);
                     userService.applyContactFields(user, nationalCode, phoneNumber, nfcTag);
-                    userService.applySignInCode(user, email, parseYes(otpEnabledStr));
+                    userService.applySignInCode(user, email, parseOtpEnabled(otpEnabledStr));
                     userService.applyOrganizationFields(user, orgUnit, orgPosition);
                     user.setPasswordHash(userService.resolvePasswordHash(password, authType));
                 } catch (IllegalArgumentException e) {
@@ -822,7 +822,7 @@ public class ExcelImportService {
                 }
                 StaffRole staffRole = parseStaffRole(roleType.trim());
                 if (staffRole == null) {
-                    result.addError(i + 1, "Invalid role type (SUPERVISOR or OPERATOR): " + roleType);
+                    result.addError(i + 1, "Invalid role type (SUPERVISOR, PRIMARY_SUPERVISOR or OPERATOR): " + roleType);
                     continue;
                 }
                 rows.add(new StaffImportRow(unit.get().getId(), user.get().getId(), staffRole));
@@ -837,14 +837,20 @@ public class ExcelImportService {
         }
 
         for (StaffImportRow row : rows) {
-            if (row.role == StaffRole.SUPERVISOR) {
+            if (row.role == StaffRole.SUPERVISOR || row.role == StaffRole.PRIMARY_SUPERVISOR) {
+                boolean primary = row.role == StaffRole.PRIMARY_SUPERVISOR;
                 UnitUserId id = new UnitUserId();
                 id.setUnitId(row.unitId);
                 id.setUserId(row.userId);
-                if (!unitSupervisorRepository.existsById(id)) {
-                    UnitSupervisor link = new UnitSupervisor();
-                    link.setUnitId(row.unitId);
-                    link.setUserId(row.userId);
+                UnitSupervisor link = unitSupervisorRepository.findById(id).orElse(null);
+                // A file may mark an existing supervisor as a main one; the plain role never unmarks.
+                if (link == null || (primary && !link.isPrimary())) {
+                    if (link == null) {
+                        link = new UnitSupervisor();
+                        link.setUnitId(row.unitId);
+                        link.setUserId(row.userId);
+                    }
+                    link.setPrimary(primary);
                     unitSupervisorRepository.save(link);
                     result.addSuccess();
                 }
@@ -908,8 +914,14 @@ public class ExcelImportService {
     }
 
     /** Blank or unreadable is no: a column an older file lacks must not switch anything on. */
-    private static boolean parseYes(String value) {
-        return value != null && Set.of("true", "1", "yes", "فعال", "بله").contains(value.trim().toLowerCase(Locale.ROOT));
+    /** Blank is false. An unknown word refuses the row: read as false, it would leave out a code somebody asked for. */
+    private static boolean parseOtpEnabled(String value) {
+        if (ExcelUtils.isEmpty(value)) return false;
+        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+            case "true", "1", "yes", "فعال", "بله" -> true;
+            case "false", "0", "no", "غیرفعال", "خیر" -> false;
+            default -> throw new IllegalArgumentException("Invalid otpEnabled value: " + value.trim());
+        };
     }
 
     private boolean parseActive(String value) {
@@ -925,9 +937,11 @@ public class ExcelImportService {
     private StaffRole parseStaffRole(String value) {
         String trimmed = value.trim();
         if ("سرپرست".equals(trimmed)) return StaffRole.SUPERVISOR;
+        if ("سرپرست اصلی".equals(trimmed)) return StaffRole.PRIMARY_SUPERVISOR;
         if ("اپراتور".equals(trimmed)) return StaffRole.OPERATOR;
         return switch (trimmed.toUpperCase(Locale.ROOT)) {
             case "SUPERVISOR" -> StaffRole.SUPERVISOR;
+            case "PRIMARY_SUPERVISOR" -> StaffRole.PRIMARY_SUPERVISOR;
             case "OPERATOR" -> StaffRole.OPERATOR;
             default -> null;
         };
@@ -950,7 +964,7 @@ public class ExcelImportService {
         return ExcelUtils.isBlankRow(row, cols);
     }
 
-    private enum StaffRole { SUPERVISOR, OPERATOR }
+    private enum StaffRole { SUPERVISOR, PRIMARY_SUPERVISOR, OPERATOR }
 
     private record UnitImportRow(int rowNum, String code, String name, String parentCode) {}
 

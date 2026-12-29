@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.web;
 import com.hnp.backendofflinefirst.dto.ImportResult;
 import com.hnp.backendofflinefirst.dto.SelectOptionDto;
 import com.hnp.backendofflinefirst.entity.OperationalUnit;
+import com.hnp.backendofflinefirst.entity.UnitSupervisor;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
 import com.hnp.backendofflinefirst.service.ExcelExportService;
@@ -39,6 +40,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class OperationalUnitWebController {
 
+    /** One supervisor in the list's column, marked when a main one. */
+    public record SupervisorName(String name, boolean primary) {}
+
     private final OperationalUnitService operationalUnitService;
     private final OperationalUnitRepository operationalUnitRepository;
     private final UserService userService;
@@ -74,14 +78,16 @@ public class OperationalUnitWebController {
         // Two queries for the whole page rather than two per row. See
         // OperationalUnitService.supervisorIdsByUnit for what this replaced and why it mattered.
         List<Long> pageUnitIds = units.stream().map(OperationalUnit::getId).toList();
-        Map<Long, List<Long>> supervisorIdsByUnit = operationalUnitService.supervisorIdsByUnit(pageUnitIds);
+        Map<Long, List<UnitSupervisor>> supervisorsByUnit = operationalUnitService.supervisorsByUnit(pageUnitIds);
         Map<Long, List<Long>> operatorIdsByUnit = operationalUnitService.operatorIdsByUnit(pageUnitIds);
 
-        Map<Long, List<String>> supervisorNamesByUnit = new HashMap<>();
+        Map<Long, List<SupervisorName>> supervisorNamesByUnit = new HashMap<>();
         Map<Long, List<String>> operatorNamesByUnit = new HashMap<>();
         for (OperationalUnit unit : units) {
-            supervisorNamesByUnit.put(unit.getId(), operationalUnitService.formatUserNames(
-                    supervisorIdsByUnit.getOrDefault(unit.getId(), List.of()), userNameById));
+            supervisorNamesByUnit.put(unit.getId(), supervisorsByUnit.getOrDefault(unit.getId(), List.of()).stream()
+                    .map(link -> new SupervisorName(
+                            userNameById.getOrDefault(link.getUserId(), String.valueOf(link.getUserId())), link.isPrimary()))
+                    .toList());
             operatorNamesByUnit.put(unit.getId(), operationalUnitService.formatUserNames(
                     operatorIdsByUnit.getOrDefault(unit.getId(), List.of()), userNameById));
         }
@@ -99,16 +105,15 @@ public class OperationalUnitWebController {
 
         if (editId != null) {
             operationalUnitRepository.findById(editId).ifPresent(u -> {
-                List<Long> supervisorIds = operationalUnitService.getSupervisorIds(u.getId());
+                List<Long> primaryIds = operationalUnitService.primarySupervisorIds(u.getId());
+                // Two lists that share nobody: a main supervisor is shown among the main ones only.
+                List<Long> supervisorIds = operationalUnitService.getSupervisorIds(u.getId()).stream()
+                        .filter(userId -> !primaryIds.contains(userId)).toList();
                 List<Long> operatorIds = operationalUnitService.getOperatorIds(u.getId());
                 model.addAttribute("editEntity", u);
                 model.addAttribute("editSupervisorCsv", UserPickerHelper.toCsv(supervisorIds));
                 model.addAttribute("editOperatorCsv", UserPickerHelper.toCsv(operatorIds));
-                // V71: «سرپرست اصلی» is chosen among the supervisors already saved.
-                model.addAttribute("editSupervisorOptions", supervisorIds.stream()
-                        .map(userId -> Map.entry(userId, userNameById.getOrDefault(userId, String.valueOf(userId))))
-                        .toList());
-                model.addAttribute("editPrimarySupervisorId", operationalUnitService.currentPrimarySupervisorId(u.getId()));
+                model.addAttribute("editPrimarySupervisorCsv", UserPickerHelper.toCsv(primaryIds));
                 // The remote parent picker needs the saved parent's label to render it preselected.
                 model.addAttribute("editParentOption", u.getParentId() == null ? null
                         : masterDataOptionsService.operationalUnitOptionsByIds(List.of(u.getParentId()))
@@ -180,9 +185,10 @@ public class OperationalUnitWebController {
     public String create(@ModelAttribute OperationalUnit unit,
                          @RequestParam(required = false) List<Long> supervisorIds,
                          @RequestParam(required = false) List<Long> operatorIds,
+                         @RequestParam(required = false) List<Long> primarySupervisorIds,
                          RedirectAttributes ra) {
         try {
-            operationalUnitService.create(unit, supervisorIds, operatorIds);
+            operationalUnitService.create(unit, supervisorIds, operatorIds, primarySupervisorIds);
             ra.addFlashAttribute("successMessage", FaMessages.unitCreated());
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
@@ -196,15 +202,17 @@ public class OperationalUnitWebController {
                          @ModelAttribute OperationalUnit form,
                          @RequestParam(required = false) List<Long> supervisorIds,
                          @RequestParam(required = false) List<Long> operatorIds,
-                         @RequestParam(required = false) String primarySupervisorId,
+                         @RequestParam(required = false) List<Long> primarySupervisorIds,
+                         @RequestParam(defaultValue = "false") boolean primarySupervisorsShown,
                          RedirectAttributes ra) {
         try {
-            // Absent (an older page): keep the stored primary. Posted empty: none.
-            if (primarySupervisorId == null) {
-                operationalUnitService.update(id, form, supervisorIds, operatorIds);
-            } else {
+            // An emptied picker posts nothing, exactly like a page opened before V84, which did
+            // not have it. The marker tells them apart: without it the stored marks are kept.
+            if (primarySupervisorsShown) {
                 operationalUnitService.update(id, form, supervisorIds, operatorIds,
-                        primarySupervisorId.isBlank() ? null : Long.valueOf(primarySupervisorId.trim()));
+                        primarySupervisorIds == null ? List.of() : primarySupervisorIds);
+            } else {
+                operationalUnitService.update(id, form, supervisorIds, operatorIds);
             }
             ra.addFlashAttribute("successMessage", FaMessages.unitUpdated());
         } catch (IllegalArgumentException e) {

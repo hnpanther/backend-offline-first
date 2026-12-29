@@ -51,7 +51,10 @@
      this fragment used to read out of the model — q, status, asset, classId — which silently
      dropped every filter called anything else the moment somebody clicked «بعدی». `@{...}`
      always emits `?page=…`, so appending is safe; the value is URL-encoded by the advice and
-     HTML-escaped here. -->
+     HTML-escaped here.
+
+     `listAnchor` (optional, e.g. '#deliveries') brings the reader back to a list that is not at
+     the top of its page. -->
 <nav th:fragment="pagination(basePath)" th:if="${listPage != null and listPage.totalPages > 1}"
      aria-label="صفحه‌بندی" class="enterprise-pagination-shell border-top">
     <div class="enterprise-pagination-summary" aria-live="polite">
@@ -88,12 +91,12 @@
             <a class="page-link"
                aria-label="صفحه اول" title="صفحه اول"
                th:attr="aria-disabled=${listPage.first}"
-               th:href="@{${basePath}(page=0, size=${pageSize})} + (${filterQuery} ?: '')"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
+               th:href="@{${basePath}(page=0, size=${pageSize})} + (${filterQuery} ?: '') + (${listAnchor} ?: '')"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></a>
         </li>
         <li th:class="'page-item enterprise-pagination-control' + (${listPage.first} ? ' disabled' : '')">
             <a class="page-link"
                rel="prev" aria-label="صفحه قبلی" th:attr="aria-disabled=${listPage.first}"
-               th:href="@{${basePath}(page=${listPage.number - 1}, size=${pageSize})} + (${filterQuery} ?: '')"><i class="bi bi-chevron-right" aria-hidden="true"></i><span>قبلی</span></a>
+               th:href="@{${basePath}(page=${listPage.number - 1}, size=${pageSize})} + (${filterQuery} ?: '') + (${listAnchor} ?: '')"><i class="bi bi-chevron-right" aria-hidden="true"></i><span>قبلی</span></a>
         </li>
         <!-- Each gap marker is emitted INSIDE the loop, immediately before the page it precedes.
              Kept outside it, both landed on the wrong side of the boundary: the loop emits page 1
@@ -113,7 +116,7 @@
             <li th:if="${p == 0 or p == listPage.totalPages - 1 or (p >= listPage.number - 2 and p <= listPage.number + 2)}"
                 th:class="'page-item' + (${p == listPage.number} ? ' active' : '')">
                 <a class="page-link"
-                   th:href="@{${basePath}(page=${p}, size=${pageSize})} + (${filterQuery} ?: '')"
+                   th:href="@{${basePath}(page=${p}, size=${pageSize})} + (${filterQuery} ?: '') + (${listAnchor} ?: '')"
                    th:attr="aria-current=${p == listPage.number ? 'page' : null},aria-label=${'صفحه ' + (p + 1)}"
                    th:text="${p + 1}"></a>
             </li>
@@ -121,13 +124,13 @@
         <li th:class="'page-item enterprise-pagination-control' + (${listPage.last} ? ' disabled' : '')">
             <a class="page-link"
                rel="next" aria-label="صفحه بعدی" th:attr="aria-disabled=${listPage.last}"
-               th:href="@{${basePath}(page=${listPage.number + 1}, size=${pageSize})} + (${filterQuery} ?: '')"><span>بعدی</span><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+               th:href="@{${basePath}(page=${listPage.number + 1}, size=${pageSize})} + (${filterQuery} ?: '') + (${listAnchor} ?: '')"><span>بعدی</span><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
         </li>
         <li th:class="'page-item enterprise-pagination-edge' + (${listPage.last} ? ' disabled' : '')">
             <a class="page-link"
                aria-label="صفحه آخر" title="صفحه آخر"
                th:attr="aria-disabled=${listPage.last}"
-               th:href="@{${basePath}(page=${listPage.totalPages - 1}, size=${pageSize})} + (${filterQuery} ?: '')"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
+               th:href="@{${basePath}(page=${listPage.totalPages - 1}, size=${pageSize})} + (${filterQuery} ?: '') + (${listAnchor} ?: '')"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></a>
         </li>
     </ul>
 </nav>

@@ -1070,6 +1070,17 @@ textarea,
     white-space: nowrap;
 }
 
+/*
+ * A cell of name chips wraps instead. Chips are inline blocks, so `plaintext` finds no letter to
+ * read the direction from and lays them left to right: the first name, the one that matters most,
+ * was the one cut off.
+ */
+.enterprise-data-table tbody td.enterprise-chips-cell:not(:has(button, a, form, input, select, .progress)) {
+    unicode-bidi: normal;
+    white-space: normal;
+    text-overflow: clip;
+}
+
 .enterprise-operation-column {
     position: sticky !important;
     inset-inline-end: 0;
@@ -2238,6 +2249,7 @@ tr:hover > .enterprise-operation-column { background: #f6faff !important; }
 
 /* «عذر موجه» on a round's page, and the comparison of a kept submission (V79). */
 #excuse { scroll-margin-top: 120px; }
+#deliveries { scroll-margin-top: 80px; }
 .log-detail-info-item.is-text { grid-column: 1 / -1; }
 .log-detail-info-item.is-text > div > strong { font-weight: 500; line-height: 1.9; white-space: pre-wrap; overflow-wrap: anywhere; }
 .log-detail-past { padding: .75rem 1rem; border-top: 1px solid #edf1f5; color: #475569; font-size: .76rem; }

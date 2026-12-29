@@ -81,8 +81,9 @@ CloudEvents-shaped. Every key is always present; a value the plant does not have
 
 - `source.kind` is `ALARM` (the need was raised from an alarm) or `FORM` (from a form filing); a
   `FORM` source carries `formCode` and `filingId` instead of the alarm's keys.
-- `need.unit.supervisors` are the active supervisors of the need's own unit, the one marked
-  «سرپرست اصلی» first, then by personnel code. Their names and phone numbers are never sent.
+- `need.unit.supervisors` are the active supervisors of the need's own unit, those marked
+  «سرپرست اصلی» first (several since V84), each group by personnel code. The shift rule of alarms does
+  not apply here. Their names and phone numbers are never sent.
 - `answers` are the person's answers to the button's questions (at most five), keyed by the
   question's key; a date question is an ISO instant, a number question a JSON number. **A choice
   question sends the code the plant set for the chosen option** — text, a number or `true`/`false`
@@ -147,7 +148,7 @@ Per row the plant can also choose:
 | `need.priority` (`LOW`/`MEDIUM`/`HIGH`), `need.priority.label` (Persian), `need.state` (`OPEN`/`IN_PROGRESS`) | |
 | `need.raisedAt`, `need.raisedBy.personnelCode` | When and by whom it was raised |
 | `unit.code`, `unit.name`, `unit.supervisors` | The need's operational unit, and its supervisors' personnel codes |
-| `unit.supervisors.first` | **One** personnel code as text (since 2026-12-14): the unit's «سرپرست اصلی», or the lowest code when none is marked. The same as `unit.supervisors` with «the first» and «codes» — fixed, so only «which units» and «sent as» apply. Empty when the unit has no supervisor with a code |
+| `unit.supervisors.first` | **One** personnel code as text (since 2026-12-14): the unit's «سرپرست اصلی» (of several, the lowest code), or the lowest code of all when none is marked. The same as `unit.supervisors` with «the first» and «codes» — fixed, so only «which units» and «sent as» apply. Empty when the unit has no supervisor with a code |
 | `asset.id`, `asset.code`, `asset.name`, `asset.nameFa`, `asset.criticality`, `asset.class.name` | The asset |
 | `asset.subFunction.code`, `asset.subFunction.tag`, `asset.mainFunction.code`, `asset.system.code`, `asset.location.code` | Where it sits in the plant's hierarchy — e.g. whether your system wants the asset, its location or its system |
 | `source.kind`, `source.alarm.id`, `source.parameter.key`, `source.parameter.label`, `source.value`, `source.unit`, `source.severity`, `source.expectedAction` | The alarm the need came from |

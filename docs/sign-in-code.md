@@ -16,6 +16,7 @@ e-mail, is the receiver's work. The first half is for whoever runs the panel, [t
 |---|---|
 | The tick needs | a phone number or an e-mail address on the user, and the setting switched on |
 | Phone and e-mail | optional, and unique when given; the e-mail without regard to case |
+| The user Excel file | the last column, `otpEnabled`: `true` / `false` (also `1` / `0`, «بله» / «خیر», «فعال» / «غیرفعال»), blank is `false`. A `true` meets the rules above, so a row without a phone number and an e-mail address, or any `true` while the setting is off, is refused and its user is not created; the other rows load. An unknown word is refused too, never read as `false` |
 | Active administrators | at least one must stay without the tick, or a receiver that is down locks everybody out |
 | The text | at most 500 characters, `{code}` exactly once, `{name}` and `{minutes}` if wanted, no other marker |
 | The header value | never shown again; an empty box keeps the stored one |
