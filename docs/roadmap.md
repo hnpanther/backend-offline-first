@@ -10432,7 +10432,7 @@ backup, and a container runtime — which the single Windows host with WinSW doe
 
 ---
 
-# 70. Soft delete for log sheets and form filings — **declined (2026-12-19), checked again 2026-12-29 with the same answer; three small gaps to close, not built**
+# 70. Soft delete for log sheets and form filings — **declined (2026-12-19), checked again 2026-12-29 with the same answer; three small gaps to close, not built; the first one planned in code**
 
 *Asked 2026-12-18: «we have two important entities, forms and log sheets. For deleting them, is a
 soft delete right, or is voiding enough?»*
@@ -10513,6 +10513,37 @@ binds this plant; they are the usual yardsticks for field records.
 form; an already voided record still opens, prints and restores; `DELETE` in `psql` on a round and on a submitted filing fails
 with a clear sentence; a draft's discard and the full suite still pass. `log-sheets.md`, `forms.md`, `schema.md` and
 `query.md` change with it.
+
+### Gap 1 in code — proposed 2026-12-29, not built
+
+Cancelling a round («لغو کار») has asked for its reason since 2026-12-22. This is the same rule for voiding («ابطال»), written once
+instead of a fourth time: today `cancel`, `LogSheetVoidAcceptanceService.requireReason` and `FormSubmissionService.review` each have
+their own copy, and `normalizeComment` exists twice.
+
+| File | Change |
+|---|---|
+| `domain/ActionReason` (new, pure, no Spring) | `optional(String raw, int max)` trims, answers `null` for blank, refuses what is too long; `required(String raw, int max, String refusal)` also refuses blank. Tabs, new lines, zero-width characters and no-break spaces alone are blank |
+| `LogSheetAssignmentService` | `voidSubmitted` starts with `required(…, "A reason is required to void a log sheet.")`, before the row is locked, like `cancel`. **The three-argument overload is removed**, so no later code can void without being asked for one. `cancel` and the optional comments use `ActionReason`; `normalizeComment` goes |
+| `FormSubmissionService` | in `review`, `VOID` needs a reason under every approval policy («A reason is required to void a form filing.»); `REOPEN` stays as it is, required only under `REQUIRED`. Its `normalizeComment` goes too |
+| `LogSheetVoidAcceptanceService` | uses `ActionReason`, same sentence as today |
+| `ui/ErrorTranslator` | the two new sentences: «برای ابطال لاگ‌شیت، نوشتن دلیل لازم است.» and «برای ابطال ارسال فرم، نوشتن دلیل لازم است.» |
+| `log-sheet-detail.html`, `form-submission-detail.html` | `voidModal`: `required`, the star and the help text of `cancelModal`; the filing's box no longer depends on `approvalRequired`. In both histories a `VOID` with no comment reads «بدون دلیل ثبت‌شده» |
+
+- **The service decides, the page only helps.** `@RequestParam(required = false)` stays on both handlers: a missing
+  parameter must give the Persian sentence, not a bare 400.
+- **The lengths stay different**, 1,000 for a round and 2,000 for a filing, as their columns are. They are the `max` argument.
+- **Nothing for the database or the tablet.** No migration and no `NOT NULL`: old rows have no reason, and every other action
+  may still go without one. The tablet voids nothing, and what a tablet *sends* to a round that is already over is a void
+  submission, another thing: it must never be refused for a missing sentence.
+- **No new package or library.** `domain` is the right home because both services use it and it needs neither of them.
+
+**Tests that say the opposite today** and are rewritten, not deleted: `voidWithoutAnExplanationStillSucceedsAndLeavesTheCommentNull`
+(`LogSheetVoidAndNotesIntegrationTest`), `aBlankCommentIsStoredAsNullAndStillPerformsTheAction`
+(`LogSheetAssignmentServiceTest`; its rule moves to `approve`, where a comment is still optional). `FormReviewIntegrationTest` voids an
+approved filing with `null` to see the state refused and has to pass a reason. The callers of the removed overload in
+`AlarmIntegrationTest`, `AssetStatusIntegrationTest`, `LogSheetApprovalIntegrationTest` and the two classes above get one too.
+**New:** `ActionReasonTest`; a blank void changes neither state, history nor alarm queue, for a round and for a filing under each of the
+three policies; both dialogs live in the browser, and the same POST without the field.
 
 ---
 
@@ -11107,8 +11138,9 @@ its lease on the tablet, today filled by Excel. Filling one from a query on a sc
 
 A filing that arrives with only a code is complete as field work and incomplete as a record. What happens to it:
 
-1. The server queues the question when it accepts the filing (draft or final) and asks outside any transaction: at once,
-   then after 1, 5, 15 and 60 minutes, then hourly for 24 hours. The hours are a setting of the query.
+1. The server queues the question when it accepts the **final submit** and asks outside any transaction: at once,
+   then after 1, 5, 15 and 60 minutes, then hourly for 24 hours. The hours are a setting of the query. A draft is never
+   written to from behind: the tablet that holds it asks by itself when it is connected.
 2. **Found:** the values are written into that one field, under the filing's row lock, with a line in its history. The
    answers of the operator are not touched. The tablet receives it with the filing's next refresh.
 3. **Not found, or the code is malformed:** no more attempts, because asking again cannot help. State `NOT_FOUND`.
@@ -11227,9 +11259,13 @@ First as a header field; inside a line group in phase C.
 
 ```json
 { "type": "external", "code": "ITM-4471", "state": "FOUND", "capture": "QR",
-  "values": { "name": "بلبرینگ 6205", "stock": 40 }, "source": "انبار مرکزی",
-  "fetchedAt": 1798357200000, "seenByOperator": true }
+  "lookupId": "5b0c…", "source": "انبار مرکزی", "fetchedAt": 1798357200000, "seenByOperator": true,
+  "values": [ { "key": "name", "label": "نام کالا", "type": "TEXT", "value": "بلبرینگ 6205" },
+              { "key": "stock", "label": "موجودی", "type": "NUMBER", "unit": "عدد", "value": 40 } ] }
 ```
+
+Label, type and unit stand beside each value, as a reference list's label stands beside its code: an old filing reads the
+same after the query was changed or switched off.
 
 | `state` | Meaning | On the tablet |
 |---|---|---|
@@ -11369,6 +11405,255 @@ the middle, a lost answer and a double press; a refused credential, a reopened a
 has one migration and updates `forms.md`, `log-sheets.md`, `security.md`, `schema.md`, `query.md`, `jobs.md`,
 `integration-api.md`, `outbound-requests.md` and the README, and the tablet's documents.
 
+## The build, in code — proposed 2026-12-29
+
+A proposal for whoever builds it, checked against the code of that day. **Three corrections came out of that check** and are already
+in the text above: the server asks later only for a **submitted** filing (a write to a draft moves `updated_at`, and the tablet's
+next save of that draft is then refused as a conflict); each stored value carries its own label and type; and the systems
+table needs an address for reading, because `outbound_targets.url` is the full address of one POST.
+
+### Packages
+
+```
+connection/                 how this server calls another one; knows no alarm, need or form
+  TargetPolicy              today service/alarm/AlarmWebhookTargetPolicy, moved, same properties
+  OutgoingHttp              the client, no redirects, the bounded read with its deadline; GET and POST
+domain/
+  ExternalValues            the stored answer: its shape, parsing, display. Beside AssetValues and LookupValues
+external/                   the block of this section
+  domain/                   ExternalState, ConnectionMode, QueryShape, QueryDefinition, RequestPath, KeyRule,
+                            AnswerReader, RetryPlan: pure, no Spring, no database
+  entity/                   ExternalQuery, ExternalQueryVersion, ExternalLookup; A2: ExternalAssetRef
+  repository/               one per entity, and ExternalLookupQueue (claim with a lease)
+  service/                  ExternalQueries        define, test, publish, copy, switch off
+                            ExternalCaller         one question, one Outcome; never inside a transaction
+                            SystemGate             calls at once and the breaker, per system, in memory
+                            ExternalFieldAsk       the tablet's and the panel's question, with its access rule
+                            ExternalAnswerStamp    the filing's value from our own row, beside LookupAnswerService
+                            ExternalFieldRules     may this filing be submitted, approved, sent
+                            ExternalResolver       the worker for what waits
+                            ExternalCorrections    a wrong code put right by a person
+                            FilingValueWriter      an interface; see «Who writes into a filing»
+controller/ExternalLookupApiController
+web/external/               ExternalQueryWebController, ExternalLookupWebController («استعلام‌ها»)
+```
+
+- **`connection` comes first, as its own commit that changes nothing.** Alarms, need requests and the sign-in code already
+  send through `SignedWebhookPost`, and reading would be the fourth user. The bounded read with a deadline is what keeps one stalled
+  receiver from holding a thread for ever (R-58), so it must not be copied. `SignedWebhookPost` stays, with only the
+  signature and its headers, on top of `OutgoingHttp`. The property names stay `app.alarm.webhook.*`: renaming them breaks
+  installed `.env` files for nothing.
+- **`ExternalValues` is in `domain` and not in the module**, because validation, the signature's hash, the page, Excel, print and
+  the integration API all read a stored answer and may not depend on the module that fetched it. A filing stays readable with
+  every query switched off.
+- **The module asks `service/outbound` through one new class**, `OutboundConnections.forReading(targetId)`: base address,
+  ready headers, name, environment, limits. It never sees the credential's table or the cipher.
+- `PackageBoundariesTest` gains: `external/repository` is used by `external` alone, and `connection` uses nothing of `service`,
+  `web`, `controller` or a module. `JpaRepositoriesConfig` names the new repositories.
+- **No new library.** `java.net.http`, Jackson's `JsonPointer`, `Semaphore` and `ThreadPoolExecutor` are enough; a resilience or an HTTP
+  library would bring its own settings for what `SystemGate` does in one small class. The tablet needs none either.
+
+### Who writes into a filing
+
+The worker finds the answer, but `form_submissions` belongs to the form services, which already use this module to stamp. To
+keep that from becoming a circle the module declares what it needs and the form side implements it:
+
+```java
+public interface FilingValueWriter {
+    /** Puts the answer into the one field, if the filing is still submitted or approved and still holds this code. */
+    boolean write(long submissionId, String fieldKey, UUID lookupId, Map<String, Object> value);
+}
+```
+
+`service/FilingExternalValues` implements it: lock the row, check the state and the code, replace that one value, move `updated_at`
+with `nextUpdate`, write one line to the action log. It does **not** touch `last_saved_by`, the needs or the parameter readings, and writes no revision:
+nothing a person answered was replaced. A correction by a person does write a revision, with its reason in the action log.
+
+### One question, end to end
+
+| Step | Class | Transaction |
+|---|---|---|
+| The tablet sends the code; is the caller allowed to file this form, and is this field a query? | `ExternalFieldAsk` | short, read only |
+| The code is cleaned and checked; the same question within the reuse time is answered from its row | `KeyRule`, `ExternalFieldAsk` | the same |
+| A place among the system's calls, waiting 1 s at most, and the breaker | `SystemGate` | **none** |
+| The call, and the outputs read by pointer and type | `ExternalCaller`, `OutgoingHttp`, `AnswerReader` | **none** |
+| The row is stored; its id goes back with the outputs | `ExternalFieldAsk` | short |
+| The filing arrives with that id | `ExternalAnswerStamp` in `applyAnswers`, before the signature | the filing's own |
+| «فقط آنلاین» without an answer is refused | `ExternalFieldRules`, called by `submitFinalInternal` | the same |
+| What is still `PENDING` is queued, the worker is nudged after the commit | `ExternalResolver` | the same, then none |
+
+`spring.jpa.open-in-view` is off, so a controller that has left its service holds no connection while it waits for the other system.
+
+**The worker** follows `NeedActionDelivery`: rows claimed with `FOR UPDATE SKIP LOCKED` and a lease, the call with nothing open, the
+result in a transaction of its own; the scheduler only nudges. Its threads are its own, `app.external.workers`
+(2), so a hanging system delays neither alarms nor the need requests. Each pass takes a bounded number per system, or one system
+with ten thousand waiting codes would keep the others out. `RetryPlan` is a pure function of the attempts and the age. Voiding or
+reopening a filing empties `next_attempt_at`; submitting or restoring it queues again.
+
+### The definition and the stored value
+
+`QueryDefinition` is a record read whole from JSON and validated in its constructor, the way `OutboundActionDefinition` is: what the
+page would refuse, a stored row cannot hold either. A publish needs a test of exactly this definition (`tested_at`, emptied
+by every change).
+
+```json
+{ "method": "GET", "path": "/items/{code}?warehouse={warehouse}",
+  "key": { "pattern": "LETTERS_DIGITS_DASH", "maxLength": 40, "cut": { "kind": "AFTER_LAST", "text": "/" } },
+  "inputs": [ { "slot": "warehouse", "from": "ANSWER", "field": "warehouse", "required": true } ],
+  "shape": "RECORD",
+  "outputs": [ { "key": "name", "label": "نام کالا", "type": "TEXT", "pointer": "/data/title" },
+               { "key": "stock", "label": "موجودی", "type": "NUMBER", "unit": "عدد", "pointer": "/data/qty" } ],
+  "notFound": { "status": [404], "pointer": "/data", "emptyMeansNotFound": true } }
+```
+
+A form's field keeps `validation.external = { queryId, keyFrom, mode, typedAllowed, holdApproval, shown[] }`. It goes through
+`FieldValidationSupport.build` like every other setting, or an edit of the field drops it.
+
+### Tables
+
+A1 and B were run on 2026-12-29 on an empty PostgreSQL 18 after V1–V84; they are a draft, not a migration.
+
+```sql
+-- A1. The next free migration.
+ALTER TABLE outbound_targets
+    ALTER COLUMN url DROP NOT NULL,                              -- a system that is only read has none
+    ADD COLUMN read_base_url       VARCHAR(500),                 -- a query's path is added to this
+    ADD COLUMN read_max_concurrent SMALLINT    NOT NULL DEFAULT 4,
+    ADD COLUMN environment         VARCHAR(12) NOT NULL DEFAULT 'PRODUCTION',
+    ADD CONSTRAINT ck_outbound_targets_some_url   CHECK (url IS NOT NULL OR read_base_url IS NOT NULL),
+    ADD CONSTRAINT ck_outbound_targets_read_url   CHECK (read_base_url ~* '^https?://'),
+    ADD CONSTRAINT ck_outbound_targets_concurrent CHECK (read_max_concurrent BETWEEN 1 AND 10),
+    ADD CONSTRAINT ck_outbound_targets_env        CHECK (environment IN ('TEST', 'PRODUCTION'));
+
+CREATE TABLE external_queries (
+    id                 BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    title              VARCHAR(100) NOT NULL CHECK (length(btrim(title)) > 0),
+    target_id          BIGINT       NOT NULL REFERENCES outbound_targets (id) ON DELETE RESTRICT,
+    active             BOOLEAN      NOT NULL DEFAULT TRUE,
+    personal_data      BOOLEAN      NOT NULL DEFAULT FALSE,
+    reuse_seconds      INT          NOT NULL DEFAULT 60 CHECK (reuse_seconds BETWEEN 0 AND 3600),
+    retry_hours        INT          NOT NULL DEFAULT 24 CHECK (retry_hours BETWEEN 1 AND 168),
+    created_at         BIGINT       NOT NULL,
+    created_by_user_id BIGINT       REFERENCES users (id) ON DELETE SET NULL,
+    updated_at         BIGINT       NOT NULL
+);
+CREATE UNIQUE INDEX ux_external_queries_title ON external_queries (lower(title));
+
+-- Read whole and validated whole by QueryDefinition, never queried by a key inside it.
+CREATE TABLE external_query_versions (
+    id           BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    query_id     BIGINT NOT NULL REFERENCES external_queries (id) ON DELETE RESTRICT,
+    version      INT    NOT NULL CHECK (version > 0),
+    definition   JSONB  NOT NULL,
+    tested_at    BIGINT,                                         -- emptied by every change of the draft
+    published_at BIGINT,
+    created_at   BIGINT NOT NULL,
+    CONSTRAINT ux_external_query_versions UNIQUE (query_id, version),
+    CONSTRAINT ck_external_query_versions_tested CHECK (published_at IS NULL OR tested_at IS NOT NULL)
+);
+CREATE UNIQUE INDEX ux_external_query_versions_draft ON external_query_versions (query_id) WHERE published_at IS NULL;
+
+-- One question: the proof of what the other system said, and the queue of what is still to be asked.
+CREATE TABLE external_lookups (
+    id                 UUID         PRIMARY KEY,
+    query_version_id   BIGINT       NOT NULL REFERENCES external_query_versions (id) ON DELETE RESTRICT,
+    form_definition_id BIGINT       NOT NULL REFERENCES form_definitions (id) ON DELETE CASCADE,
+    form_submission_id BIGINT       REFERENCES form_submissions (id) ON DELETE CASCADE,
+    field_key          VARCHAR(100) NOT NULL,
+    code               VARCHAR(100) NOT NULL,
+    inputs             JSONB        NOT NULL DEFAULT '{}'::jsonb,
+    state              VARCHAR(12)  NOT NULL CHECK (state IN ('PENDING', 'FOUND', 'NOT_FOUND', 'UNAVAILABLE')),
+    outputs            JSONB,
+    asked_by_user_id   BIGINT       NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+    attempts           INT          NOT NULL DEFAULT 0,
+    next_attempt_at    BIGINT,
+    http_status        INT,
+    duration_ms        INT,
+    last_error         VARCHAR(500),
+    created_at         BIGINT       NOT NULL,
+    answered_at        BIGINT,
+    replaced_at        BIGINT,                                   -- another code took its place in the filing
+    CONSTRAINT ck_external_lookups_found  CHECK ((state = 'FOUND') = (outputs IS NOT NULL)),
+    CONSTRAINT ck_external_lookups_queued CHECK (next_attempt_at IS NULL OR (state = 'PENDING' AND form_submission_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX ux_external_lookups_field ON external_lookups (form_submission_id, field_key)
+    WHERE form_submission_id IS NOT NULL AND replaced_at IS NULL;
+CREATE INDEX idx_external_lookups_due    ON external_lookups (next_attempt_at, id) WHERE next_attempt_at IS NOT NULL;
+CREATE INDEX idx_external_lookups_open   ON external_lookups (state, created_at DESC)
+    WHERE form_submission_id IS NOT NULL AND replaced_at IS NULL AND state <> 'FOUND';
+CREATE INDEX idx_external_lookups_unused ON external_lookups (created_at) WHERE form_submission_id IS NULL;
+```
+
+```sql
+-- B. Its own migration.
+ALTER TABLE outbound_actions
+    ADD COLUMN form_definition_id BIGINT REFERENCES form_definitions (id) ON DELETE RESTRICT,
+    DROP CONSTRAINT ck_outbound_actions_subject,
+    ADD CONSTRAINT ck_outbound_actions_subject CHECK (
+        (subject = 'MAINTENANCE_NEED' AND form_definition_id IS NULL)
+     OR (subject = 'FORM_SUBMISSION'  AND form_definition_id IS NOT NULL));
+
+ALTER TABLE need_action_requests
+    ALTER COLUMN need_id DROP NOT NULL,
+    ADD COLUMN form_submission_id BIGINT REFERENCES form_submissions (id) ON DELETE CASCADE,
+    ADD COLUMN previous_request_id UUID REFERENCES need_action_requests (id) ON DELETE SET NULL,
+    ADD CONSTRAINT ck_need_action_requests_one_subject CHECK (num_nonnulls(need_id, form_submission_id) = 1);
+CREATE UNIQUE INDEX ux_need_action_requests_open_filing ON need_action_requests (action_id, form_submission_id)
+    WHERE exclusive AND state IN ('QUEUED', 'SENT', 'ACCEPTED');
+CREATE INDEX idx_need_action_requests_filing ON need_action_requests (form_submission_id, requested_at)
+    WHERE form_submission_id IS NOT NULL;
+```
+
+A1 also extends the CHECK of `form_submission_action_log` with `EXTERNAL_ANSWERED` and `EXTERNAL_CORRECTED`, and adds its
+permissions. `ExternalLookup` joins the types `AuditEntitySupport` leaves out: hourly retries would bury `audit_log`. The two
+query entities do not, since what an administrator defines is what that log is for. A query with no published version is not offered to a form.
+
+| Permission | Starts with |
+|---|---|
+| `GET:/external-queries`, `POST:/external-queries` | the holders of the two `/outbound-actions` ones |
+| `GET:/external-lookups` | the holders of `GET:/form-submissions` |
+| `POST:/external-lookups/{id}/correct`, `POST:/external-lookups/{id}/retry` | the holders of `POST:/form-submissions/{id}/void`, always inside their unit scope |
+| the tablet's question | none new: `GET:/api/forms/{id}` and the right to file that form, as for the asset search |
+
+### The tablet
+
+| File | Content |
+|---|---|
+| `utils/externalValue.ts` | pure: the shape, the four states, «a changed key empties the values», may this be submitted |
+| `services/external/askExternal.ts` | the request with its 7 s, and what each failure means under each mode |
+| `components/forms/ExternalFieldInput.tsx` | scan or type, the values with source and time, «تلاش دوباره» |
+| `hooks/useExternalRefresh.ts` | asks again for a waiting field of the **open** form when the server is reachable |
+| `services/api/client.ts` | `external-v1` in `X-Client-Features` |
+
+No new Dexie version: the value is part of the filing's `formData`. An answer that comes for a code already replaced is dropped by comparing the code, not by timing.
+What the server fills in after the submit arrives with the ordinary refresh of the filings, which already takes the server's copy of a delivered filing. For
+«فقط اسکن» the values are left out of what `/api` answers, and the stamp keeps them when such a filing comes back.
+`KeyRule` runs on both sides, so its cases go into one shared `external-key-vectors.json`, as `field-rule-vectors.json` does today.
+
+### Sending a filing (phase B)
+
+The press, the outbox and the delivery exist and are written for a maintenance need in six classes. They are not copied:
+
+- a new interface `ActionSubject` with what differs: find it with the caller's right to it, may this button be pressed now, its facts for the body, a
+  line on its history. `MaintenanceNeedSubject` is today's code moved, `FormFilingSubject` is new. `NeedActionRequestService`,
+  `NeedActionDelivery` and `NeedRequestStatusService` ask it instead of a need's repository;
+- `OutboundCatalogue` answers its entries per subject, so a need's button cannot name a question of a form;
+- first the move with no change of behaviour and today's tests green, then the filing. The table keeps its name: renaming it
+  changes `query.md`, the published contract and every installation for a nicer word.
+
+### Order of work, each step shippable
+
+1. `connection`, and the two reading columns of a system with `OutboundConnections`. No visible change.
+2. `external/domain` with its tests: the paths, keys, pointers and types are where the mistakes hide, and need no server.
+3. Queries in the panel: define, test, publish, the state page. Useful alone to try a team's web service.
+4. The field in the panel's filing page: ask, stamp, rules, every surface of «Where a new field type has to be handled».
+5. The worker, «استعلام‌ها» and the correction.
+6. The tablet, then `external-v1` as the condition for starting such a form.
+7. A2, then B.
+
+**Test server.** One small `HttpServer` of the JDK in the tests answers rightly, slowly, with nothing, with 401, with a huge body, with HTML and with a value of
+the wrong type; each case of «What can go wrong» names the test that covers it.
+
 ---
 
 <a id="login-captcha"></a>
@@ -11402,8 +11687,8 @@ back in**: if a fault in the captcha keeps everybody out, an administrator of th
    and bent, with noise; **no font**, because the server image has none (`deploy/Dockerfile` removes `fontconfig`). Drawing shapes
    was tried in `eclipse-temurin:25…jre` with the font packages removed, and works. No library, no outside service.
 2. **The answer stays on the server**, in memory like the one-time codes: a random id, the answer, the channel, 2 minutes,
-   **one use**, right or wrong. At most 10,000 waiting in all and 30 per address, so asking for pictures cannot fill the
-   memory or push out other people's. A restart only means a new picture. More than one instance needs a shared store (§19).
+   **one use**, right or wrong. At most 10,000 waiting in all and 200 per address, the oldest dropped first, so asking for pictures cannot fill the
+   memory («In code» says why it never refuses). A restart only means a new picture. More than one instance needs a shared store (§19).
 3. **It is checked before the password.** A wrong or old answer never reaches the password check: it is no failed attempt, locks
    nobody, and makes no call to the directory. The message is about the picture only.
 4. **Asked every time**, not after some wrong passwords: whoever tries each name once never reaches such a count.
@@ -11426,8 +11711,7 @@ paths of the API chain. With enrolment on the order is device, captcha, password
 
 ## Steps
 
-1. **Server:** the generator, the store with its limits, the property (with `app.env.example`), the setting (the next free migration: one
-   `app_settings` row).
+1. **Server:** the generator, the store with its limits, the property (with `app.env.example`), the setting (one `app_settings` row, with the next migration).
 2. **Panel:** the login page, the filter, Persian messages.
 3. **Tablet:** the call and the box on `LoginPage`, in both repositories.
 4. **Tests and documents:** `security.md`, `sign-in-code.md`, `schema.md`, `deployment.md`, the README and the PWA's documents.
@@ -11443,3 +11727,76 @@ on a tablet in daylight without a mistake, which is the check that decides how s
 
 **What it costs people:** one more thing to type at every sign-in, and nobody with poor sight can pass it alone. That is the reason
 the setting starts at «هیچ‌کدام».
+
+## In code — proposed 2026-12-29
+
+A module like `otp`, which is the nearest thing to it: everything in memory, one class that knows the rules, thin filters and handlers.
+
+```
+captcha/
+  domain/   CaptchaChannel (PANEL, TABLET), CaptchaScope (NONE, PANEL, TABLET, BOTH; asks(channel)),
+            Captcha (record: id, channel, answer, address, expiresAt)
+  image/    DigitShapes (each digit as lines and arcs), CaptchaPainter (answer → PNG bytes)
+  service/  CaptchaSettings (the property and the scope: is this channel asked?)
+            CaptchaStore (issue, take; the limits), CaptchaGate (what the rest of the application calls),
+            CaptchaException (Reason: REQUIRED, WRONG, ENDED)
+domain/     TypedDigits (moved out of OtpSignIn.sameCode, now used twice)
+security/   PanelLoginCaptcha (configurer and filter, beside PanelSignInCode)
+web/        LoginController: GET /login/captcha
+controller/ AuthApiController: POST /api/auth/captcha, and one check in login
+```
+
+```java
+public final class CaptchaGate {                              // a @Service
+    boolean isAsked(CaptchaChannel channel);
+    IssuedCaptcha issue(CaptchaChannel channel, String address);   // id, PNG, seconds
+    void check(CaptchaChannel channel, String id, String typed);   // throws CaptchaException; does nothing when not asked
+}
+```
+
+- **Only `CaptchaGate` is used from outside.** `PackageBoundariesTest` gains the module; it has no repository. The painter knows nothing
+  of sign-in and the store nothing of pictures, so each is tested alone. The store takes a `LongSupplier` clock, as `OtpSignIn` does.
+- **No new library**, in either repository: `java.awt` with `-Djava.awt.headless=true` and `ImageIO`. Nothing may name `java.awt.Font` or call `drawString`:
+  that is what fails in the server image, and only there. A test reads the classes of `captcha/image` for both, the way `PackageBoundariesTest` reads classes.
+- **The setting** is a key of `AppSettingsService` with a default in code, like the others, so a missing row reads «هیچ‌کدام». The row is
+  seeded by whichever migration comes next; it needs none of its own. `app.login.captcha.enabled` is declared in
+  `application.properties` and `app.env.example` (`DeployEnvExampleTest`).
+- **`take` removes the picture before it compares.** Two requests with one answer cannot both pass, and a wrong answer needs a new
+  picture.
+
+**The limit per address must not refuse.** An address over its limit loses its own **oldest** picture, and the limit is 200, not 30: at the start of
+a shift many tablets come from one address (NAT, or a proxy not listed in `app.security.trusted-proxies`), and refusing would lock
+the whole plant out. The 10,000 in all drop the oldest the same way. An entry is under 200 bytes.
+
+### The panel
+
+`PanelLoginCaptcha` adds a filter **before** `UsernamePasswordAuthenticationFilter`, for `POST /login` alone, so after the CSRF check and before
+any password. A refusal goes to `PanelSignInCode.failed`, which already puts the exception in the session and returns to `/login?error`; `LoginController`
+adds `CaptchaException` to the reasons it says aloud. Like `CodeFilter` it is **not a bean**: Boot registers a filter bean for every
+path, which once closed the whole application (`WebSecurityConfig`).
+
+`GET /login/captcha` joins the permitted paths and answers `Cache-Control: no-store`; the id is a session attribute, so a second tab of the
+login page replaces the picture of the first. `login.html` gets the picture, one box (`inputmode="numeric"`, `autocomplete="off"`) and
+«تصویر جدید», with a small `login-captcha.js` because the CSP allows no inline script; without it the button reloads the page.
+
+### The tablet
+
+In `login`: device, then app version, then captcha, then password. The device comes first because its refusal is what the tablet's one silent retry
+(`loginWithDevice`) reacts to, and a picture already used would make that retry fail. A wrong captcha has used up the device's nonce, which costs nothing:
+the app asks for a new one at every attempt.
+
+| File of the PWA | Change |
+|---|---|
+| `services/auth/loginCaptcha.ts` (new) | ask for a picture; which errors mean «new picture»; the typed digits, read like the sign-in code |
+| `components/auth/CaptchaBox.tsx` (new) | the picture from a `data:` address, the box, «تصویر جدید» |
+| `pages/LoginPage.tsx`, `hooks/useAuth.ts`, `services/device/deviceAuth.ts` | the two optional fields travel with the password; a new picture after every failed attempt |
+| `services/api/client.ts` | `captcha-v1` in `X-Client-Features` |
+
+A server that has no `/api/auth/captcha` answers 404, and the app then signs in as today. With no connection the page says so, as
+now; it does not wait for a picture. `captchaAnswer` joins `otpCode` in `LogSanitizer`.
+
+### Order of work
+
+1. `TypedDigits`, `CaptchaStore`, `CaptchaPainter` with their tests, and one run of the painter in the published image.
+2. The setting, the property, the panel. **Shippable, and what is recommended to switch on.**
+3. `/api/auth/captcha` and the check in `login`; then the PWA; «تبلت» only after every tablet has it.
