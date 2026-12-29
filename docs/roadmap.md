@@ -21,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, [§77](#login-captcha) — a captcha at sign-in) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, [§77](#login-captcha) — a captcha at sign-in, [§78](#alarms-without-refresh) — the alarms of a record just submitted, shown without a refresh) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -11800,3 +11800,60 @@ now; it does not wait for a picture. `captchaAnswer` joins `otpCode` in `LogSani
 1. `TypedDigits`, `CaptchaStore`, `CaptchaPainter` with their tests, and one run of the painter in the published image.
 2. The setting, the property, the panel. **Shippable, and what is recommended to switch on.**
 3. `/api/auth/captcha` and the check in `login`; then the PWA; «تبلت» only after every tablet has it.
+
+---
+
+<a id="alarms-without-refresh"></a>
+# 78. The alarms of a record just submitted, shown without a refresh — **not built; proposed 2026-12-29**
+
+*Raised as: "after submitting a form or a log sheet on the web we must always refresh before its alarm is shown. Why?"*
+
+## What happens today, and why it stays
+
+A submit inserts one row into `alarm_evaluation_requests` in its own transaction. After the commit a background thread judges the
+readings (`AlarmQueue`, `AlarmEvaluationProcessor`; [alarms.md](alarms.md) §3). The browser is redirected to the detail page at once,
+which draws the alarms of that moment and never looks again. On the operational database the alarms of rounds 442–447 were raised
+**0.3 to 1 second** after the submit. A maintenance need is there without a refresh because it is saved with the filing itself.
+
+**The evaluation stays outside the submit.** A fault or a slow moment in it must never refuse an operator's work, so judging inside the
+request, or holding the redirect until it ends, is not the answer. Only the page changes.
+
+## The proposal
+
+The section «آلارم‌های مرتبط با این لاگ شیت», and its twin on a form filing's page, says «در حال بررسی آلارم‌ها…» while a request for that very record
+is waiting, and replaces itself when it is done.
+
+| Moment | The page |
+|---|---|
+| No request waits when the page is drawn | As today: no script runs and nothing is asked |
+| A request waits | The text above the table, and one question to the server at 0.5, 1, 2, 4 and 8 seconds |
+| The request is gone | The table and its counts are replaced; the rest of the page, its scroll and any open dialog are untouched |
+| Still waiting after the last question, or the server does not answer | «بررسی هنوز تمام نشده است» with a «به‌روزرسانی» button. A failed evaluation is retried after 30 seconds and later, so the page does not wait for it |
+
+**There is no moment in between.** `processOne` deletes the request in the transaction that writes the alarm, so «no request» always means
+«its alarms are already there». An empty table after that is a true answer: nothing breached.
+
+## In code
+
+| Part | Change |
+|---|---|
+| `AlarmEvaluationRequestRepository` | `existsByLogSheetId`, `existsByFormSubmissionId`. The table is empty nearly always, so no index and **no migration** |
+| `LogSheetRelatedAlarms` | the rows and whether a request waits, together. **Read the request first, then the rows**: the other way round, an evaluation that ends between the two reads gives an old table marked finished |
+| `LogSheetWebController`, `FormSubmissionWebController` | `GET /{id}/related-alarms` returns the fragment. It asks the authority and the visibility check of the detail page (`GET:/log-sheets/{id}`, `GET:/form-submissions/{id}`), so there is no new permission; one row in `security.md` §4 |
+| `fragments/related-alarms.html` | the counts, the waiting text and the table in one wrapper. The log-sheet page needs `assetCodeById` in the fragment's answer too, or the code turns into the name |
+| `static/js/related-alarms.js` | the questions and the replacement, no inline script (panel CSP). It stops when the page is left or the answer is a sign-in page |
+| `enterprise-ui.js` | `enhanceTables` runs once, at load. It has to be callable for one replaced table, or the column picker and the density choice disappear from it |
+
+On a filing the header counter and the counter in the page's menu include the alarms, so both are updated with the section. «وضعیت جاری» beside each asset of a round
+also follows its alarms; it is **left as it is** until a refresh, because replacing it means redrawing the rows of the round.
+
+## Done means
+
+- A breaching round and a breaching filing submitted in the browser show their alarm with no refresh; a clean one ends with the empty state.
+- A page with no waiting request sends no extra request. Opening an old record stays as fast as today ([performance.md](performance.md)).
+- A forced failure of the evaluation ends in the button, not in endless questions.
+- A user who may not see the record gets the detail page's own refusal from the new path.
+- A `node --test` file for the timing and the stop, like the other browser scripts, and integration tests for both paths.
+
+**Size.** Small, in the panel only; the tablet shows no alarms on this screen and its contract does not change. **Priority:** low. Nothing is lost
+today, and the alarm queue shows the alarm as soon as it exists.
