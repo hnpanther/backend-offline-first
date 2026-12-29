@@ -4444,6 +4444,11 @@ rather than refusing: a plant that is already running must never be blocked from
 configuration rule, and a check that stops local development becomes a check that gets switched
 off. See [docs/jobs.md](docs/jobs.md#production-readiness-check).
 
+**On a production server, make it refuse.** Once the settings below are right and the `admin` password is changed, set
+`app.security.enforce-production-config=true` (`APP_SECURITY_ENFORCE_PRODUCTION_CONFIG`): the server then does not start while one
+of them is still as shipped. When to turn it on, what it refuses and the dated way out:
+[docs/deployment.md](docs/deployment.md#enforce-production-config).
+
 | What | Ships as | Set it to |
 |---|---|---|
 | `APP_AUTH_JWT_SECRET` | a published development string | ≥32 bytes of real randomness, unique per environment. Changing it invalidates every issued token, so every tablet logs in again once |

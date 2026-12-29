@@ -95,7 +95,8 @@ change of host or network, and once a year. The PWA's
 > A site that wants the application to **refuse** instead sets
 > `APP_SECURITY_ENFORCE_PRODUCTION_CONFIG=true`: startup then fails while any finding remains.
 > `APP_SECURITY_ACCEPT_INSECURE_DEFAULTS_UNTIL=yyyy-MM-dd` starts it anyway until that day, logged at
-> every start. Leave enforcement off until the first clean start, or a mistyped value stops the plant.
+> every start. Leave enforcement off until the first clean start, or a mistyped value stops the plant:
+> [when and how to turn it on](#enforce-production-config).
 >
 > The LDAP row matters most when Active Directory sign-in is on: with `trust-self-signed=true`
 > anything between this server and the domain controller can read every AD password typed into the
@@ -233,7 +234,7 @@ default that is right for most plants**; [`deploy/app/app.env.example`](../deplo
 | | `APP_REFERENCE_DOCUMENTS_STORAGE_DIR` | `app.reference-documents.storage-dir` | a full path, inside the backup |
 | | `APP_LOG_PATH` | `app.log.path` | a full path |
 | Port 8081 is taken | `SERVER_PORT` | `server.port` | another port, and the same one in nginx |
-| Everything above is right | `APP_SECURITY_ENFORCE_PRODUCTION_CONFIG` | `app.security.enforce-production-config` | `true`: the server then refuses to start on a shipped default. Turn it on after the first clean start |
+| Everything above is right | `APP_SECURITY_ENFORCE_PRODUCTION_CONFIG` | `app.security.enforce-production-config` | `true`: the server then refuses to start on a shipped default. Turn it on after the first clean start ([step 6](#enforce-production-config)) |
 
 In a container `TZ=Asia/Tehran` is needed as well; a service sets `-Duser.timezone=Asia/Tehran` in its definition instead.
 
@@ -310,6 +311,44 @@ ALTER ROLE logsheet PASSWORD '<the value from the command>';
 Keep a copy of these values where the site keeps its passwords, not in the database backup. After the first start look for the
 «CONFIGURATION STILL ON ITS SHIPPED DEFAULTS» block in the log: it names what is still as shipped, such as the JWT secret, the
 database password, the allowed origins and the directory's certificate check. It does not know whether an address is the right one.
+
+<a id="enforce-production-config"></a>
+**6. Last step: make the server refuse a shipped default.** Recommended on every production server. Without it the application only
+warns, and a settings file with a wrong name or in the wrong folder is not an error to Spring: the server starts on the values inside
+the JAR, the published JWT secret among them. With it, that start fails and the log says why.
+
+1. Start the server with the settings above, sign in as `admin` and choose a new password. A new installation always has the shipped
+   one, so enforcement turned on earlier stops the very first start.
+2. Restart. The log must say `Production readiness: no shipped defaults left in place.`
+3. Add the setting where the others are, and restart once more:
+
+```properties
+# application-prod.properties; in logsheet.env or app.env: APP_SECURITY_ENFORCE_PRODUCTION_CONFIG=true
+app.security.enforce-production-config=true
+```
+
+Any one of these then stops the start:
+
+| Setting | Refused while |
+|---|---|
+| `app.auth.jwt.secret` | it is the published value, or shorter than 64 characters |
+| `spring.datasource.password` | it is `offline_first_app` or `postgres` |
+| `app.cors.allowed-origins` | it is `*`, **or empty**. Write the tablets' address even when nginx serves the app and the API under one name |
+| `app.auth.ldap.url` | LDAP is on and an address in it starts with `ldap://` |
+| `app.auth.ldap.trust-self-signed` | LDAP is on and it is `true` |
+| An administrator's password | any administrator still has the shipped one |
+
+It checks nothing else: a missing `app.outbound.secrets-key` or an empty list of webhook hosts is not refused here.
+
+The check runs at the end of the start, at **every** start. New migrations have already been applied by then, and the service manager
+may keep restarting a server that refuses. A running server is never stopped by it. When the plant must come up before a finding can be
+fixed, add a date; the server starts until the end of that day, logs it each time, and refuses again afterwards:
+
+```properties
+app.security.accept-insecure-defaults-until=2027-01-15
+```
+
+Leave the setting off on a developer's machine.
 
 ### The directories the service owns
 
@@ -742,6 +781,9 @@ app.auth.ldap.truststore=D:/MyApp/backend-offline-first/config/ad-truststore.p12
 app.auth.ldap.truststore-password=<the truststore's password>
 
 app.alarm.webhook.allowed-hosts=sms.plant.local
+
+# Only after the first clean start and a new admin password (settings section, step 6):
+#app.security.enforce-production-config=true
 ```
 
 Either way the file ends up holding the database password, the JWT secret and
@@ -756,7 +798,8 @@ icacls "D:\MyApp\backend-offline-first\application-prod.properties" /inheritance
 
 The application prints a WARN block on every boot naming any setting still on its shipped value,
 so a profile file that did not load announces itself rather than quietly running with the
-published JWT secret.
+published JWT secret. To have it refuse to start instead, turn on
+[`app.security.enforce-production-config`](#enforce-production-config).
 
 ## 3. Install and start
 
@@ -992,6 +1035,7 @@ and other clients keep the server's setting. To give the application JIT back, s
 | `Schema-validation: missing table/column` | `ddl-auto=validate` doing its job: the JAR is older than the database, or a migration did not run |
 | Service starts then stops immediately, no log | Almost always the working directory: it cannot create `ProdLog`. Check `AppDirectory` / `WorkingDirectory` |
 | Readiness 503, `/api/health` 200 | The database is unreachable. That difference is the whole point of using readiness for the probe |
+| Stops at the end of the start with `Refusing to start: app.security.enforce-production-config=true and … shipped default(s) remain` | The «CONFIGURATION STILL ON ITS SHIPPED DEFAULTS» block just above it names each one. When it names settings you did set, the settings file was not read: check its name, its folder and `--spring.profiles.active` ([step 6](#enforce-production-config)) |
 | Starts, but tablets get CORS errors | `APP_CORS_ALLOWED_ORIGINS` does not include the PWA's origin, scheme and port included |
 | Stops at start with `S3 file storage: …` | `APP_STORAGE_TYPE=s3` and the bucket is missing, the key is refused or the store cannot be reached — the message says which ([Files in an S3 bucket](#attachments-in-an-s3-bucket)) |
 | Stops at start with `The reference-documents/ directory … and the attachments/ directory … overlap` | Two of `APP_ATTACHMENTS_STORAGE_DIR`, `APP_REFERENCE_DOCUMENTS_STORAGE_DIR` and `APP_IMPORT_STORAGE_PATH` are the same directory or one is inside another. The attachment sweep deletes every file no attachment row names, so it would delete the manuals. Give each its own directory |
