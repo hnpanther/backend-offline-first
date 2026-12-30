@@ -1,6 +1,9 @@
 # Open issues — review of 2026-11-16
 
-**Current review:** [December 27 review before production](#december-27-review-before-production) (R-65; PWA S-36 to S-40), following [December 26 review (V81, V82 and follow-up)](#december-26-review-v81-v82-and-follow-up) (R-61 to R-64; PWA S-32 to S-34), following [December 25 review](#december-25-review) (R-48 to R-60; PWA S-24 to S-31), [December 24 review](#december-24-review), [December 22 review](#december-22-review), [December 6 review of the working branches](#december-6-review-of-the-working-branches) (R-29 to R-32), and [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
+**Latest review.** [December 30 review of offline data integrity and delivery](#december-30-review-of-offline-data-integrity-and-delivery)
+includes the shared priority list for S-42 to S-52 and R-66 to R-70.
+
+**Earlier reviews.** [December 27 review before production](#december-27-review-before-production) (R-65; PWA S-36 to S-40), following [December 26 review (V81, V82 and follow-up)](#december-26-review-v81-v82-and-follow-up) (R-61 to R-64; PWA S-32 to S-34), following [December 25 review](#december-25-review) (R-48 to R-60; PWA S-24 to S-31), [December 24 review](#december-24-review), [December 22 review](#december-22-review), [December 6 review of the working branches](#december-6-review-of-the-working-branches) (R-29 to R-32), and [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
 
 A read-only review of this backend and its companion PWA
 (`H:\Project\offline-first-project\offline-first-pwa`) for **security, data loss, bugs and
@@ -2704,3 +2707,183 @@ not.
 The tablet's half is [S-38](../../offline-first-pwa/docs/issue.md#s-38). An older app treats the new word as a refusal, as it treated `ERROR`.
 
 *Tests.* `LogSheetServiceTest.aPassingFaultOnAProgressPushIsAnsweredWithSendItAgain`.
+
+## December 30 review of offline data integrity and delivery
+
+**Status.** All 16 entries below are open. This review records findings and proposed work only.
+The shared table keeps the original review numbers and orders the work by priority. P0 covers
+possible loss or misattribution of work, P1 delivery and recovery, P2 local history and compatibility,
+and P3 performance and capacity planning. The documentation correction can proceed independently. Each issue has one
+detailed entry in its owning repository. Follow the ID to that entry.
+
+**Scope and evidence.** Backend `3289618` and tablet `4877d9e` on `feat/cbm-log-sheet-parameter-rules`.
+The backend ran 4,236 tests with Testcontainers PostgreSQL, all passing. The PWA ran 2,337 passing
+tests with 20 skipped, including cases requiring server captures. Additional temporary tests used
+synthetic records, fake IndexedDB and controlled ordering or simulated responses. They verified
+the states described below and were removed. The proposed regression cases remain to be added.
+The review did not use production records, a physical tablet, a live outage or a database restore.
+An observed local state alone does not establish a production incident. Line numbers refer to
+the reviewed revisions. Tablet paths are relative to the PWA root. Backend Java paths start under
+`src/main/java/com/hnp/backendofflinefirst/`.
+
+| Priority | Review item | ID | Finding | Evidence or reason for deferral |
+|---|---:|---|---|---|
+| P0 | 1 | [S-42](../../offline-first-pwa/docs/issue.md#s-42) | An offline draft edit can silently overwrite another edit | Reproduced |
+| P0 | 2 | [S-43](../../offline-first-pwa/docs/issue.md#s-43) | A draft can be saved while queued for deletion | Reproduced through queue state |
+| P0 | 3 | [S-44](../../offline-first-pwa/docs/issue.md#s-44) | Correcting a refused final removes its protection against history refresh | Reproduced |
+| P0 | 4 | [S-45](../../offline-first-pwa/docs/issue.md#s-45) | Missing author metadata weakens shared-tablet attribution | Conditional, local selection verified |
+| P0 | 5 | [S-46](../../offline-first-pwa/docs/issue.md#s-46) | Finalization can overwrite a newer local save | Reproduced |
+| P1 | 6 | [S-47](../../offline-first-pwa/docs/issue.md#s-47) | History can advance past an unapplied server change | Merge reproduced |
+| P1 | 11 | [R-66](#r-66) | Restoring an older server backup can stall the form history cursor | Restore scenario, code review |
+| P2 | 9 | [S-50](../../offline-first-pwa/docs/issue.md#s-50) | A recently delivered form can age out locally too soon | Eligibility reproduced |
+| P2 | 10 | [R-67](#r-67) | Deleting a mirrored draft leaves stale copies on other devices | Code review |
+| P2 | 12 | [S-51](../../offline-first-pwa/docs/issue.md#s-51) | Older rounds can use the current asset class instead of the issued class | Legacy path, code review |
+| P3 | 7 | [S-48](../../offline-first-pwa/docs/issue.md#s-48) | Progress has no request splitting | **Deferred.** At most 10 sheets count against the default 500-item cap. The 500 assets are nested inside them. |
+| P3 | 8 | [S-49](../../offline-first-pwa/docs/issue.md#s-49) | A reduced server batch cap can stall final delivery | **Deferred.** The tablet splits requests at 20 items, well below the default server cap of 500. Forms go separately. |
+| P3 | 13 | [S-52](../../offline-first-pwa/docs/issue.md#s-52) | Repeated full row reads for the pending badge | **Deferred.** With 10 sheets and 10 forms, median counts took under 9 ms in the [site workload test](#site-workload-test-for-s-52). |
+| P3 | 14 | [R-68](#r-68) | Inbox cost grows with every assigned bundle | Known cost |
+| P3 | 15 | [R-69](#r-69) | A paginated operational-unit page reads the entire user directory | Code review |
+| Docs | 16 | [R-70](#r-70) | The README describes a request-wide transaction for mobile batch submission | Verified against code |
+
+### Site workload test for S-52
+
+**Decision.** Keep [S-48](../../offline-first-pwa/docs/issue.md#s-48), [S-49](../../offline-first-pwa/docs/issue.md#s-49) and [S-52](../../offline-first-pwa/docs/issue.md#s-52) open at P3 and defer implementation.
+The site expects at most 10 log sheets with 50 assets each and 10 independent forms per tablet at reconnect.
+These are workload estimates. The batch comparison uses repository defaults, without verifying live settings.
+Revisit S-48 and S-49 if queue sizes or configured limits change, or if requests repeatedly exceed size or time limits.
+
+**Method.** A temporary Vitest test ran the PWA's `countOwnWork` in Node with fake IndexedDB, one operator with
+form submission permission, 10 numeric readings per asset and 10 answers per form. No attachments were included.
+Each scenario used one warm-up followed by 20 timed calls. For the write scenarios, the test updated one sheet's
+`updatedAt` before each call, outside the timer. The counter returned 20 waiting items before delivery and zero
+after delivery. The extra history consisted of 100 delivered sheets and 100 delivered forms in addition to the
+20 waiting items.
+
+| Stored workload | Before each count | Median (ms) | 95th percentile (ms) | Sheet reading-hook calls per count |
+|---|---|---:|---:|---:|
+| 10 sheets and 10 forms waiting | No change | 5.83 | 8.69 | 20 |
+| 10 sheets and 10 forms waiting | One write | 8.75 | 12.23 | 40 |
+| 10 sheets and 10 forms delivered | No change | 4.70 | 8.68 | 20 |
+| 10 sheets and 10 forms delivered | One write | 8.41 | 9.50 | 40 |
+| Waiting items plus extra history | No change | 43.96 | 57.27 | 220 |
+| Waiting items plus extra history | One write | 89.71 | 104.77 | 440 |
+
+**Interpretation.** Dexie reading hooks count materialized sheet rows. Timings cover only local counting.
+The badge refreshes every 15 seconds and on sync events. At the expected volume the repeated reads do not
+justify a change now. More retained history increased the cost substantially. The default retention window for
+delivered work is 24 hours (`src/services/sync/deviceRetention.ts` in the PWA). Check actual stored counts,
+including previous shifts, if retention changes or operators notice lag. Reassess on a physical tablet with
+representative attachments before drawing conclusions about Android responsiveness or end-to-end sync time.
+
+### R-66
+
+**Restoring an older server backup can stall the form history cursor.**
+
+*Open • P1 • Review item 11 • medium, conditional code review.*
+
+**Evidence.** Backend `service/FormHistoryService.java:17–28`, tablet `src/services/sync/formHistorySync.ts:22–63`.
+With a saved position of 120 and a restored head of 90, the server rejects the request. The client logs the failure
+and keeps the same checkpoint. When the counter eventually reaches 120, new records that reused earlier positions
+can still be missed. This applies when the device retains its local checkpoint after a rollback. A restore was not
+performed.
+
+**Fix and regression.** Pair checkpoints with a restore generation and introduce a dedicated resync response.
+Reconcile a bounded history window and open drafts without wiping queued edits. Test a lower head and reused
+positions.
+
+**Recovery test.** On an isolated database, establish a checkpoint, restore an earlier backup and reconnect with
+the saved device database untouched. Check both the lower-head case and the case where the head has already caught
+up. A counter comparison alone misses the latter. Verify new, changed and removed records, an interrupted rescan
+and a second reconnect. Keep locally queued finals and their original action IDs throughout. Surface a history
+refresh failure separately from the success of other inbox work.
+
+### R-67
+
+**Deleting a mirrored draft leaves stale copies on other devices.**
+
+*Open • P2 • Review item 10 • medium, code review.*
+
+**Evidence.** Backend `service/FormSubmissionService.java:128–160`,
+`repository/FormSubmissionRepository.java:13–24`, `db/migration/V37__form_history_cursor.sql`. Tablet
+`src/services/sync/formHistorySync.ts:37–60,66–94`. Discard physically deletes the row. The history trigger runs on
+insert and update only, and the query lists surviving rows. A second device that previously mirrored this draft
+receives no removal event through this feed. A later write referencing the old server ID may fail. This does not
+imply the server silently accepts a duplicate.
+
+**Fix and regression.** Publish a deletion event with the author's ordered history position. Remove a clean local
+mirror only. Preserve unsent edits and files for review. Test two successive device sessions, including a device
+offline during discard.
+
+**Acceptance.** Have the same author sync a clean draft on device A and then discard it on device B. Refresh A
+twice after reconnect and verify the clean copy disappears. Repeat with an unsent local change and a pending photo
+on A. Retain the local work for explicit reconciliation. Ensure removal events are scoped to the author, survive
+paging and repeated delivery, and cannot delete a recreated filing with a different server ID.
+
+### R-68
+
+**Inbox cost grows with every assigned bundle.**
+
+*Open • P3 • Review item 14 • known design cost, code review.*
+
+**Evidence.** Backend `controller/LogSheetController.java:55–68`,
+`service/LogSheetBundleService.java:119–132,270–316`, `docs/roadmap.md` section 3. Every pull builds full bundles
+for all compatible assigned sheets. The PWA pulls on specified events rather than every timer tick. Full data is
+needed for offline use.
+
+**Recommendation.** Measure query count, response bytes, memory and latency during simultaneous reconnects.
+Consider a version per bundle and reuse verified local copies. Keep a complete first download and explicit
+assignment removals.
+
+**Measurement plan.** Compare first login, a second unchanged pull, a single updated round and reconnects after an
+outage. Record query counts, bytes and p95 latency by number of assigned sheets and entries. Include a reassignment
+and a change to issued documents or permissions. A cached response must never retain work outside the current
+scope. This is a follow-up to the known cost in [roadmap section 3](roadmap.md), without a demonstrated capacity
+threshold.
+
+### R-69
+
+**A paginated operational-unit page reads the entire user directory.**
+
+*Open • P3 • Review item 15 • code review.*
+
+**Evidence.** Backend `web/OperationalUnitWebController.java:61–100`, `service/UserService.java:92–94`,
+`templates/operational-units.html:256`. Unit records are paginated but the controller still loads all users and
+builds a picker with the entire directory. This is a query and payload cost. It does not establish that full user
+entities are rendered in the browser.
+
+**Recommendation.** Project the IDs and display names referenced on the page. Use a scoped remote picker for
+changes and test the edit flow with thousands of users.
+
+**Measurement plan.** With page size and unit memberships fixed, grow the user directory from hundreds to
+thousands. Compare database rows loaded, serialized picker size and time to first interaction. Confirm search,
+inactive existing members, primary supervisor selection, validation errors and saving unchanged memberships. Keep
+labels for selected people even if they are outside the first search page.
+
+### R-70
+
+**The README describes a request-wide transaction for mobile batch submission.**
+
+*Open • Docs • Review item 16 • documentation mismatch, verified.*
+
+**Evidence.** Backend `README.md:2502` and the “Mobile sync batch cap” paragraph of `AGENTS.md:102` say the array
+is processed in one database transaction per request. The same README at line 2396 says one transaction per item.
+The latter agrees with `docs/performance.md:793–805` and `service/LogSheetService.java:159–202,239–251`. Progress
+follows the same pattern at lines 219–228 and 684–694.
+
+**How it happens.** The HTTP handler waits for processing to finish. The service checks the item count before the
+loop. Each accepted-size request runs its items in order. With no surrounding transaction on the normal HTTP path,
+each call through the `REQUIRED` transaction template commits or rolls back separately. A failure during item B can
+leave A committed and allow C to commit. A connection lost before the response leaves the client uncertain about
+all three. The wording can lead support staff to assume a complete rollback and request new submissions or issue
+new delivery keys.
+
+**Proposed replacement.** “`POST /api/log-sheets/batch` is synchronous. The service rejects a request above
+`app.sync.batch-max-items` (default 500) with HTTP 400 before processing any item. Within the limit, each item has
+its own transaction on the normal HTTP path. A request can partially succeed. Reconcile results by item. After a
+lost response, retry unchanged items with their original action IDs.”
+
+**Acceptance.** Align both README passages and the agent guide with the implementation and the performance
+reference. Keep synchronous processing distinct from atomicity. Verify an oversized request processes zero items, a
+middle-item storage failure preserves the two successful neighbors, and a replay with the same keys leaves one
+accepted result per successful action. Run the integration case without an enclosing test transaction so the commit
+boundaries are observable. This entry records the discrepancy only.
