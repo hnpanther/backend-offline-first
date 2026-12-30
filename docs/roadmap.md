@@ -21,7 +21,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, [§77](#login-captcha) — a captcha at sign-in, [§78](#alarms-without-refresh) — the alarms of a record just submitted, shown without a refresh) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, [§77](#login-captcha) — a captcha at sign-in, [§78](#alarms-without-refresh) — the alarms of a record just submitted, shown without a refresh, and [§79 to §86](#requests-2026-12-30), planned 2026-12-30 with a suggested order: every history newest first, captcha and one-time code chosen per channel, a tablet's warning about the person's own unsent work only, a searchable class filter, choosing or rejecting one asset's reading, a field that depends on another answer, an average and one group in a formula, a button on a form filing) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -646,7 +646,11 @@ If the class's field list changed, the previous value's key may not exist on the
 
 ---
 
+<a id="void-one-asset"></a>
 # 10. Voiding one asset's row on a log sheet
+
+> **The plan to build is [§83](#reading-decisions)** (2026-12-30): the rejected reading leaves the row and can be put back,
+> instead of the three columns proposed below. This section stays for the list of readers and the question it asks.
 
 *Requested: "there should be a way to void one row of data — one asset — on a log sheet."*
 
@@ -1282,7 +1286,10 @@ for the few things that already have tables.
 definition must still read correctly), and the ERP does not know these ids. Use `active` rather
 than delete, so a list can never lose a row something already referenced.
 
+<a id="closed-rule-vocabulary"></a>
 ## A closed rule vocabulary, never a rule language
+
+> Showing, enabling and requiring a field by another answer is planned in full in [§84](#field-dependencies) (2026-12-30).
 
 What is wanted: options drawn from reference data; options that depend on another field's value;
 a field required only if another is ticked; a field visible only if another is ticked; a defined
@@ -7890,6 +7897,8 @@ Do not add an index, a rollup or a projection because of this rate. The bars tha
 
 # 55. A calculated field on a form — **built 2026-12-17, as §64 phases 3–5 (with constants)**
 
+An average, and one group inside the formula, are planned in [§85](#two-step-formula).
+
 The [implementation plan](#calculated-field-delivery) specifies publication, arithmetic, offline preview and server stamping.
 
 Asked as: can a form compute a value from the other answers, and is that worth having.
@@ -11319,6 +11328,8 @@ page, and compute nothing.
 
 ## Sending the filing — U4
 
+**[§86](#filing-buttons) completes this part and can be built alone, before the rest of this section** (2026-12-30).
+
 - `outbound_actions.subject` also allows `FORM_SUBMISSION`, with the form it belongs to, the states it is offered in
   (submitted, approved), and **who may press it**: the filer, whoever may approve, or both, always inside their unit scope
   and with one new permission. A button with no form cannot be saved.
@@ -11659,6 +11670,9 @@ the wrong type; each case of «What can go wrong» names the test that covers it
 <a id="login-captcha"></a>
 # 77. A captcha at sign-in, on the panel and the tablet, without the internet — **not built; planned 2026-12-29**
 
+**Built together with the one-time code's own choice of panel or tablet: [§80](#sign-in-per-channel)**, whose `SignInChannel` and `SignInScope`
+replace this section's `CaptchaChannel` and `CaptchaScope`.
+
 *Asked: a captcha that works only when `application.properties` allows it; the settings then say whether the panel, the
 tablet, both or neither ask for it; and it must work fully offline.*
 
@@ -11857,3 +11871,674 @@ also follows its alarms; it is **left as it is** until a refresh, because replac
 
 **Size.** Small, in the panel only; the tablet shows no alarms on this screen and its contract does not change. **Priority:** low. Nothing is lost
 today, and the alarm queue shows the alarm as soon as it exists.
+
+---
+
+<a id="requests-2026-12-30"></a>
+**Requested together on 2026-12-30: §79 to §86.** Checked against the code that day, none built. «New app» means the tablets must be updated first.
+
+| § | What | Size | New app | Migration | Suggested order |
+|---|---|---|---|---|---|
+| [79](#newest-first) | every history newest first | small | no | no | 1 |
+| [81](#other-users-unsent) | a tablet warns only about the person's own unsent work | small | yes | no | 1 |
+| [82](#searchable-class) | a search box on the class filter | small | no | no | 1 |
+| [80](#sign-in-per-channel) | captcha and one-time code, chosen per channel | medium | for the tablet's captcha only | yes | 2 |
+| [85](#two-step-formula) | average, and one group inside a formula | medium | for the preview only | no | 3 |
+| [83](#reading-decisions) | choosing, rejecting and restoring one asset's reading | medium to large | no | yes | 4 |
+| [86](#filing-buttons) | a button on a form filing that sends it to another system | medium | no (phase 1) | yes | 5 |
+| [84](#field-dependencies) | a field shown, enabled or required by another answer | large | yes | no | 6 |
+
+§84 is last because it touches every place an answer is written or shown, on both sides. §86 may use its conditions later but does not wait for it.
+
+<a id="newest-first"></a>
+# 79. Every history newest first — **not built; planned 2026-12-30**
+
+*Raised as: "the history of a maintenance need or of the alarms should be from the newest to the oldest."*
+
+## What happens today
+
+| History | Order today | Read by |
+|---|---|---|
+| Alarm, «تاریخچه» | **oldest first** | `AlarmService.timeline` → `AlarmEventRepository.findByAlarmIdOrderByOccurredAtAscIdAsc` |
+| Alarm, webhook deliveries | **oldest first** | `AlarmWebController` → `findByAlarmIdOrderByIdAsc` |
+| Maintenance need, «تاریخچه» | **oldest first** | `needService.timeline` → `NeedTimeline.of` |
+| Log sheet, «تاریخچه اکشن‌ها» | **oldest first** | `LogSheetActionLogger.history` |
+| «مقادیر پیشین» of an asset and of the round's questions | **oldest first** | `LogSheetEntryRevisionService`, `LogSheetRevisionService` |
+| Form filing, «تاریخچهٔ اقدامات» | newest first | `FormSubmissionActionLogger.history` |
+| Asset condition, asset status, activation | newest first | their repositories |
+
+So the panel already has both orders, and the change makes one rule: **newest first, everywhere**.
+
+## The change
+
+- **Turn the list round where the page is prepared, not in the repository.** `AttachmentService` and many tests
+  read the same methods and rely on the oldest being first. A new method `newestFirst(List)` in `web/support` is used by the
+  five pages, or a second repository method where only a page reads it (`LogSheetActionLogger.history`, with its four assertions).
+- **`NeedTimeline` needs care.** It groups all steps of one request to another system under that request, reading the events in order, and
+  `Entry.last()` is the request's present state. Build it from the ordered events as today, then turn it round: the **entries** by
+  the time of their latest step (a request answered today stands above a state change of yesterday), the **steps** inside a request newest first too, and `last()` worked out before
+  the turn. Turning the events before the grouping would put an old state on the button.
+- Events of the same millisecond keep their id order, reversed: an escalation written after its breach stays above it.
+- «مقادیر پیشین» are numbered by the loop («نسخه ۱» is the first recorded value). The number must be counted from the end once the list is turned, or «نسخه ۱» becomes the newest. The same block on a form filing's page follows the same rule.
+- A chart stays in time order. The Excel files of lists do not change.
+
+**Done means:** the five pages show the newest line first with the right state on every request; the alarm of a round with a breach and a return to normal in
+one evaluation shows the return on top; the existing tests of the repositories are untouched. **Size:** small, panel only, no migration.
+
+---
+
+<a id="sign-in-per-channel"></a>
+# 80. Captcha and one-time code, each chosen for the panel, the tablet or both — **not built; planned 2026-12-30**
+
+*Raised as: "several modes for the captcha: fully offline, `application.properties` decides whether it exists at all, and the settings then say panel,
+tablet, both or neither. The one-time code should be selectable the same way: web only, tablet only, or both. Lay out the best scenario."*
+
+**The captcha is already planned in full in [§77](#login-captcha)**, exactly as asked, down to the classes. This section adds the same choice for the
+one-time code and says how the two stand together.
+
+## What happens today with the one-time code
+
+`otp_settings.enabled` (V82) is one switch for the whole installation, and `users.otp_enabled` names the people. A person with the tick is asked on the panel
+**and** on the tablet; there is no way to ask on one of them. The decision is one line, `OtpSignIn.isRequiredFor(user)`, and every caller already knows its
+channel (`OtpChannel.PANEL` / `TABLET`), so the change is small.
+
+## The two rows of the page
+
+A page «امنیت ورود», replacing `/otp-settings` as the entry of the menu, with two cards:
+
+| | Allowed by the server | Asked on |
+|---|---|---|
+| **«کپچا»** | `app.login.captcha.enabled` (default `false`) | «هیچ‌کدام» / «فقط پنل» / «فقط تبلت» / «هر دو» |
+| **«کد یک‌بارمصرف»** | `app.login.otp.enabled` (new, default `true`: the feature exists since V82) | «هیچ‌کدام» / «فقط پنل» / «فقط تبلت» / «هر دو», then the address, the header and the text as today |
+
+- While a property is `false` its card is shown disabled, with the property's name, and nobody is asked.
+- **`app.login.otp.enabled=false` is a way back in** that does not exist today: with a message service that is down and no administrator without the tick,
+  somebody on the server sets it and restarts. Today only a hand-written SQL statement does that.
+- The tick on the user stays the second condition of the code: channel **and** person. The captcha has no person: it is asked before anybody is known.
+
+## The order at a sign-in
+
+| Step | Panel | Tablet |
+|---|---|---|
+| 1 | captcha | the device is enrolled and not revoked |
+| 2 | password | the app is new enough for what will be asked |
+| 3 | one-time code, for a ticked person | captcha |
+| 4 | | password |
+| 5 | | one-time code, for a ticked person |
+
+Each step refuses before the next is looked at, so a robot stopped by the captcha never reaches the password counters, the directory, or the message service.
+The captcha is not asked again on the code's page, nor for «ارسال دوباره».
+
+## What to recommend to a plant
+
+| | Captcha | One-time code |
+|---|---|---|
+| **To start** | «فقط پنل» | «فقط پنل», ticked for administrators and supervisors |
+| Tablets, with device enrolment on | not needed: an unknown tablet is refused before the password | not needed: the enrolled device is already the second factor |
+| Tablets, without enrolment | «هر دو» helps a little; turning enrolment on helps more | «هر دو» for people with wide access |
+
+Two reasons to keep the code off tablets: a shift starts with many sign-ins on shared tablets, and **a message service that is down would then stop the shift**. The page says both when «تبلت» or «هر دو» is chosen.
+
+**What the page must say honestly.** With «فقط تبلت» the same person enters the panel with the password alone, and the other way round. A code on one door protects that door.
+
+## Rules
+
+- **Never asked offline.** Both belong to a sign-in with the server. An open session, offline work, its delivery and the integration API's keys know nothing of them.
+- Today's behaviour is kept at the upgrade: `enabled = true` becomes «هر دو», `false` becomes «هیچ‌کدام».
+- Changing the choice ends no session. A sign-in already waiting for its code finishes with the code.
+- The «update your app» answer (409, `otp-v1`) is given only when the tablet is one of the chosen channels.
+- «At least one active administrator without the tick» stays, whichever channel is chosen: a rule that depends on the channel is one that is forgotten when the channel changes.
+- The user form and the Excel column `otpEnabled` do not change. Beside the tick the form says where it applies now: «اکنون فقط در پنل پرسیده می‌شود».
+
+## In code
+
+| Part | Change |
+|---|---|
+| `domain/SignInChannel` | `OtpChannel` renamed and moved: `PANEL`, `TABLET`. The captcha uses it too, instead of §77's own `CaptchaChannel` |
+| `domain/SignInScope` | `NONE`, `PANEL`, `TABLET`, `BOTH`, with `covers(SignInChannel)`. It replaces §77's `CaptchaScope` |
+| `OtpSignIn` | `isRequiredFor(user, channel)`: the property, the scope, the tick |
+| `OtpSettingsService`, `OtpSettings` | the scope in place of the flag; `isEnabled()` stays as «the scope is not NONE» for its other callers |
+| `PanelSignInCode`, `AuthApiController` | pass their channel; the check of the app's age moves behind it |
+| Properties | `app.login.otp.enabled=${APP_LOGIN_OTP_ENABLED:true}` in `application.properties` and `app.env.example` (`DeployEnvExampleTest`) |
+
+```sql
+ALTER TABLE otp_settings ADD COLUMN scope VARCHAR(10) NOT NULL DEFAULT 'NONE';
+UPDATE otp_settings SET scope = 'BOTH' WHERE enabled;
+ALTER TABLE otp_settings
+    DROP CONSTRAINT ck_otp_settings_complete,
+    DROP COLUMN enabled,
+    ADD CONSTRAINT ck_otp_settings_scope CHECK (scope IN ('NONE', 'PANEL', 'TABLET', 'BOTH')),
+    ADD CONSTRAINT ck_otp_settings_complete CHECK (scope = 'NONE'
+        OR (url IS NOT NULL AND header_name IS NOT NULL AND header_value_enc IS NOT NULL AND message IS NOT NULL));
+```
+
+**Order:** the code's channel first (small, no new app), then §77's steps 1 and 2 (captcha on the panel), then the tablet's captcha.
+
+**Done means:** the 4 × 4 combinations of the two choices on both channels, with each property on and off; a ticked and an unticked person; an older app refused only
+where it would be asked; the upgrade of an installation with the code on and off; the way back in through each property. Documents: `sign-in-code.md`, `security.md`, `schema.md`, `query.md`, `deployment.md`, README and the PWA.
+
+---
+
+<a id="other-users-unsent"></a>
+# 81. A tablet warns a person only about their own unsent work — **not built; planned 2026-12-30**
+
+*Raised as: "an operator who signs out offline with unsent work is warned, which is right. Later another person signs in, finishes everything, and is warned
+too, because the first one's work is still there. They think it is theirs."*
+
+## What happens today
+
+The sign-out dialog «خروج با کارهای ارسال‌نشده» counts with `wipeInventory()`, the count made for the wipe report, which is the **whole device's** on purpose. `SignOutDialog.tsx`
+says so in its comment: a shift lead handing a tablet over should know. The text never says whose work it is, so the second person reads it as theirs and cannot do
+anything about it: work is sent only under its owner's own session.
+
+Everything waiting already names its owner, so nothing new has to be stored:
+
+| Kind | Owner |
+|---|---|
+| round | `resolveLocalWorkOwner`: `localOwnerUserId`, else `assigneeUserId` |
+| archived round | `userId` of the archive |
+| form filing, file, NFC report | `createdByUserId` |
+
+The dashboard's «ارسال‌نشده» is already limited to the person, except for an administrator, who sees everybody's. `DataAgeNotice` counts the whole device and
+**does** say that the person who recorded it must sign in.
+
+## The rule
+
+**A warning is about the person reading it. A fact about the device is said as a fact about the device.**
+
+| At sign-out | Shown |
+|---|---|
+| Own work waits | The dialog as today, with **own** counts: «از کارهای شما ۲ لاگ‌شیت و ۱ فایل پیوست هنوز به سرور نرسیده است…» |
+| Own work waits, and others' too | The same, then one quiet line: «کار ارسال‌نشدهٔ کاربران دیگر هم روی این تبلت هست. به شما مربوط نیست و پس از ورود خودشان ارسال می‌شود.» |
+| Only others' work waits | **No dialog.** The person signs out at once |
+| Nothing waits | As today |
+
+And one place where the device's whole state stays visible for whoever hands tablets over:
+
+- **On the sign-in page**, where nobody is «the user» yet: «روی این تبلت کار ارسال‌نشدهٔ ۲ کاربر هست. برای ارسال، همان کاربرها وارد شوند.» No names, no titles: the page is read by anybody holding the tablet.
+- **On the page of the tablet's settings**, for a person with plant-wide access: a table of owner, kind and count. The name is taken from what is on the device, and «کاربر دیگر» is shown when it is not.
+
+**What must not change:** `wipeInventory()`, the backlog report to the panel, «تبلت‌های بی‌خبر», the age ceiling and the purge all keep counting the whole device. Hiding
+somebody's work from those would lose it. Nobody else's work is sent under this person's session.
+
+## In code (PWA)
+
+| File | Change |
+|---|---|
+| `services/sync/unsentByOwner.ts` (new) | the walk of `wipeInventory()` returning counts **per owner**; `wipeInventory()` becomes its sum, so the two can never disagree. `editors` stays out of the dialog, as today |
+| `components/layout/SignOutDialog.tsx` | takes `own` and `othersWaiting` |
+| `components/layout/Sidebar.tsx` | asks for the split; opens the dialog only when `own` is not empty |
+| `pages/LoginPage.tsx` | the sentence with the number of people |
+| `pages/Dashboard.tsx` | the «ارسال‌نشده» card counts own work for an administrator too, with the device's total on the settings page |
+
+- **A row with no owner** (written before owners were stamped) counts as the present person's, as `isAttachmentOwnedByUser` already decides: a warning too many is better than work forgotten.
+- **When the person's id is not known yet** (`sessionBindingPending`, signed in without the server ever naming them), the dialog falls back to the device's counts with the neutral wording «روی این تبلت…».
+- A file belongs to the owner of the file, not of the round: after a hand-over the photograph waits for whoever took it.
+- The archive and the live copy of one completion are counted once, by `clientActionId`, inside one owner.
+
+**Done means:** two people on one tablet, each case of the table, in both directions; an unowned row; an unknown id; the panel's numbers for that tablet unchanged. Update `docs/sync.md` and S-10 in `docs/issue.md`, which records the present
+behaviour as decided. **Size:** small, PWA only.
+
+---
+
+<a id="searchable-class"></a>
+# 82. A search box on the class filter, and on every long class list — **not built; planned 2026-12-30**
+
+*Raised as: "the class filter of the asset list should be searchable too, because there are many classes."*
+
+## What happens today
+
+`fragments/asset-entry-filters.html` draws a plain `<select>` with every class; the page loads them all anyway, for the names in the table. Three other places have the same list: the class of an asset in
+the create dialog (`asset-entries.html`), in the edit dialog (`asset-entry-edit-form.html`), and the class of a template's parameter (`log-sheet-template-form.html`).
+
+The panel already has two searchable selects: `remote-select.js`, which asks the server, and **`choice-search.js`**, which adds a box over the options already on the page, appears above 8 options, folds «ي/ی»,
+«ك/ک», the half-space and the digits, keeps the plain `<select>` as what is posted, and is loaded on every page. It only looks at `select.fill-field-choice`, the fill page's own fields.
+
+## The change
+
+**Use `choice-search.js`, by an attribute.** `enhance` also takes `select[data-choice-search]`, and the four class lists get the attribute. No request, no endpoint, no permission, and it goes on working without the script.
+`remote-select.js` is the right tool when a list does not fit on a page, and is wrong here: classes are a list of a plant's kinds of equipment, already loaded.
+
+- **The list is sorted for a person.** `findAllByOrderByIdDesc` gives the newest class first, which means nothing in a long list. Sort by name, and write a sub-class under its parent as «پمپ › پمپ سانتریفیوژ», so typing the parent's name finds its sub-classes too.
+- **A class chosen before stays chosen** when the search hides it, and «همه کلاس‌ها» is always there (`choiceOptions` already leaves the empty option alone).
+- The edit dialog is built after the page loads, so it calls `ChoiceSearch.enhance` on itself.
+- The filter form is narrow: the box stands above the select inside the same column and the row's height grows only while the box is used.
+- Whether a parent class should also show its sub-classes' assets is **a different question** and stays as it is: the filter means exactly the class chosen.
+
+**Done means:** the class is found by any part of its name, with an Arabic «ي»; the chosen class survives paging, the other filters and the Excel file; eight or fewer classes show no box. Add the attribute's case to the script's Node test. **Size:** small, panel only.
+
+---
+
+<a id="reading-decisions"></a>
+# 83. Which reading of an asset stands: taken from a voided submission, rejected, and put back — **not built; planned 2026-12-30**
+
+*Raised as: "from the voided submissions of a log sheet one should be able to choose which asset's data comes out of the void and replaces the present one, or the other way round: which recorded asset
+is rejected and voided, and afterwards can be brought back. This needs a very careful plan. Only for the administrator now; later we may give it to supervisors."*
+
+**This answers [§10](#void-one-asset)**, and takes a different way from the one sketched there; the reason is under «The decision that makes this small».
+
+## What exists and what does not
+
+| Wanted | Today |
+|---|---|
+| Take **some assets** from a voided submission | **Built (V79).** «پذیرش به‌عنوان ثبت اصلی» shows the two side by side and lets the supervisor tick assets ([log-sheets.md](log-sheets.md#accept-submission)) |
+| Take one more asset from the **same** submission later | **No.** `accepted_at` closes a submission after the first time, even when only one of twenty assets was taken |
+| Choose an asset's reading among **several** voided submissions at once | No: each has its own page |
+| **Reject** one asset's reading | No. Only the whole round can be voided |
+| Bring a rejected or replaced reading **back** | A whole displaced submission, yes. One asset, no |
+
+## The idea in one sentence
+
+For each asset of a finished round **one reading stands, or none**, and everything ever recorded for it stays beside it as a candidate. The administrator points at the one that stands. Rejecting is pointing at none; bringing back is pointing at it again.
+
+## The candidates of one asset
+
+| Candidate | Where it is stored today |
+|---|---|
+| The reading that stands | `log_sheet_entries` |
+| What each voided submission holds for this asset | `log_sheet_void_submissions.payload`, `REFUSED` and `DISPLACED` |
+| Each earlier reading, corrected or rejected | `log_sheet_entry_revisions`, with its author, time, source, severity and causes |
+
+Nothing new has to store a reading. What is missing is the **decision**: who chose what, when and why.
+
+## The decision that makes this small: a rejected reading leaves the row
+
+§10 proposed to keep the reading in the row and mark it void. Every reader of the row must then learn the mark: the list's progress, the dashboard's breaches, compliance, silent assets, data quality, the asset card, the alarm engine, the integration
+API, the SQL report views and three partial indexes. One forgotten reader shows a rejected reading as valid, silently.
+
+**Instead the reading moves to `log_sheet_entry_revisions` and the row becomes `{}`**, which every one of them already understands as «nobody read this asset». No predicate, no index and no report changes, and none can be forgotten. It is
+also the true statement: after a rejection the plant has no valid reading of that asset in that round. §10's warning against clearing `max_severity` was about clearing it while the reading stays in the row; here it goes with the reading.
+
+The page and the reports that name unread assets then say **why**: «ثبت این تجهیز رد شد» instead of «ثبت نشده».
+
+## The three actions
+
+| Action | What happens in one transaction, under the round's row lock |
+|---|---|
+| **رد ثبت** (`REJECT`) | the standing reading is copied to the revisions; the row becomes empty (`form_data`, severity, breaches, causes, author, source, times); one decision is written |
+| **بازگرداندن** (`RESTORE`) | the reading of the chosen revision goes back with **its own** author, time and source. If another reading stands, that one goes to the revisions first |
+| **جایگزینی از ثبت ابطال‌شده** (`TAKE`) | that asset's reading of the chosen submission, by the same steps as V79 (`KeptSubmissionPlanner` for the check, `applyReading` for the writing). The submission is **not** closed, so other assets may be taken later |
+
+Common to the three:
+
+- **A reason is required**, up to 1,000 characters, and a confirmation dialog that shows the values going out and coming in.
+- **Checked again on the server:** the values against the round's **frozen** schema (never today's), and the round's `updated_at` against the page's. If somebody changed it meanwhile the page asks to compare again.
+- **Severity is judged again** with the round's frozen bands, and the rate of change against the asset's previous accepted reading, as V79 does.
+- **No reading is ever edited.** An administrator who wants another number uses the existing correction; here only recorded readings are chosen.
+
+## When it is allowed
+
+| Round | |
+|---|---|
+| `SUBMITTED` | yes |
+| `APPROVED` | no: «ابتدا تأیید را پس بگیرید». A signature stands over the readings it was given for |
+| `ASSIGNED`, `IN_PROGRESS` | no: a tablet is filling it |
+| `VOIDED` | no: restore the round first |
+| `EXPIRED`, `CANCELLED`, `PENDING` | not here: nobody has finished it. V79's acceptance makes a kept submission its main one, whole or in part, and then these actions apply |
+
+Rejecting the **last** reading of a round that has no answered questions is refused with a pointer to «ابطال لاگ‌شیت»: that is what it would be.
+
+## What follows from it
+
+| Affected | Behaviour |
+|---|---|
+| **Alarms** | `alarmQueue.request` after the commit, as for a void. An alarm that stood on this reading alone is withdrawn, one whose run had other readings is counted again. A closed alarm stays closed and its history keeps the event. The dialog says how many live alarms name this round |
+| **Asset condition** | follows the alarms, as today |
+| **Maintenance need** raised from such an alarm | never changed by itself: somebody may already be working. The need's page gets the line «ثبت مبنای این نیاز رد شد» |
+| **Status request** raised from the reading | stays in the queue and says its reading was rejected, the rule a voided round already follows |
+| **Later rounds** | keep the rate-of-change verdict they were stored with, although their «previous reading» may be the rejected one. Judging history again is what the frozen verdict exists to prevent. The page of the decision names the next round when it carries such a verdict |
+| **Progress, reports, dashboard, asset card, compliance** | the asset is unread: 19 of 20. Whether the round was on time does not change |
+| **Photographs, signatures** | a rejected reading's files stay with the round and are protected through the revision (`protectedAttachmentIds`). Taken from a submission, they move as in V79 (`exchangeKeptFiles`). A restored file whose row carries `reclaimed_at` is taken out of quarantine |
+| **Outside** | a webhook already sent cannot be called back, and none is sent for a withdrawal (`AlarmWebhookEvents` has raised, escalated and repeated only). The dialog says so when one was sent for such an alarm |
+| **Integration API** | the round's `updated_at` moves, so an `UPDATED` window reads it again. The entry gains one optional field, `readingRejectedAt`; the reason is not published, because it may name a person |
+| **Print, Excel, SQL reports** | the asset is empty with «رد شده»; a new view `reading_decisions` in the schema `report` |
+| **The tablet** | nothing changes in the app. A finished round is not sent again. If the round is reopened, the asset arrives empty and may be read again, and a new reading simply stands |
+
+**One guard on the sync path.** A tablet that still holds its own copy of a reopened round sends the asset again. If what it sends is exactly the rejected reading (same answers, and a device time not later than the rejected one), it is not applied and the asset stays rejected; anything newer
+stands. It belongs beside `wouldBlankUnseenAnswer` in `LogSheetService`, with a test in both repositories' contract.
+
+## The page
+
+On the round's page every asset's menu gets «بررسی ثبت‌ها», shown when the person may use it and the asset has a reading or a candidate. It opens `/log-sheets/{id}/entries/{entryId}/readings`:
+
+- one column per candidate, the standing one first, then the newest; one row per parameter; **only the cells that differ are marked**;
+- under each column: who, when on the device and when on the server, how it was captured (NFC, QR, by hand), its photographs, and for a submission why it was not accepted;
+- one button per candidate, «این ثبت معتبر شود», and «رد ثبت فعلی» under the standing one;
+- below, the decisions of this asset, newest first (§79);
+- on a small screen the candidates stand under each other instead of beside.
+
+On the round's page a rejected asset carries the badge «ثبت رد شد» with who, when and why, and «بازگرداندن». The list of rounds has a filter «دارای ثبت ردشده». V79's page of a whole submission stays; its assets already taken are marked instead of the page being closed.
+
+## Who may
+
+- **One new permission**, `POST:/log-sheets/{id}/entries/{entryId}/readings` «لاگ‌شیت — انتخاب، رد و بازگرداندن ثبت یک تجهیز», given to **ADMIN only**. Opening the page needs it too. Everybody who may see the round sees the badge and the reason.
+- **Written from the first day for a supervisor too:** the service calls `LogSheetSupervisorGuard`, so giving the permission to a role later on the roles page is safe and needs no code.
+- **To decide before building:** V79's acceptance is today held by every role that may reopen a round, and it can already replace assets. If that must be the administrator's as well, its permission is taken from the role on the roles page; the code does not change.
+- Nobody decides about their own reading unless they are an administrator: a rule in the service, so it holds the day a supervisor who also walks rounds gets the permission.
+
+## In code
+
+| Part | Content |
+|---|---|
+| `service/reading/ReadingCandidates` | reads the standing reading, the submissions' elements and the revisions of one entry into one list; what the page draws and what the action checks |
+| `service/reading/ReadingDecisionService` | `reject`, `restore`, `take`; one transaction each |
+| `service/reading/EntryReadingWriter` | «put this reading on this row», moved out of `LogSheetVoidAcceptanceService.applyReading`, which then calls it. Two writers of a row would drift |
+| `entity/LogSheetReadingDecision`, its repository | |
+| `web/ReadingDecisionWebController`, `entry-readings.html` | the page and its three posts |
+| `LogSheetActionType` | `READING_REJECT`, `READING_RESTORE`, `READING_TAKE`, so the round's own history tells the story |
+
+```sql
+CREATE TABLE log_sheet_reading_decisions (
+    id                  BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    log_sheet_id        BIGINT        NOT NULL REFERENCES log_sheets (id) ON DELETE CASCADE,
+    log_sheet_entry_id  BIGINT        NOT NULL REFERENCES log_sheet_entries (id) ON DELETE CASCADE,
+    kind                VARCHAR(10)   NOT NULL,
+    removed_revision_id BIGINT        REFERENCES log_sheet_entry_revisions (id) ON DELETE CASCADE,  -- what stood before; null when nothing did
+    source_revision_id  BIGINT        REFERENCES log_sheet_entry_revisions (id) ON DELETE CASCADE,  -- RESTORE
+    source_submission_id BIGINT       REFERENCES log_sheet_void_submissions (id) ON DELETE CASCADE, -- TAKE
+    reason              VARCHAR(1000) NOT NULL,
+    decided_by_user_id  BIGINT        NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+    decided_at          BIGINT        NOT NULL,
+    CONSTRAINT ck_reading_decisions_reason CHECK (length(btrim(reason)) > 0),
+    CONSTRAINT ck_reading_decisions_kind CHECK (
+        (kind = 'REJECT'  AND removed_revision_id IS NOT NULL AND source_revision_id IS NULL     AND source_submission_id IS NULL)
+     OR (kind = 'RESTORE' AND source_revision_id  IS NOT NULL AND source_submission_id IS NULL)
+     OR (kind = 'TAKE'    AND source_submission_id IS NOT NULL AND source_revision_id IS NULL))
+);
+CREATE INDEX idx_reading_decisions_entry ON log_sheet_reading_decisions (log_sheet_entry_id, id DESC);
+CREATE INDEX idx_reading_decisions_sheet ON log_sheet_reading_decisions (log_sheet_id);
+
+-- A restored reading gets its own first-recorded time back; the revisions keep only the last one today.
+ALTER TABLE log_sheet_entry_revisions ADD COLUMN reading_created_at BIGINT;
+```
+
+**«Rejected» is read, never stored on the row:** the entry's latest decision is `REJECT` and the row is empty. A later reading then ends it by itself, and no write path has a flag to clear.
+The row's own answers and signatures are written with the values stored then: a restore does not stamp a new signer or recompute a calculated value.
+
+## Order of work
+
+1. `EntryReadingWriter` moved out, with today's tests green and nothing visible.
+2. The migration, `REJECT` and `RESTORE`, the badge, the history lines, the alarms. **Useful alone.**
+3. The page with all candidates, and `TAKE`; V79's page marks the assets already taken.
+4. The sync guard, the filter, the integration field, the SQL view, print and Excel.
+5. Later, if asked: rejecting several assets of one round with one reason, for an instrument found out of calibration.
+
+**A form filing is not part of this.** It has one author and one set of answers, and reopening it already keeps every earlier version.
+
+## Done means
+
+Reject, restore, take, take a second asset from the same submission, reject what was taken, restore over another reading; each refused state; two administrators at the same second; a reading with a photograph, a signature and a calculated value put back byte for byte; an alarm raised only by the
+rejected reading withdrawn, and counted again after the restore; a need that keeps its state; the reopened round with an old tablet copy, unchanged and newer; every number of the dashboard and the reports before and after equal to a round where that asset was never read; a role without the permission; a
+supervisor of another unit with it. Documents: `log-sheets.md`, `schema.md`, `query.md`, `security.md`, `alarms.md`, `reports.md`, `integration-api.md`, `sql-reports.md`.
+
+---
+
+<a id="field-dependencies"></a>
+# 84. A field that another answer shows, enables or makes required — **not built; planned 2026-12-30**
+
+*Raised as: "fields are defined in the class, on the asset itself, in forms and in questions. A condition is wanted: a second field is enabled when a choice field is x, or is not shown until it is y, or when a
+value leaves its normal range, field z is shown and required. Work out the different cases."*
+
+[§13](#closed-rule-vocabulary) already chose the shape (a closed list, never a rule language, judged again by the server). This section completes it for every kind of field.
+
+## Where fields are defined, and what a condition may look at
+
+| Fields | May look at |
+|---|---|
+| a class or a sub-class | the fields of the same asset in the same round, inherited ones included |
+| one asset's own fields | the same |
+| the questions of a template or of a custom log sheet | the other questions of the same round |
+| a form's fields, a whole line group included | the form's other fields, never a cell of a line |
+| the columns of a line group | the other columns **of the same line** |
+| the fields of a stage after a lookup («شروع کار», «تست گاز مجدد») | the fields of the same stage |
+
+**Never another asset, another round, another filing or history.** The tablet must be able to decide with the page it has open, offline.
+
+Not covered: the questions a button of «ارتباط با سامانه‌های دیگر» asks (at most five, in the panel). They can follow later with the same code.
+
+## What a condition does
+
+| Effect | While the condition does not hold | While it holds |
+|---|---|---|
+| `SHOW` «نمایش» | the field is not on the page | it is |
+| `ENABLE` «فعال شدن» | the field is seen, grey, with the reason: «فقط وقتی وضعیت = روشن» | it can be answered |
+| `REQUIRE` «اجباری شدن» | the field is optional | an answer is required |
+
+A field has at most one of `SHOW` / `ENABLE`, with an optional tick «وقتی نمایش داده شد اجباری باشد», or `REQUIRE` alone. «Hide when x» is «show when not x»: the negative operators exist, and one direction is easier to read and to test than two.
+
+## What sets it off
+
+Up to **three** conditions, joined by «همه» or «یکی از»:
+
+| The other field | Condition | Example |
+|---|---|---|
+| choice, several choices, yes/no | one of, none of | «وضعیت = خراب» → show «علت خرابی» |
+| number | more, less, at least, at most | «دما > ۸۰» → show «عکس ترموگرافی» |
+| **number or choice with a band** | **its status is** «هشدار یا خطر», «خطر», «عادی» | «فشار از بازه خارج شد» → show and require «اقدام انجام‌شده» |
+| any | is answered, is not answered | «شماره پرمیت» is answered → enable «تاریخ پرمیت» |
+
+These are `FieldGateOperators`, the eight operators of the state conditions of bands (§36), plus one new operator, `severity`. The status is worked out from the field's own bands and options, with their state conditions; the rate-of-change limit is **not** part of it, because the tablet does not hold the
+previous reading while the operator types.
+
+An unanswered field satisfies nothing except «is not answered»: «we do not know» is never «it was x». So a dependent field starts hidden.
+
+## Stored shape: no migration
+
+```json
+{ "dependsOn": {
+    "v": 1, "effect": "SHOW", "required": true, "match": "ALL",
+    "when": [ { "field": "pressure", "op": "severity", "values": ["WARNING", "DANGER"] } ] } }
+```
+
+It is one more key of `validation`, beside `conditions`. It is therefore frozen into every round and form version with the rest: **a condition changed today applies to rounds issued from now on**, never to one already walked.
+
+## The answer of a hidden or disabled field
+
+This is where such a feature usually goes wrong, so it is fixed here:
+
+1. **It is not stored.** The server removes it on every write. A record must not answer a question nobody was asked.
+2. **It is not lost by a slip.** While the page is open the tablet and the panel keep what was typed; choosing the first value again brings it back. When a field with an answer is about to disappear, one line says «پاسخ «علت خرابی» با ذخیره حذف می‌شود».
+3. **It is never required**, whatever its own «اجباری» says.
+4. **It chains.** If B depends on A and C on B, a hidden B counts as unanswered and C follows. The definitions may not form a circle and a chain is at most three long; both are refused in the editor, naming the fields.
+5. Its photographs and signature are treated like those of an answer that was cleared: unreferenced files go through the ordinary quarantine.
+6. A **calculated** field over a hidden number is «ورودی ناقص», as for any unanswered one. A calculated field may itself depend on another field; it may not set another off in the first version.
+7. A supervisor's correction that changes the first answer hides or shows as on the tablet, and the removed answer stays in «مقادیر پیشین».
+
+## The server decides; the page only shows
+
+The page hides, the server judges the same rule again. A value that arrives for a hidden field is **removed, not refused**: an operator's work is never sent back for something they could not see. A required answer that is missing is refused with the
+ordinary message, only on the paths that check required answers today: an asset nobody touched stays allowed.
+
+Three programs must agree: Java, the tablet, and the panel's fill page. **Today the third does not know the state conditions at all** (§36, decision 8: it leaves such a field without live colour). Showing and hiding has to happen while typing, so the panel needs the rules in JavaScript now. The shared
+`field-rule-vectors.json` is what makes this safe: the same cases already run in both repositories, and the panel's script joins with `node --test`. The live colour of a field with a state condition then comes for free.
+
+## In code
+
+| Part | Change |
+|---|---|
+| `domain/FieldDependencies` (new, pure) | `parse`, `validateFor(siblings)` (type, unknown field, self, circle, length), `evaluate(definitions, answers)` → the inactive keys and the required keys, in the order of the chain |
+| `FieldGateOperators` | `severity`, with its values |
+| `FieldValidationSupport.build` | the new key rebuilt from the form, or every save of the editor drops it (the trap of AGENTS.md #210) |
+| Storing: `StorableAnswers.of`, `LogSheetFieldService.storable`, `FormSubmissionService` (one call), `LineAnswerService` (per line), `VerificationStage` | the inactive keys removed **after** the unknown keys and **before** the calculated values and the signature's hash |
+| Checking: `FormDataValidationSupport.validate`, `missingRequiredMessage`, `LineGroups.shapeProblems` | `required` asked of the evaluation instead of the definition |
+| Editors | one shared fragment, «شرط نمایش / فعال‌شدن / اجباری‌شدن», in all six field editors and the stage editor, with the sentence in words: «نمایش و اجباری، وقتی فشار در هشدار یا خطر باشد» |
+| Guards | deleting, disabling, retyping a field another one depends on, or removing a choice it names, is refused with the name (the pattern of `CalculatedFieldGuard`), also when one **asset** removes the field from itself |
+| `static/js/field-dependencies.js` (new) | the panel's half. Without the script every field is shown and the server still decides |
+| PWA | `utils/fieldDependencies.ts`; `DynamicClassForm`, `LineGroupInput`, `StageFieldInput`; the counters of `entryCompletion.ts` and `roundQuestions.ts` leave hidden fields out |
+
+**Reading a record.** The detail page, print and Excel show a field that was not asked as «پرسیده نشد» instead of a blank, or leave it out of the standard printed page, worked out from the frozen definitions. The reports count readings of an asset, not unanswered fields, so their numbers do not move; the SQL report views show the field as empty, and `sql-reports.md` says so.
+
+**Older tablets.** An app that does not know the key shows the field always and never asks for the required one, and would then be refused at the end of the round. So a round or a form that carries `dependsOn` is given only to an app that names `conditional-v1` on `X-Client-Features`, the way `layout-v1` works today
+(`LogSheetBundleService`, `FormApiController`), with the message to update. Work already started is always delivered. **Update every tablet before using the first condition.**
+
+**Assets with their own rules.** The condition of a class field applies to all its assets. In the first version one asset cannot change it; it can only give a condition to a field of its own. The per-asset switch for a class field's condition can follow if a real case asks for it.
+
+## Phases
+
+| | Ships | |
+|---|---|---|
+| **1** | the evaluation with its shared cases; form fields and the round's questions, the panel and the tablet | the places with one set of fields and one page |
+| **2** | class and asset fields | the largest use, and the most surfaces: rounds, revisions, alarms, reports |
+| **3** | line columns, stages after a lookup | |
+| **4** | an instruction block («راهنما») or a whole section shown by a condition; `optionsFrom` a parent choice (§13) | |
+
+## Done means
+
+The table of effects × triggers × answer types as shared cases, equal in Java, TypeScript and the panel's script; a chain of three; a circle refused; an answer typed, hidden, shown again and saved; a hidden photograph; an old app refused before it starts and never after; a round issued before the condition was
+added, unchanged; a correction that hides a field; an alarm on a parameter that stopped being asked (a missing reading neither counts nor resets, [alarms.md](alarms.md)). **Size:** large. **Risk:** medium, nearly all in phase 2.
+
+---
+
+<a id="two-step-formula"></a>
+# 85. A calculated field with an average, and one group inside the formula — **not built; planned 2026-12-30**
+
+*Asked: "can a calculated field be the average of several fields times another field, or things like that?"*
+
+## The answer today: no
+
+A formula is **one** operation over two to eight operands, each a number field of the same owner or a constant (`CalculationSpec`): sum, subtract, multiply, divide, min, max.
+
+| Wanted | Today |
+|---|---|
+| A + B + C, A × B × 1.5, A − B, the largest of A, B, C | yes |
+| the average of A, B, C | **no**: there is no average, and the sum cannot then be divided in the same field |
+| the average of A, B, C × D | **no**: two operations |
+| (A − B) ÷ C × 100 | **no**: two operations |
+| using a calculated field inside another | **no**: refused, «only number fields» |
+
+## The proposal: two small additions, still no formula box
+
+1. **A new operation, `average` «میانگین»**, over two to eight operands.
+2. **An operand may be a group**: one operation over fields and constants, one level deep. «میانگین(A، B، C) × D» is then *multiply* of a group and a field, and «(A − B) ÷ C × 100» a *multiply* of a group and 100, or a *divide* of two groups.
+
+```json
+{ "v": 2, "op": "grouped", "scale": 2,
+  "expr": { "op": "multiply", "operands": [
+      { "group": { "op": "average", "operands": [ {"field": "t1"}, {"field": "t2"}, {"field": "t3"} ] } },
+      { "field": "factor" } ] } }
+```
+
+**One level, because that is what a person can still read in one sentence.** The editor and the field list show «ضریب بار = میانگین(دما ۱، دما ۲، دما ۳) × ضریب». Deeper formulas, percentages of history and other assets' values stay out, for the reasons in §55.
+
+## Rules
+
+- A group's result is **not rounded**: it is kept at the arithmetic's inner 12 decimals, and only the end is rounded to the field's decimals. Rounding twice gives a number nobody can check by hand.
+- A missing input is still «ورودی ناقص». For `average`, `min` and `max` one optional tick, «ورودی‌های خالی نادیده گرفته شوند», with the least number of answers needed. **Off by default**: an average of two thermometers called the average of three is a wrong number that looks right.
+- Dividing by zero inside a group is the field's «تقسیم بر صفر».
+- At most 8 operands in a group and 8 at the top; at least one field in all.
+- **Formulas stored today keep `v: 1`, their value and their `formulaHash`**, so no re-saved record changes and no revision is written.
+- **An older tablet** meets the unknown operation `grouped` (and `average`), shows no preview, and still sends its work; the server computes. That is why the outer `op` is a word it does not know: an unknown *operand* would be shown there as «ورودی ناقص». No feature gate is needed.
+- Deleting or retyping a field inside a group is refused like any operand (`CalculatedFieldGuard` reads `fieldKeys()`, which must include the groups').
+
+## Later, if a real case asks
+
+**A calculated field as an operand of another** (with an order, no circle, three deep). It is only better than a group when the middle value is wanted for itself, for example with its own band and alarm; until then the same number can be written twice as a group.
+
+## In code
+
+`CalculationSpec` (the shape, the sentence, the hash of `v2`), `CalculationArithmetic` (`average`, unrounded groups), `CalculatedValues.stampKey`, the editor block in the six editors (`CalculatedFieldForm`, each operand row: «فیلد» / «عدد ثابت» / «گروه»), `calculation.ts`, and new cases in the shared `calculation-vectors.json`.
+No migration. Documents: `forms.md`, `schema.md`, `integration-api.md` (the published formula), the PWA.
+
+**Done means:** the shared cases equal in both languages, among them an average with ties at .5, a negative group, a group that divides by zero and skipped inputs; an old record re-saved without a revision; an old app delivering such a round. **Size:** medium. `average` alone is small and can ship first.
+
+---
+
+<a id="filing-buttons"></a>
+# 86. A button on a form filing that sends it to another system — **not built; planned 2026-12-30**
+
+*Raised as: "the connection to other systems only starts from a maintenance need. We have an HSE violation form that has nothing to do with an asset. A violation is recorded, and then the operator or the supervisor, if they see fit, presses «ثبت در کمیته انضباطی»
+and it goes to another system. The button could become active after the data is synced, or appear after the supervisor's approval. We need one standard, central way, so everything stays clean."*
+
+This is **phase B of [§76](#connected-form)**, taken out so it can be built **alone**: it needs nothing of §76's queries. §76's tables and class names stand; this section adds the scenario, the rules and what was not decided there.
+
+## What is there already, and is reused
+
+«ارتباط با سامانه‌های دیگر» (V71) has systems with encrypted credentials, buttons an administrator names, up to five questions asked at the press, a body in our envelope or in the target's own keys, an outbox with retries, one open request per button, the number and link that come back, and later states through the integration API. All of it is
+written for a maintenance need: `outbound_actions.subject` allows `MAINTENANCE_NEED` only.
+
+**So the central way exists; what is missing is a second subject.** No second page, no second outbox, no field in the form that «calls a system».
+
+## The scenario
+
+1. The administrator registers the system «کمیته انضباطی» once, and a button «ثبت در کمیته انضباطی» for the form «ثبت تخلف HSE»: offered **after approval**, to **supervisors of the unit**, only when «شدت تخلف» is «متوسط» or «شدید», with one question at the press, «توضیح سرپرست».
+2. An operator records a violation on a tablet without a connection. Nothing about the button is there: the filing has not reached the server.
+3. The filing is delivered. The supervisor opens it in the panel, reads it and approves. The button appears.
+4. They press it. A dialog shows **exactly what will be sent**, asks the question and says it cannot be called back. They confirm.
+5. The request is stored with its body and sent by the worker. The filing's page shows «در صف ارسال», then «ثبت شد — شماره ۱۴۰۵/۳۳۱» with the link the other system gave.
+6. The committee decides. Its system reports it through the integration API, and the filing shows «انجام شد» with their words. **The filing's own state never moves because of an answer from outside.**
+
+## When, and by whom: chosen on each button
+
+| Setting | Values |
+|---|---|
+| The form | one form, by its lasting identity and not a version. Required |
+| **Offered when** | «پس از ارسال نهایی» or «فقط پس از تأیید». The second is refused for a form whose approval policy is «بدون تأیید», where it would never appear |
+| **Pressed by** | «ثبت‌کننده», «سرپرست واحد» (whoever may approve that filing), or both. Always inside the person's units, and only with the new permission |
+| **Only if the answers say so** | up to three conditions on the form's fields with the operators of §36: «شدت تخلف یکی از متوسط، شدید» |
+| Questions at the press | up to five, as today |
+| «فقط یک درخواست باز» | as today, on by default |
+
+**«After the sync» needs no setting.** A filing exists on the server only after its delivery, so nothing can be sent before it. The server checks every rule again at the press; a hidden button is a courtesy, not a protection.
+
+| The filing | The button |
+|---|---|
+| draft, or reopened to draft | none |
+| submitted, waiting for approval | only a button «پس از ارسال نهایی» |
+| approved | yes |
+| voided | none; requests already sent stay visible |
+
+## What happens to the filing afterwards
+
+- **Reopened, voided or its approval withdrawn while a request is open:** allowed, because our record must stay correctable. The dialog says «این فرم برای «کمیته انضباطی» ارسال شده و با این کار پس گرفته نمی‌شود». The history gets the line.
+- **Changed and submitted again:** the page says «پس از ارسال به کمیته انضباطی، پاسخ‌ها تغییر کرده است». Pressing again sends a new request that names the one before it (`previousRequestId`), so the receiver can replace instead of double.
+- We never tell the other system by ourselves that something was withdrawn: that is a second button if a plant wants it.
+
+## What is sent
+
+- `form.action.requested.v1`: the standard envelope for a filing, `STANDARD`, `MAPPED` or both, as for a need. It carries the filing (id, number, form, unit, filer, approver, times), the questions' answers, the button, and **only the fields the administrator ticks**.
+- **Nothing is ticked at the start.** A violation holds a person's name and personnel code; what leaves must be chosen, not removed. The button's page marks fields of personal reference lists, and the preview works on a real filing without sending.
+- A choice sends its code and its text, with a value map, as today. A line group is a list of objects. A photograph or a signature is an address of the integration API, never bytes.
+- The body is built and stored **at the press**, from the frozen answers. A retry sends the same bytes.
+- Removing a form field a button sends or asks about is refused in the form's editor, naming the button.
+
+## One central place
+
+| Where | What |
+|---|---|
+| «ارتباط با سامانه‌های دیگر» | systems and buttons, as today; the button's form starts with «این دکمه روی چه سندی است؟»: «نیاز به نگهداری» or «فرم …». The list gets that column and filter |
+| «درخواست‌ها» | **one** list for every subject, with state, retry, bulk retry and Excel; a link to the need or the filing |
+| The filing's page | a section «ارسال به سامانه‌های دیگر»: the buttons, each request with its state, number, link and steps, drawn by the same fragment as the need's page |
+| «فرم‌های ارسال‌شده» | the filter «ارسال‌نشده به …», because the question at the end of a day is what was forgotten |
+
+**The next subject is one class.** Alarms, rounds or a status request can be added the same way when somebody asks; nothing is prepared for them now.
+
+## In code
+
+| Part | Content |
+|---|---|
+| `service/outbound/ActionSubject` (interface) | find the record with the caller's right to it; may this button be pressed now; its facts for the body; a line on its history |
+| `MaintenanceNeedSubject`, `FormFilingSubject` | today's code moved; the new one |
+| `NeedActionRequestService`, `NeedActionDelivery`, `NeedRequestStatusService` | ask the subject instead of a need's repository. The outbox, the retries and the answer rules are untouched |
+| `OutboundCatalogue` | its entries per subject, so a need's button cannot name a form's question |
+| `OutboundActionDefinition` | `Filters` per subject: for a filing the states, who may press, the conditions |
+| `FormSubmissionActionType` | `ACTION_REQUESTED`, `ACTION_ACCEPTED`, `ACTION_REJECTED`, `ACTION_FAILED`, `ACTION_COMPLETED` in the filing's history, with the CHECK of its table |
+| Permission | `POST:/form-submissions/{id}/actions/{actionId}` «ارسال فرم به سامانهٔ دیگر», given at the start to whoever may approve filings. An operator gets it only when the plant decides so |
+
+The migration is the one written in §76 under «B. Its own migration», with this section's states and permission added. The table keeps the name `need_action_requests`. A later state arrives through the same call of the integration API ([integration-api.md](integration-api.md) §18), whose
+documents say the request may belong to a filing.
+
+## Phases
+
+| | |
+|---|---|
+| **1** | the move behind `ActionSubject` with every test of today green and nothing visible. Its own commit |
+| **2** | filings in the panel: the button, the preview, the section, the list, the filter. **This is the HSE scenario, complete** |
+| **3** | the button on the tablet, for a filer: in the history of filings, **only with a connection** and only for a delivered filing; otherwise shown grey with «پس از ارسال فرم و اتصال به سرور». The press is not queued offline: it would leave with a confirmation nobody sees fail |
+| **4** | «ارسال خودکار پس از تأیید», off unless chosen per button, once a plant has watched the manual one for a while |
+
+**Other ways that already work today,** for a system that prefers to ask: the integration API gives form filings to a key that was granted the form (V68). The difference is who decides: there every filing is readable, here a person sends one.
+
+## Done means
+
+Both «offered when» with each state; each «pressed by», in and out of the unit, with and without the permission; a condition that holds and one that does not, pressed by a hand-made request; two people at the same second; reopen, void and a second press with `previousRequestId`; a receiver that is slow, down, answers 4xx or without a number; a field the button uses, removed; a
+filing with a personal list whose unticked fields appear nowhere in the stored body; every need button exactly as before. Documents: `outbound-requests.md`, `forms.md`, `security.md`, `schema.md`, `query.md`, `integration-api.md`, README. **Size:** medium. **Risk:** low to medium; the risky half is the move, and it is covered by today's tests.
