@@ -15,6 +15,8 @@
 
 **Mobile fleet management.** [Physical devices, unit custody, installed versions and enrolment history](#mobile-fleet-register).
 
+**Open question.** [§87. Can we raise or lower the quality of saved photos, videos and voice recordings?](#media-quality)
+
 Sections come in two kinds, and the difference matters when you read one:
 
 **CBM status.** [Template parameter selection (53A)](#cbm-selection) shipped in V38. Planned work includes
@@ -12542,3 +12544,15 @@ documents say the request may belong to a filing.
 
 Both «offered when» with each state; each «pressed by», in and out of the unit, with and without the permission; a condition that holds and one that does not, pressed by a hand-made request; two people at the same second; reopen, void and a second press with `previousRequestId`; a receiver that is slow, down, answers 4xx or without a number; a field the button uses, removed; a
 filing with a personal list whose unticked fields appear nowhere in the stored body; every need button exactly as before. Documents: `outbound-requests.md`, `forms.md`, `security.md`, `schema.md`, `query.md`, `integration-api.md`, README. **Size:** medium. **Risk:** low to medium; the risky half is the move, and it is covered by today's tests.
+
+---
+
+<a id="media-quality"></a>
+
+# 87. Can we raise or lower the quality of saved photos, videos and voice recordings?
+
+**Open question.** The tablet currently defines capture settings in `src/utils/mediaCapture.ts`. Photo processing uses a maximum dimension of 1,600 pixels and a quality setting of 0.8. The recorder requests 700 kbps for video and 24 kbps for audio, including standalone voice recordings. Actual bitrates can vary by device.
+
+- Could an administrator set a different quality level for each media type in the backend panel? Should operators be able to override it for a single capture?
+- Which settings keep gauge markings readable and speech clear while limiting offline storage use and sync time?
+- Could the tablet use the last settings it received while offline and apply changes only to new captures, leaving saved and queued files untouched?
