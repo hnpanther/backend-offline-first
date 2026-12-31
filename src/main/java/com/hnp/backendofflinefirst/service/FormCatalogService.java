@@ -94,7 +94,8 @@ public class FormCatalogService {
             dto.setReferenceDocuments(documentsByForm.getOrDefault(id, List.of()));
             var layout = FormLayout.stored(layouts.get(id));
             dto.setLayout(layout);
-            if (layout != null) {
+            if (layout != null || com.hnp.backendofflinefirst.domain.FieldDependencies.any(
+                    com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot.toFieldDefinitions(snapshots.get(id)))) {
                 dto.setUpgradeRequired(true);
             }
             return dto;

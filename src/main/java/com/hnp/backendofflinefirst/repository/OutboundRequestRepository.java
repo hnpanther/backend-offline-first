@@ -1,7 +1,8 @@
 package com.hnp.backendofflinefirst.repository;
 
-import com.hnp.backendofflinefirst.domain.NeedActionRequestState;
-import com.hnp.backendofflinefirst.entity.NeedActionRequest;
+import com.hnp.backendofflinefirst.domain.OutboundRequestState;
+import com.hnp.backendofflinefirst.domain.OutboundSubjectType;
+import com.hnp.backendofflinefirst.entity.OutboundRequest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,37 +15,48 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface NeedActionRequestRepository extends JpaRepository<NeedActionRequest, UUID> {
+public interface OutboundRequestRepository extends JpaRepository<OutboundRequest, UUID> {
 
-    List<NeedActionRequest> findByNeedIdOrderByRequestedAtDesc(Long needId);
+    /** Every request about one record, newest first. */
+    List<OutboundRequest> findBySubjectAndRecordIdOrderByRequestedAtDesc(OutboundSubjectType subject, Long recordId);
+
+    /** The newest request of every asset of a round, for the round's own page. */
+    @Query(value = """
+            SELECT DISTINCT ON (r.log_sheet_entry_id) r.* FROM outbound_requests r
+            WHERE r.log_sheet_id = :logSheetId AND r.log_sheet_entry_id IS NOT NULL
+            ORDER BY r.log_sheet_entry_id, r.requested_at DESC
+            """, nativeQuery = true)
+    List<OutboundRequest> findLatestOfRoundAssets(@Param("logSheetId") Long logSheetId);
+
+    Optional<OutboundRequest> findFirstByActionIdAndRecordIdOrderByRequestedAtDesc(Long actionId, Long recordId);
 
     /**
      * Row-locked read for anything that moves a request's state: the delivery recording the
      * receiver's answer, the receiver reporting a later status through the integration API, and a
      * resend. Without it the delivery could read QUEUED, the receiver commit COMPLETED, and the
-     * delivery then save ACCEPTED over it. Taken before any need row, so the order is always
-     * request then need.
+     * delivery then save ACCEPTED over it. Taken before any record row, so the order is always
+     * request then record.
      */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT r FROM NeedActionRequest r WHERE r.id = :id")
-    Optional<NeedActionRequest> findByIdForUpdate(@Param("id") UUID id);
+    @Query("SELECT r FROM OutboundRequest r WHERE r.id = :id")
+    Optional<OutboundRequest> findByIdForUpdate(@Param("id") UUID id);
 
-    /** The open request an exclusive action already has on this need — what a second press is told about. */
+    /** The open request an exclusive action already has on this record — what a second press is told about. */
     @Query("""
-            SELECT r FROM NeedActionRequest r
-            WHERE r.actionId = :actionId AND r.needId = :needId AND r.exclusive = true
-              AND r.state IN (com.hnp.backendofflinefirst.domain.NeedActionRequestState.QUEUED,
-                              com.hnp.backendofflinefirst.domain.NeedActionRequestState.SENT,
-                              com.hnp.backendofflinefirst.domain.NeedActionRequestState.ACCEPTED)
+            SELECT r FROM OutboundRequest r
+            WHERE r.actionId = :actionId AND r.recordId = :recordId AND r.exclusive = true
+              AND r.state IN (com.hnp.backendofflinefirst.domain.OutboundRequestState.QUEUED,
+                              com.hnp.backendofflinefirst.domain.OutboundRequestState.SENT,
+                              com.hnp.backendofflinefirst.domain.OutboundRequestState.ACCEPTED)
             """)
-    Optional<NeedActionRequest> findOpen(@Param("actionId") Long actionId, @Param("needId") Long needId);
+    Optional<OutboundRequest> findOpen(@Param("actionId") Long actionId, @Param("recordId") Long recordId);
 
     /**
      * Claims due requests for one pass. Only a request whose target still exists and is active is
      * claimed: one queued for a target switched off waits, unattempted, as an alarm delivery does.
      */
     @Query(value = """
-            SELECT r.id FROM need_action_requests r
+            SELECT r.id FROM outbound_requests r
             JOIN outbound_targets t ON t.id = r.target_id AND t.active
             WHERE r.state = 'QUEUED' AND r.next_attempt_at <= :now
             ORDER BY r.next_attempt_at, r.id
@@ -56,32 +68,34 @@ public interface NeedActionRequestRepository extends JpaRepository<NeedActionReq
     /** Leases the claimed rows and counts the attempt before the request is made. */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
-            UPDATE NeedActionRequest r
+            UPDATE OutboundRequest r
             SET r.nextAttemptAt = :leaseUntil, r.attempts = r.attempts + 1, r.lastAttemptAt = :now
             WHERE r.id IN :ids
             """)
     int lease(@Param("ids") Collection<UUID> ids, @Param("now") long now, @Param("leaseUntil") long leaseUntil);
 
     @Query("""
-            SELECT r FROM NeedActionRequest r
+            SELECT r FROM OutboundRequest r
             WHERE (:state IS NULL OR r.state = :state)
               AND (:actionId IS NULL OR r.actionId = :actionId)
               AND (:targetId IS NULL OR r.targetId = :targetId)
-              AND (:needId IS NULL OR r.needId = :needId)
+              AND (:subject IS NULL OR r.subject = :subject)
+              AND (:recordId IS NULL OR r.recordId = :recordId)
             ORDER BY r.requestedAt DESC, r.id
             """)
-    Page<NeedActionRequest> search(@Param("state") NeedActionRequestState state,
+    Page<OutboundRequest> search(@Param("state") OutboundRequestState state,
                                    @Param("actionId") Long actionId,
                                    @Param("targetId") Long targetId,
-                                   @Param("needId") Long needId,
+                                   @Param("subject") OutboundSubjectType subject,
+                                   @Param("recordId") Long recordId,
                                    Pageable pageable);
 
-    long countByState(NeedActionRequestState state);
+    long countByState(OutboundRequestState state);
 
     /** Resendable rows whose target still exists, oldest first — «ارسال دوبارهٔ همهٔ ناموفق‌ها». */
     @Query("""
-            SELECT r.id FROM NeedActionRequest r
-            WHERE r.state = com.hnp.backendofflinefirst.domain.NeedActionRequestState.FAILED
+            SELECT r.id FROM OutboundRequest r
+            WHERE r.state = com.hnp.backendofflinefirst.domain.OutboundRequestState.FAILED
               AND r.targetId IS NOT NULL AND (:targetId IS NULL OR r.targetId = :targetId)
             ORDER BY r.requestedAt, r.id
             """)
@@ -89,11 +103,11 @@ public interface NeedActionRequestRepository extends JpaRepository<NeedActionReq
 
     /** The newest request of each need on a page — the need list's «درخواست خارجی» column. */
     @Query("""
-            SELECT r FROM NeedActionRequest r
+            SELECT r FROM OutboundRequest r
             WHERE r.needId IN :needIds
             ORDER BY r.needId, r.requestedAt DESC
             """)
-    List<NeedActionRequest> findByNeedIds(@Param("needIds") Collection<Long> needIds);
+    List<OutboundRequest> findByNeedIds(@Param("needIds") Collection<Long> needIds);
 
-    List<NeedActionRequest> findByTargetIdAndState(Long targetId, NeedActionRequestState state);
+    List<OutboundRequest> findByTargetIdAndState(Long targetId, OutboundRequestState state);
 }

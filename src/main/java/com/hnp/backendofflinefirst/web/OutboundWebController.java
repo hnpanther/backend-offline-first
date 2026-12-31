@@ -3,20 +3,28 @@ package com.hnp.backendofflinefirst.web;
 import com.hnp.backendofflinefirst.ui.DeliveryErrorText;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
-import com.hnp.backendofflinefirst.domain.NeedActionRequestState;
+import com.hnp.backendofflinefirst.domain.FieldChoice;
+import com.hnp.backendofflinefirst.domain.FieldGateOperators;
+import com.hnp.backendofflinefirst.domain.OutboundRequestState;
+import com.hnp.backendofflinefirst.domain.OutboundSubjectType;
+import com.hnp.backendofflinefirst.dto.SelectOptionDto;
 import com.hnp.backendofflinefirst.domain.OutboundAuthKind;
 import com.hnp.backendofflinefirst.domain.OutboundBodyShape;
-import com.hnp.backendofflinefirst.entity.NeedActionRequest;
+import com.hnp.backendofflinefirst.entity.OutboundRequest;
 import com.hnp.backendofflinefirst.entity.OutboundAction;
 import com.hnp.backendofflinefirst.entity.OutboundTarget;
 import com.hnp.backendofflinefirst.entity.OutboundTargetHeader;
+import com.hnp.backendofflinefirst.repository.AssetClassRepository;
+import com.hnp.backendofflinefirst.repository.FormDefinitionRepository;
+import com.hnp.backendofflinefirst.repository.LogSheetCategoryRepository;
+import com.hnp.backendofflinefirst.repository.LogSheetTemplateRepository;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.service.MaintenanceNeedService;
 import com.hnp.backendofflinefirst.service.alarm.AlarmWebhookEndpointService;
 import com.hnp.backendofflinefirst.service.alarm.AlarmWebhookTargetPolicy;
-import com.hnp.backendofflinefirst.service.outbound.NeedActionDelivery;
-import com.hnp.backendofflinefirst.service.outbound.NeedActionRequestService;
+import com.hnp.backendofflinefirst.service.outbound.OutboundDelivery;
+import com.hnp.backendofflinefirst.service.outbound.OutboundRequestService;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.AnswerMapping;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyMapping;
@@ -32,6 +40,7 @@ import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.Tim
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.WhenEmpty;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionService;
 import com.hnp.backendofflinefirst.service.outbound.OutboundCatalogue;
+import com.hnp.backendofflinefirst.service.outbound.OutboundFieldChoices;
 import com.hnp.backendofflinefirst.service.outbound.OutboundSecretCipher;
 import com.hnp.backendofflinefirst.service.outbound.OutboundTargetService;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
@@ -42,6 +51,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -61,8 +72,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * «ارتباط با سامانه‌های دیگر» (V71): the target systems, the buttons a maintenance need offers,
- * and every request those buttons made.
+ * «ارتباط با سامانه‌های دیگر» (V71): the target systems, the buttons a record offers (V89: a need,
+ * a filing, a round, one asset of a round, an asset), and every request those buttons made.
  *
  * <p>One page authority to look ({@code GET:/outbound-actions}) and one to change
  * ({@code POST:/outbound-actions}), for targets and buttons alike — pointing this server's requests
@@ -72,7 +83,7 @@ import java.util.UUID;
  * <p>The page never shows a credential or a secret header after it is saved (only «تنظیم شده»),
  * nor a target's signing secret except once, as a flash attribute, when it is created or
  * regenerated. A request's stored body is shown nowhere in the panel and never in an Excel file;
- * the preview builds one, on a need the administrator picks, without sending or storing it.
+ * the preview builds one, on a record the administrator picks, without sending or storing it.
  *
  * <p>The button form grows its questions and rows from templates in the page ({@code outbound-form.js});
  * every repeated control is always posted, hidden or not, so the arrays stay aligned by position, and
@@ -89,21 +100,27 @@ public class OutboundWebController {
 
     private final OutboundTargetService targetService;
     private final OutboundActionService actionService;
-    private final NeedActionRequestService requestService;
-    private final NeedActionDelivery delivery;
+    private final OutboundRequestService requestService;
+    private final OutboundDelivery delivery;
     private final MaintenanceNeedService needService;
     private final OperationalUnitRepository unitRepository;
     private final AlarmWebhookTargetPolicy targetPolicy;
     private final OutboundSecretCipher cipher;
     private final ListExportSupport exportSupport;
     private final com.hnp.backendofflinefirst.service.MasterDataOptionsService optionsService;
+    private final OutboundFieldChoices fieldChoices;
+    private final FormDefinitionRepository formRepository;
+    private final LogSheetTemplateRepository templateRepository;
+    private final LogSheetCategoryRepository categoryRepository;
+    private final AssetClassRepository classRepository;
 
     /** One target as the list shows it — never a secret. */
     public record TargetView(Long id, String name, String target, boolean https, boolean active,
                              String authLabel, List<String> headerNames) {}
 
     /** One button as the list shows it. */
-    public record ActionView(Long id, String label, String targetName, boolean active, boolean oneOpen,
+    public record ActionView(Long id, String label, String subjectLabel, String formTitle, String shownOn, String roles,
+                             String targetName, boolean active, boolean oneOpen,
                              String bodyShapeLabel, int questionCount, int rowCount, int mappingVersion) {}
 
     // ================================================================== the page
@@ -118,7 +135,7 @@ public class OutboundWebController {
                 : targets.stream().filter(t -> t.getId().equals(editTarget)).findFirst().orElse(null);
         model.addAttribute("activePage", "outbound-actions");
         model.addAttribute("targets", targets.stream().map(this::targetView).toList());
-        model.addAttribute("actions", actionService.all().stream().map(a -> actionView(a, targetNames)).toList());
+        model.addAttribute("actions", actionViews(targetNames));
         model.addAttribute("editingTarget", editing);
         model.addAttribute("editingHeaders", headerSlots(editing == null ? List.of() : targetService.headers(editing.getId())));
         model.addAttribute("authKinds", OutboundAuthKind.values());
@@ -135,10 +152,24 @@ public class OutboundWebController {
                 targetService.headers(t.getId()).stream().map(OutboundTargetHeader::getName).toList());
     }
 
-    private static ActionView actionView(OutboundAction a, Map<Long, String> targetNames) {
+    private List<ActionView> actionViews(Map<Long, String> targetNames) {
+        List<OutboundAction> actions = actionService.all();
+        Map<Long, List<Long>> roles = actionService.roleIdsByAction();
+        Map<Long, String> roleNames = new LinkedHashMap<>();
+        actionService.roleOptions(OutboundSubjectType.MAINTENANCE_NEED).forEach(r -> roleNames.put(r.id(), r.name()));
+        Map<Long, String> forms = new LinkedHashMap<>();
+        formRepository.findAllById(actions.stream().map(OutboundAction::getFormDefinitionId).filter(java.util.Objects::nonNull)
+                .distinct().toList()).forEach(f -> forms.put(f.getId(), f.getTitle()));
+        return actions.stream().map(a -> actionView(a, targetNames, forms.get(a.getFormDefinitionId()), a.isAllRoles()
+                ? "همهٔ نقش‌های مجاز" : roles.getOrDefault(a.getId(), List.of()).stream()
+                        .map(id -> roleNames.getOrDefault(id, "#" + id)).collect(java.util.stream.Collectors.joining("، ")))).toList();
+    }
+
+    private static ActionView actionView(OutboundAction a, Map<Long, String> targetNames, String formTitle, String roles) {
         int rows = a.getBodyShape().hasMapping() && a.getBodyMapping() != null
                 ? BodyMapping.parse(a.getBodyMapping()).rows().size() : 0;
-        return new ActionView(a.getId(), a.getLabel(), targetNames.getOrDefault(a.getTargetId(), "#" + a.getTargetId()),
+        return new ActionView(a.getId(), a.getLabel(), a.getSubject().labelFa(), formTitle,
+                a.isOnPanel() && a.isOnTablet() ? "پنل و تبلت" : a.isOnTablet() ? "تبلت" : "پنل", roles, targetNames.getOrDefault(a.getTargetId(), "#" + a.getTargetId()),
                 a.isActive(), a.isOneOpen(), a.getBodyShape().labelFa(),
                 OutboundActionDefinition.parseQuestions(a.getQuestions()).size(), rows, a.getMappingVersion());
     }
@@ -153,14 +184,14 @@ public class OutboundWebController {
         List<Object[]> targetRows = targets.stream().map(this::targetView).map(t -> new Object[]{
                 t.id(), t.name(), t.target(), t.authLabel(), String.join("، ", t.headerNames()),
                 t.active() ? "فعال" : "غیرفعال"}).toList();
-        List<Object[]> actionRows = actionService.all().stream().map(a -> actionView(a, targetNames)).map(a -> new Object[]{
-                a.id(), a.label(), a.targetName(), a.bodyShapeLabel(), a.rowCount(), a.questionCount(),
+        List<Object[]> actionRows = actionViews(targetNames).stream().map(a -> new Object[]{
+                a.id(), a.label(), a.subjectLabel(), a.formTitle(), a.shownOn(), a.roles(), a.targetName(), a.bodyShapeLabel(), a.rowCount(), a.questionCount(),
                 ListExportSupport.yesNo(a.oneOpen()), a.mappingVersion(), a.active() ? "فعال" : "غیرفعال"}).toList();
         exportSupport.writeSheets(response, "outbound-actions-export.xlsx", List.of(
                 new ExcelUtils.ReportSheet("سامانه‌های مقصد", new String[]{
                         "شناسه", "نام", "مقصد", "احراز هویت", "هدرهای ثابت", "وضعیت"}, exportSupport.capped(targetRows)),
                 new ExcelUtils.ReportSheet("دکمه‌ها", new String[]{
-                        "شناسه", "عنوان", "سامانهٔ مقصد", "بدنه", "ردیف‌های نگاشت", "پرسش‌ها",
+                        "شناسه", "عنوان", "محل", "فرم", "پنل / تبلت", "نقش‌ها", "سامانهٔ مقصد", "بدنه", "ردیف‌های نگاشت", "پرسش‌ها",
                         "فقط یک درخواست باز", "نسخهٔ نگاشت", "وضعیت"}, exportSupport.capped(actionRows))));
     }
 
@@ -259,14 +290,16 @@ public class OutboundWebController {
 
     @GetMapping({"/outbound-actions/new", "/outbound-actions/{id}/edit"})
     @PreAuthorize("hasAuthority('GET:/outbound-actions')")
-    public String actionForm(@PathVariable(required = false) Long id, Model model) {
+    public String actionForm(@PathVariable(required = false) Long id, @RequestParam(required = false) String subject,
+                             @RequestParam(required = false) Long formId, Model model) {
         OutboundAction action = id == null ? null : actionService.require(id);
-        Filters filters = action == null ? Filters.none() : Filters.parse(action.getFilters());
+        OutboundSubjectType asked = OutboundSubjectType.parse(subject);
+        OutboundShownForm shown = action != null ? OutboundShownForm.of(action, actionService.roleIds(id))
+                : OutboundShownForm.blank(asked == null ? OutboundSubjectType.MAINTENANCE_NEED : asked, formId, List.of());
         List<Question> questions = action == null ? List.of() : OutboundActionDefinition.parseQuestions(action.getQuestions());
         BodyMapping mapping = action == null || action.getBodyMapping() == null ? null : BodyMapping.parse(action.getBodyMapping());
         AnswerMapping answer = action == null ? AnswerMapping.defaults() : AnswerMapping.parse(action.getAnswerMapping());
-        return fillActionForm(model, action, new FilterSlot(filters.needTypes(), filters.unitIds(), filters.priorities(),
-                        filters.states()), questionSlots(questions), rowSlots(mapping),
+        return fillActionForm(model, action, shown, questionSlots(questions), rowSlots(mapping),
                 mapping == null ? "" : mapping.standardAt(), AnswerSlot.of(answer));
     }
 
@@ -303,27 +336,40 @@ public class OutboundWebController {
                     or(at(values(request, "rowSupAs"), i), "CODES"), text(at(values(request, "rowMap"), i)),
                     or(at(values(request, "rowMapType"), i), "TEXT"), "true".equals(at(values(request, "rowMapKeep"), i))));
         }
-        FilterSlot filters = new FilterSlot(list(values(request, "filterNeedType")),
-                Arrays.stream(values(request, "filterUnitId")).filter(s -> s.matches("\\d{1,18}")).map(Long::valueOf).toList(),
-                list(values(request, "filterPriority")), list(values(request, "filterState")));
         AnswerSlot answer = new AnswerSlot(request.getParameter("ansExternalId"), request.getParameter("ansUrl"),
                 request.getParameter("ansMessage"), request.getParameter("ansSuccessPointer"),
                 request.getParameter("ansSuccessEquals"), request.getParameter("ansExternalIdHeader"));
         model.addAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
-        return fillActionForm(model, typed, filters, questions, rows, text(request.getParameter("standardAt")), answer);
+        return fillActionForm(model, typed, OutboundShownForm.typed(request), questions, rows, text(request.getParameter("standardAt")), answer);
     }
 
-    private String fillActionForm(Model model, OutboundAction action, FilterSlot filters, List<QuestionSlot> questionSlots,
+    private String fillActionForm(Model model, OutboundAction action, OutboundShownForm shown, List<QuestionSlot> questionSlots,
                                   List<RowSlot> rowSlots, String standardAt, AnswerSlot answer) {
         model.addAttribute("activePage", "outbound-actions");
         model.addAttribute("action", action);
+        Filters filters = shown.filters();
+        OutboundSubjectType subject = shown.subject();
+        model.addAttribute("shown", shown);
         model.addAttribute("filters", filters);
+        model.addAttribute("subjects", OutboundSubjectType.values());
+        model.addAttribute("roleOptions", actionService.roleOptions(subject));
+        model.addAttribute("conditionOperators", PAIRS.valueToTree(FieldGateOperators.labels()).toString());
+        model.addAttribute("fieldChoices", choicesJson(subject, shown.formId(), filters.templateIds(), filters.classIds()));
+        if (subject == OutboundSubjectType.FORM_SUBMISSION) {
+            model.addAttribute("formOptions", formRepository.findByActiveTrueOrderByTitleAsc());
+            model.addAttribute("chosenForm", shown.formId() == null ? null : formRepository.findById(shown.formId()).orElse(null));
+        }
+        if (subject == OutboundSubjectType.LOG_SHEET || subject == OutboundSubjectType.LOG_SHEET_ASSET) {
+            model.addAttribute("categoryOptions", categoryRepository.findAllForPicker());
+            model.addAttribute("chosenTemplates", filters.templateIds().isEmpty() ? List.of() : templateRepository.findAllById(filters.templateIds()));
+        }
+        model.addAttribute("chosenClasses", filters.classIds().isEmpty() ? List.of() : classRepository.findAllById(filters.classIds()));
         model.addAttribute("questionSlots", questionSlots);
         model.addAttribute("rowSlots", rowSlots);
         model.addAttribute("standardAt", standardAt);
         model.addAttribute("answer", answer);
         model.addAttribute("targetNames", actionService.targetNames());
-        model.addAttribute("sourceGroups", sourceGroups());
+        model.addAttribute("sourceGroups", sourceGroups(subject));
         model.addAttribute("answerOptions", answerOptions(questionSlots));
         model.addAttribute("blankQuestion", QuestionSlot.BLANK);
         model.addAttribute("blankRow", RowSlot.BLANK);
@@ -382,48 +428,81 @@ public class OutboundWebController {
         return "redirect:/outbound-actions";
     }
 
+    /** The fields the chosen form, templates or classes have, for the conditions, the ticked fields and the keys. */
+    @GetMapping("/outbound-actions/options/fields")
+    @PreAuthorize("hasAuthority('GET:/outbound-actions')")
+    @ResponseBody
+    public List<FieldChoice> fieldOptions(@RequestParam String subject,
+            @RequestParam(required = false) Long formId, @RequestParam(required = false) List<Long> templateId,
+            @RequestParam(required = false) List<Long> classId) {
+        OutboundSubjectType type = OutboundSubjectType.parse(subject);
+        return type == null ? List.of() : fieldChoices.choices(type, formId, bounded(templateId), bounded(classId));
+    }
+
+    private String choicesJson(OutboundSubjectType subject, Long formId, List<Long> templateIds, List<Long> classIds) {
+        return PAIRS.valueToTree(fieldChoices.choices(subject, formId, bounded(templateIds), bounded(classIds))).toString();
+    }
+
+    /** A condition spans the templates or classes a person names, not hundreds of them. */
+    private static List<Long> bounded(List<Long> ids) {
+        return ids == null ? List.of() : ids.stream().filter(java.util.Objects::nonNull).distinct().limit(20).toList();
+    }
+
+    @GetMapping("/outbound-actions/options/templates")
+    @PreAuthorize("hasAuthority('GET:/outbound-actions')")
+    @ResponseBody
+    public List<SelectOptionDto> templateOptions(@RequestParam(required = false) String q, @RequestParam(defaultValue = "30") int limit) {
+        return templateRepository.search(q == null ? "" : q.trim(), PageRequest.of(0, Math.clamp(limit, 1, 100), Sort.by("name"))).stream()
+                .map(t -> SelectOptionDto.of(String.valueOf(t.getId()), t.getName())).toList();
+    }
+
+    @GetMapping("/outbound-actions/options/classes")
+    @PreAuthorize("hasAuthority('GET:/outbound-actions')")
+    @ResponseBody
+    public List<SelectOptionDto> classOptions(@RequestParam(required = false) String q, @RequestParam(defaultValue = "30") int limit) {
+        return classRepository.search(q == null ? "" : q.trim(), PageRequest.of(0, Math.clamp(limit, 1, 100), Sort.by("name"))).stream()
+                .map(c -> SelectOptionDto.of(String.valueOf(c.getId()), c.getName())).toList();
+    }
+
     /** Searchable unit picker for «کجا دیده شود» — hundreds of units never go into the page (AGENTS.md §7b). */
     @GetMapping("/outbound-actions/options/operational-units")
     @PreAuthorize("hasAuthority('GET:/outbound-actions')")
     @ResponseBody
-    public List<com.hnp.backendofflinefirst.dto.SelectOptionDto> operationalUnitOptions(
+    public List<SelectOptionDto> operationalUnitOptions(
             @RequestParam(required = false) String q, @RequestParam(defaultValue = "30") int limit) {
         return optionsService.searchOperationalUnits(q, limit);
     }
 
-    /** The request a press would send, built on a real need, sent nowhere. */
+    /** The request a press would send, built on a real record, sent nowhere. */
     @GetMapping("/outbound-actions/{id}/preview")
     @PreAuthorize("hasAuthority('GET:/outbound-actions')")
-    public String preview(@PathVariable Long id, @RequestParam(required = false) Long needId, Model model) {
+    public String preview(@PathVariable Long id, @RequestParam(required = false) Long recordId, Model model) {
         model.addAttribute("activePage", "outbound-actions");
         OutboundAction action = actionService.require(id);
         model.addAttribute("action", action);
         try {
-            model.addAttribute("preview", actionService.preview(id, needId,
+            model.addAttribute("preview", actionService.preview(id, recordId,
                     actionService.user(SecurityUtils.currentUserId())));
-        } catch (IllegalArgumentException | IllegalStateException e) {
+        } catch (IllegalArgumentException | IllegalStateException | org.springframework.security.access.AccessDeniedException e) {
             model.addAttribute("previewError", ErrorTranslator.toFa(e.getMessage()));
         }
         return "outbound-action-preview";
     }
 
     OutboundActionService.Form actionForm(HttpServletRequest request) {
-        Filters filters = new Filters(
-                list(values(request, "filterNeedType")),
-                Arrays.stream(values(request, "filterUnitId")).filter(s -> !s.isBlank()).map(Long::valueOf).toList(),
-                list(values(request, "filterPriority")), list(values(request, "filterState")));
-
+        Filters filters = OutboundShownForm.read(request);
         List<Question> questions = questions(request);
         OutboundBodyShape shape = OutboundBodyShape.fromForm(request.getParameter("bodyShape"));
         BodyMapping mapping = mapping(request, shape);
         AnswerMapping answer = answer(request);
         String targetId = request.getParameter("targetId");
         String maxBytes = request.getParameter("answerMaxBytes");
-        return new OutboundActionService.Form(request.getParameter("label"),
+        return new OutboundActionService.Form(OutboundShownForm.typed(request).shown(), request.getParameter("label"),
                 targetId == null || targetId.isBlank() ? null : Long.valueOf(targetId),
                 "true".equals(request.getParameter("active")), "true".equals(request.getParameter("oneOpen")),
                 filters, questions, shape, mapping, answer,
-                maxBytes == null || maxBytes.isBlank() ? null : Integer.valueOf(maxBytes.trim()));
+                maxBytes == null || maxBytes.isBlank() ? null : Integer.valueOf(maxBytes.trim()),
+                OutboundShownForm.sentFields(request));
     }
 
     private static List<Question> questions(HttpServletRequest request) {
@@ -505,7 +584,8 @@ public class OutboundWebController {
                                 OutboundActionDefinition.enumOf(SupervisorUnits.class, at(values(request, "rowSupUnits"), i)),
                                 OutboundActionDefinition.enumOf(SupervisorCount.class, at(values(request, "rowSupCount"), i)),
                                 OutboundActionDefinition.enumOf(SupervisorAs.class, at(values(request, "rowSupAs"), i))),
-                        field == null || OutboundCatalogue.typeOf(field) != OutboundCatalogue.ValueType.TEXT ? null
+                        field == null || OutboundCatalogue.typeOf(field) == null
+                                || !OutboundCatalogue.typeOf(field).mayBeTranslated() ? null
                                 : new OutboundActionDefinition.ValueMap(pairs(at(values(request, "rowMap"), i)),
                                 OutboundActionDefinition.enumOf(OutboundActionDefinition.ValueType.class, at(values(request, "rowMapType"), i)),
                                 "true".equals(at(values(request, "rowMapKeep"), i)))));
@@ -530,7 +610,7 @@ public class OutboundWebController {
 
     /**
      * The body the form would send as it stands, unsaved — the save's own parsing and the press's own
-     * builder, on a need the caller may see. Nothing is stored or sent. A definition that is not
+     * builder, on a record the caller may see. Nothing is stored or sent. A definition that is not
      * complete yet is an answer (200 with the reason), not an error: the person is still typing.
      */
     @PostMapping("/outbound-actions/draft-preview")
@@ -539,9 +619,12 @@ public class OutboundWebController {
     public DraftResult draftPreview(HttpServletRequest request) {
         try {
             OutboundBodyShape shape = OutboundBodyShape.fromForm(request.getParameter("bodyShape"));
-            String needId = request.getParameter("previewNeedId");
-            return new DraftResult(actionService.previewDraft(request.getParameter("label"), shape, questions(request),
-                    mapping(request, shape), needId != null && needId.trim().matches("\\d{1,18}") ? Long.valueOf(needId.trim()) : null,
+            String recordId = request.getParameter("previewRecordId");
+            OutboundShownForm shown = OutboundShownForm.typed(request);
+            return new DraftResult(actionService.previewDraft(new OutboundActionService.DraftForm(shown.subject(), shown.formId(),
+                            request.getParameter("label"), shape, questions(request), mapping(request, shape),
+                            OutboundShownForm.sentFields(request), OutboundShownForm.read(request)),
+                    recordId != null && recordId.trim().matches("\\d{1,18}") ? Long.valueOf(recordId.trim()) : null,
                     actionService.user(SecurityUtils.currentUserId())), null);
         } catch (IllegalArgumentException | IllegalStateException
                  | org.springframework.security.access.AccessDeniedException e) {
@@ -566,9 +649,6 @@ public class OutboundWebController {
             return new TrialResult(null, ErrorTranslator.toFa(e.getMessage()));
         }
     }
-
-    /** The «where it shows» part of the form, as saved or as typed. */
-    public record FilterSlot(List<String> needTypes, List<Long> unitIds, List<String> priorities, List<String> states) {}
 
     /** How the answer is read, as saved or as typed — never validated, so a refused value comes back to be fixed. */
     public record AnswerSlot(String externalIdPointer, String urlPointer, String messagePointer, String successPointer,
@@ -635,7 +715,7 @@ public class OutboundWebController {
     public record SourceGroup(String label, List<SourceOption> options) {}
 
     /** What a row's «چه مقداری» picker offers, under headings: constants, then the closed catalogue. */
-    static List<SourceGroup> sourceGroups() {
+    static List<SourceGroup> sourceGroups(OutboundSubjectType subject) {
         Map<String, List<SourceOption>> groups = new LinkedHashMap<>();
         groups.put("مقدار ثابت", List.of(
                 new SourceOption("const:TEXT", "متن ثابت", "CONST"),
@@ -643,6 +723,9 @@ public class OutboundWebController {
                 new SourceOption("const:BOOLEAN", "true / false ثابت", "CONST"),
                 new SourceOption("const:NULL", "null", "CONST")));
         for (OutboundCatalogue.Entry entry : OutboundCatalogue.entries()) {
+            if (!OutboundCatalogue.isOffered(entry.key(), subject)) {
+                continue;
+            }
             groups.computeIfAbsent(OutboundCatalogue.groupOf(entry.key()), g -> new ArrayList<>())
                     .add(new SourceOption(entry.key(), entry.labelFa(), entry.type().name()));
         }
@@ -674,6 +757,10 @@ public class OutboundWebController {
         known.put("need.type.code", needTypes.stream().map(o -> o.code()).toList());
         known.put("need.type.label", needTypes.stream().map(o -> o.label()).toList());
         known.put("asset.criticality", Arrays.stream(com.hnp.backendofflinefirst.domain.AssetCriticality.values()).map(Enum::name).toList());
+        known.put("asset.condition", Arrays.stream(com.hnp.backendofflinefirst.domain.AssetConditionState.values()).map(Enum::name).toList());
+        known.put("reading.severity", List.of("WARNING", "DANGER"));
+        known.put("filing.status", List.of("SUBMITTED", "APPROVED"));
+        known.put("round.status", List.of("SUBMITTED", "APPROVED"));
         known.put("source.kind", List.of("ALARM", "FORM"));
         known.put("source.severity", List.of("WARNING", "DANGER"));
         known.put("source.alarm.priority", Arrays.stream(com.hnp.backendofflinefirst.domain.AlarmPriority.values()).map(Enum::name).toList());
@@ -689,20 +776,24 @@ public class OutboundWebController {
     public String requests(@RequestParam(required = false) String state,
                            @RequestParam(required = false) Long actionId,
                            @RequestParam(required = false) Long targetId,
-                           @RequestParam(required = false) Long needId,
+                           @RequestParam(required = false) String subject,
+                           @RequestParam(required = false) Long recordId,
                            @RequestParam(defaultValue = "0") int page,
                            @RequestParam(required = false) Integer size,
                            Model model) {
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
-        NeedActionRequestState stateFilter = NeedActionRequestState.parse(state);
-        var result = requestService.search(stateFilter, actionId, targetId, needId, page, pageSize);
+        OutboundRequestState stateFilter = OutboundRequestState.parse(state);
+        OutboundSubjectType subjectFilter = OutboundSubjectType.parse(subject);
+        var result = requestService.search(stateFilter, actionId, targetId, subjectFilter, recordId, page, pageSize);
         model.addAttribute("activePage", "outbound-actions");
         model.addAttribute("requests", result.getContent());
         model.addAttribute("stateFilter", stateFilter == null ? "" : stateFilter.name());
         model.addAttribute("actionFilter", actionId);
         model.addAttribute("targetFilter", targetId);
-        model.addAttribute("needFilter", needId);
-        model.addAttribute("states", NeedActionRequestState.values());
+        model.addAttribute("subjectFilter", subjectFilter == null ? "" : subjectFilter.name());
+        model.addAttribute("recordFilter", recordId);
+        model.addAttribute("subjects", OutboundSubjectType.values());
+        model.addAttribute("states", OutboundRequestState.values());
         model.addAttribute("actionOptions", actionService.all());
         model.addAttribute("targetOptions", targetService.all());
         model.addAttribute("failedRequests", requestService.countFailed());
@@ -717,16 +808,17 @@ public class OutboundWebController {
     public void exportRequests(@RequestParam(required = false) String state,
                                @RequestParam(required = false) Long actionId,
                                @RequestParam(required = false) Long targetId,
-                               @RequestParam(required = false) Long needId,
+                               @RequestParam(required = false) String subject,
+                               @RequestParam(required = false) Long recordId,
                                HttpServletResponse response) throws IOException {
-        var rows = requestService.search(NeedActionRequestState.parse(state), actionId, targetId, needId,
+        var rows = requestService.search(OutboundRequestState.parse(state), actionId, targetId, OutboundSubjectType.parse(subject), recordId,
                 exportSupport.unsorted());
         exportSupport.write(response, "outbound-requests-export.xlsx", "درخواست‌ها", new String[]{
-                "شناسه", "زمان درخواست", "دکمه", "سامانهٔ مقصد", "شمارهٔ نیاز", "وضعیت", "شمارهٔ خارجی",
+                "شناسه", "زمان درخواست", "دکمه", "سامانهٔ مقصد", "محل", "شمارهٔ مورد", "وضعیت", "شمارهٔ خارجی",
                 "پیام سامانهٔ مقصد", "تلاش", "آخرین تلاش", "آخرین کد پاسخ", "آخرین خطا", "نسخهٔ نگاشت"
         }, ListExportSupport.rows(rows, r -> new Object[]{
                 r.getId().toString(), exportSupport.date(r.getRequestedAt()), r.getActionLabel(), r.getTargetName(),
-                r.getNeedId(), r.getState().labelFa(), r.getExternalId(), r.getExternalMessage(), r.getAttempts(),
+                r.getSubject().labelFa(), r.getRecordId(), r.getState().labelFa(), r.getExternalId(), r.getExternalMessage(), r.getAttempts(),
                 exportSupport.date(r.getLastAttemptAt()), r.getLastStatusCode(), DeliveryErrorText.wordingOf(r.getLastError()), r.getMappingVersion()
         }));
     }
@@ -757,9 +849,9 @@ public class OutboundWebController {
     }
 
     /** Ids of rows whose link another system sent may be shown as a link (an allowed host only). */
-    java.util.Set<UUID> linkable(List<NeedActionRequest> requests) {
+    java.util.Set<UUID> linkable(List<OutboundRequest> requests) {
         java.util.Set<UUID> out = new java.util.HashSet<>();
-        for (NeedActionRequest r : requests) {
+        for (OutboundRequest r : requests) {
             if (targetPolicy.isListedLink(r.getExternalUrl())) {
                 out.add(r.getId());
             }
@@ -778,7 +870,4 @@ public class OutboundWebController {
         return i < values.length ? values[i] : null;
     }
 
-    private static List<String> list(String[] values) {
-        return Arrays.stream(values).filter(s -> s != null && !s.isBlank()).toList();
-    }
 }

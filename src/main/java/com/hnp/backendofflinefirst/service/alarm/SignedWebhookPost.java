@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * One signed JSON POST to a receiver registered in the panel (V21). Taken out of the alarm
  * dispatcher on 2026-12-13 so that the rules below are written once: a maintenance need's request
- * to another system (V71, {@code NeedActionDelivery}) sends through this same class, adding the
+ * to another system (V71, {@code OutboundDelivery}) sends through this same class, adding the
  * target's credential and fixed headers.
  *
  * <ul>

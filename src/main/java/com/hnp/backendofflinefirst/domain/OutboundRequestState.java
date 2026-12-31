@@ -5,7 +5,7 @@ package com.hnp.backendofflinefirst.domain;
  * picks up; {@code SENT} and {@code ACCEPTED} still count as «open» for an exclusive action.
  * {@code COMPLETED} is only ever reported by the target (§66 phase 3) and never closes the need.
  */
-public enum NeedActionRequestState {
+public enum OutboundRequestState {
     QUEUED("در صف", "bg-secondary"),
     SENT("ارسال شد", "bg-info text-dark"),
     ACCEPTED("پذیرفته شد", "bg-success"),
@@ -16,7 +16,7 @@ public enum NeedActionRequestState {
     private final String labelFa;
     private final String badge;
 
-    NeedActionRequestState(String labelFa, String badge) {
+    OutboundRequestState(String labelFa, String badge) {
         this.labelFa = labelFa;
         this.badge = badge;
     }
@@ -39,7 +39,7 @@ public enum NeedActionRequestState {
         return this == FAILED || this == REJECTED;
     }
 
-    public static NeedActionRequestState parse(String raw) {
+    public static OutboundRequestState parse(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }

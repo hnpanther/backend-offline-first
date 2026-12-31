@@ -130,7 +130,7 @@ public class FormApiController {
     public FormSubmitResult upsertDraft(@RequestBody FormDraftRequest request,
                                         @RequestHeader(value = ClientFeatures.HEADER, required = false) String features) {
         FormSubmitResult result = formSubmissionService.upsertDraft(
-                SecurityUtils.currentUserId(), request, ActionSource.MOBILE, ClientFeatures.supportsLayout(features));
+                SecurityUtils.currentUserId(), request, ActionSource.MOBILE, features);
         return localise(result);
     }
 
@@ -158,7 +158,7 @@ public class FormApiController {
     public FormSubmitResult submit(@RequestBody FormSubmitRequest request,
                                    @RequestHeader(value = ClientFeatures.HEADER, required = false) String features) {
         FormSubmitResult result = formSubmissionService.submitFinal(
-                SecurityUtils.currentUserId(), request, ActionSource.MOBILE, ClientFeatures.supportsLayout(features));
+                SecurityUtils.currentUserId(), request, ActionSource.MOBILE, features);
         return localise(result);
     }
 

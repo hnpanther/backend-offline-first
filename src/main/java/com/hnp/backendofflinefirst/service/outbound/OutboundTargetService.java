@@ -1,11 +1,11 @@
 package com.hnp.backendofflinefirst.service.outbound;
 
-import com.hnp.backendofflinefirst.domain.NeedActionRequestState;
+import com.hnp.backendofflinefirst.domain.OutboundRequestState;
 import com.hnp.backendofflinefirst.domain.OutboundAuthKind;
-import com.hnp.backendofflinefirst.entity.NeedActionRequest;
+import com.hnp.backendofflinefirst.entity.OutboundRequest;
 import com.hnp.backendofflinefirst.entity.OutboundTarget;
 import com.hnp.backendofflinefirst.entity.OutboundTargetHeader;
-import com.hnp.backendofflinefirst.repository.NeedActionRequestRepository;
+import com.hnp.backendofflinefirst.repository.OutboundRequestRepository;
 import com.hnp.backendofflinefirst.repository.OutboundActionRepository;
 import com.hnp.backendofflinefirst.repository.OutboundTargetHeaderRepository;
 import com.hnp.backendofflinefirst.repository.OutboundTargetRepository;
@@ -50,10 +50,10 @@ public class OutboundTargetService {
     private final OutboundTargetRepository targetRepository;
     private final OutboundTargetHeaderRepository headerRepository;
     private final OutboundActionRepository actionRepository;
-    private final NeedActionRequestRepository requestRepository;
+    private final OutboundRequestRepository requestRepository;
     private final AlarmWebhookTargetPolicy targetPolicy;
     private final OutboundSecretCipher cipher;
-    private final NeedActionDelivery delivery;
+    private final OutboundDelivery delivery;
 
     /** One fixed header as typed. {@code value} blank on a secret header keeps the stored one. */
     public record HeaderForm(String name, String value, boolean secret) {}
@@ -132,8 +132,8 @@ public class OutboundTargetService {
             throw new IllegalStateException("دکمه‌ای هنوز به این سامانه می‌فرستد؛ اول آن را به سامانهٔ دیگری ببرید یا حذف کنید.");
         }
         long now = System.currentTimeMillis();
-        for (NeedActionRequest queued : requestRepository.findByTargetIdAndState(id, NeedActionRequestState.QUEUED)) {
-            queued.setState(NeedActionRequestState.FAILED);
+        for (OutboundRequest queued : requestRepository.findByTargetIdAndState(id, OutboundRequestState.QUEUED)) {
+            queued.setState(OutboundRequestState.FAILED);
             queued.setLastError("سامانهٔ مقصد پیش از ارسال حذف شد.");
             queued.setUpdatedAt(now);
             requestRepository.save(queued);

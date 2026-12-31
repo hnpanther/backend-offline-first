@@ -5,7 +5,7 @@ be able to do a full round.** Everything below either serves that or is constrai
 
 > This document is the map. The detail lives in the other files, and each section says where.
 > When a component changes, the description here changes in the same commit — see
-> [CLAUDE.md](../CLAUDE.md).
+> [CLAUDE.md](../CLAUDE.md). Looking for the code of one matter? Go straight to [§7](#7-where-to-look-for-a-matter).
 
 ---
 
@@ -401,27 +401,86 @@ question — it keeps it only as its store key.
 
 ---
 
-# 7. Where to read next
+# 7. Where to look for a matter
 
-| Question | File |
-|---|---|
-| Every table, column and index, with the reasoning | [schema.md](schema.md) |
-| Location → asset, and who can see what | [hierarchy.md](hierarchy.md) |
-| Roles, permissions, the enforcement layers | [security.md](security.md) |
-| The log sheet lifecycle and its endpoints | [log-sheets.md](log-sheets.md) |
-| Ad-hoc forms: units, draft/final, review, panel fill | [security.md](security.md), [schema.md](schema.md) (V29–V32) |
-| Schedulers, runners, async pools | [jobs.md](jobs.md) |
-| Every report and the formula behind each number | [reports.md](reports.md) |
-| Printing a form or a round, Word templates | [printing.md](printing.md) |
-| Reports written in SQL, the views under them | [sql-reports.md](sql-reports.md) |
-| Running native services, certificates | [deployment.md](deployment.md) |
-| Docker deployment and recovery | [Container runbook](../deploy/README.md), [backup and restore](backup.md) |
-| Designs that are deliberately not built | [roadmap.md](roadmap.md) |
-| Traps found by debugging | [AGENTS.md](../AGENTS.md) |
+Find the matter, open the first column of names on its row, and follow it to the right: the page or endpoint takes the
+request, the rule decides, the table keeps it, the test shows it working. Class names are unique in the source tree, so
+any of them opens directly in the IDE. `CodeMapTest` fails the build when a name here no longer exists.
 
-## Java package guide
+## Rounds (log sheets)
 
-Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table names representative classes and the decision each package owns. Start a change at the normal entry point, then follow the service to its stored evidence.
+| Matter | Page or endpoint | The rule | Tables | Test to open first |
+|---|---|---|---|---|
+| Life of a round: assign, claim, submit, approve, reopen, expire | `LogSheetWebController`, `LogSheetController` | `LogSheetService`, `LogSheetAssignmentService`; expiry in `LogSheetScheduler` | `log_sheets`, `log_sheet_action_log` | `LogSheetServiceTest`, `LogSheetApprovalIntegrationTest` |
+| Raising a round from a template, on schedule or by hand | `LogSheetTemplateWebController`, `log-sheet-template-form.html` | `LogSheetTemplateService`, `LogSheetGenerationService`, `TemplateParameterPlan` | `log_sheet_templates` | `LogSheetGenerationServiceTest` |
+| A round made by hand for chosen assets | `custom-log-sheet.js` | `CustomLogSheetService` | `log_sheets` | `CustomLogSheetIntegrationTest` |
+| Which fields a round asks, frozen when it was raised | — | `LogSheetFieldDefinitionsService`, `IssuedEntrySchema`, `AssetFieldResolver` | `log_sheets` snapshots | `AssetFieldResolverTest` |
+| What a tablet receives with a round | `LogSheetController` | `LogSheetBundleService`, `AssetCardService` | — | `MobileBundleApiIntegrationTest` |
+| What a tablet sends: progress and submission | `LogSheetController` | `LogSheetService`, `StorableAnswers`, `FormDataValidationSupport` | `log_sheet_entries`, `log_sheet_entry_revisions` | `LogSheetProgressSyncIntegrationTest`, `SubmitBatchIsolationIntegrationTest` |
+| Filling a round in the panel | `log-sheet-fill.html`, `fill-field-input.html`, `log-sheet-fill.js` | `LogSheetService`, `LogSheetWebCompletionAccess` | `log_sheet_entries` | `WebFillEntryDialogIntegrationTest` |
+| The round's own questions | `log-sheet-questions.html`, `sheet-form.html` | `LogSheetFieldService`, `RoundAnswerWriter` | `log_sheet_fields`, `log_sheet_revisions` | `LogSheetSheetFieldIntegrationTest` |
+| Work that arrived too late or for somebody else's round | `log-sheet-void-submission.html` | `KeptSubmissionPlanner`, `LogSheetVoidAcceptanceService` | `log_sheet_void_submissions` | `AcceptKeptSubmissionIntegrationTest` |
+| Choosing, correcting or rejecting one reading | `log-sheet-entry-readings.html` | `ReadingDecisionService`, `EntryReadingWriter` | `log_sheet_reading_decisions` | `ReadingDecisionIntegrationTest` |
+| Why a round was not done | `log-sheet-excuses.html`, `LogSheetExcuseApiController` | `RoundExcuses`, `ExcuseEvents` | `log_sheet_excuses`, `log_sheet_excuse_events` | `RoundExcuseIntegrationTest` |
+
+## Fields and answers
+
+| Matter | Page or endpoint | The rule | Tables | Test to open first |
+|---|---|---|---|---|
+| Defining a field: class, form, template and round share the blocks | `AssetClassWebController`, `FormWebController`, `field-validation-blocks.html`, `field-editor.js` | `FieldRules` after `FieldValidationSupport` | `field_definitions`, `form_fields`, `log_sheet_fields` | `FieldValidationSupportTest` |
+| Bands, severity and a band that holds in one state | — | `FieldValidationSupport`, `FieldGateOperators`, `EntrySeverityEvaluator` | `log_sheet_entries` | `FieldStateConditionTest`, `FieldRuleVectorsTest` |
+| **A field that waits for another answer** | `field-dependencies.js` | `FieldDependency` (the condition), `FieldDependencies` (who is asked), `StorableAnswers` (drops the rest) | inside `validation` | `FieldDependenciesTest`, `DependentFieldIntegrationTest` |
+| Calculated fields | `CalculatedFieldGuard` | `CalculationSpec`, `CalculationArithmetic`, `CalculatedValues` | inside `validation` | `CalculatedFieldIntegrationTest` |
+| One asset's own parameters and bands | `asset-entry-parameters.html` | `AssetFieldOverrideService` | `asset_entries` | `PerAssetFieldOverrideIntegrationTest` |
+| Reference lists (personnel, codes) | `LookupListWebController`, `LookupDeviceController` | `LookupListService`, `LookupAnswerService`, `LookupGrantService` | `lookup_lists`, `lookup_items` | `LookupFieldIntegrationTest` |
+| Photos, video, voice and signatures | `AttachmentController`, `attachments.js` | `AttachmentService`, `SignatureValues`; bytes in `BlobStore` | `attachments` | `AttachmentApiIntegrationTest`, `SignatureFieldIntegrationTest` |
+
+## Forms
+
+| Matter | Page or endpoint | The rule | Tables | Test to open first |
+|---|---|---|---|---|
+| Defining a form and who may file it | `FormWebController`, `forms.html` | `FormDefinitionService`, `FormFieldService`, `FormSchemaService` | `form_definitions`, `form_schema_versions` | `FormSchemaPublishTest` |
+| Draft, final submission, approve, void, reopen | `FormSubmissionWebController`, `FormApiController` | `FormSubmissionService`, `FormAccessService` | `form_submissions`, `form_submission_revisions` | `FormSubmissionIntegrationTest`, `FormReviewIntegrationTest` |
+| Looking an approved filing up and its stages | `FormVerificationApiController` | `FormVerificationService` | `form_verification_checks`, `form_verification_uses` | `FormVerificationIntegrationTest` |
+| What a tablet pulls of forms | `FormApiController` | `FormCatalogService`, `FormHistoryService` | `form_history_counters` | `FormHistoryFeedIntegrationTest` |
+
+## Alarms, needs and other systems
+
+| Matter | Page or endpoint | The rule | Tables | Test to open first |
+|---|---|---|---|---|
+| Alarm rules and which one governs a parameter | `AlarmRuleWebController` | `AlarmGovernance`, `AlarmRuleService` | `alarm_rules` | `AlarmGovernanceTest` |
+| Raising, clearing and closing an alarm | `AlarmWebController` | `AlarmEvaluationService`, `AlarmLifecycle` | `alarms`, `alarm_events` | `AlarmIntegrationTest` |
+| Sending alarms out | `AlarmWebhookWebController` | `AlarmWebhookOutbox`, `AlarmWebhookDispatcher` | `alarm_webhook_deliveries` | `AlarmWebhookIntegrationTest` |
+| Maintenance needs and an asset's condition | `MaintenanceNeedWebController`, `AssetConditionWebController` | `MaintenanceNeedService`, `AssetConditionService` | `asset_maintenance_needs`, `asset_conditions` | `MaintenanceNeedIntegrationTest` |
+| **A button that asks another system: defining it** | `OutboundWebController`, `outbound-action-form.html`, `outbound-form.js` | `OutboundActionService`, `OutboundActionDefinition`, `OutboundCatalogue` | `outbound_actions`, `outbound_action_roles`, `outbound_targets` | `OutboundActionIntegrationTest` |
+| **Who sees a button, where, and one press** | `RecordActionWebController`, `RecordActionApiController`, `record-actions.html` | `OutboundActionService` (which are shown), `OutboundRequestService` (the press) | `outbound_requests` | `RecordActionIntegrationTest` |
+| What a button knows about its record | — | `ActionSubject` and its one class per kind of record: `FormSubmissionSubject`, `LogSheetSubject`, `LogSheetAssetSubject`, `AssetSubject`, `MaintenanceNeedSubject` | — | `RecordActionIntegrationTest` |
+| The body sent, the delivery, the answer read | `outbound-requests.html` | `OutboundBodies`, `OutboundDelivery`, `OutboundRequestStatusService` | `outbound_requests` | `OutboundDefinitionTest` |
+| Other systems reading from here | `IntegrationLogSheetController`, `IntegrationFormSubmissionController` | `IntegrationLogSheetService`, `IntegrationFormSubmissionService`, `IntegrationKeyScope` | `api_keys` | `IntegrationApiIntegrationTest` |
+
+## Assets, access, tablets, reports
+
+| Matter | Page or endpoint | The rule | Tables | Test to open first |
+|---|---|---|---|---|
+| Location → asset, moving and importing | `AssetEntryWebController`, `BatchImportWebController` | `AssetHierarchyService`, `ExcelImportService` | `locations` … `asset_entries` | `AssetHierarchyServiceTest` |
+| Which records a person may see | — | `OperationalUnitScopeService`, `LogSheetAccessService`, `AssetAccessService`, `FormAccessService` | `unit_operators`, `unit_supervisors` | `UnitHierarchyScopeIntegrationTest` |
+| Roles and what each may do | `RoleWebController` | `@PreAuthorize` on every handler; the rows in the migrations; `Capabilities` | `permissions`, `role_permissions` | `EveryHandlerIsAuthorisedTest`, `NoRoleCodeAuthorizationTest` |
+| Signing in: password, LDAP, picture, one-time code | `AuthApiController`, `LoginController` | `AppAuthenticationProvider`, `CaptchaGate`, `OtpSignIn` | `users`, `api_sessions`, `otp_settings` | `SignInPerDoorIntegrationTest` |
+| Tablets: enrolment, revoking, wiping, silence | `DeviceWebController`, `TabletWebController` | `DeviceEnrollmentService`, `SilentTabletService` | `devices` | `DeviceEnrollmentIntegrationTest`, `DeviceWipeIntegrationTest` |
+| An app too old for a record | — | `ClientFeatures` | — | `ClientFeaturesTest` |
+| Settings of the panel | `SettingsWebController` | `AppSettingsService` | `app_settings` | `SettingsSwitchesIntegrationTest` |
+| Reports and the dashboard | `ReportWebController`, `DashboardController` | `ManagementReportService`, `AssetReportService`, `DashboardService` | — | `ReportPageRenderIntegrationTest` |
+| SQL reports | `ReportBuilderWebController` | `ReportViewFactory`, `ReportRunner` | `custom_reports` | `CustomReportIntegrationTest` |
+| Printing | `PrintWebController` | `PrintService`, `WordFiller` | `print_formats` | `PrintFormatIntegrationTest` |
+| Excel of a list | `ListExportSupport` | `OperationalListExportService` | — | `ListExportIntegrationTest` |
+| The words of a refusal | — | `ErrorTranslator`, `FaMessages` | — | `EveryRefusalIsInPersianTest` |
+| Schedulers and their threads | — | `AsyncConfig`, [jobs.md](jobs.md) | — | `ScheduledLongJobsOffSchedulerThreadTest` |
+
+The tablet's half of every row is in the PWA's `docs/architecture.md`, «Where to look for a matter».
+
+# 8. The Java packages
+
+Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table names representative classes and the decision each package owns. §7 goes the other way, from a matter to its classes.
 
 | Package | Contents and responsibility |
 |---|---|
@@ -429,7 +488,7 @@ Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table
 | `controller` | Mobile JWT API. `LogSheetController` serves the round workflow, `FormApiController` serves field forms and history, `LookupDeviceController` serves authorized lookup pages. Bind DTOs and delegate scope checks. |
 | `controller.advice` | `ApiExceptionHandler` translates mobile failures into the API response contract. |
 | `controller.integration` | `IntegrationLogSheetController` exposes the scoped read-only integration contract through its own filter chain and English exception handler. |
-| `web` | Session-backed panel routes. `LogSheetWebController` renders entries and editor fragments, `FormSubmissionWebController` handles filing and review. Templates and same-origin JS live under `src/main/resources`. |
+| `web` | Session-backed panel routes. `LogSheetWebController` renders entries and editor fragments, `FormSubmissionWebController` handles filing and review. `FieldRules` is what the four field editors share after `FieldValidationSupport.build`: calculation, dependency and the guard of a field others read. Templates and same-origin JS live under `src/main/resources`. |
 | `web.advice`, `web.support` | Shared navigation/model and panel error rendering (`FormNavAdvice`, `WebExceptionHandler`), plus MVC infrastructure: `ListStateRedirectInterceptor`, and `PasswordChangeRequiredInterceptor`, which keeps a session flagged at sign-in on `/account/password` (issue R-12). Infrastructure objects stay outside business argument logging. |
 | `security` (client address) | `ClientAddressResolver` is the one reader of `X-Forwarded-For`, believed only from `app.security.trusted-proxies` (issue B-08). Sessions, enrolment, integration-key usage, the login throttle and the request log all take the address from it. |
 | `repository` (list queries) | `FormSubmissionListQuery`, like `ScopeTemplateAssetQuery`, builds its statement from the filters actually given and returns a projection (issue R-20). |
@@ -443,11 +502,11 @@ Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table
 | `otp` | The one-time code after the password (V82). `OtpSignIn` holds the awaited codes in memory, `OtpSender` posts the message, `OtpSettingsService` keeps the one row. `security.PanelSignInCode` is the panel's step and `AuthApiController` the tablet's. |
 | `captcha` | The picture of digits at a sign-in (V86). `CaptchaGate` is the only class used from outside; `CaptchaStore` holds the waiting pictures in memory, `CaptchaPainter` draws them without a font, `CaptchaSettings` says where they are asked. `security.PanelLoginCaptcha` is the panel's step. `domain.SignInChannel` and `SignInScope` say panel, tablet, both or neither, for this and for `otp`. |
 | `repository` (asset search) | `AssetSearchTerm` is the only way a typed term becomes an asset search pattern; the statements compare it with `asset_entries.search_text` (V80). |
-| `service.outbound` | Requests to other systems (V71). `NeedActionRequestService` takes a press, `NeedActionBodies` builds the body from `NeedActionFacts` and the closed `OutboundCatalogue`, `NeedActionDelivery` delivers the outbox on its own thread and reads the answer (the form's trial of a sample answer calls the same reader), `OutboundSecretCipher` seals credentials, `NeedRequestStatusService` takes a target's later report. |
+| `service.outbound` | Buttons that ask another system (V71, on every kind of record since V89). `OutboundActionService` defines them and says which one is shown to whom; `OutboundRequestService` takes a press; `ActionSubject` is the seam: one implementation per kind of record says who may reach it, whether it is ready and what it can send. `OutboundBodies` builds the body from `OutboundFacts` and the closed `OutboundCatalogue`, `OutboundDelivery` delivers the outbox on its own thread and reads the answer, `OutboundSecretCipher` seals credentials, `OutboundRequestStatusService` takes a target's later report. |
 | `service.importjob` | `ImportJobRunner`, `ImportFileStorageService` and `ImportJobWatchdog` manage asynchronous imports, input files and abandoned jobs. |
 | `printing`, `web.printing` | Print formats (V78). `PrintDocumentAssembler` reads the frozen record, `WordTemplateInspector` checks an upload, `WordFiller` fills it, `PrintService` opens the record through its own access service first. |
 | `reporting`, `web.reporting` | SQL reports (V78). `ReportViewFactory` writes the views, `ReportSchemaService` applies them, `ReportRunner` is the only way to run a statement, `ReportReadService` serves readers, `ReportBuilderService` authors. |
-| `domain` | Workflow enums and reusable calculations. `AssetFieldResolver`, `TemplateParameterPlan` and `IssuedEntrySchema` resolve, select and freeze definitions. Keep these calculations independent of HTTP. |
+| `domain` | Workflow enums and reusable calculations. `AssetFieldResolver`, `TemplateParameterPlan` and `IssuedEntrySchema` resolve, select and freeze definitions. `StorableAnswers` is the one door every written answer passes: it drops what nobody was asked (`FieldDependencies`), then stamps calculated values. Keep these calculations independent of HTTP. |
 | `entity`, `repository` | JPA persistence types such as `LogSheetEntry` and Spring Data queries such as `LogSheetEntryRepository`. Put joins, pagination and atomic update predicates close to the data. Flyway under `resources/db/migration` owns DDL. |
 | `dto`, `dto.device`, `dto.integration` | Transfer models for mobile, panel and reports, device enrolment messages (`DeviceDtos`), and the separately versioned external surface (`IntegrationLogSheetDetail`, `IntegrationPage`). |
 | `mapper` | `LogSheetEntryMapper` and `NfcFaultReportMapper` map stored records to wire representations. |
@@ -477,7 +536,7 @@ its own like `excuse`, and its line in this test.
 `deviceclock`, `otp` and `captcha` follow the same rules: their stores and repositories are used inside the module only.
 
 **A rule the tablet applies too has one set of cases.** `field-rule-vectors.json` (numbers, severity and state gates,
-entry limits, date windows, file ids), `calculation-vectors.json` and `persian-search-cases.json` are run by both
+entry limits, date windows, file ids, which fields are asked), `calculation-vectors.json` and `persian-search-cases.json` are run by both
 repositories, and a test here fails when the two copies differ (issue A-05). Change the cases in both, then the code.
 
 ### Choosing the owner of a change
@@ -499,3 +558,24 @@ Form access and active field lookup stay in `FormAccessService` and `FormFieldSe
 ### Round media and accepted reading history
 
 The attachment service owns field-capacity decisions and reference checks. Its sweep rechecks displaced files before deleting expired, unreferenced evidence. PostgreSQL maintains the accepted completion time on entries within the lifecycle transaction. Bundles and rate comparisons use the same time projection with different history windows. The tablet owns transport deadlines, batch splits and unacknowledged work. [Sweep operations](jobs.md) · [History queries](performance.md)
+
+# 9. Where to read next
+
+| Question | File |
+|---|---|
+| Every table, column and index, with the reasoning | [schema.md](schema.md) |
+| Location → asset, and who can see what | [hierarchy.md](hierarchy.md) |
+| Roles, permissions, the enforcement layers | [security.md](security.md) |
+| The log sheet lifecycle and its endpoints | [log-sheets.md](log-sheets.md) |
+| Ad-hoc forms: units, draft/final, review, panel fill | [security.md](security.md), [schema.md](schema.md) (V29–V32) |
+| Schedulers, runners, async pools | [jobs.md](jobs.md) |
+| Every report and the formula behind each number | [reports.md](reports.md) |
+| Printing a form or a round, Word templates | [printing.md](printing.md) |
+| Reports written in SQL, the views under them | [sql-reports.md](sql-reports.md) |
+| Running native services, certificates | [deployment.md](deployment.md) |
+| Docker deployment and recovery | [Container runbook](../deploy/README.md), [backup and restore](backup.md) |
+| A form's rules, filing, stages | [forms.md](forms.md) |
+| Alarms and their webhooks | [alarms.md](alarms.md) |
+| Buttons and what the other system receives | [outbound-requests.md](outbound-requests.md) |
+| Designs that are deliberately not built | [roadmap.md](roadmap.md) |
+| Traps found by debugging | [AGENTS.md](../AGENTS.md) |

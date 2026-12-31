@@ -145,7 +145,7 @@ class PackageBoundariesTest {
     void servicesKnowNothingOfPagesAndEndpoints() {
         assertUsers(name -> !name.startsWith("service/"), in("web/", "controller/"), Set.of(
                 // Throws the integration API's «not found», which that API's own advice answers.
-                "service/outbound/NeedRequestStatusService"));
+                "service/outbound/OutboundRequestStatusService"));
     }
 
     /** The published contract: a column or a mobile field must never become part of it by being reused. */

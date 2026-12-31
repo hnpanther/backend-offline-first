@@ -2,15 +2,11 @@ package com.hnp.backendofflinefirst.service.outbound;
 
 import com.fasterxml.jackson.core.JsonPointer;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.hnp.backendofflinefirst.domain.MaintenanceNeedEventType;
-import com.hnp.backendofflinefirst.domain.NeedActionRequestState;
-import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
-import com.hnp.backendofflinefirst.service.MaintenanceNeedService;
-import com.hnp.backendofflinefirst.entity.NeedActionRequest;
+import com.hnp.backendofflinefirst.domain.OutboundRequestState;
+import com.hnp.backendofflinefirst.entity.OutboundRequest;
 import com.hnp.backendofflinefirst.entity.OutboundAction;
 import com.hnp.backendofflinefirst.entity.OutboundTarget;
-import com.hnp.backendofflinefirst.repository.AssetMaintenanceNeedRepository;
-import com.hnp.backendofflinefirst.repository.NeedActionRequestRepository;
+import com.hnp.backendofflinefirst.repository.OutboundRequestRepository;
 import com.hnp.backendofflinefirst.repository.OutboundActionRepository;
 import com.hnp.backendofflinefirst.repository.OutboundTargetHeaderRepository;
 import com.hnp.backendofflinefirst.repository.OutboundTargetRepository;
@@ -36,7 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Sends queued requests to their target systems (V71) — the drain of {@code need_action_requests},
+ * Sends queued requests to their target systems (V71) — the drain of {@code outbound_requests},
  * on its own thread, with the alarm webhook's rules: claimed and leased in one short transaction,
  * POSTed with none open, the outcome written in another; no redirects; the target checked against
  * the allow-list before every request; at-least-once, deduplicated by the receiver on
@@ -54,11 +50,11 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * <p>Of the answer only three values are kept, each bounded — the number (100), a link (500) and a
  * message (500) — read with the button's JSON Pointers from at most {@code answer_max_bytes}.
- * Nothing in the answer ever changes the need.
+ * Nothing in the answer ever changes the record.
  */
 @Component
 @Slf4j
-public class NeedActionDelivery {
+public class OutboundDelivery {
 
     static final int BATCH_SIZE = 25;
     static final int MAX_BATCHES_PER_PASS = 20;
@@ -68,25 +64,23 @@ public class NeedActionDelivery {
 
     private final AlarmSettings settings;
     private final AppSettingsService appSettings;
-    private final NeedActionRequestRepository requestRepository;
+    private final OutboundRequestRepository requestRepository;
     private final OutboundTargetRepository targetRepository;
     private final OutboundTargetHeaderRepository headerRepository;
     private final OutboundActionRepository actionRepository;
-    private final AssetMaintenanceNeedRepository needRepository;
-    private final MaintenanceNeedService eventWriter;
+    private final ActionSubjects subjects;
     private final OutboundCredentialPolicy credentialPolicy;
     private final SignedWebhookPost sender;
     private final TransactionTemplate requiresNew;
     private final ReentrantLock lock = new ReentrantLock();
     private final ThreadPoolExecutor nudges;
 
-    public NeedActionDelivery(AlarmSettings settings, AppSettingsService appSettings,
-                              NeedActionRequestRepository requestRepository,
+    public OutboundDelivery(AlarmSettings settings, AppSettingsService appSettings,
+                              OutboundRequestRepository requestRepository,
                               OutboundTargetRepository targetRepository,
                               OutboundTargetHeaderRepository headerRepository,
                               OutboundActionRepository actionRepository,
-                              AssetMaintenanceNeedRepository needRepository,
-                              MaintenanceNeedService eventWriter,
+                              ActionSubjects subjects,
                               OutboundCredentialPolicy credentialPolicy,
                               SignedWebhookPost sender,
                               PlatformTransactionManager transactionManager) {
@@ -96,8 +90,7 @@ public class NeedActionDelivery {
         this.targetRepository = targetRepository;
         this.headerRepository = headerRepository;
         this.actionRepository = actionRepository;
-        this.needRepository = needRepository;
-        this.eventWriter = eventWriter;
+        this.subjects = subjects;
         this.credentialPolicy = credentialPolicy;
         this.sender = sender;
         this.requiresNew = new TransactionTemplate(transactionManager);
@@ -183,12 +176,12 @@ public class NeedActionDelivery {
     }
 
     /** What one attempt came to. {@code state} null: failed, to be retried or given up on. */
-    record Outcome(NeedActionRequestState state, Integer statusCode, String error, String externalId,
+    record Outcome(OutboundRequestState state, Integer statusCode, String error, String externalId,
                    String externalUrl, String externalMessage) {}
 
     private void deliver(UUID requestId, int maxAttempts) {
-        NeedActionRequest request = requiresNew.execute(status -> requestRepository.findById(requestId).orElse(null));
-        if (request == null || request.getState() != NeedActionRequestState.QUEUED || request.getTargetId() == null) {
+        OutboundRequest request = requiresNew.execute(status -> requestRepository.findById(requestId).orElse(null));
+        if (request == null || request.getState() != OutboundRequestState.QUEUED || request.getTargetId() == null) {
             return;
         }
         Prepared prepared = requiresNew.execute(status -> prepare(request));
@@ -207,7 +200,7 @@ public class NeedActionDelivery {
     record Prepared(OutboundTarget target, List<Map.Entry<String, String>> headers,
                     OutboundActionDefinition.AnswerMapping answer, int answerMaxBytes, String problem) {}
 
-    private Prepared prepare(NeedActionRequest request) {
+    private Prepared prepare(OutboundRequest request) {
         OutboundTarget target = targetRepository.findById(request.getTargetId()).orElse(null);
         if (target == null || !target.isActive()) {
             // Switched off between the claim and now: give the attempt back, as the alarm webhook does.
@@ -233,9 +226,9 @@ public class NeedActionDelivery {
         }
     }
 
-    Outcome post(NeedActionRequest request, Prepared prepared) {
+    Outcome post(OutboundRequest request, Prepared prepared) {
         SignedWebhookPost.Response response = sender.send(new SignedWebhookPost.Request(
-                prepared.target().getUrl(), request.getId().toString(), NeedActionBodies.EVENT_TYPE,
+                prepared.target().getUrl(), request.getId().toString(), request.getSubject().eventType(),
                 request.getBody().getBytes(StandardCharsets.UTF_8), prepared.target().getSigningSecret(),
                 null, USER_AGENT, prepared.headers()), prepared.answerMaxBytes());
         return read(response, prepared.answer());
@@ -253,16 +246,16 @@ public class NeedActionDelivery {
                 JsonNode actual = body == null ? null : body.at(JsonPointer.compile(mapping.successPointer()));
                 JsonNode expected = mapping.successExpected();
                 if (actual == null || actual.isMissingNode() || !actual.equals(expected)) {
-                    return new Outcome(NeedActionRequestState.REJECTED, status,
+                    return new Outcome(OutboundRequestState.REJECTED, status,
                             response.bodyTooLong() ? "پاسخ بزرگ‌تر از سقف تعیین‌شده بود و شرط موفقیت خوانده نشد."
                                     : "شرط موفقیت برقرار نبود.", externalId, url, message);
                 }
             }
-            return new Outcome(externalId != null ? NeedActionRequestState.ACCEPTED : NeedActionRequestState.SENT,
+            return new Outcome(externalId != null ? OutboundRequestState.ACCEPTED : OutboundRequestState.SENT,
                     status, null, externalId, url, message);
         }
         if (status != null && status >= 400 && status < 500 && status != 408 && status != 429) {
-            return new Outcome(NeedActionRequestState.REJECTED, status, "HTTP " + status, null, null, message);
+            return new Outcome(OutboundRequestState.REJECTED, status, "HTTP " + status, null, null, message);
         }
         return new Outcome(null, status, response.error(), null, null, null);
     }
@@ -315,16 +308,15 @@ public class NeedActionDelivery {
     private void record(UUID requestId, Outcome outcome, int maxAttempts) {
         // Locked: the receiver may report a status through the integration API while its answer
         // to this POST is being recorded. Whoever commits second sees the first one's state.
-        NeedActionRequest row = requestRepository.findByIdForUpdate(requestId).orElse(null);
-        if (row == null || row.getState() != NeedActionRequestState.QUEUED) {
+        OutboundRequest row = requestRepository.findByIdForUpdate(requestId).orElse(null);
+        if (row == null || row.getState() != OutboundRequestState.QUEUED) {
             return;
         }
         long now = System.currentTimeMillis();
         row.setLastStatusCode(outcome.statusCode());
         row.setUpdatedAt(now);
-        MaintenanceNeedEventType event = null;
-        String eventNote = row.getActionLabel() + " → " + row.getTargetName()
-                + " (درخواست " + NeedActionRequestService.shortId(row.getId()) + ")";
+        OutboundEvent event = null;
+        String eventNote = OutboundRequestService.historyNote(row);
         if (outcome.state() != null) {
             row.setState(outcome.state());
             row.setLastError(limit(outcome.error(), MAX_TEXT));
@@ -337,15 +329,11 @@ public class NeedActionDelivery {
             if (outcome.externalMessage() != null) {
                 row.setExternalMessage(outcome.externalMessage());
             }
-            event = switch (outcome.state()) {
-                case ACCEPTED -> MaintenanceNeedEventType.ACTION_ACCEPTED;
-                case REJECTED -> MaintenanceNeedEventType.ACTION_REJECTED;
-                default -> MaintenanceNeedEventType.ACTION_SENT;
-            };
+            event = OutboundEvent.of(outcome.state());
             if (outcome.externalId() != null) {
                 eventNote += " — شماره: " + outcome.externalId();
             }
-            if (outcome.state() == NeedActionRequestState.REJECTED) {
+            if (outcome.state() == OutboundRequestState.REJECTED) {
                 eventNote += " — " + (outcome.externalMessage() != null ? outcome.externalMessage() : outcome.error());
             }
             log.info("Outbound request {} -> {} ({}, HTTP {})", row.getId(), outcome.state(), row.getTargetName(),
@@ -353,8 +341,8 @@ public class NeedActionDelivery {
         } else {
             row.setLastError(limit(outcome.error(), MAX_TEXT));
             if (row.getAttempts() >= maxAttempts) {
-                row.setState(NeedActionRequestState.FAILED);
-                event = MaintenanceNeedEventType.ACTION_FAILED;
+                row.setState(OutboundRequestState.FAILED);
+                event = OutboundEvent.FAILED;
                 eventNote += " — " + outcome.error();
                 log.error("Outbound request {} to '{}' gave up after {} attempts: {}", row.getId(),
                         row.getTargetName(), row.getAttempts(), outcome.error());
@@ -366,10 +354,7 @@ public class NeedActionDelivery {
         }
         requestRepository.save(row);
         if (event != null) {
-            AssetMaintenanceNeed need = needRepository.findById(row.getNeedId()).orElse(null);
-            if (need != null) {
-                eventWriter.recordEvent(need, event, eventNote, null);
-            }
+            subjects.of(row.getSubject()).history(row, event, eventNote, null);
         }
     }
 

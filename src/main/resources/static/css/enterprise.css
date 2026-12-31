@@ -2285,6 +2285,26 @@ tr:hover > .enterprise-operation-column { background: #f6faff !important; }
 .log-detail-fold[open] > summary::after { margin-top: .25rem; transform: rotate(-135deg); }
 .log-detail-fold:not([open]) > summary p { display: none; }
 .log-detail-fold:not([open]) .log-detail-section-icon { width: 32px; height: 32px; }
+/* Opening and closing glide, drawn by the browser alone: no script measures a height and nothing
+   waits on JavaScript. A browser that lacks either feature opens the section at once, as before,
+   and a person who asked the system for less motion gets the same. `clip` rather than `hidden`:
+   it cannot be scrolled and only applies while the height is moving. */
+@supports (interpolate-size: allow-keywords) and selector(::details-content) {
+    @media (prefers-reduced-motion: no-preference) {
+        .log-detail-fold { interpolate-size: allow-keywords; }
+        .log-detail-fold::details-content {
+            block-size: 0;
+            /* The card is a flex column: without this an item never gets lower than its content, and the section jumps. */
+            min-block-size: 0;
+            flex-shrink: 0;
+            opacity: 0;
+            overflow-y: clip;
+            transition: block-size .22s ease, opacity .18s ease, content-visibility .22s allow-discrete;
+        }
+        .log-detail-fold[open]::details-content { block-size: auto; opacity: 1; }
+        .log-detail-fold > summary::after { transition: transform .22s ease, margin-top .22s ease; }
+    }
+}
 /* The number and its noun are flex items, which drop the space between them. */
 .log-detail-count { gap: .25rem; }
 .log-detail-count.is-empty { background: transparent; color: #94a3b8; font-weight: 500; }
@@ -2314,3 +2334,17 @@ tr:hover > .enterprise-operation-column { background: #f6faff !important; }
 .entry-reading-table tbody th { font-weight: 500; }
 /* «بازگشت به لاگ‌شیت» lands on the asset's row, below the fixed header and the section tabs. */
 .log-detail-entry-row { scroll-margin-top: 9rem; }
+
+/* «Conditions on answers» (answer-conditions.js) and the state of an asset's last outside request. */
+.answer-condition { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.6fr) 34px; gap: .5rem; align-items: start; margin-bottom: .45rem; }
+.answer-condition-options { max-height: 9rem; overflow-y: auto; padding: .3rem .6rem; border: 1px solid var(--enterprise-border); border-radius: 8px; background: #fff; font-size: .84rem; }
+.record-request-dot { position: absolute; top: -3px; left: -3px; width: 9px; height: 9px; padding: 0; border: 1px solid #fff; border-radius: 50%; }
+@media (max-width: 767.98px) { .answer-condition { grid-template-columns: minmax(0, 1fr) 34px; } .answer-condition > :not(.outbound-remove) { grid-column: 1; } .answer-condition > .outbound-remove { grid-row: 1; grid-column: 2; } }
+
+/* A field that waits for another answer (field-dependencies.js, roadmap §84). */
+.is-waiting .fill-field-control { opacity: .5; filter: grayscale(1); }
+.fill-dependency-reason { margin: .3rem 0 0; font-size: .8rem; color: var(--enterprise-muted, #64748b); }
+.fill-dependency-notice { width: 100%; margin: 0; padding: .55rem .8rem; border-radius: 8px; background: #fff7ed; color: #9a3412; font-size: .84rem; }
+
+/* «شرط: وقتی … برقرار باشد» of a dependent field: room for the longest choice beside the arrow. */
+.field-depends-match { width: auto; min-width: 9.5rem; }

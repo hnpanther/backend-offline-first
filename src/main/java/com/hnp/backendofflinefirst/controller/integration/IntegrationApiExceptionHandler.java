@@ -76,9 +76,9 @@ public class IntegrationApiExceptionHandler {
 
     /** Everything {@code IntegrationLogSheetQuery.parse} rejects. */
     /** V71: a need-request status that does not follow from the request's current one. */
-    @ExceptionHandler(com.hnp.backendofflinefirst.service.outbound.NeedRequestStatusService.StatusConflictException.class)
+    @ExceptionHandler(com.hnp.backendofflinefirst.service.outbound.OutboundRequestStatusService.StatusConflictException.class)
     public ResponseEntity<IntegrationErrorResponse> conflict(
-            com.hnp.backendofflinefirst.service.outbound.NeedRequestStatusService.StatusConflictException e) {
+            com.hnp.backendofflinefirst.service.outbound.OutboundRequestStatusService.StatusConflictException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(IntegrationErrorResponse.conflict(e.getMessage()));
     }
 

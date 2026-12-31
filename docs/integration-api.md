@@ -9,7 +9,7 @@
 > **What it is.** One read-only HTTP surface: **finished log sheets** and — for a key the plant
 > allows — **finished form filings** (§17), by date range or by id, and — for a key the plant
 > allows that too — **the files attached to them** (§9). `GET` only, JSON only — with one write:
-> a system that received a **request from a maintenance need** may report what became of it (§18) —
+> a system that received a **request from a button** may report what became of it (§18) —
 > authenticated by an API key on its own filter chain — no user account, no session, no OAuth.
 >
 > For the reasoning behind the design (why a separate filter chain, why only finished sheets, why
@@ -1158,7 +1158,9 @@ Each item:
   row. The metadata of every photo named inside any row is in that value's `attachments`, each with
   its `contentPath` under `/integration/v1/form-submissions/{id}/attachments/…` (§9).
 * **`actions`** is the review history, oldest first: `SUBMIT`, `APPROVE`, `UNAPPROVE`, `VOID`,
-  `UNVOID`, `REOPEN`. `comment` is the reviewer's own text, if any — typically the reason for a void.
+  `UNVOID`, `REOPEN`, and since 2026-12-31 `EXTERNAL_REQUEST` (a request to another system was made, answered or
+  sent again). `comment` is the reviewer's own text, if any — typically the reason for a void; for
+  `EXTERNAL_REQUEST` it is the panel's Persian line. **Ignore an action you do not know.**
 * **`revisionCount`** is how many earlier versions of the answers exist; each reopening that was
   submitted again adds one. The earlier answers themselves are not published.
 
@@ -1200,7 +1202,8 @@ where you can.
 ## 18. Reporting a request's status — `POST /need-requests/{id}/status`
 
 For a system that **receives** requests from this plant — a CMMS, a warehouse system — through a
-button on a maintenance need («ارتباط با سامانه‌های دیگر»). What such a request looks like, how it
+button on a maintenance need and, since 2026-12-31, on a form filing, a round, one of its assets or an asset
+(«ارتباط با سامانه‌های دیگر»). The path keeps its name for all of them. What such a request looks like, how it
 is signed and what your immediate answer means is [outbound-requests.md](outbound-requests.md);
 this section is the one thing you may send back **later**: that you accepted it, refused it, or
 finished it. It is the only write this API offers.
@@ -1249,9 +1252,9 @@ that is not a request is `404 not_found`, whether or not it is a well-formed UUI
 
 ### 18.4 What it does — and does not do
 
-It changes the request's state (and number, link or message) and adds one line to the need's
-timeline in the panel, naming your key's client. **It never changes the maintenance need itself**:
-a person in the plant closes the need. It sends nothing back to you.
+It changes the request's state (and number, link or message) and adds one line to the record's
+history in the panel, naming your key's client. **It never changes the maintenance need, the form or the
+round itself**: a person in the plant does that. It sends nothing back to you.
 
 ---
 

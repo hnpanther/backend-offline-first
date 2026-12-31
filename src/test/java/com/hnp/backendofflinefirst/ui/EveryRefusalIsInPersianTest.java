@@ -44,7 +44,7 @@ class EveryRefusalIsInPersianTest {
             "LdapTrustStoreSocketFactory.java", "FilesystemBlobStore.java", "S3BlobStore.java",
             "ReferenceDocumentStorage.java", "AttachmentStorageService.java",
             "IntegrationFormQuery.java", "IntegrationKeyScope.java", "IntegrationLogSheetQuery.java",
-            "NeedRequestStatusService.java", "MasterDataUniquenessValidator.java");
+            "OutboundRequestStatusService.java", "MasterDataUniquenessValidator.java");
 
     @Test
     void everyRefusalAPersonCanMeetHasPersianWords() throws IOException {

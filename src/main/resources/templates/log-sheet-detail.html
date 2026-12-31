@@ -94,6 +94,7 @@
             <a href="#information"><i class="bi bi-info-circle" aria-hidden="true"></i>اطلاعات</a>
             <a th:if="${roundDocuments != null and !#lists.isEmpty(roundDocuments)}" href="#documents"><i class="bi bi-journal-text" aria-hidden="true"></i>مستندات</a>
             <a href="#actions"><i class="bi bi-lightning-charge" aria-hidden="true"></i>عملیات</a>
+            <a th:if="${recordActions != null and !recordActions.empty()}" href="#requests"><i class="bi bi-box-arrow-up-left" aria-hidden="true"></i>درخواست‌ها</a>
             <a th:if="${excuse != null and excuse.shown()}" href="#excuse"><i class="bi bi-cloud-lightning-rain" aria-hidden="true"></i>عذر</a>
             <a href="#entries"><i class="bi bi-list-check" aria-hidden="true"></i>آیتم‌ها</a>
             <a href="#history"><i class="bi bi-clock-history" aria-hidden="true"></i>تاریخچه</a>
@@ -562,6 +563,10 @@
             </div>
         </details>
 
+        <th:block th:if="${recordActions != null and !recordActions.empty()}">
+            <section th:replace="~{fragments/record-actions :: section(${recordActions}, ${'/log-sheets/' + logSheet.id}, 'لاگ شیت')}"></section>
+        </th:block>
+
         <details th:replace="~{fragments/related-alarms :: sheetSection}"></details>
 
         <!--/* The round's own answers, above the per-asset table because they are about the
@@ -788,6 +793,16 @@
                                    class="btn btn-sm btn-outline-secondary me-1" data-review-readings
                                    title="بررسی ثبت‌ها: ثبت‌های دیگر این تجهیز، جایگزینی یا رد ثبت آن" aria-label="بررسی ثبت‌ها">
                                     <i class="bi bi-list-check" aria-hidden="true"></i>
+                                </a>
+                                <a th:if="${assetActionsOffered or assetRequests.containsKey(entry.id)}"
+                                   sec:authorize="hasAuthority('GET:/log-sheets/{id}/entries/{entryId}/actions')"
+                                   th:href="@{/log-sheets/{id}/entries/{entryId}/actions(id=${logSheet.id}, entryId=${entry.id})}"
+                                   class="btn btn-sm btn-outline-secondary me-1 position-relative" data-asset-actions
+                                   th:title="${assetRequests.containsKey(entry.id)} ? ('درخواست‌های خارجی این تجهیز — آخرین: ' + ${assetRequests.get(entry.id).state.labelFa()}) : 'درخواست‌های خارجی این تجهیز'"
+                                   aria-label="درخواست‌های خارجی این تجهیز">
+                                    <i class="bi bi-box-arrow-up-left" aria-hidden="true"></i>
+                                    <span th:if="${assetRequests.containsKey(entry.id)}" class="record-request-dot"
+                                          th:classappend="${assetRequests.get(entry.id).state.badge()}"></span>
                                 </a>
                                 <a sec:authorize="hasAuthority('GET:/reports')"
                                    th:if="${entry.assetId != null}"

@@ -91,7 +91,7 @@
                         <td th:text="${f.label}"></td>
                         <td th:text="${T(com.hnp.backendofflinefirst.domain.FieldDataTypes).label(f.dataType)}"></td>
                         <td class="enterprise-primary-cell" th:text="${f.unit} ?: '—'"></td>
-                        <td class="small text-muted"><span th:text="${@fieldValidation.summary(f.validation)} ?: '—'"></span><div th:if="${@fieldValidation.lookupList(f.validation) != null}" class="text-body-secondary">فهرست مرجع: <bdi dir="ltr" th:text="${@fieldValidation.lookupList(f.validation)}"></bdi></div><div th:if="${@fieldValidation.entryLimitText(f.validation) != null}" class="text-body-secondary" title="مقدار بیرون از این حد ثبت نمی‌شود">مجاز: <bdi th:text="${@fieldValidation.entryLimitText(f.validation)}"></bdi></div></td>
+                        <td class="small text-muted"><span th:text="${@fieldValidation.summary(f.validation)} ?: '—'"></span><div th:if="${@fieldValidation.lookupList(f.validation) != null}" class="text-body-secondary">فهرست مرجع: <bdi dir="ltr" th:text="${@fieldValidation.lookupList(f.validation)}"></bdi></div><div th:if="${@fieldValidation.entryLimitText(f.validation) != null}" class="text-body-secondary" title="مقدار بیرون از این حد ثبت نمی‌شود">مجاز: <bdi th:text="${@fieldValidation.entryLimitText(f.validation)}"></bdi></div><div th:if="${@fieldValidation.dependencySentence(f.validation, fields) != ''}" class="text-body-secondary"><i class="bi bi-diagram-2" aria-hidden="true"></i> <span th:text="${@fieldValidation.dependencySentence(f.validation, fields)}"></span></div></td>
                         <td th:if="${formFieldBehaviour}" class="small" th:text="${@fieldValidation.captureModeLabel(f.dataType, f.validation) ?: '—'}">—</td>
                         <td>
                             <span th:if="${f.required}" class="badge bg-warning-subtle text-warning-emphasis">اجباری</span>
@@ -190,6 +190,7 @@
                             <div th:replace="~{fragments/field-validation-blocks :: optionSeverities(null)}"></div>
                             <div th:replace="~{fragments/field-validation-blocks :: scanFill(null)}"></div>
                             <div th:replace="~{fragments/field-validation-blocks :: signatureOptions(null, true)}"></div>
+                            <div th:replace="~{fragments/field-validation-blocks :: dependency(null, ${fields}, '')}"></div>
                         </div>
                     </div>
                     <div class="modal-footer">
@@ -249,6 +250,7 @@
                             <div th:replace="~{fragments/field-validation-blocks :: optionSeverities(${editField.validation})}"></div>
                             <div th:replace="~{fragments/field-validation-blocks :: scanFill(${editField.validation})}"></div>
                             <div th:replace="~{fragments/field-validation-blocks :: signatureOptions(${editField.validation}, true)}"></div>
+                            <div th:replace="~{fragments/field-validation-blocks :: dependency(${editField.validation}, ${fields}, ${editField.key})}"></div>
                         </div>
                     </div>
                     <div class="modal-footer">
@@ -262,6 +264,7 @@
 
 
     <!--/* The same behaviour as the class-field editor, from the same file. */-->
+    <script th:src="@{/js/answer-conditions.js}" defer></script>
     <script th:src="@{/js/field-editor.js}" defer></script>
     <script th:src="@{/js/field-help.js}" defer></script>
     <script th:if="${formFieldBehaviour == true}" th:src="@{/js/line-group-editor.js}" defer></script>

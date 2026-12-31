@@ -498,26 +498,26 @@ stop log-sheet generation and expiry for the duration. `AlarmWebhookIntegrationT
 
 ## Requests to other systems (V71)
 
-`NeedActionDelivery.scheduledNudge` — on the same schedule as the alarm webhook
+`OutboundDelivery.scheduledNudge` — on the same schedule as the alarm webhook
 (`app.alarm.webhook.poll-ms`, 15 s; first after `initial-delay-ms`, 20 s), and only a nudge: the
 work runs on its own single thread, `outbound-requests`, never on the shared scheduler thread. A
 press nudges it after its commit (a press that rolls back sends nothing). The shape is the alarm
-webhook's, deliberately: a pass claims due `QUEUED` rows of `need_action_requests` twenty-five at a
+webhook's, deliberately: a pass claims due `QUEUED` rows of `outbound_requests` twenty-five at a
 time, at most twenty batches, with `FOR UPDATE SKIP LOCKED` joined to **active** targets (a paused
 target's requests wait unattempted; one claimed just before the pause gives its attempt back),
 leases them for connect + request timeout + 60 s **counting the attempt before the POST**, decrypts
 the target's credential, sends through `SignedWebhookPost` **with no transaction open**, and writes
 the outcome in a new one. With nothing queued a pass is one indexed query
-(`idx_need_action_requests_due`).
+(`idx_outbound_requests_due`).
 
-What an answer does is a table in `NeedActionDelivery.read` and in
+What an answer does is a table in `OutboundDelivery.read` and in
 [outbound-requests.md](outbound-requests.md) §5: a 2xx is `ACCEPTED` (a number was found) or `SENT`;
 a 4xx other than 408/429, or a success condition that did not hold, is `REJECTED` and not retried;
 anything else is retried with the same backoff (30 s doubling to 1 h) until the attempts in force —
 **the same number as the alarm webhook** (`alarm.webhook.max_attempts`, else
 `app.alarm.webhook.max-attempts`) — then `FAILED`. A credential the current
 `APP_OUTBOUND_SECRETS_KEY` cannot open is a failed attempt with that reason, never the value. Every
-outcome is one line on the need's timeline (`ACTION_SENT`, `ACTION_ACCEPTED`, `ACTION_REJECTED`,
+outcome is one line on the record's own history — a form's or a round's `EXTERNAL_REQUEST`, on a need (`ACTION_SENT`, `ACTION_ACCEPTED`, `ACTION_REJECTED`,
 `ACTION_FAILED`); a retry in between writes none. Only an administrator or the need's press
 permission resends, and a resend reuses the id and the stored bytes.
 

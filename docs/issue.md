@@ -2275,7 +2275,7 @@ sends the limit and the hint names it. The offline checks are in the PWA's regis
 *Where.*
 - [AlarmWebhookTargetPolicy.java](../src/main/java/com/hnp/backendofflinefirst/service/alarm/AlarmWebhookTargetPolicy.java) (`:34–57`, `:193–197`).
 - [SignedWebhookPost.java](../src/main/java/com/hnp/backendofflinefirst/service/alarm/SignedWebhookPost.java) (`:105–122`).
-- [NeedActionDelivery.java](../src/main/java/com/hnp/backendofflinefirst/service/outbound/NeedActionDelivery.java) (`:236–283`).
+- [OutboundDelivery.java](../src/main/java/com/hnp/backendofflinefirst/service/outbound/OutboundDelivery.java) (named `NeedActionDelivery` until V89; `:236–283` at the time).
 
 *What.* Loopback (`127.0.0.0/8`, `::1`, `localhost`) was deliberately permitted in `AlarmWebhookTargetPolicy` on 2026-12-14 with the documented justification that *"the dispatcher still keeps no response body and follows no redirect ... so the delivery log cannot be used to read another service."* That invariant holds for V21 alarm webhooks (`keepBodyBytes = 0`), but **no longer holds for V71 `NeedActionDelivery`**:
 - `NeedActionDelivery.post` passes `prepared.answerMaxBytes()` to `SignedWebhookPost.send(...)`.

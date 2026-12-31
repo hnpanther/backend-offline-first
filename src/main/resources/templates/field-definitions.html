@@ -53,7 +53,7 @@
                         <td th:text="${fd.label}"></td>
                         <td><span class="badge bg-secondary" th:text="${fd.dataType}"></span></td>
                         <td th:text="${fd.unit} ?: '—'" class="enterprise-primary-cell"></td>
-                        <td class="small"><span th:text="${@fieldValidation.summary(fd.validation)}"></span><div th:if="${@fieldValidation.lookupList(fd.validation) != null}" class="text-body-secondary">فهرست مرجع: <bdi dir="ltr" th:text="${@fieldValidation.lookupList(fd.validation)}"></bdi></div><div th:if="${@fieldValidation.entryLimitText(fd.validation) != null}" class="text-body-secondary" title="مقدار بیرون از این حد ثبت نمی‌شود">مجاز: <bdi th:text="${@fieldValidation.entryLimitText(fd.validation)}"></bdi></div></td>
+                        <td class="small"><span th:text="${@fieldValidation.summary(fd.validation)}"></span><div th:if="${@fieldValidation.lookupList(fd.validation) != null}" class="text-body-secondary">فهرست مرجع: <bdi dir="ltr" th:text="${@fieldValidation.lookupList(fd.validation)}"></bdi></div><div th:if="${@fieldValidation.entryLimitText(fd.validation) != null}" class="text-body-secondary" title="مقدار بیرون از این حد ثبت نمی‌شود">مجاز: <bdi th:text="${@fieldValidation.entryLimitText(fd.validation)}"></bdi></div><div th:if="${@fieldValidation.dependencySentence(fd.validation, gateCandidates) != ''}" class="text-body-secondary"><i class="bi bi-diagram-2" aria-hidden="true"></i> <span th:text="${@fieldValidation.dependencySentence(fd.validation, gateCandidates)}"></span></div></td>
                         <td>
                             <i class="bi bi-check-circle-fill text-success" th:if="${fd.required}"></i>
                             <i class="bi bi-dash-circle text-muted" th:unless="${fd.required}"></i>
@@ -120,7 +120,7 @@
                         </td>
                         <td><span class="badge bg-secondary" th:text="${fd.dataType}"></span></td>
                         <td th:text="${fd.unit} ?: '—'" class="text-muted"></td>
-                        <td class="small text-muted"><span th:text="${@fieldValidation.summary(fd.validation)}"></span><div th:if="${@fieldValidation.lookupList(fd.validation) != null}" class="text-body-secondary">فهرست مرجع: <bdi dir="ltr" th:text="${@fieldValidation.lookupList(fd.validation)}"></bdi></div><div th:if="${@fieldValidation.entryLimitText(fd.validation) != null}" class="text-body-secondary" title="مقدار بیرون از این حد ثبت نمی‌شود">مجاز: <bdi th:text="${@fieldValidation.entryLimitText(fd.validation)}"></bdi></div></td>
+                        <td class="small text-muted"><span th:text="${@fieldValidation.summary(fd.validation)}"></span><div th:if="${@fieldValidation.lookupList(fd.validation) != null}" class="text-body-secondary">فهرست مرجع: <bdi dir="ltr" th:text="${@fieldValidation.lookupList(fd.validation)}"></bdi></div><div th:if="${@fieldValidation.entryLimitText(fd.validation) != null}" class="text-body-secondary" title="مقدار بیرون از این حد ثبت نمی‌شود">مجاز: <bdi th:text="${@fieldValidation.entryLimitText(fd.validation)}"></bdi></div><div th:if="${@fieldValidation.dependencySentence(fd.validation, gateCandidates) != ''}" class="text-body-secondary"><i class="bi bi-diagram-2" aria-hidden="true"></i> <span th:text="${@fieldValidation.dependencySentence(fd.validation, gateCandidates)}"></span></div></td>
                         <td>
                             <i class="bi bi-check-circle-fill text-success" th:if="${fd.required}"></i>
                             <i class="bi bi-dash-circle text-muted" th:unless="${fd.required}"></i>
@@ -154,7 +154,7 @@
                         </td>
                         <td><span class="badge bg-secondary" th:text="${fd.dataType}"></span></td>
                         <td th:text="${fd.unit} ?: '—'" class="text-muted"></td>
-                        <td class="small text-muted"><span th:text="${@fieldValidation.summary(fd.validation)}"></span><div th:if="${@fieldValidation.lookupList(fd.validation) != null}" class="text-body-secondary">فهرست مرجع: <bdi dir="ltr" th:text="${@fieldValidation.lookupList(fd.validation)}"></bdi></div><div th:if="${@fieldValidation.entryLimitText(fd.validation) != null}" class="text-body-secondary" title="مقدار بیرون از این حد ثبت نمی‌شود">مجاز: <bdi th:text="${@fieldValidation.entryLimitText(fd.validation)}"></bdi></div></td>
+                        <td class="small text-muted"><span th:text="${@fieldValidation.summary(fd.validation)}"></span><div th:if="${@fieldValidation.lookupList(fd.validation) != null}" class="text-body-secondary">فهرست مرجع: <bdi dir="ltr" th:text="${@fieldValidation.lookupList(fd.validation)}"></bdi></div><div th:if="${@fieldValidation.entryLimitText(fd.validation) != null}" class="text-body-secondary" title="مقدار بیرون از این حد ثبت نمی‌شود">مجاز: <bdi th:text="${@fieldValidation.entryLimitText(fd.validation)}"></bdi></div><div th:if="${@fieldValidation.dependencySentence(fd.validation, gateCandidates) != ''}" class="text-body-secondary"><i class="bi bi-diagram-2" aria-hidden="true"></i> <span th:text="${@fieldValidation.dependencySentence(fd.validation, gateCandidates)}"></span></div></td>
                         <td>
                             <i class="bi bi-check-circle-fill text-success" th:if="${fd.required}"></i>
                             <i class="bi bi-dash-circle text-muted" th:unless="${fd.required}"></i>
@@ -230,6 +230,7 @@
                             <div th:replace="~{fragments/field-validation-blocks :: scanFill(null)}"></div>
                             <div th:replace="~{fragments/field-validation-blocks :: signatureOptions(null, false)}"></div>
                             <div th:replace="~{fragments/field-validation-blocks :: stateCondition(null, ${gateCandidates})}"></div>
+                            <div th:replace="~{fragments/field-validation-blocks :: dependency(${prefillEntity != null ? prefillEntity.validation : null}, ${gateCandidates}, ${prefillEntity != null ? prefillEntity.key : ''})}"></div>
                         </div>
                     </div>
                     <div class="modal-footer">
@@ -294,6 +295,7 @@
                                  validation object, which is how `allowNegative` died. The two modals
                                  drifting is also what FieldDataTypes exists to prevent. */-->
                             <div th:replace="~{fragments/field-validation-blocks :: stateCondition(${editEntity.validation}, ${gateCandidates})}"></div>
+                            <div th:replace="~{fragments/field-validation-blocks :: dependency(${editEntity.validation}, ${gateCandidates}, ${editEntity.key})}"></div>
                         </div>
                     </div>
                     <div class="modal-footer">
@@ -308,6 +310,7 @@
     <!--/* Arriving via «بازنویسی» on an inherited row: open the form already filled in. */-->
 
     <!--/* Shared with the log-sheet template question editor — see the file header. */-->
+    <script th:src="@{/js/answer-conditions.js}" defer></script>
     <script th:src="@{/js/field-editor.js}" defer></script>
     <script th:src="@{/js/field-help.js}" defer></script>
 </div>

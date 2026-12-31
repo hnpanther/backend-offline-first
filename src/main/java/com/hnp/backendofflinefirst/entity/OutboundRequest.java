@@ -1,6 +1,8 @@
 package com.hnp.backendofflinefirst.entity;
 
-import com.hnp.backendofflinefirst.domain.NeedActionRequestState;
+import com.hnp.backendofflinefirst.domain.ActionSource;
+import com.hnp.backendofflinefirst.domain.OutboundRequestState;
+import com.hnp.backendofflinefirst.domain.OutboundSubjectType;
 import com.hnp.backendofflinefirst.domain.OutboundBodyShape;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -16,14 +18,14 @@ import org.hibernate.type.SqlTypes;
 import java.util.UUID;
 
 /**
- * One press of an outbound action on a maintenance need (V71), and its delivery. The body is built
+ * One press of an outbound action on one record (V71, V89), and its delivery. The body is built
  * at the press and sent verbatim on every attempt and every «ارسال دوباره», under the same id, so
  * a target that already acted on it recognises it.
  */
 @Entity
-@Table(name = "need_action_requests")
+@Table(name = "outbound_requests")
 @Data
-public class NeedActionRequest {
+public class OutboundRequest {
 
     @Id
     @Column(name = "id")
@@ -41,12 +43,42 @@ public class NeedActionRequest {
     @Column(name = "target_name", nullable = false, length = 100)
     private String targetName;
 
-    @Column(name = "need_id", nullable = false)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "subject", nullable = false, length = 30, updatable = false)
+    private OutboundSubjectType subject;
+
+    /** The record, in the column of its kind; the database holds the pairing (ck_outbound_requests_record). */
+    @Column(name = "need_id")
     private Long needId;
+
+    @Column(name = "form_submission_id")
+    private Long formSubmissionId;
+
+    /** The round; also set for one asset of a round. */
+    @Column(name = "log_sheet_id")
+    private Long logSheetId;
+
+    @Column(name = "log_sheet_entry_id")
+    private Long logSheetEntryId;
+
+    @Column(name = "asset_id")
+    private Long assetId;
+
+    /** Computed by the database from the columns above; set in Java only so a new row can be read back. */
+    @Column(name = "record_id", insertable = false, updatable = false)
+    private Long recordId;
+
+    /** The request this button made on the same record before this one, if any. */
+    @Column(name = "previous_request_id")
+    private UUID previousRequestId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source", nullable = false, length = 10)
+    private ActionSource source = ActionSource.WEB;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "state", nullable = false, length = 20)
-    private NeedActionRequestState state;
+    private OutboundRequestState state;
 
     @Column(name = "exclusive", nullable = false)
     private boolean exclusive;

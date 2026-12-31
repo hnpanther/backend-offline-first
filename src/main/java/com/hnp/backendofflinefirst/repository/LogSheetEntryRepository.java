@@ -576,4 +576,11 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
                                             @Param("beforeSheetId") long beforeSheetId,
                                             @Param("excludeSheetId") long excludeSheetId,
                                             @Param("perAsset") int perAsset);
+
+    @Query("SELECT e.logSheetId FROM LogSheetEntry e WHERE e.id = :id")
+    Optional<Long> findLogSheetIdOf(@Param("id") Long id);
+
+    /** When any reading of the round last changed; null for a round without assets. */
+    @Query("SELECT MAX(e.updatedAt) FROM LogSheetEntry e WHERE e.logSheetId = :logSheetId")
+    Long findLastChange(@Param("logSheetId") Long logSheetId);
 }

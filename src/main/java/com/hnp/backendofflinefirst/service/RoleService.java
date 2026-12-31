@@ -19,6 +19,7 @@ public class RoleService {
     private final PermissionRepository permissionRepository;
     private final RolePermissionRepository rolePermissionRepository;
     private final UserRoleRepository userRoleRepository;
+    private final com.hnp.backendofflinefirst.repository.OutboundActionRepository outboundActionRepository;
 
     /** The roles whose people hold this permission. */
     public Set<Long> rolesWithPermission(String code) {
@@ -112,9 +113,12 @@ public class RoleService {
                 .orElseThrow(() -> new IllegalArgumentException("Role not found."));
         // Reuses createRole so the duplicate-code check and the systemRole=false rule stay in
         // exactly one place.
-        return createRole(code, name,
+        Role copy = createRole(code, name,
                 description != null && !description.isBlank() ? description : source.getDescription(),
                 getPermissionIdsForRole(sourceRoleId));
+        // A button chosen for the original is part of what the original can do (V89).
+        outboundActionRepository.copyRole(sourceRoleId, copy.getId());
+        return copy;
     }
 
     @Transactional

@@ -208,8 +208,7 @@ public class FormFieldService {
     @Transactional(readOnly = true)
     public Map<String, Object> storable(FormSubmission submission, Map<String, Object> submitted) {
         List<FieldDefinition> defs = resolveForSubmission(submission);
-        return FormDataValidationSupport.answeredOnly(
-                FormDataValidationSupport.retainKnownKeys(submitted, defs));
+        return com.hnp.backendofflinefirst.domain.StorableAnswers.of(submitted, defs);
     }
 
     private FormField require(Long formId, Long fieldId) {

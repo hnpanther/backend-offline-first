@@ -86,6 +86,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class FormSubmissionWebController {
 
+    private final com.hnp.backendofflinefirst.web.support.RecordActionPages recordActionPages;
     private final FormSubmissionService formSubmissionService;
     private final FormAccessService formAccessService;
     private final FormDefinitionService formDefinitionService;
@@ -384,6 +385,7 @@ public class FormSubmissionWebController {
         // maintenance needs raised from it (V58). Each row links to its page only for whoever may
         // open it; both are derived from this filing's own answers.
         addRelated(model, id);
+        recordActionPages.addTo(model, com.hnp.backendofflinefirst.domain.OutboundSubjectType.FORM_SUBMISSION, id);
         return "form-submission-detail";
     }
 

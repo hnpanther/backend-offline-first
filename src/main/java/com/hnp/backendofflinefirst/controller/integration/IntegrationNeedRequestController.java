@@ -1,7 +1,7 @@
 package com.hnp.backendofflinefirst.controller.integration;
 
 import com.hnp.backendofflinefirst.security.IntegrationClient;
-import com.hnp.backendofflinefirst.service.outbound.NeedRequestStatusService;
+import com.hnp.backendofflinefirst.service.outbound.OutboundRequestStatusService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Integration API")
 public class IntegrationNeedRequestController {
 
-    private final NeedRequestStatusService statusService;
+    private final OutboundRequestStatusService statusService;
 
     @Operation(summary = "Report the status of a request a maintenance need sent",
             description = """
@@ -35,9 +35,9 @@ public class IntegrationNeedRequestController {
                     changed=false; a state that does not follow answers 409. Never changes the need.
                     """)
     @PostMapping("/need-requests/{id}/status")
-    public NeedRequestStatusService.Result report(
+    public OutboundRequestStatusService.Result report(
             @PathVariable String id,
-            @RequestBody(required = false) NeedRequestStatusService.Report report,
+            @RequestBody(required = false) OutboundRequestStatusService.Report report,
             @Parameter(hidden = true) @AuthenticationPrincipal IntegrationClient client) {
         return statusService.report(id, report, client);
     }

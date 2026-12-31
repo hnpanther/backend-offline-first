@@ -61,6 +61,7 @@ public class FormWebController {
     private final AssetAccessService assetAccessService;
     private final InstructionBlockService instructionBlockService;
     private final ListExportSupport exportSupport;
+    private final com.hnp.backendofflinefirst.service.outbound.OutboundActionService outboundActionService;
     private final com.hnp.backendofflinefirst.repository.OperationalUnitRepository unitRepository;
 
     @GetMapping
@@ -523,6 +524,7 @@ public class FormWebController {
                            @RequestParam(name = "lineColumnsJson", required = false) String lineColumnsJson,
                            // Roadmap §64: a calculated field's formula — see CalculatedFieldForm.
                            CalculationInput calculation,
+                           DependencyInput dependency,
                            RedirectAttributes ra) {
         if (!FieldDataTypes.isValidFormType(form.getDataType())) {
             ra.addFlashAttribute("errorMessage", FaMessages.fieldDefinitionInvalidDataType(form.getDataType()));
@@ -539,9 +541,9 @@ public class FormWebController {
                     onlineSearchAllMarker, lineKind, lineAssetFieldKey,
                     lineMinRows, lineMaxRows, lineColumnsJson);
             String key = form.getKey() == null ? null : form.getKey().trim();
-            validation = CalculatedFieldForm.apply(validation, form.getDataType(), form.isRequired(),
-                    calculation, key,
-                    CalculatedFieldGuard.ofFormFields(formFieldService.listForForm(id)));
+            validation = FieldRules.apply(
+                    CalculatedFieldGuard.Field.posted(null, key, form.getLabel(), form.getDataType(), validation), form.isRequired(),
+                    validation, calculation, dependency, CalculatedFieldGuard.ofFormFields(formFieldService.listForForm(id)));
             formFieldService.create(id, form.getKey(), form.getLabel(), form.getDataType(),
                     form.getUnit(), form.isRequired(), validation, form.getOrder(), form.getHelpText());
         } catch (IllegalArgumentException ex) {
@@ -597,6 +599,7 @@ public class FormWebController {
                               @RequestParam(name = "lineMaxRows", required = false) Integer lineMaxRows,
                               @RequestParam(name = "lineColumnsJson", required = false) String lineColumnsJson,
                               CalculationInput calculation,
+                              DependencyInput dependency,
                               RedirectAttributes ra) {
         if (!FieldDataTypes.isValidFormType(form.getDataType())) {
             ra.addFlashAttribute("errorMessage", FaMessages.fieldDefinitionInvalidDataType(form.getDataType()));
@@ -614,10 +617,13 @@ public class FormWebController {
                     lineMinRows, lineMaxRows, lineColumnsJson);
             String key = form.getKey() == null ? null : form.getKey().trim();
             List<CalculatedFieldGuard.Field> siblings = CalculatedFieldGuard.ofFormFields(formFieldService.listForForm(id));
-            validation = CalculatedFieldForm.apply(validation, form.getDataType(), form.isRequired(),
-                    calculation, key, siblings);
-            CalculatedFieldGuard.assertNotAnOperand(CalculatedFieldGuard.byId(siblings, fieldId), key,
-                    form.getDataType(), siblings);
+            CalculatedFieldGuard.Field posted = CalculatedFieldGuard.Field.posted(fieldId, key, form.getLabel(), form.getDataType(), validation);
+            validation = FieldRules.apply(posted, form.isRequired(), validation, calculation, dependency, siblings);
+            CalculatedFieldGuard.Field before = CalculatedFieldGuard.byId(siblings, fieldId);
+            FieldRules.requireStillServes(before, posted, siblings);
+            if (before != null && !before.key().equalsIgnoreCase(key)) {
+                outboundActionService.requireFormFieldUnused(id, before.key(), before.label());
+            }
             formFieldService.update(id, fieldId, form.getKey(), form.getLabel(), form.getDataType(),
                     form.getUnit(), form.isRequired(), validation, form.getOrder(), form.getHelpText());
         } catch (IllegalArgumentException ex) {
@@ -635,9 +641,9 @@ public class FormWebController {
                            @RequestParam boolean disabled,
                            RedirectAttributes ra) {
         if (disabled) {
-            // Roadmap §64: not while a calculated field of this form reads it.
+            // Roadmap §64: not while a calculated or a dependent field of this form reads it.
             List<CalculatedFieldGuard.Field> fields = CalculatedFieldGuard.ofFormFields(formFieldService.listForForm(id));
-            CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.byId(fields, fieldId), fields);
+            requireUnused(id, CalculatedFieldGuard.byId(fields, fieldId), fields);
         }
         formFieldService.setDeleted(id, fieldId, disabled);
         ra.addFlashAttribute("successMessage", disabled ? "فیلد غیرفعال شد." : "فیلد فعال شد.");
@@ -650,10 +656,17 @@ public class FormWebController {
                               @PathVariable Long fieldId,
                               RedirectAttributes ra) {
         List<CalculatedFieldGuard.Field> fields = CalculatedFieldGuard.ofFormFields(formFieldService.listForForm(id));
-        CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.byId(fields, fieldId), fields);
+        requireUnused(id, CalculatedFieldGuard.byId(fields, fieldId), fields);
         formFieldService.hardDelete(id, fieldId);
         ra.addFlashAttribute("successMessage", "فیلد حذف شد.");
         return "redirect:/forms/" + id + "/fields";
+    }
+
+    private void requireUnused(Long formId, CalculatedFieldGuard.Field field, List<CalculatedFieldGuard.Field> fields) {
+        FieldRules.requireUnused(field, fields);
+        if (field != null) {
+            outboundActionService.requireFormFieldUnused(formId, field.key(), field.label());
+        }
     }
 
     /** A read-only text is part of editing the form's fields. Same authority, no new permission. */

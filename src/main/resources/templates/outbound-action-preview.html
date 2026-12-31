@@ -3,7 +3,7 @@
       xmlns:th="http://www.thymeleaf.org">
 <head><title>پیش‌نمایش درخواست</title></head>
 <body>
-<!--/* V71 — the request a press would send, built on a real need: URL, headers with every secret
+<!--/* V71 — the request a press would send, built on a real record: URL, headers with every secret
      masked, and the body. Nothing is sent and nothing is stored. */-->
 <div id="pageContent" class="enterprise-list-page" data-outbound-preview>
     <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
@@ -17,9 +17,9 @@
     <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
         <h4 class="page-title mb-0">پیش‌نمایش «<span th:text="${action.label}"></span>»</h4>
         <form method="get" class="d-flex gap-2 align-items-center">
-            <label for="previewNeed" class="small text-muted text-nowrap">روی نیاز شمارهٔ</label>
-            <input id="previewNeed" type="number" min="1" name="needId" class="form-control form-control-sm"
-                   th:value="${preview != null} ? ${preview.needId()} : ''">
+            <label for="previewRecord" class="small text-muted text-nowrap" th:text="${'روی ' + action.subject.labelFa() + ' با شناسهٔ'}">روی نیاز شمارهٔ</label>
+            <input id="previewRecord" type="number" min="1" name="recordId" class="form-control form-control-sm"
+                   th:value="${preview != null} ? ${preview.recordId()} : ''">
             <button type="submit" class="btn btn-sm btn-outline-primary">ساختن</button>
         </form>
     </div>
@@ -30,7 +30,7 @@
     <div th:if="${previewError != null}" class="alert alert-warning" th:text="${previewError}"></div>
     <th:block th:if="${preview != null}">
         <div th:if="${!#lists.isEmpty(preview.missingRequired())}" class="alert alert-danger" data-preview-missing>
-            این دکمه روی این نیاز فرستاده نمی‌شود، چون این اطلاعات لازم خالی است:
+            این دکمه روی این مورد فرستاده نمی‌شود، چون این اطلاعات لازم خالی است:
             <ul class="mb-0"><li th:each="m : ${preview.missingRequired()}" th:text="${m}"></li></ul>
         </div>
         <div th:if="${preview.note() != null}" class="alert alert-info small" th:text="${preview.note()}"></div>

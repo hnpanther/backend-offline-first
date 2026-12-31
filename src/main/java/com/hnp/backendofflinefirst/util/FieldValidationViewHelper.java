@@ -57,6 +57,103 @@ public class FieldValidationViewHelper {
                                java.util.Collection<com.hnp.backendofflinefirst.entity.FieldDefinition> siblings) {
         return com.hnp.backendofflinefirst.web.CalculatedFieldForm.sentence(field, siblings);
     }
+    /** Roadmap §84: what the block «وابسته به فیلد دیگر» shows for a stored field; effect is empty for none. */
+    public record DependencyView(String effect, String match, String conditions) {}
+
+    public DependencyView dependency(Map<String, Object> validation) {
+        com.hnp.backendofflinefirst.domain.FieldDependency stored = com.hnp.backendofflinefirst.domain.FieldDependency.of(validation);
+        return stored == null ? new DependencyView("", "ALL", "[]")
+                : new DependencyView(stored.effect().name(), stored.match().name(), json(stored.toMap().get("when")));
+    }
+
+    /** The other fields a condition may ask about, for {@code answer-conditions.js}. */
+    public String dependencyFields(java.util.Collection<?> candidates, String ownKey) {
+        return json(com.hnp.backendofflinefirst.web.CalculatedFieldGuard.ofAny(candidates).stream()
+                .filter(f -> !f.disabled() && f.key() != null && !f.key().equalsIgnoreCase(ownKey)
+                        && !com.hnp.backendofflinefirst.domain.CalculationSpec.isCalculated(f.dataType()))
+                .map(f -> {
+                    var choice = com.hnp.backendofflinefirst.domain.FieldChoice.of(f.toDefinition());
+                    return Map.of("key", choice.key(), "label", choice.label(), "dataType", choice.dataType(), "compare", choice.compare().name(),
+                            "options", choice.options(), "severity", choice.allows(FieldGateOperators.SEVERITY));
+                }).toList());
+    }
+
+    private static final java.util.Set<String> DEPENDENCY_KEYS = java.util.Set.of(
+            com.hnp.backendofflinefirst.domain.FieldDependency.KEY, FieldValidationSupport.KEY_WARNING,
+            FieldValidationSupport.KEY_DANGER, FieldValidationSupport.KEY_WARNING_OPTIONS,
+            FieldValidationSupport.KEY_DANGER_OPTIONS, FieldValidationSupport.KEY_CONDITIONS,
+            FieldValidationSupport.KEY_MIN, FieldValidationSupport.KEY_MAX);
+
+    /** The rules {@code field-dependencies.js} applies while a page is filled; null when no field waits for another. */
+    public String dependencyRules(java.util.Collection<com.hnp.backendofflinefirst.entity.FieldDefinition> fields) {
+        if (!com.hnp.backendofflinefirst.domain.FieldDependencies.any(fields)) {
+            return null;
+        }
+        return json(fields.stream().filter(f -> f != null && f.getKey() != null).map(f -> {
+            Map<String, Object> rule = new LinkedHashMap<>();
+            rule.put("key", f.getKey());
+            rule.put("label", com.hnp.backendofflinefirst.domain.FieldDependency.nameOf(f));
+            rule.put("dataType", f.getDataType());
+            rule.put("required", f.isRequired());
+            Map<String, Object> validation = new LinkedHashMap<>(f.getValidation() == null ? Map.of() : f.getValidation());
+            validation.keySet().retainAll(DEPENDENCY_KEYS);
+            rule.put("validation", validation);
+            String reason = dependencyReason(f.getValidation(), fields);
+            if (!reason.isEmpty()) {
+                rule.put("reason", reason);
+            }
+            return rule;
+        }).toList());
+    }
+
+    /** The stored answers of an entry or filing, for the fields such a page does not show. */
+    public String dependencyFixed(Map<String, Object> answers) {
+        return json(answers == null ? Map.of() : answers);
+    }
+
+    /** Whether the field may become required, so the page draws its mark and the script shows it. */
+    public boolean mayBeRequired(com.hnp.backendofflinefirst.entity.FieldDefinition field) {
+        var waitsFor = com.hnp.backendofflinefirst.domain.FieldDependency.of(field);
+        return field.isRequired()
+                || (waitsFor != null && waitsFor.effect() == com.hnp.backendofflinefirst.domain.FieldDependency.Effect.REQUIRE);
+    }
+
+    public String dependencyOperators() {
+        Map<String, String> out = new LinkedHashMap<>(FieldGateOperators.labels());
+        out.put(FieldGateOperators.SEVERITY, "در وضعیت");
+        return json(out);
+    }
+
+    public String dependencySeverities() {
+        return json(com.hnp.backendofflinefirst.domain.FieldDependency.SEVERITIES);
+    }
+
+    /** «نمایش داده شود وقتی وضعیت یکی از: روشن», or empty for a field that waits for nothing. */
+    public String dependencySentence(Map<String, Object> validation, java.util.Collection<?> siblings) {
+        var stored = com.hnp.backendofflinefirst.domain.FieldDependency.of(validation);
+        return stored == null ? "" : stored.sentence(labels(siblings));
+    }
+
+    /** What a fill page says beside a field that is not open yet: «فقط وقتی وضعیت یکی از: روشن». */
+    public String dependencyReason(Map<String, Object> validation, java.util.Collection<?> siblings) {
+        var stored = com.hnp.backendofflinefirst.domain.FieldDependency.of(validation);
+        return stored == null ? "" : "فقط وقتی " + stored.reason(labels(siblings));
+    }
+
+    private static java.util.function.Function<String, String> labels(java.util.Collection<?> siblings) {
+        Map<String, String> byKey = new LinkedHashMap<>();
+        com.hnp.backendofflinefirst.web.CalculatedFieldGuard.ofAny(siblings).stream().filter(f -> f.key() != null)
+                .forEach(f -> byKey.put(f.key().toLowerCase(java.util.Locale.ROOT),
+                        f.label() == null || f.label().isBlank() ? f.key() : f.label()));
+        return key -> byKey.getOrDefault(key.toLowerCase(java.util.Locale.ROOT), key);
+    }
+
+    private static String json(Object value) {
+        return JSON.writeValueAsString(value);
+    }
+
+    private static final tools.jackson.databind.json.JsonMapper JSON = tools.jackson.databind.json.JsonMapper.builder().build();
+
     public String lookupParentList(Map<String, Object> validation) {
         return FieldValidationSupport.lookupParentList(validation);
     }

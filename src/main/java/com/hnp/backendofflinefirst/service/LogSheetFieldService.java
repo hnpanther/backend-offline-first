@@ -1,7 +1,9 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
+import com.hnp.backendofflinefirst.domain.FieldDependency;
 import com.hnp.backendofflinefirst.domain.FormDataValidationSupport;
+import com.hnp.backendofflinefirst.domain.StorableAnswers;
 import com.hnp.backendofflinefirst.domain.FormDataValidationSupport.ValidationIssue;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.LogSheet;
@@ -145,11 +147,12 @@ public class LogSheetFieldService {
      *   <li>{@code answeredOnly} removes blanks, so a round nobody answered stores an empty map
      *       rather than a map of empty strings. Clearing an answer still works: the key simply
      *       disappears, and {@code isAnswered} treats an absent key and a blank one alike.</li>
+     *   <li>the answer of a question whose condition does not hold is removed, and a calculated
+     *       question carries the server's own value.</li>
      * </ul>
      */
     public Map<String, Object> storable(List<FieldDefinition> questions, Map<String, Object> submitted) {
-        return FormDataValidationSupport.answeredOnly(
-                FormDataValidationSupport.retainKnownKeys(submitted, questions));
+        return StorableAnswers.of(submitted, questions);
     }
 
     /**
@@ -203,12 +206,8 @@ public class LogSheetFieldService {
      * the round-level save button cannot disagree about what counts as an answer.
      */
     public String missingRequiredMessage(List<FieldDefinition> questions, Map<String, Object> answers) {
-        List<String> missing = questions.stream()
-                .filter(q -> q != null && q.isRequired())
-                .filter(q -> FormDataValidationSupport.validate(answers, List.of(q)).stream()
-                        .anyMatch(ValidationIssue::isMissing))
-                .map(q -> q.getLabel() == null || q.getLabel().isBlank() ? q.getKey() : q.getLabel())
-                .toList();
+        List<String> missing = FormDataValidationSupport.missingRequired(answers, questions).stream()
+                .map(FieldDependency::nameOf).toList();
         return missing.isEmpty() ? null
                 : MISSING_REQUIRED_PREFIX + missing.stream().map(l -> "«" + l + "»").collect(Collectors.joining("، "));
     }

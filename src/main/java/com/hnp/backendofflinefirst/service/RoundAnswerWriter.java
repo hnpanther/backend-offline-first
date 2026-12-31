@@ -1,7 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
-import com.hnp.backendofflinefirst.domain.CalculatedValues;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.SignatureValues;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
@@ -84,7 +83,7 @@ public class RoundAnswerWriter {
                                         List<FieldDefinition> questions, Author author) {
         Map<String, Object> stored = emptyToNull(sheet.getSheetFormData());
         Map<String, Object> stamped = lookupAnswerService.stamp(
-                CalculatedValues.stamp(sheetFieldService.storable(questions, submitted), questions),
+                sheetFieldService.storable(questions, submitted),
                 stored, questions);
         stamped = assetAnswerService.stamp(stamped, stored, questions);
         return SignatureValues.stamp(

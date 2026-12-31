@@ -1,6 +1,6 @@
 package com.hnp.backendofflinefirst.service.outbound;
 
-import com.hnp.backendofflinefirst.domain.NeedActionRequestState;
+import com.hnp.backendofflinefirst.domain.OutboundRequestState;
 import com.hnp.backendofflinefirst.service.alarm.SignedWebhookPost;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.AnswerMapping;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyMapping;
@@ -41,28 +41,28 @@ class OutboundDefinitionTest {
     @Test
     void theAnswerTable() {
         AnswerMapping defaults = AnswerMapping.defaults();
-        assertThat(NeedActionDelivery.read(answer(true, 200, "{\"externalId\":\"WO-1\"}"), defaults).state())
-                .isEqualTo(NeedActionRequestState.ACCEPTED);
-        assertThat(NeedActionDelivery.read(answer(true, 202, ""), defaults).state()).isEqualTo(NeedActionRequestState.SENT);
-        assertThat(NeedActionDelivery.read(answer(true, 200, "not json"), defaults).state()).isEqualTo(NeedActionRequestState.SENT);
-        assertThat(NeedActionDelivery.read(answer(false, 400, "{\"message\":\"bad\"}"), defaults))
-                .extracting(NeedActionDelivery.Outcome::state, NeedActionDelivery.Outcome::externalMessage)
-                .containsExactly(NeedActionRequestState.REJECTED, "bad");
+        assertThat(OutboundDelivery.read(answer(true, 200, "{\"externalId\":\"WO-1\"}"), defaults).state())
+                .isEqualTo(OutboundRequestState.ACCEPTED);
+        assertThat(OutboundDelivery.read(answer(true, 202, ""), defaults).state()).isEqualTo(OutboundRequestState.SENT);
+        assertThat(OutboundDelivery.read(answer(true, 200, "not json"), defaults).state()).isEqualTo(OutboundRequestState.SENT);
+        assertThat(OutboundDelivery.read(answer(false, 400, "{\"message\":\"bad\"}"), defaults))
+                .extracting(OutboundDelivery.Outcome::state, OutboundDelivery.Outcome::externalMessage)
+                .containsExactly(OutboundRequestState.REJECTED, "bad");
         // A timeout, throttling and a server error are retried: no state yet.
-        assertThat(NeedActionDelivery.read(answer(false, 408, ""), defaults).state()).isNull();
-        assertThat(NeedActionDelivery.read(answer(false, 429, ""), defaults).state()).isNull();
-        assertThat(NeedActionDelivery.read(answer(false, 500, ""), defaults).state()).isNull();
+        assertThat(OutboundDelivery.read(answer(false, 408, ""), defaults).state()).isNull();
+        assertThat(OutboundDelivery.read(answer(false, 429, ""), defaults).state()).isNull();
+        assertThat(OutboundDelivery.read(answer(false, 500, ""), defaults).state()).isNull();
         // A number is one printable line and bounded; a container is not a number.
-        assertThat(NeedActionDelivery.read(answer(true, 200, "{\"externalId\":\"A\\nB\"}"), defaults).externalId()).isEqualTo("A B");
-        assertThat(NeedActionDelivery.read(answer(true, 200, "{\"externalId\":{\"x\":1}}"), defaults).state())
-                .isEqualTo(NeedActionRequestState.SENT);
-        assertThat(NeedActionDelivery.read(answer(true, 200, "{\"externalId\":\"" + "x".repeat(300) + "\"}"), defaults)
-                .externalId()).hasSize(NeedActionDelivery.MAX_EXTERNAL_ID);
+        assertThat(OutboundDelivery.read(answer(true, 200, "{\"externalId\":\"A\\nB\"}"), defaults).externalId()).isEqualTo("A B");
+        assertThat(OutboundDelivery.read(answer(true, 200, "{\"externalId\":{\"x\":1}}"), defaults).state())
+                .isEqualTo(OutboundRequestState.SENT);
+        assertThat(OutboundDelivery.read(answer(true, 200, "{\"externalId\":\"" + "x".repeat(300) + "\"}"), defaults)
+                .externalId()).hasSize(OutboundDelivery.MAX_EXTERNAL_ID);
         // A success condition compares JSON values: the string "true" is not the boolean true.
         AnswerMapping strict = new AnswerMapping(null, null, null, "/ok", "true", null);
-        assertThat(NeedActionDelivery.read(answer(true, 200, "{\"ok\":true}"), strict).state()).isEqualTo(NeedActionRequestState.SENT);
-        assertThat(NeedActionDelivery.read(answer(true, 200, "{\"ok\":\"true\"}"), strict).state())
-                .isEqualTo(NeedActionRequestState.REJECTED);
+        assertThat(OutboundDelivery.read(answer(true, 200, "{\"ok\":true}"), strict).state()).isEqualTo(OutboundRequestState.SENT);
+        assertThat(OutboundDelivery.read(answer(true, 200, "{\"ok\":\"true\"}"), strict).state())
+                .isEqualTo(OutboundRequestState.REJECTED);
         // The Location header gives its last path segment.
         // Issue R-49: the number is shown on a page and exported, so it never comes from a header with a secret.
         for (String secret : List.of("Set-Cookie", "set-cookie", "Authorization", "WWW-Authenticate", "Proxy-Authenticate")) {
@@ -73,7 +73,7 @@ class OutboundDefinitionTest {
                     .isEqualTo(new AnswerMapping("/no", null, null, null, null, null));
         }
         AnswerMapping located = new AnswerMapping(null, null, null, null, null, "Location");
-        assertThat(NeedActionDelivery.read(answer(true, 201, "", Map.of("Location", List.of("https://cmms/wo/WO-9/"))), located)
+        assertThat(OutboundDelivery.read(answer(true, 201, "", Map.of("Location", List.of("https://cmms/wo/WO-9/"))), located)
                 .externalId()).isEqualTo("WO-9");
     }
 
@@ -185,7 +185,7 @@ class OutboundDefinitionTest {
     }
 
     private static String sent(String field, SendAs sendAs, Object value) {
-        return NeedActionBodies.scalar(value, converted(field, sendAs)).toString();
+        return OutboundBodies.scalar(value, converted(field, sendAs)).toString();
     }
 
     @Test
@@ -202,11 +202,11 @@ class OutboundDefinitionTest {
     void aSampleAnswerIsReadByTheDeliverysOwnRules() {
         AnswerMapping mapping = new AnswerMapping("/r/no", null, null, "/ok", "true", "Location");
         var accepted = OutboundActionService.tryAnswer(mapping, 200, "{\"r\":{\"no\":501},\"ok\":true}", null, 4096);
-        assertThat(accepted.state()).isEqualTo(NeedActionRequestState.ACCEPTED.labelFa());
+        assertThat(accepted.state()).isEqualTo(OutboundRequestState.ACCEPTED.labelFa());
         assertThat(accepted.externalId()).isEqualTo("501");
         assertThat(OutboundActionService.tryAnswer(mapping, 200, "{\"ok\":false,\"message\":\"کد نیست\"}", null, 4096))
                 .extracting(OutboundActionService.AnswerTrial::state, OutboundActionService.AnswerTrial::message)
-                .containsExactly(NeedActionRequestState.REJECTED.labelFa(), "کد نیست");
+                .containsExactly(OutboundRequestState.REJECTED.labelFa(), "کد نیست");
         assertThat(OutboundActionService.tryAnswer(mapping, 201, "{\"ok\":true}", "/wo/WO-9", 4096).externalId()).isEqualTo("WO-9");
         assertThat(OutboundActionService.tryAnswer(mapping, 503, "", null, 4096).state()).isEqualTo("دوباره تلاش می‌شود");
         assertThat(OutboundActionService.tryAnswer(AnswerMapping.defaults(), 200, "x".repeat(2000), null, 1024).explanation())

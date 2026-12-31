@@ -2,6 +2,7 @@ package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.AttachmentIds;
 import com.hnp.backendofflinefirst.domain.AttachmentKind;
+import com.hnp.backendofflinefirst.domain.FieldDependencies;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import com.hnp.backendofflinefirst.domain.SignatureValues;
 import com.hnp.backendofflinefirst.entity.Attachment;
@@ -1514,6 +1515,12 @@ public class AttachmentService {
         if (Objects.equals(before, formData.get(fieldKey))) {
             return;
         }
+        // Opened on the page by an answer that is not saved yet (roadmap §84). The dialog posts the file
+        // with that answer; adopted now, a dialog closed without saving would leave a photograph on a
+        // question nobody was asked.
+        if (removedId == null && !isAskedNow(sheet, assetId, fieldKey, formData)) {
+            return;
+        }
         writeAdopted(sheet, assetId, entry, lockedSheet, formData);
     }
 
@@ -1643,6 +1650,12 @@ public class AttachmentService {
         } catch (IllegalArgumentException unresolvable) {
             return false;
         }
+    }
+
+    private boolean isAskedNow(LogSheet sheet, Long assetId, String fieldKey, Map<String, Object> answers) {
+        List<FieldDefinition> fields = requireOwner(sheet, assetId).questions();
+        return fields.stream().filter(f -> fieldKey.equals(f.getKey())).findFirst()
+                .map(FieldDependencies.evaluate(fields, answers)::isAsked).orElse(true);
     }
 
     private AttachmentKind resolveKindForField(MediaOwner owner, String fieldKey) {

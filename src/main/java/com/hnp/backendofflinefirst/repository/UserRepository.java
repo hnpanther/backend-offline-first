@@ -184,7 +184,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
                 OR EXISTS (SELECT 1 FROM asset_maintenance_need_events WHERE actor_user_id       = :userId)
                 OR EXISTS (SELECT 1 FROM asset_conditions      WHERE reviewed_by_user_id         = :userId)
                 OR EXISTS (SELECT 1 FROM asset_condition_events WHERE actor_user_id              = :userId)
-                OR EXISTS (SELECT 1 FROM need_action_requests  WHERE requested_by_user_id        = :userId)
+                OR EXISTS (SELECT 1 FROM outbound_requests  WHERE requested_by_user_id        = :userId)
                 OR EXISTS (SELECT 1 FROM form_verification_checks WHERE user_id                  = :userId)
                 OR EXISTS (SELECT 1 FROM form_verification_uses WHERE used_by_user_id            = :userId)
                 OR EXISTS (SELECT 1 FROM device_data_purges    WHERE reported_by_user_id         = :userId)

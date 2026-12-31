@@ -4,7 +4,7 @@ package com.hnp.backendofflinefirst.domain;
  * What the calling tablet says it can show, on {@code X-Client-Features}.
  *
  * <p>A form that carries a read-only instruction must not be started on a tablet that would skip
- * the text. Work that already exists on the device is not refused here — the caller only asks
+ * the text, nor one with a dependent field on a tablet that would ask it of everybody. Work that already exists on the device is not refused here — the caller only asks
  * when the filing is new.
  */
 public final class ClientFeatures {
@@ -16,6 +16,9 @@ public final class ClientFeatures {
 
     /** The app shows the picture before the password (V86). */
     public static final String CAPTCHA_V1 = "captcha-v1";
+
+    /** The app shows, opens and requires a field by the answer of another one (roadmap §84). */
+    public static final String CONDITIONAL_V1 = "conditional-v1";
 
     private ClientFeatures() {
     }
@@ -32,6 +35,15 @@ public final class ClientFeatures {
         return names(header, CAPTCHA_V1);
     }
 
+    public static boolean supportsConditional(String header) {
+        return names(header, CONDITIONAL_V1);
+    }
+
+    /** Whether the app can show a form or round with these contents. */
+    public static boolean canShow(String header, boolean hasInstruction, boolean hasDependentField) {
+        return (!hasInstruction || supportsLayout(header)) && (!hasDependentField || supportsConditional(header));
+    }
+
     private static boolean names(String header, String feature) {
         if (header == null || header.isBlank()) {
             return false;
@@ -44,8 +56,9 @@ public final class ClientFeatures {
         return false;
     }
 
-    public static void requireForNewFiling(ActionSource source, boolean layoutSupported, boolean formHasInstruction) {
-        if (source == ActionSource.MOBILE && formHasInstruction && !layoutSupported) {
+    /** Only a tablet's new filing is refused; the panel always knows how to show the form. */
+    public static void requireForNewFiling(ActionSource source, String header, boolean hasInstruction, boolean hasDependentField) {
+        if (source == ActionSource.MOBILE && !canShow(header, hasInstruction, hasDependentField)) {
             throw new ClientUpgradeRequiredException("This form needs a newer app.");
         }
     }

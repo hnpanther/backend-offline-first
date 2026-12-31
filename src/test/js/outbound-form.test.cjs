@@ -24,7 +24,9 @@ test('a row shows only the settings its value has', () => {
         ['answers.due', 'ANSWER', 'DATE', ['whenEmpty', 'timeFormat']],
         ['answers.qty', 'ANSWER', 'NUMBER', ['whenEmpty', 'sendAs']],
         ['answers.cls', 'ANSWER', 'CHOICE', ['whenEmpty', 'sendAs']],
-        ['answers.gone', 'ANSWER', undefined, ['whenEmpty', 'sendAs']]
+        ['answers.gone', 'ANSWER', undefined, ['whenEmpty', 'sendAs']],
+        ['fields.place', 'FIELD', 'text', ['whenEmpty', 'sendAs', 'map']],
+        ['fields.at', 'FIELD', 'datetime', ['whenEmpty', 'timeFormat']]
     ];
     cases.forEach(([value, type, kind, expected]) => assert.deepEqual(plain(form.controlsFor(value, type, kind)), expected, value));
 });
@@ -51,4 +53,10 @@ test('a choice offers its code and its text; a question without a name offers no
 test('a new question gets a technical name that is free, whatever its case', () => {
     assert.equal(form.nextKey([]), 'q1');
     assert.equal(form.nextKey(['q1', 'Q2', 'cls']), 'q3');
+});
+
+test('a record field offers its text beside its value only where the two differ', () => {
+    assert.deepEqual(plain(form.fieldOptions([
+        {key: 'place', label: 'محل', dataType: 'text'}, {key: 'at', label: 'زمان', dataType: 'datetime'}
+    ])).map((o) => o.value), ['fields.place', 'fields.at', 'fields.at.text']);
 });

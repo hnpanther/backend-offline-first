@@ -31,6 +31,25 @@ public final class CalculatedFieldGuard {
         public static Field of(com.hnp.backendofflinefirst.entity.LogSheetField f) {
             return new Field(f.getId(), f.getKey(), f.getLabel(), f.getDataType(), f.isDeleted(), f.getValidation());
         }
+
+        /** A field as an editor posted it, before it is stored. */
+        public static Field posted(Long id, String key, String label, String dataType, Map<String, Object> validation) {
+            return new Field(id, key, label, dataType, false, validation);
+        }
+
+        public Field with(Map<String, Object> newValidation) {
+            return new Field(id, key, label, dataType, disabled, newValidation);
+        }
+
+        public FieldDefinition toDefinition() {
+            FieldDefinition out = new FieldDefinition();
+            out.setId(id);
+            out.setKey(key);
+            out.setLabel(label);
+            out.setDataType(dataType);
+            out.setValidation(validation);
+            return out;
+        }
     }
 
     private CalculatedFieldGuard() {
@@ -42,6 +61,16 @@ public final class CalculatedFieldGuard {
 
     public static List<Field> ofFormFields(Collection<com.hnp.backendofflinefirst.entity.FormField> fields) {
         return fields == null ? List.of() : fields.stream().filter(Objects::nonNull).map(Field::of).toList();
+    }
+
+    /** The fields of a page, whichever of the three entities it is made of. */
+    public static List<Field> ofAny(Collection<?> fields) {
+        return fields == null ? List.of() : fields.stream().map(f -> switch (f) {
+            case FieldDefinition d -> Field.of(d);
+            case com.hnp.backendofflinefirst.entity.FormField d -> Field.of(d);
+            case com.hnp.backendofflinefirst.entity.LogSheetField d -> Field.of(d);
+            case null, default -> null;
+        }).filter(Objects::nonNull).toList();
     }
 
     /** The field with this id among {@code fields}, or null. */

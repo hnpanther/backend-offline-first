@@ -415,6 +415,7 @@
                 updateSummary();
                 applyFilters();
                 setDialogState(dialog, '', '');
+                window.FieldDependencies.forgetUnasked(dialog);
                 if (window.bootstrap && window.bootstrap.Modal) {
                     window.bootstrap.Modal.getOrCreateInstance(dialog).hide();
                 }
@@ -484,6 +485,7 @@
                     section.replaceWith(replacement);
                     // The new node arrived unbound, including its own save button.
                     bindSheetForm(replacement);
+                    window.FieldDependencies.mount(replacement);
                     // And unenhanced: the search / free-entry box (choice-search.js) is
                     // added on DOMContentLoaded, which the replacement missed.
                     if (window.ChoiceSearch) window.ChoiceSearch.enhance(replacement);
@@ -530,6 +532,7 @@
         function bindDialog(dialog) {
             const save = dialog.querySelector('.fill-modal-save');
             save.addEventListener('click', () => saveDialog(save));
+            window.FieldDependencies.mount(dialog);
             dialog.querySelectorAll('.fill-field-number').forEach(updateNumberFeedback);
             dialog.querySelectorAll('.fill-field-choice').forEach(updateChoiceFeedback);
             dialog.addEventListener('input', function (event) {

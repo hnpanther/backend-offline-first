@@ -83,4 +83,7 @@ public interface FormSubmissionRepository extends JpaRepository<FormSubmission, 
     // The panel list is FormSubmissionListQuery (issue R-20): unit-scoped on subject_unit_id
     // only, mirroring a log sheet's operational_unit_id. Author is not a list predicate; own work
     // reaches the tablet through the owner history feed, like «کارتابل من» for assignees.
+
+    List<FormSubmission> findTop30ByFormDefinitionIdAndStatusInOrderByIdDesc(
+            Long formDefinitionId, java.util.Collection<FormSubmissionStatus> statuses);
 }

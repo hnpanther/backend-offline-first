@@ -62,10 +62,27 @@ public class FormDataViewHelper {
                                List<AttachmentView> attachments,
                                String bandSummary,
                                List<LineReading> lines,
-                               String helpText) {
+                               String helpText,
+                               boolean notAsked) {
 
         public FormFieldRow {
             lines = lines == null ? List.of() : List.copyOf(lines);
+        }
+
+        public FormFieldRow(String label, String value, String unit, String validationAlertClass, String validationMessage,
+                            List<AttachmentView> attachments, String bandSummary, List<LineReading> lines, String helpText) {
+            this(label, value, unit, validationAlertClass, validationMessage, attachments, bandSummary, lines, helpText, false);
+        }
+
+        /** The same empty row for a field whose condition did not hold: «پرسیده نشد», not «ثبت نشده» (roadmap §84). */
+        FormFieldRow asNotAsked() {
+            return new FormFieldRow(label, value, unit, validationAlertClass, validationMessage, attachments, bandSummary,
+                    lines, helpText, true);
+        }
+
+        /** What an empty row says. */
+        public String emptyText() {
+            return notAsked ? "پرسیده نشد" : "ثبت نشده";
         }
 
         /**
@@ -314,12 +331,14 @@ public class FormDataViewHelper {
         Map<String, Object> data = asMap(formData);
         List<FormFieldRow> rows = new ArrayList<>();
         Set<String> rendered = new LinkedHashSet<>();
+        var asked = com.hnp.backendofflinefirst.domain.FieldDependencies.evaluate(fieldDefs, data);
 
         for (FieldDefinition fd : fieldDefs) {
             String key = fd.getKey();
             if (key == null || !rendered.add(key)) continue;
-            rows.add(withRateBreach(row(key, data.get(key), fd, attachmentsById, removedIds, data, fieldDefs,
-                    logSheetId, previousByKey), previousFor(breachCauses, key)));
+            FormFieldRow row = withRateBreach(row(key, data.get(key), fd, attachmentsById, removedIds, data, fieldDefs,
+                    logSheetId, previousByKey), previousFor(breachCauses, key));
+            rows.add(!data.isEmpty() && row.isEmpty() && !asked.isAsked(fd) ? row.asNotAsked() : row);
         }
         for (Map.Entry<String, Object> e : data.entrySet()) {
             if (rendered.contains(e.getKey())) continue;

@@ -56,7 +56,7 @@ class NoOutsideIoInTransactionTest {
     /** Methods that only hand work to another thread, which has no part in the caller's transaction. */
     private static final Set<String> HANDED_OVER = Set.of(
             APP + "service/alarm/AlarmWebhookDispatcher.nudge()V",
-            APP + "service/outbound/NeedActionDelivery.nudgeNow()V");
+            APP + "service/outbound/OutboundDelivery.nudgeNow()V");
 
     private final Map<String, ClassModel> classes = new HashMap<>();
     private final Map<String, Set<String>> implementers = new HashMap<>();

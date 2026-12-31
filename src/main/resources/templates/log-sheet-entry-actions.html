@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org">
+<head><title>درخواست‌های خارجی تجهیز</title></head>
+<body>
+<!--/* The buttons to other systems of one asset of a round, and every request made for it (V89).
+     Reads: logSheet, entry, assetCodeById, recordActions. */-->
+<div id="pageContent" class="log-sheet-detail-page enterprise-list-page entry-readings-page"
+     th:with="code=${assetCodeById[entry.assetId]}">
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb log-detail-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a href="/log-sheets"><i class="bi bi-clipboard2-data" aria-hidden="true"></i>لاگ شیت‌ها</a></li>
+            <li>
+                <a th:href="@{/log-sheets/{id}(id=${logSheet.id})}">
+                    <i class="bi bi-file-earmark-text" aria-hidden="true"></i>
+                    <span th:text="'#' + ${logSheet.id}"></span>
+                </a>
+            </li>
+            <li class="active" aria-current="page">درخواست‌های خارجی</li>
+        </ol>
+    </nav>
+
+    <section class="log-detail-hero mb-3" aria-labelledby="assetActionsTitle">
+        <div class="log-detail-hero-main">
+            <span class="log-detail-hero-icon" aria-hidden="true"><i class="bi bi-box-arrow-up-left"></i></span>
+            <div class="log-detail-hero-copy">
+                <div class="log-detail-eyebrow">
+                    <span>درخواست‌های خارجی</span>
+                    <span class="log-detail-id" th:if="${code != null}" th:text="${code}">P-101</span>
+                </div>
+                <div class="log-detail-title-line">
+                    <h1 id="assetActionsTitle" class="page-title"><bdi th:text="${entry.assetName}">پمپ</bdi></h1>
+                </div>
+                <div class="log-detail-scope">
+                    <i class="bi bi-clipboard2-check" aria-hidden="true"></i>
+                    <span th:text="${logSheet.templateName + ' #' + logSheet.id}">لاگ شیت</span>
+                </div>
+            </div>
+        </div>
+        <a th:href="@{/log-sheets/{id}(id=${logSheet.id})} + '#entry-' + ${entry.id}" class="btn btn-sm btn-light entry-readings-back">
+            <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>بازگشت به لاگ‌شیت
+        </a>
+    </section>
+
+    <div th:if="${recordActions.view().record().closedReason() != null}" class="alert alert-warning" role="note"
+         data-record-closed th:text="${recordActions.view().record().closedReason()}"></div>
+    <div th:if="${recordActions.empty()}" class="alert alert-light border" role="note" data-no-record-actions>
+        برای این تجهیز درخواستی ثبت نشده و دکمه‌ای که شما بتوانید بزنید وجود ندارد.
+    </div>
+    <th:block th:unless="${recordActions.empty()}">
+        <section th:replace="~{fragments/record-actions :: section(${recordActions}, ${'/log-sheets/' + logSheet.id + '/entries/' + entry.id}, 'تجهیز')}"></section>
+    </th:block>
+</div>
+</body>
+</html>

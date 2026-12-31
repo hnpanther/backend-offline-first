@@ -22,6 +22,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class RoleServiceTest {
 
+    @Mock
+    private com.hnp.backendofflinefirst.repository.OutboundActionRepository outboundActionRepository;
     @Mock RoleRepository roleRepository;
     @Mock com.hnp.backendofflinefirst.repository.PermissionRepository permissionRepository;
     @Mock RolePermissionRepository rolePermissionRepository;

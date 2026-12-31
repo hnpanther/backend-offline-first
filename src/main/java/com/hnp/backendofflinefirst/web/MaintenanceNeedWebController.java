@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.web;
 
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
+import com.hnp.backendofflinefirst.domain.OutboundSubjectType;
 import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
 import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeedEvent;
 import com.hnp.backendofflinefirst.entity.OperationalUnit;
@@ -59,8 +60,8 @@ public class MaintenanceNeedWebController {
     private final OperationalListExportService exportService;
     private final com.hnp.backendofflinefirst.ui.AssetFilterSupport assetFilterSupport;
     private final com.hnp.backendofflinefirst.ui.FormFilingLabels formFilingLabels;
-    private final com.hnp.backendofflinefirst.service.outbound.NeedActionRequestService requestService;
-    private final com.hnp.backendofflinefirst.service.alarm.AlarmWebhookTargetPolicy targetPolicy;
+    private final com.hnp.backendofflinefirst.service.outbound.OutboundRequestService requestService;
+    private final com.hnp.backendofflinefirst.web.support.RecordActionPages recordActionPages;
 
     /**
      * @param state {@code LIVE} (default: open and in progress), a single state, or {@code ALL};
@@ -156,20 +157,7 @@ public class MaintenanceNeedWebController {
                     ? user.getFullName() : user.getUsername());
         }
         // V71: the buttons this need offers (only to whoever may press them) and every request sent.
-        var requests = requestService.forNeed(id);
-        requests.forEach(request -> addIfPresent(userIds, request.getRequestedByUserId()));
-        if (!requests.isEmpty()) {
-            for (User user : userRepository.findAllById(userIds)) {
-                userNames.putIfAbsent(user.getId(), user.getFullName() != null && !user.getFullName().isBlank()
-                        ? user.getFullName() : user.getUsername());
-            }
-        }
-        model.addAttribute("outboundRequests", requests);
-        model.addAttribute("outboundActions", SecurityUtils.hasPermission("POST:/maintenance-needs/{id}/actions/{actionId}")
-                ? requestService.availableFor(need) : List.of());
-        model.addAttribute("outboundLinkable", requests.stream()
-                .filter(r -> targetPolicy.isListedLink(r.getExternalUrl()))
-                .map(com.hnp.backendofflinefirst.entity.NeedActionRequest::getId).collect(java.util.stream.Collectors.toSet()));
+        recordActionPages.addTo(model, OutboundSubjectType.MAINTENANCE_NEED, id);
         model.addAttribute("userNames", userNames);
         String formTitle = need.getFormSubmissionId() == null ? null : formTitles.get(need.getFormSubmissionId());
         model.addAttribute("timeline", NeedTimeline.of(events, need.getAlarmId() != null ? "از آلارم #" + need.getAlarmId()
@@ -203,22 +191,7 @@ public class MaintenanceNeedWebController {
     @PreAuthorize("hasAuthority('POST:/maintenance-needs/{id}/actions/{actionId}')")
     public String pressAction(@PathVariable Long id, @PathVariable Long actionId,
                               jakarta.servlet.http.HttpServletRequest request, RedirectAttributes ra) {
-        Map<String, String> answers = new HashMap<>();
-        request.getParameterMap().forEach((name, values) -> {
-            if (name.startsWith("answer_") && values.length > 0) {
-                answers.put(name.substring("answer_".length()), values[0]);
-            }
-        });
-        try {
-            var sent = requestService.press(id, actionId, answers, SecurityUtils.currentUserId());
-            ra.addFlashAttribute("successMessage", "«" + sent.getActionLabel() + "» ثبت شد و به «" + sent.getTargetName()
-                    + "» فرستاده می‌شود (درخواست " + com.hnp.backendofflinefirst.service.outbound.NeedActionRequestService
-                    .shortId(sent.getId()) + "). نتیجه چند ثانیه بعد همین‌جا دیده می‌شود.");
-        } catch (PessimisticLockingFailureException e) {
-            ra.addFlashAttribute("errorMessage", "این نیاز همین حالا در حال تغییر است؛ دوباره تلاش کنید.");
-        } catch (IllegalArgumentException | IllegalStateException | AccessDeniedException e) {
-            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
-        }
+        recordActionPages.press(OutboundSubjectType.MAINTENANCE_NEED, id, actionId, request, ra);
         return "redirect:/maintenance-needs/" + id;
     }
 
@@ -229,17 +202,7 @@ public class MaintenanceNeedWebController {
     @PostMapping("/{id}/requests/{requestId}/resend")
     @PreAuthorize("hasAuthority('POST:/maintenance-needs/{id}/actions/{actionId}')")
     public String resendRequest(@PathVariable Long id, @PathVariable String requestId, RedirectAttributes ra) {
-        try {
-            java.util.UUID uuid = java.util.UUID.fromString(requestId);
-            // Only a request of this need, checked before anything is queued.
-            if (requestService.forNeed(id).stream().noneMatch(r -> r.getId().equals(uuid))) {
-                throw new IllegalArgumentException("درخواست پیدا نشد.");
-            }
-            requestService.resend(uuid, SecurityUtils.currentUserId());
-            ra.addFlashAttribute("successMessage", "درخواست دوباره در صف قرار گرفت.");
-        } catch (IllegalArgumentException | IllegalStateException | AccessDeniedException e) {
-            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
-        }
+        recordActionPages.resend(OutboundSubjectType.MAINTENANCE_NEED, id, requestId, ra);
         return "redirect:/maintenance-needs/" + id;
     }
 

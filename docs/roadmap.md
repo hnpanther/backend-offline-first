@@ -23,7 +23,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, and of [§79 to §86](#requests-2026-12-30), planned 2026-12-30, the two that are left: [§84](#field-dependencies) — a field that depends on another answer, [§86](#filing-buttons) — a button on a form filing) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, and [§88](#after-calculated-fields) — what a calculated field could do next; of [§84](#field-dependencies) and [§86](#filing-buttons) only the parts named «Left» at their head) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -1296,7 +1296,7 @@ than delete, so a list can never lose a row something already referenced.
 <a id="closed-rule-vocabulary"></a>
 ## A closed rule vocabulary, never a rule language
 
-> Showing, enabling and requiring a field by another answer is planned in full in [§84](#field-dependencies) (2026-12-30).
+> Showing, enabling and requiring a field by another answer is built: [§84](#field-dependencies) (2026-12-31).
 
 What is wanted: options drawn from reference data; options that depend on another field's value;
 a field required only if another is ticked; a field visible only if another is ticked; a defined
@@ -11339,8 +11339,8 @@ page, and compute nothing.
 
 ## Sending the filing — U4
 
-**[§86](#filing-buttons) completes this part and can be built alone, before the rest of this section** (2026-12-30).
-**U3 as a button** («مشاهده کالاهای مرتبط» beside an asset, in the panel and on the tablet) is one kind of the general button decided on 2026-12-31: [§86, «One button for every kind of record»](#general-button).
+**Sending is built, on every kind of record: [§86](#filing-buttons)** (V89, 2026-12-31). What is written below about it is the plan.
+**U3 as a button** («مشاهده کالاهای مرتبط» beside an asset, in the panel and on the tablet) is one kind of the general button decided on 2026-12-31, and the part of it **not built**: [§86, «One button for every kind of record»](#general-button).
 
 - `outbound_actions.subject` also allows `FORM_SUBMISSION`, with the form it belongs to, the states it is offered in
   (submitted, approved), and **who may press it**: the filer, whoever may approve, or both, always inside their unit scope
@@ -11890,7 +11890,7 @@ today, and the alarm queue shows the alarm as soon as it exists.
 ---
 
 <a id="requests-2026-12-30"></a>
-**Requested together on 2026-12-30: §79 to §86.** Checked against the code that day. **§79 to §83 and §85 were built on 2026-12-31**; §84 and §86 are not. «New app» means the tablets must be updated first.
+**Requested together on 2026-12-30: §79 to §86.** Checked against the code that day. **All were built on 2026-12-31**, §84 and §86 with the parts named «Left» at their head. «New app» means the tablets must be updated first.
 
 | § | What | Size | New app | Migration | Suggested order |
 |---|---|---|---|---|---|
@@ -11900,8 +11900,8 @@ today, and the alarm queue shows the alarm as soon as it exists.
 | [80](#sign-in-per-channel) | **built 2026-12-31** — captcha and one-time code, chosen per channel | medium | for the tablet's captcha only | yes | 2 |
 | [85](#two-step-formula) | **built 2026-12-31** — average, and one group inside a formula | medium | for the preview only | no | 3 |
 | [83](#reading-decisions) | **built 2026-12-31** — choosing, correcting, rejecting and restoring one asset's reading | medium to large | for the note about a rejected reading only | yes | 4 |
-| [86](#filing-buttons) | a button on a form filing that sends it to another system | medium | no (phase 1) | yes | 5 |
-| [84](#field-dependencies) | a field shown, enabled or required by another answer | large | yes | no | 6 |
+| [86](#filing-buttons) | **built 2026-12-31** — a button on every kind of record that sends to another system | large | for buttons on the tablet only | yes | 5 |
+| [84](#field-dependencies) | **built 2026-12-31** — a field shown, enabled or required by another answer | large | yes | no | 6 |
 
 §84 is last because it touches every place an answer is written or shown, on both sides. §86 may use its conditions later but does not wait for it.
 
@@ -12176,7 +12176,21 @@ API, the SQL report views and three partial indexes. One forgotten reader shows 
 
 <a id="field-dependencies"></a>
 <a id="dependent-fields"></a>
-# 84. A field that another answer shows, enables or makes required — **not built; planned 2026-12-30**
+# 84. A field that another answer shows, enables or makes required — **built 2026-12-31 (phases 1 and 2); line columns and lookup stages not**
+
+**What is there now**: a condition on a class field, an asset's own field, a form field and a round's question, in the panel and on the tablet. The behaviour is in [schema.md](schema.md) «`dependsOn`»,
+[forms.md](forms.md), [log-sheets.md](log-sheets.md) and the PWA's `docs/forms.md`; where the code is, [architecture.md](architecture.md#7-where-to-look-for-a-matter). What was decided differently from the plan below:
+
+| The plan | Built |
+|---|---|
+| a separate tick «وقتی نمایش داده شد اجباری باشد» | the field's ordinary «اجباری» means exactly that: it holds only while the field can be answered |
+| `values` of the status: `NORMAL` | `OK`, the name the stored severity already has |
+| a condition on a field the asset does not have | is not applied, so what depended on it is asked. A guess would remove an answer |
+| an app that does not know the key | refused before it starts with `CLIENT_UPGRADE_REQUIRED` unless it names `conditional-v1`; work already started is always delivered |
+| a photograph taken before the answer that opens its field is saved | waits: the server attaches it when that answer arrives, and never writes it into a field that is not asked |
+
+**Left**: phase 3 (columns of a line group, fields of a stage after a lookup), phase 4 (a text block or a whole section shown by a condition; `optionsFrom` a parent choice; a fact frozen onto the round), and a condition of
+a class field changed for one asset. The text below is the plan as it was written.
 
 *Raised as: "fields are defined in the class, on the asset itself, in forms and in questions. A condition is wanted: a second field is enabled when a choice field is x, or is not shown until it is y, or when a
 value leaves its normal range, field z is shown and required. Work out the different cases."*
@@ -12374,7 +12388,24 @@ No migration. Documents: `forms.md`, `schema.md`, `integration-api.md` (the publ
 ---
 
 <a id="filing-buttons"></a>
-# 86. A button on a form filing that sends it to another system — **not built; planned 2026-12-30**
+# 86. A button that asks another system, on every kind of record — **sending built 2026-12-31 (V89); «مشاهده» not**
+
+**What is there now**: one engine and five records — a need, a submitted form, a round, one asset of a round, an asset — each button on the panel, the tablet or both, for every role that may press or for chosen roles, with the
+round's categories and templates, asset classes, severity and up to three conditions. The receiver's contract and how a button is set up are in [outbound-requests.md](outbound-requests.md) (§2.1, §7.1); who sees one, in
+[security.md](security.md) «Requests to other systems»; the tables, in [schema.md](schema.md). What was decided differently from the plan below:
+
+| The plan | Built |
+|---|---|
+| ADMIN only at first; a filing's button for whoever approves | **SUPERVISOR and OPERATOR have the permissions from the start** (the owner, 2026-12-31). A new button is on the panel only, and an administrator narrows it to roles when that is wanted |
+| sending from the tablet last | built together. Online only, never queued, and a press whose answer was lost finds its own request again |
+| «ثبت‌کننده» / «سرپرست واحد» per button | roles only; the record's own access rule decides the rest |
+| `ON DELETE RESTRICT` for a form and a round | `CASCADE`: neither can be deleted anyway since V86, and a purge must be able to take everything. An asset is `RESTRICT` |
+| `fields` in the envelope as an object | a list of `{key, label, unit, dataType, value, text}`, so a receiver needs no copy of our definitions |
+| `/asset-entries/{id}/actions/…` | `/asset-conditions/{assetId}/actions/…`, the page it stands on |
+| five history events | one, `EXTERNAL_REQUEST`, whose text says what happened |
+
+**Left**: «مشاهده» (needs a real request and answer from the other team, [§76](#connected-form)); «ارسال خودکار پس از تأیید»; the list filter «ارسال‌نشده به …»; a line on a round when the reading a request was built on is later rejected
+(today it says «پیش از آخرین تغییر»). The text below is the plan as it was written; `NeedAction…` names in it are today's `Outbound…`.
 
 *Raised as: "the connection to other systems only starts from a maintenance need. We have an HSE violation form that has nothing to do with an asset. A violation is recorded, and then the operator or the supervisor, if they see fit, presses «ثبت در کمیته انضباطی»
 and it goes to another system. The button could become active after the data is synced, or appear after the supervisor's approval. We need one standard, central way, so everything stays clean."*
@@ -12470,7 +12501,7 @@ documents say the request may belong to a filing.
 
 <a id="general-button"></a>
 
-## One button for every kind of record — decided 2026-12-31, not built
+## One button for every kind of record — decided 2026-12-31, sending built the same day
 
 *Raised as: "a log sheet may need a button too: «مشاهده کالاهای مرتبط», only to look at something in another system, in the panel or on the tablet, or custom buttons that create
 something elsewhere. What is the best way for these?"*
@@ -12534,8 +12565,8 @@ foreign key or its place in the list**, so a sixth cannot be half added.
 |---|---|---|---|---|---|
 | `MAINTENANCE_NEED` | the need's page | the need is live | type, priority, state, unit | as today | the need's events |
 | `FORM_SUBMISSION` | the filing's page | after submit, or only after approval | the form, conditions on its fields | the ticked fields | the filing's log |
-| `LOG_SHEET` | the head of the round's page | after submit, or only after approval | templates, units, conditions on the round's questions | round, unit, who and when, counts (read, warning, danger), the ticked questions | the round's log |
-| `LOG_SHEET_ASSET` | the asset's row on the round's page, beside «بررسی ثبت‌ها» | the same, **and the asset has a reading** | classes, conditions on that asset's answers, its severity included | the asset, its place, the ticked parameters with unit and severity | the round's log, naming the asset |
+| `LOG_SHEET` | the head of the round's page | after submit, or only after approval | **log-sheet categories**, templates, units, conditions on the round's questions | round, unit, who and when, counts (read, warning, danger), the ticked questions | the round's log |
+| `LOG_SHEET_ASSET` | the asset's row on the round's page, beside «بررسی ثبت‌ها» | the same, **and the asset has a reading** | **log-sheet categories**, templates, units, classes, conditions on that asset's answers, its severity included | the asset, its place, the ticked parameters with unit and severity | the round's log, naming the asset |
 | `ASSET` | «وضعیت تجهیز» of that asset, and the asset card | the asset is active | classes, criticality | the asset, its place, its condition | none of its own: the request list filtered by asset |
 
 **Which one to choose** is said on the button's page, because it is the question an administrator will have: *about what happened in this round* → the round or the asset in it;
@@ -12558,7 +12589,7 @@ ALTER TABLE outbound_requests
         num_nonnulls(need_id, form_submission_id, log_sheet_id, log_sheet_entry_id, asset_id) = 1);
 -- and one partial unique index per subject for «فقط یک درخواست باز», as ux_need_action_requests_open today
 
-CREATE TABLE outbound_action_roles (          -- no row: everybody who holds the permission
+CREATE TABLE outbound_action_roles (          -- who may press this button
     action_id BIGINT NOT NULL REFERENCES outbound_actions (id) ON DELETE CASCADE,
     role_id   BIGINT NOT NULL REFERENCES roles (id)            ON DELETE CASCADE,
     PRIMARY KEY (action_id, role_id));
@@ -12581,6 +12612,19 @@ CREATE TABLE outbound_action_roles (          -- no row: everybody who holds the
 
 Filing: at first whoever may approve filings. The other new ones: ADMIN only, until the roles page gives them. Four things must all agree at the press: the permission, the button's own roles
 when it names any, the record's access rule, and the button's filter and conditions.
+
+**One button for some people and some rounds only** (asked 2026-12-31: "one supervisor may have a button and another not; one button for the operations category, another for safety").
+Two lists on the button, both about data and neither known to the code:
+
+| | How | Example |
+|---|---|---|
+| **Who** | `outbound_action_roles`. The administrator picks roles, or ticks «همه‌ی دارندگان دسترسی» on purpose; an empty choice is refused, so a forgotten one never opens the button to everybody | «ارسال به HSE» for the role «ارسال‌کننده HSE» |
+| **Where** | the category **frozen onto the round** (V19), so moving a template to another category later changes no old round; a round without a category matches only a button that names none | «ارسال به HSE» on «ایمنی», «ارسال خلاصه شیفت» on «بهره‌برداری» |
+
+Two supervisors with the same role who must differ: a user may hold several roles, so one gets a small extra role that carries the send permission and is named on the button. **No list of single users on a button**:
+it is forgotten when a person moves, and nobody can answer «who can send this?» from the roles page. A button hidden from somebody is refused by the server too. The buttons page shows both lists as columns.
+
+**Panel or tablet** is set on each button, the panel alone at first. «مشاهده» suits the tablet; sending from it stays the last phase and only for a button chosen for it.
 
 **Conditions are one piece of code.** «Offered only if the answers say so», a field that depends on another ([§84](#dependent-fields)) and the state conditions of bands (§36) ask the same question of
 the same kind of answer. `domain/AnswerCondition` (the operators of `FieldGateOperators` and the evaluation) is taken out of the bands first and used by all three; a second evaluator for buttons is refused in review.
@@ -12679,6 +12723,7 @@ Tests: `CaptureQualitySettingsIntegrationTest`, PWA `captureQuality.test.ts`, `m
 
 <a id="calculated-next"></a>
 
+<a id="after-calculated-fields"></a>
 # 88. What a calculated field could do next — **not built; planned 2026-12-31**
 
 *Raised as: "a plan with exact examples for improving the calculated field". What it does today, a group and an average included, is [§85](#two-step-formula) and [forms.md](forms.md#formula-groups).*

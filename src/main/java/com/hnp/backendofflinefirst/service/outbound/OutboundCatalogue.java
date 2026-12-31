@@ -1,5 +1,7 @@
 package com.hnp.backendofflinefirst.service.outbound;
 
+import com.hnp.backendofflinefirst.domain.OutboundSubjectType;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,12 +12,23 @@ import java.util.regex.Pattern;
  * label the panel's picker shows. The panel never offers a column name or a path into our data; a
  * new entry here is a contract change, reviewed like one.
  *
- * <p>Every key is filled by {@link NeedActionFacts} at the press; a fact the need does not have
+ * <p>Every key is filled by {@link OutboundFacts} at the press; a fact the need does not have
  * (a form need has no alarm parameter) is simply empty, and the row's «when empty» decides.
  */
 public final class OutboundCatalogue {
 
-    public enum ValueType { TEXT, NUMBER, TIME, SUPERVISORS, ANSWER }
+    public enum ValueType {
+        TEXT, NUMBER, TIME, SUPERVISORS,
+        /** {@code answers.<key>}: what the person was asked at the press. */
+        ANSWER,
+        /** {@code fields.<key>}: one of the record's own answers, with the type its field has. */
+        FIELD;
+
+        /** Whether a row may turn one of our values into the target's («تبدیل مقدار»). */
+        public boolean mayBeTranslated() {
+            return this == TEXT || this == FIELD;
+        }
+    }
 
     /** {@code personal}: a person's name leaving the plant — flagged on the row and in the docs. */
     public record Entry(String key, String labelFa, ValueType type, boolean personal) {}
@@ -35,6 +48,11 @@ public final class OutboundCatalogue {
     static final String ANSWER_LABEL = ".label";
 
     private static final Pattern ANSWER_KEY = Pattern.compile("answers\\.[A-Za-z][A-Za-z0-9_]{0,39}(\\.label)?");
+
+    /** {@code fields.<key>} is the value; {@code fields.<key>.text} what a person reads (a label, a Jalali date). */
+    public static final String FIELD_PREFIX = "fields.";
+    public static final String FIELD_TEXT = ".text";
+    private static final Pattern FIELD_KEY = Pattern.compile("fields\\.[A-Za-z0-9_-]{1,100}(\\.text)?");
 
     private static final Map<String, Entry> ENTRIES = new LinkedHashMap<>();
 
@@ -96,6 +114,28 @@ public final class OutboundCatalogue {
         add("source.filing.number", "شمارهٔ استعلام فرم (مجوز)", ValueType.TEXT);
         add("source.filing.submittedAt", "زمان ثبت نهایی فرم", ValueType.TIME);
         add("source.filing.reportedBy.personnelCode", "کد پرسنلی ثبت‌کنندهٔ فرم", ValueType.TEXT);
+        add("form.code", "کد فرم", ValueType.TEXT);
+        add("form.title", "عنوان فرم", ValueType.TEXT);
+        add("filing.id", "شناسهٔ فرم ثبت‌شده", ValueType.NUMBER);
+        add("filing.number", "شمارهٔ استعلام فرم (مجوز)", ValueType.TEXT);
+        add("filing.status", "وضعیت فرم (SUBMITTED / APPROVED)", ValueType.TEXT);
+        add("filing.submittedAt", "زمان ثبت نهایی فرم", ValueType.TIME);
+        add("filing.approvedAt", "زمان تأیید فرم", ValueType.TIME);
+        add("filing.reportedBy.personnelCode", "کد پرسنلی ثبت‌کنندهٔ فرم", ValueType.TEXT);
+        add("round.id", "شناسهٔ لاگ شیت", ValueType.NUMBER);
+        add("round.title", "عنوان لاگ شیت", ValueType.TEXT);
+        add("round.category.code", "کد دستهٔ لاگ شیت", ValueType.TEXT);
+        add("round.category.name", "نام دستهٔ لاگ شیت", ValueType.TEXT);
+        add("round.status", "وضعیت لاگ شیت (SUBMITTED / APPROVED)", ValueType.TEXT);
+        add("round.completedAt", "زمان تکمیل لاگ شیت", ValueType.TIME);
+        add("round.submittedAt", "زمان رسیدن لاگ شیت", ValueType.TIME);
+        add("round.approvedAt", "زمان تأیید لاگ شیت", ValueType.TIME);
+        add("round.completedBy.personnelCode", "کد پرسنلی تکمیل‌کنندهٔ لاگ شیت", ValueType.TEXT);
+        add("reading.id", "شناسهٔ ثبت این تجهیز", ValueType.NUMBER);
+        add("reading.severity", "شدت ثبت (WARNING / DANGER)", ValueType.TEXT);
+        add("reading.filledBy.personnelCode", "کد پرسنلی ثبت‌کنندهٔ این تجهیز", ValueType.TEXT);
+        add("asset.condition", "وضعیت سلامت تجهیز", ValueType.TEXT);
+        add("request.previousId", "شناسهٔ درخواست قبلی همین دکمه", ValueType.TEXT);
         add("request.id", "شناسهٔ درخواست (UUID)", ValueType.TEXT);
         add("request.time", "زمان درخواست", ValueType.TIME);
         add("action.id", "شناسهٔ دکمه", ValueType.NUMBER);
@@ -118,7 +158,34 @@ public final class OutboundCatalogue {
     }
 
     public static boolean isKnown(String key) {
-        return key != null && (ENTRIES.containsKey(key) || ANSWER_KEY.matcher(key).matches());
+        return key != null && (ENTRIES.containsKey(key) || ANSWER_KEY.matcher(key).matches() || isField(key));
+    }
+
+    /** Whether this names one of the record's own answers. */
+    public static boolean isField(String key) {
+        return key != null && FIELD_KEY.matcher(key).matches();
+    }
+
+    /** The field a {@code fields.…} key reads, whether it asks for the value or the text. */
+    static String fieldKey(String key) {
+        String field = key.substring(FIELD_PREFIX.length());
+        return field.endsWith(FIELD_TEXT) ? field.substring(0, field.length() - FIELD_TEXT.length()) : field;
+    }
+
+    /** Whether a button on this kind of record can send this fact at all. */
+    public static boolean isOffered(String key, OutboundSubjectType subject) {
+        if (!isKnown(key)) {
+            return false;
+        }
+        return switch (key.substring(0, key.indexOf('.'))) {
+            case "need", "source" -> subject == OutboundSubjectType.MAINTENANCE_NEED;
+            case "form", "filing" -> subject == OutboundSubjectType.FORM_SUBMISSION;
+            case "round" -> subject == OutboundSubjectType.LOG_SHEET || subject == OutboundSubjectType.LOG_SHEET_ASSET;
+            case "reading" -> subject == OutboundSubjectType.LOG_SHEET_ASSET;
+            case "asset" -> subject != OutboundSubjectType.FORM_SUBMISSION && subject != OutboundSubjectType.LOG_SHEET;
+            case "fields" -> subject.hasFields();
+            default -> true;
+        };
     }
 
     public static ValueType typeOf(String key) {
@@ -126,7 +193,7 @@ public final class OutboundCatalogue {
         if (entry != null) {
             return entry.type();
         }
-        return ANSWER_KEY.matcher(key == null ? "" : key).matches() ? ValueType.ANSWER : null;
+        return ANSWER_KEY.matcher(key == null ? "" : key).matches() ? ValueType.ANSWER : isField(key) ? ValueType.FIELD : null;
     }
 
     public static boolean isPersonal(String key) {
@@ -138,6 +205,9 @@ public final class OutboundCatalogue {
         Entry entry = ENTRIES.get(key);
         if (entry != null) {
             return entry.labelFa();
+        }
+        if (isField(key)) {
+            return "فیلد: " + key.substring(FIELD_PREFIX.length());
         }
         return key != null && key.startsWith("answers.") ? "پاسخ: " + key.substring("answers.".length()) : key;
     }
@@ -154,6 +224,9 @@ public final class OutboundCatalogue {
             case "need" -> "نیاز نگهداری";
             case "unit" -> "واحد عملیاتی و سرپرستان";
             case "asset" -> "تجهیز و جایگاه آن";
+            case "form", "filing" -> "فرم";
+            case "round" -> "لاگ شیت";
+            case "reading" -> "ثبت این تجهیز";
             case "source" -> key.startsWith("source.form") || key.startsWith("source.filing")
                     ? "مبدأ نیاز: فرم" : "مبدأ نیاز: آلارم";
             default -> "درخواست، دکمه و درخواست‌دهنده";

@@ -105,6 +105,7 @@ public class LogSheetViewHelper {
             case EXCUSE_APPROVE -> "پذیرش عذر";
             case EXCUSE_REJECT -> "رد عذر";
             case EXCUSE_WITHDRAW -> "برداشتن عذر";
+            case EXTERNAL_REQUEST -> "درخواست به سامانهٔ دیگر";
         };
     }
 

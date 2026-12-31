@@ -315,3 +315,24 @@ document.querySelectorAll('.calculation-block').forEach(block => {
         syncSkip();
     });
 });
+
+/*
+ * «وابسته به پاسخ فیلدهای دیگر» (roadmap §84): the conditions open with the effect. Choosing «خیر» keeps
+ * the rows on screen for a change of mind; the server reads them only when there is an effect.
+ */
+document.querySelectorAll('[data-field-dependency]').forEach(block => {
+    const effect = block.querySelector('[data-dependency-effect]');
+    const detail = block.querySelector('[data-dependency-detail]');
+    if (!window.AnswerConditions) return;
+    window.AnswerConditions.mount(detail, () => JSON.parse(detail.dataset.fields));
+    const sync = () => {
+        detail.classList.toggle('d-none', !effect.value);
+        detail.querySelectorAll('[data-dependency-hint]').forEach(hint =>
+            hint.classList.toggle('d-none', (hint.dataset.dependencyHint === 'require') !== (effect.value === 'REQUIRE')));
+    };
+    effect.addEventListener('change', () => {
+        sync();
+        if (effect.value && !detail.querySelector('.answer-condition')) detail.querySelector('[data-conditions-add]').click();
+    });
+    sync();
+});

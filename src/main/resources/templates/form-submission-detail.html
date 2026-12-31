@@ -293,6 +293,10 @@
         </div>
     </section>
 
+    <th:block th:if="${recordActions != null and !recordActions.empty()}">
+        <section th:replace="~{fragments/record-actions :: section(${recordActions}, ${'/form-submissions/' + submission.id}, 'فرم')}"></section>
+    </th:block>
+
     <section id="answer-history" class="card log-detail-section-card mb-3"
              th:if="${revisions != null and !#lists.isEmpty(revisions)}">
         <header class="log-detail-section-header">

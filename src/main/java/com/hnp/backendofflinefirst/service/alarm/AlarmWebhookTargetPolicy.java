@@ -48,7 +48,7 @@ import java.util.Locale;
  *
  * <p>The senders add the fourth: none follows a redirect, and the alarm dispatcher records only the
  * status code, so its delivery log cannot be used to read another service. <b>That does not hold for
- * a maintenance need's request</b> ({@code NeedActionDelivery}, V71): its purpose is to bring back a
+ * a maintenance need's request</b> ({@code OutboundDelivery}, V71): its purpose is to bring back a
  * number, a link and a message, read from bounded places the administrator names. Whoever may define
  * a button can therefore read those few values out of any JSON service that answers a POST and that
  * this policy lets through. {@code require-allowed-hosts} is what closes that (issue R-49).

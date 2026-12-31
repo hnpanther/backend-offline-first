@@ -104,6 +104,15 @@
         </div>
     </div>
 
+    <th:block th:if="${recordActions != null and !recordActions.empty()}">
+        <div class="card shadow-sm border-0 mb-3" id="requests" data-outbound-card>
+            <div class="card-body">
+                <h2 class="h6 mb-3">درخواست‌های خارجی</h2>
+                <div th:replace="~{fragments/record-actions :: actions(${recordActions}, ${'/asset-conditions/' + asset.id}, null, 'تجهیز')}"></div>
+            </div>
+        </div>
+    </th:block>
+
     <div class="card shadow-sm border-0">
         <div class="card-body">
             <h2 class="h6 mb-3">تاریخچه وضعیت</h2>

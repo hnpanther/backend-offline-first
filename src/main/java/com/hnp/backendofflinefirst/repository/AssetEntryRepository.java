@@ -775,4 +775,28 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
             """, nativeQuery = true)
     List<AssetEntry> findByClassIdInSubFunctionScope(@Param("classId") Long classId,
                                                        @Param("scopeId") Long scopeId);
+
+    List<AssetEntry> findTop30ByActiveTrueOrderByIdDesc();
+
+    /**
+     * The unit an asset belongs to by its place: the nearest location, going up, that a unit owns.
+     * A location shared by several units answers with the first of them.
+     */
+    @Query(value = """
+            WITH RECURSIVE up AS (
+                SELECT COALESCE(sf.location_id, ps.location_id, mf.location_id, mps.location_id) AS id, 0 AS depth
+                  FROM asset_entries a
+                  JOIN sub_functions sf ON sf.id = a.sub_function_id
+                  LEFT JOIN plant_systems ps ON ps.id = sf.system_id
+                  LEFT JOIN main_functions mf ON mf.id = sf.main_function_id
+                  LEFT JOIN plant_systems mps ON mps.id = mf.system_id
+                 WHERE a.id = :assetId
+                UNION ALL
+                SELECT l.parent_id, up.depth + 1 FROM locations l JOIN up ON l.id = up.id
+                 WHERE l.parent_id IS NOT NULL
+            )
+            SELECT lu.unit_id FROM up JOIN location_units lu ON lu.location_id = up.id
+             ORDER BY up.depth, lu.unit_id LIMIT 1
+            """, nativeQuery = true)
+    Optional<Long> findOwningUnitId(@Param("assetId") Long assetId);
 }

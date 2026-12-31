@@ -28,6 +28,10 @@
             return source === 'unit.supervisors.first' ? ['whenEmpty', 'supUnits', 'sendAs']
                 : ['whenEmpty', 'supUnits', 'supCount', 'supAs', 'sendAs'];
         }
+        if (type === 'FIELD') {
+            // One of the record's own answers; `answerKind` is its data type.
+            return answerKind === 'datetime' ? ['whenEmpty', 'timeFormat'] : ['whenEmpty', 'sendAs', 'map'];
+        }
         // An answer: a date has a format, anything else may be converted.
         if (answerKind === 'DATE') return ['whenEmpty', 'timeFormat'];
         return ['whenEmpty', 'sendAs'];
@@ -62,6 +66,21 @@
         return out;
     }
 
+    /** Kinds whose stored value is not what a person reads, so a row may ask for the text as well. */
+    var WITH_TEXT = ['datetime', 'lookup', 'lookupmulti', 'asset', 'checkbox', 'multiselect'];
+
+    /** What the record's own fields offer a row: the value of each, and the text where it differs. */
+    function fieldOptions(fields) {
+        var out = [];
+        fields.forEach(function (f) {
+            out.push({ value: 'fields.' + f.key, label: f.label, kind: f.dataType });
+            if (WITH_TEXT.indexOf(f.dataType) !== -1) {
+                out.push({ value: 'fields.' + f.key + '.text', label: f.label + ' (متن)', kind: 'text' });
+            }
+        });
+        return out;
+    }
+
     /** The first unused q1, q2, … — a technical name nobody has to invent. */
     function nextKey(used) {
         var n = 1;
@@ -69,7 +88,7 @@
         return 'q' + n;
     }
 
-    global.OutboundForm = { controlsFor: controlsFor, flattenJson: flattenJson, answerOptions: answerOptions, nextKey: nextKey };
+    global.OutboundForm = { controlsFor: controlsFor, flattenJson: flattenJson, answerOptions: answerOptions, fieldOptions: fieldOptions, nextKey: nextKey };
 
     function each(root, selector, fn) {
         Array.prototype.forEach.call(root.querySelectorAll(selector), fn);
@@ -135,6 +154,24 @@
         return row;
     }
 
+    var HEADING_KEY = 'outbound-form-heading';
+
+    function keepHeading(form) {
+        try {
+            global.sessionStorage.setItem(HEADING_KEY, JSON.stringify({ label: form.elements.label.value, target: form.elements.targetId.value }));
+        } catch (e) { /* no storage: the two are typed again */ }
+    }
+
+    function carryHeading(form) {
+        try {
+            var kept = JSON.parse(global.sessionStorage.getItem(HEADING_KEY) || 'null');
+            global.sessionStorage.removeItem(HEADING_KEY);
+            if (!kept) return;
+            if (!form.elements.label.value) form.elements.label.value = kept.label || '';
+            if (!form.elements.targetId.value) form.elements.targetId.value = kept.target || '';
+        } catch (e) { /* no storage */ }
+    }
+
     function initPairs(editor) {
         var stored = [];
         try {
@@ -150,6 +187,8 @@
         var questions = form.querySelector('[data-questions]');
         var rows = form.querySelector('[data-rows]');
         var editable = !form.querySelector('fieldset').disabled;
+        var fields = JSON.parse(page.querySelector('[data-field-choices]').dataset.fields || '[]');
+        var conditions = null;
 
         function questionList() {
             return Array.prototype.map.call(questions.querySelectorAll('[data-question]'), function (q) {
@@ -207,12 +246,33 @@
             return holder ? JSON.parse(holder.dataset.knownValues) : null;
         }
 
-        /** Rebuilds each row's answers group; `renamed` carries a row across a technical-name change. */
+        /** Fills one group of a row's picker; a value whose question or field is gone is said, not dropped. */
+        function fillGroup(group, options, type, prefix, wanted, goneText) {
+            group.textContent = '';
+            options.forEach(function (o) {
+                var option = document.createElement('option');
+                option.value = o.value;
+                option.textContent = o.label;
+                option.dataset.type = type;
+                option.dataset.kind = o.kind;
+                group.appendChild(option);
+            });
+            if (wanted.indexOf(prefix) === 0 && !options.some(function (o) { return o.value === wanted; })) {
+                var missing = document.createElement('option');
+                missing.value = wanted;
+                missing.textContent = goneText + wanted.substring(prefix.length);
+                missing.dataset.type = type;
+                group.appendChild(missing);
+            }
+            show(group, group.children.length > 0);
+        }
+
+        /** Rebuilds each row's answers and fields groups; `renamed` carries a row across a technical-name change. */
         function syncAnswers(renamed) {
-            var options = answerOptions(questionList());
+            var asked = answerOptions(questionList());
+            var recorded = fieldOptions(fields);
             each(rows, '[data-row]', function (row) {
                 var select = row.querySelector('[data-row-source]');
-                var group = select.querySelector('[data-answers-group]');
                 var wanted = select.value;
                 // Taken from the markup once: a refused save may name a question that is not there.
                 if (!wanted && select.dataset.selected) wanted = select.dataset.selected;
@@ -221,27 +281,75 @@
                     if (wanted === 'answers.' + renamed.from) wanted = 'answers.' + renamed.to;
                     if (wanted === 'answers.' + renamed.from + '.label') wanted = 'answers.' + renamed.to + '.label';
                 }
-                group.textContent = '';
-                options.forEach(function (o) {
-                    var option = document.createElement('option');
-                    option.value = o.value;
-                    option.textContent = o.label;
-                    option.dataset.type = 'ANSWER';
-                    option.dataset.kind = o.kind;
-                    group.appendChild(option);
-                });
-                if (wanted.indexOf('answers.') === 0 && !options.some(function (o) { return o.value === wanted; })) {
-                    // Its question is gone. Said on the row, and still refused by the server if saved.
-                    var missing = document.createElement('option');
-                    missing.value = wanted;
-                    missing.textContent = 'پرسش حذف‌شده: ' + wanted.substring('answers.'.length);
-                    missing.dataset.type = 'ANSWER';
-                    group.appendChild(missing);
-                }
-                show(group, group.children.length > 0);
+                fillGroup(select.querySelector('[data-answers-group]'), asked, 'ANSWER', 'answers.', wanted, 'پرسش حذف‌شده: ');
+                fillGroup(select.querySelector('[data-fields-group]'), recorded, 'FIELD', 'fields.', wanted, 'فیلدی که دیگر نیست: ');
                 select.value = wanted;
                 syncRow(row);
             });
+        }
+
+        // ---- the record's own fields: conditions, the ticked answers, and the keys' picker
+
+        function drawSent() {
+            var holder = form.querySelector('[data-sent-fields]');
+            if (!holder) return;
+            var input = holder.querySelector('[data-sent-value]');
+            var list = holder.querySelector('[data-sent-list]');
+            var ticked = JSON.parse(input.value || '[]');
+            var known = fields.map(function (f) { return f.key; });
+            var gone = ticked.filter(function (key) { return known.indexOf(key) === -1; })
+                .map(function (key) { return { key: key, label: 'فیلدی که دیگر نیست: ' + key }; });
+            list.textContent = '';
+            fields.concat(gone).forEach(function (f) {
+                var label = document.createElement('label');
+                label.className = 'form-check';
+                var check = document.createElement('input');
+                check.type = 'checkbox';
+                check.className = 'form-check-input';
+                check.checked = ticked.indexOf(f.key) !== -1;
+                check.addEventListener('change', function () {
+                    ticked = ticked.filter(function (key) { return key !== f.key; });
+                    if (check.checked) ticked.push(f.key);
+                    input.value = JSON.stringify(ticked);
+                    if (editable) previewSoon();
+                });
+                var text = document.createElement('span');
+                text.className = 'form-check-label';
+                text.textContent = f.label;
+                label.append(check, text);
+                list.appendChild(label);
+            });
+            show(holder, fields.length + gone.length > 0 && form.querySelector('[name="bodyShape"]:checked').value !== 'MAPPED');
+        }
+
+        function syncFields() {
+            each(form, '[data-no-fields]', function (hint) { show(hint, !fields.length); });
+            if (conditions) conditions.refresh();
+            drawSent();
+            syncAnswers();
+        }
+
+        var fieldsTurn = 0;
+        async function loadFields() {
+            var turn = ++fieldsTurn;
+            var query = new URLSearchParams({ subject: form.elements.subject.value });
+            new FormData(form).forEach(function (value, name) {
+                if (name === 'formId' && value) query.append('formId', value);
+                if (name === 'filterTemplateId') query.append('templateId', value);
+                if (name === 'filterClassId') query.append('classId', value);
+            });
+            try {
+                var response = await fetch(form.dataset.fieldsUrl + '?' + query, { headers: { Accept: 'application/json' } });
+                if (!response.ok) throw new Error(String(response.status));
+                var loaded = await response.json();
+                if (turn === fieldsTurn) fields = loaded;
+            } catch (e) {
+                // The list stays as it was; saving is still judged by the server.
+                return;
+            }
+            if (turn !== fieldsTurn) return;
+            syncFields();
+            if (editable) previewSoon();
         }
 
         function syncLimits() {
@@ -257,6 +365,7 @@
             show(form.querySelector('[data-standard-only]'), shape === 'STANDARD');
             show(form.querySelector('[data-mapped-only]'), shape === 'MAPPED');
             show(form.querySelector('[data-both-only]'), shape === 'BOTH');
+            drawSent();
             if (editable && shape !== 'STANDARD' && !rows.querySelector('[data-row]')) addRow();
         }
 
@@ -314,7 +423,7 @@
                 lastDraft = draft;
                 drawDraft();
                 if (draft.missingRequired.length) {
-                    text = 'روی نیاز ' + draft.needId + ' ارسال نمی‌شود، چون این مقدار الزامی خالی است: ' + draft.missingRequired.join('، ');
+                    text = 'روی شمارهٔ ' + draft.recordId + ' ارسال نمی‌شود، چون این مقدار الزامی خالی است: ' + draft.missingRequired.join('، ');
                 } else {
                     text = draft.note || '';
                 }
@@ -439,14 +548,22 @@
             var row = target.closest('[data-row]');
             if (row) syncRow(row);
             if (target.name === 'bodyShape') syncShape();
+            if (target.name === 'roleScope') syncRoles();
+            if (event.type === 'change' && target.matches('select[data-fields-source]')) loadFields();
             if (target.closest('[data-trial]') || (target.name || '').indexOf('ans') === 0 || target.name === 'answerMaxBytes') {
                 if (target.name === 'trialBody') drawTrialFields();
                 trySoon();
-            } else if (target.closest('[data-question], [data-row], [data-preview-need]')
+            } else if (target.closest('[data-question], [data-row], [data-preview-record]')
                 || ['bodyShape', 'standardAt', 'label'].indexOf(target.name) !== -1) {
                 if (editable) previewSoon();
             }
         }
+        function syncRoles() {
+            show(form.querySelector('[data-role-list]'), form.elements.roleScope.value === 'CHOSEN');
+        }
+        form.addEventListener('remote-multi:change', function (event) {
+            if (event.target.matches('[data-fields-source]')) loadFields();
+        });
         form.addEventListener('input', changed);
         form.addEventListener('change', changed);
 
@@ -493,13 +610,28 @@
             event.target.closest('[data-pairs]').querySelector('[data-pairs-add]').click();
         });
 
+        var place = form.querySelector('[data-subject-switch]');
+        if (place) {
+            // Another place is another form, so the page is asked again; what was typed above it comes along.
+            carryHeading(form);
+            place.addEventListener('change', function () {
+                keepHeading(form);
+                global.location.assign('/outbound-actions/new?subject=' + encodeURIComponent(place.value));
+            });
+        }
+        var editor = form.querySelector('[data-answer-conditions]');
+        if (editor) {
+            conditions = global.AnswerConditions.mount(editor, function () { return fields; }, function () { if (editable) previewSoon(); });
+        }
+
         each(form, '[data-pairs]', initPairs);
         each(questions, '[data-question]', function (q) {
             var key = q.querySelector('[data-question-key]');
             key.dataset.previous = key.value.trim();
             syncQuestion(q);
         });
-        syncAnswers();
+        syncRoles();
+        syncFields();
         each(rows, '[data-row]', function (row) {
             // A map in use is shown open: it changes what is sent.
             if (readPairs(row.querySelector('[data-pairs]')).length) row.querySelector('[data-row-map]').open = true;

@@ -1293,12 +1293,13 @@ The requests to other systems (V71) seed four permissions (§7b) and reuse them 
 | Endpoint | Reuses | Why that one |
 |---|---|---|
 | `POST:/outbound-targets`, `/outbound-targets/{id}`, `/{id}/delete`, `/{id}/secret` | `POST:/outbound-actions` | A target is half of a button: one administrator decision |
-| `GET:/outbound-actions/new`, `/{id}/edit`, `/{id}/preview` | `GET:/outbound-actions` (the forms) and `POST:/outbound-actions` (the saves) | Reading and editing the same configuration; the preview builds only on a need the viewer may see |
+| `GET:/outbound-actions/new`, `/{id}/edit`, `/{id}/preview` | `GET:/outbound-actions` (the forms) and `POST:/outbound-actions` (the saves) | Reading and editing the same configuration; the preview builds only on a record the viewer may see |
 | `GET:/outbound-actions/options/operational-units` | `GET:/outbound-actions` | The unit picker of a button's «کجا دیده شود»: id, name and code of at most a page of units, plant-wide like the button itself |
 | `POST:/outbound-actions/draft-preview`, `/outbound-actions/answer-trial` | `POST:/outbound-actions` | The two live panels of the button form (2026-12-22): the body an unsaved form would build on a need **the viewer may see**, and what a pasted sample answer would mean. Neither stores, sends or logs anything; a sample answer over the button's own size limit is not read |
 | `GET:/outbound-requests`, `/outbound-requests/export` | `GET:/outbound-actions` | The delivery log of what that page configures, like «ارسال‌های وب‌هوک» |
-| `POST:/outbound-requests/retry-failed` | `POST:/outbound-requests/{id}/retry` | The same decision for many rows, each through the need's scope |
+| `POST:/outbound-requests/retry-failed` | `POST:/outbound-requests/{id}/retry` | The same decision for many rows, each through its record's scope |
 | `POST:/maintenance-needs/{id}/requests/{requestId}/resend` | `POST:/maintenance-needs/{id}/actions/{actionId}` | Sending the same request again is pressing again; refused unless the request belongs to that need |
+| `POST:/form-submissions/{id}/requests/{requestId}/resend`, `/log-sheets/{id}/requests/…`, `/log-sheets/{id}/entries/{entryId}/requests/…`, `/asset-conditions/{assetId}/requests/…` (V89) | the press permission of the same record | The same rule: refused unless the request belongs to that record, and unless the person could press its button |
 
 The form approval and number lookup (V74) seed two permissions (§3, «Approval and number lookup
 on forms») and reuse them, or the form's own, for the rest:
@@ -2272,20 +2273,42 @@ receiver's contract is [outbound-requests.md](outbound-requests.md); the tables 
 | `POST:/outbound-actions` | create, edit and delete targets and buttons, set credentials and fixed headers, regenerate a signing secret | every role holding `POST:/alarm-webhooks` |
 | `POST:/outbound-requests/{id}/retry` | resend a `FAILED` or `REJECTED` request from the list; «ارسال دوبارهٔ همهٔ ناموفق‌ها» (at most 500 a press, `FAILED` only) | every role holding `POST:/alarm-webhooks` |
 | `POST:/maintenance-needs/{id}/actions/{actionId}` | press a button on a need's page; resend one of that need's requests from the same page | every role holding `POST:/maintenance-needs/{id}/transition` |
+| `POST:/form-submissions/{id}/actions/{actionId}` (V89) | the same on a submitted form | ADMIN, SUPERVISOR, OPERATOR, and every role holding `POST:/form-submissions/submit` |
+| `POST:/log-sheets/{id}/actions/{actionId}` (V89) | on a round | the same three, and every role holding `POST:/log-sheets/{id}/complete` |
+| `GET:/log-sheets/{id}/entries/{entryId}/actions`, `POST:…/actions/{actionId}` (V89) | see the buttons and requests of one asset of a round; press one | the same as for a round |
+| `POST:/asset-conditions/{assetId}/actions/{actionId}` (V89) | on an asset | the same three, and every role that may press on a need |
+| `GET:/api/form-submissions/{id}/actions`, `POST:…/{actionId}` (V89) | **on the tablet**, a submitted form | the same three, and every role holding `POST:/api/forms/submit` |
+| `GET:/api/log-sheets/{id}/actions`, `POST:…/{actionId}` (V89) | on the tablet, a round | the same three, and every role holding `POST:/api/log-sheets/batch` |
+| `GET:/api/log-sheets/{id}/assets/{assetId}/actions`, `POST:…/{actionId}` (V89) | on the tablet, one asset of a round | the same |
+
+**Four things decide whether a person sees a button (V89), and all four must hold.** They are asked again by the
+press, never taken from the page:
+
+1. their role has the **permission** of that place (the rows above). A role made later has none until it is ticked in
+   «نقش‌ها», so nobody gets buttons by accident;
+2. the **button is shown there**: on the panel, on the tablet, or both;
+3. the button is for **every role**, or for one of theirs (`outbound_action_roles`);
+4. they may see the **record**, and the record meets the button's conditions (unit, category, template, class, severity,
+   answers).
+
+Point 3 is data an administrator picks per button; no Java code compares a role's code. **A role made with «کپی» is added to the buttons of
+the role it was copied from**, as it gets its permissions; a role made from nothing has neither. Point 4 is why «a button for the
+operations rounds and one for the safety rounds» needs no permission of its own: they are two buttons with two categories.
 
 Pointing this server's requests at another system is the same decision as pointing its alarm
 events somewhere, so one administrator authority covers targets and buttons alike; pressing belongs
 to whoever moves needs. A resend from the need's page reuses the press permission (§4) and first
-checks that the request belongs to that need. A resend — from the need's page, the list, or
-«ارسال دوبارهٔ همهٔ ناموفق‌ها» — is refused once the need is closed, exactly as a press is.
+checks that the request belongs to that record. A resend — from the record's page, the list, or
+«ارسال دوبارهٔ همهٔ ناموفق‌ها» — is refused once the record is closed (a need done or cancelled, a form or
+round voided or reopened, an asset inactive), exactly as a press is.
 
-**Scope.** A press, a resend and a preview all go through `MaintenanceNeedService`'s unit scope:
-the need must be visible to the person (its unit, or plant-wide), and a press row-locks it so a
-need cancelled a moment earlier is not sent out. A button shows only on a live need its filters
-match, and the press re-checks every condition rather than trusting the page. The preview builds
-only on a need the viewer may see — named, or the newest visible one. «درخواست‌های ارسالی» is an
+**Scope.** A press, a resend and a preview all go through the record's own access rule, in its
+`ActionSubject`: `MaintenanceNeedService` for a need, `FormAccessService` for a form, `LogSheetAccessService`
+for a round and its assets, `AssetAccessService` for an asset. A press row-locks the record, so one cancelled
+or voided a moment earlier is not sent out. The preview builds only on a record the viewer may see — named, or
+the newest visible one. «درخواست‌های ارسالی» is an
 administrator's delivery log like «ارسال‌های وب‌هوک»: plant-wide, showing the button, the target,
-the need's id, the state, the external number and the last error — never a body or an answer's
+the record's id, the state, the external number and the last error — never a body or an answer's
 body.
 
 **The target URL** passes `AlarmWebhookTargetPolicy` at save and before every attempt — the same
@@ -2318,9 +2341,14 @@ as written, as for an alarm receiver.
 **What crosses the boundary is decided per button**, from a closed catalogue (`OutboundCatalogue`)
 — there is no template or expression language. The standard envelope carries personnel codes and
 usernames, never a name, phone number or national code; supervisors are only active users of the
-need's unit. A person's full name is in the catalogue marked as personal data and leaves only when
-an administrator maps it. `need_action_requests` is excluded from `audit_log`: its body may carry
-personnel codes and answers, and its own timeline events on the need are the audit.
+record's unit. **A form's or a round's own answers leave only when the administrator ticked them on the button**
+(`sent_fields`) or mapped them, and the page names them before the press; a photograph, a recording or a signature
+leaves as file ids, never as bytes and never with who signed. A person's full name is in the catalogue marked as personal data and leaves only when
+an administrator maps it. `outbound_requests` is excluded from `audit_log`: its body may carry
+personnel codes and answers, and the lines on the record's own history are the audit.
+
+**The tablet never speaks to another system.** It asks this server, online, and nothing of the answer is cached
+(`Cache-Control: no-store`). It is given the request's state, number and message; the external link stays in the panel.
 
 **The integration API's first write.** `POST /integration/v1/need-requests/{id}/status` lets a
 target report a later state ([integration-api.md](integration-api.md) §18). It sits on the

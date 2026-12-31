@@ -50,6 +50,7 @@ public class AssetConditionWebController {
 
     private static final int HISTORY_LIMIT = 50;
 
+    private final com.hnp.backendofflinefirst.web.support.RecordActionPages recordActionPages;
     private final AssetConditionService conditionService;
     private final MaintenanceNeedService needService;
     private final AssetAccessService assetAccessService;
@@ -135,6 +136,7 @@ public class AssetConditionWebController {
                     ? user.getFullName() : user.getUsername());
         }
         model.addAttribute("userNames", userNames);
+        recordActionPages.addTo(model, com.hnp.backendofflinefirst.domain.OutboundSubjectType.ASSET, assetId);
         return "asset-condition-detail";
     }
 

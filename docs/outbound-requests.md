@@ -5,12 +5,13 @@
 > whatever the button means. It is self-contained and in English; Persian appears only where it is
 > the literal text an operator sees.
 >
-> **What it is.** On a maintenance need's page in the panel, an administrator can put buttons —
-> «صدور درخواست کار», «درخواست کالا», anything the site needs — each sending **one HTTP POST** to one
-> registered system. This file is that POST's contract, what your answer does, and how to report a
-> later outcome. Configuring a button is the panel's page «ارتباط با سامانه‌های دیگر»
-> (`/outbound-actions`); the tables are [schema.md](schema.md) «Requests to other systems (V71)»; the
-> design and its decisions are [roadmap.md](roadmap.md) §66.
+> **What it is.** An administrator can put buttons — «صدور درخواست کار», «درخواست کالا», anything the
+> site needs — on a **maintenance need** and, since V89 (2026-12-31), on a **submitted form**, a **round**,
+> **one asset of a round** and an **asset**. Each press sends **one HTTP POST** to one registered system.
+> This file is that POST's contract, what your answer does, and how to report a later outcome.
+> Configuring a button is the panel's page «ارتباط با سامانه‌های دیگر» (`/outbound-actions`, §7.1); the
+> tables are [schema.md](schema.md) «Requests to other systems (V71)»; the design and its decisions are
+> [roadmap.md](roadmap.md) §66 and §86.
 
 ## 1. At a glance
 
@@ -21,14 +22,15 @@
 | Identity | `X-Event-Id` — a UUID, the request's id. The same on every attempt and every resend. **Deduplicate on it** |
 | Authenticity | `X-Webhook-Signature: sha256=<hex>` over `X-Webhook-Timestamp + "." + body`, keyed by the signing secret the plant gave you (§4) |
 | Your credential | Whatever the plant configured: none, an API-key header, `Authorization: Bearer …` or `Authorization: Basic …`, plus up to five fixed headers you asked for (§4) |
-| Body | **Our standard envelope** (`need.action.requested.v1`, §2), **your own keys** filled from a closed list of fields and constants (§3), or **both at the top level of one object** (§3.2, since V72) — the plant chooses per button |
+| Which record | `X-Event-Type` and the envelope's `type` say it: `need.`, `form.`, `round.`, `round-asset.` or `asset.` followed by `action.requested.v1` (§2.1) |
+| Body | **Our standard envelope** (§2), **your own keys** filled from a closed list of fields and constants (§3), or **both at the top level of one object** (§3.2, since V72) — the plant chooses per button |
 | Your answer | A 2xx, with your number in the body or in a header if you have one (§5) |
 | Later | `POST /integration/v1/need-requests/{id}/status` with an integration key (§6) |
-| Never | Your answer never closes, starts or changes the maintenance need. A person does that |
+| Never | Your answer never closes, starts or changes the maintenance need, the form, the round or the asset. A person does that |
 | Where you may listen | Any http(s) address the plant server reaches — a plant LAN address, or the server itself (`http://localhost:5678/…` for an adapter or n8n on the same machine, allowed since 2026-12-14) — except link-local, unspecified and multicast addresses. If the plant set `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`, your host must be on it ([alarms.md](alarms.md) §7) |
 
 The body is **built once, when the button is pressed**, and sent byte for byte on every attempt. An
-edit of the need, the unit's supervisors or the button afterwards never changes a request already
+edit of the record, the unit's supervisors or the button afterwards never changes a request already
 made; a new press makes a new request with a new id.
 
 ## 2. The standard body — `need.action.requested.v1`
@@ -98,6 +100,67 @@ CloudEvents-shaped. Every key is always present; a value the plant does not have
 - No person's name is in this body. A new key may be added inside `data` without a new version, so
   **ignore keys you do not know**; a renamed or removed key is a new `type` (`…v2`), sent only to a
   button the plant switches to it.
+
+### 2.1 The other records (since V89)
+
+The envelope around `data` is the same for every record, and so are `data.action`, `data.requestedBy`,
+`data.answers` and `data.answerLabels`. What stands between them depends on the record:
+
+| The button stands on | `type` | `subject` | In `data` |
+|---|---|---|---|
+| a maintenance need | `need.action.requested.v1` | `need/<id>` | `need`, `asset`, `source` (§2) |
+| a submitted form | `form.action.requested.v1` | `form-submission/<id>` | `previousRequestId`, `form`, `filing`, `fields` |
+| a round (log sheet) | `round.action.requested.v1` | `log-sheet/<id>` | `previousRequestId`, `round`, `fields` (the round's own questions) |
+| one asset of a round | `round-asset.action.requested.v1` | `log-sheet-entry/<id>` | `previousRequestId`, `round`, `asset`, `reading`, `fields` (that asset's answers) |
+| an asset | `asset.action.requested.v1` | `asset/<id>` | `previousRequestId`, `asset` (with `condition` and `unit`) |
+
+One asset of a round, in full:
+
+```json
+{
+  "specversion": "1.0",
+  "id": "7e0c1b52-…",
+  "type": "round-asset.action.requested.v1",
+  "source": "logsheet",
+  "time": "2026-12-31T06:12:40.512Z",
+  "subject": "log-sheet-entry/18590",
+  "data": {
+    "action": { "id": 7, "label": "درخواست تعمیر" },
+    "requestedBy": { "username": "op1", "personnelCode": "84512" },
+    "previousRequestId": null,
+    "round": {
+      "id": 450, "title": "بازدید روزانه پمپ‌ها",
+      "category": { "code": "OPS", "name": "بهره‌برداری" },
+      "status": "SUBMITTED",
+      "completedAt": "2026-12-31T05:50:00Z", "submittedAt": "2026-12-31T05:51:12Z", "approvedAt": null,
+      "completedByPersonnelCode": "84512",
+      "unit": { "code": "U-UTIL", "name": "یوتیلیتی",
+                "supervisors": [ { "personnelCode": "70011", "primary": true } ] }
+    },
+    "asset": { "id": 5531, "code": "P-101A", "…": "as in §2" },
+    "reading": { "id": 18590, "severity": "DANGER", "filledByPersonnelCode": "84512" },
+    "fields": [
+      { "key": "temp", "label": "دمای یاتاقان", "unit": "°C", "dataType": "number", "value": 96.5, "text": "96.5" }
+    ],
+    "answers": { "desc": "صدای غیرعادی" },
+    "answerLabels": {}
+  }
+}
+```
+
+- **`fields` holds only the answers the administrator ticked on the button**, never the whole record: an
+  answer that was not chosen does not leave the plant. A ticked field this record does not have (another
+  class, another template) is left out; one nobody answered has `value` and `text` `null`.
+- `value` is the answer in a shape a program can use: a number as a JSON number, a date as an ISO instant,
+  a choice as its option, a reference-list or asset answer as its code, a calculated field as its number, a
+  location as `{lat,lng}`, a line group as a list of rows. **A photograph, a recording or a signature is a
+  list of file ids**: its content is read through the integration API
+  ([integration-api.md](integration-api.md) §9), not here. `text` is what a person reads.
+- `previousRequestId` is the last request this same button made for this same record, or `null`. A form or a
+  round reopened, corrected and sent again therefore arrives as a **new** request that names the old one:
+  update your record, or refuse, as your system decides.
+- `filing.number` is the form's look-up number (a permit's) or `null`; `status` of a filing or a round is
+  `SUBMITTED` or `APPROVED`.
 
 ## 3. A body in your own keys — «کلیدهای دلخواه»
 
@@ -171,6 +234,18 @@ Added on 2026-12-22:
 | `source.alarm.raisedAt`, `source.alarm.priority`, `source.alarm.occurrences`, `source.value.time`, `source.logSheet.id` | The alarm: when it was raised, its priority, how often it recurred, when its last value was read, and the round it came from |
 | `source.form.title`, `source.filing.number`, `source.filing.submittedAt`, `source.filing.reportedBy.personnelCode` | The form filing: its form's title, its look-up number (a permit's), when it was submitted and by whom |
 
+Added with the other records (V89). The button's form offers a field only where it can have a value:
+
+| Field | On |
+|---|---|
+| `fields.<key>` — one of the record's own answers, in the shape of §2.1's `value`; `fields.<key>.text` — the words a person reads | form, round, asset of a round |
+| `form.code`, `form.title`, `filing.id`, `filing.number`, `filing.status`, `filing.submittedAt`, `filing.approvedAt`, `filing.reportedBy.personnelCode` | form |
+| `round.id`, `round.title`, `round.category.code`, `round.category.name`, `round.status`, `round.completedAt`, `round.submittedAt`, `round.approvedAt`, `round.completedBy.personnelCode` | round, asset of a round |
+| `reading.id`, `reading.severity`, `reading.filledBy.personnelCode` | asset of a round |
+| `asset.condition` | asset |
+| `request.previousId` | every record but a need |
+| `unit.*`, `unit.supervisors` | every record: the form's unit, the round's unit, the unit that owns the asset's place |
+
 A field that does not apply — an alarm's on a need raised from a form — is empty, and the row's «when
 empty» decides.
 
@@ -204,7 +279,7 @@ mapped keys beside it.
 - This differs from §3's «the whole standard envelope under one key of yours»: there the envelope
   is nested (`{"WorkOrder": …, "logsheetEvent": {…envelope…}}`); here it is the top level. That key
   is not offered for this shape.
-- `X-Event-Type` is `need.action.requested.v1` here too, as for every body (§4).
+- `X-Event-Type` is the record's own type here too, as for every body (§4).
 
 ## 4. Headers, credentials and the signature
 
@@ -214,7 +289,7 @@ Every request carries:
 |---|---|
 | `Content-Type` | `application/json; charset=utf-8` |
 | `X-Event-Id` | The request's UUID |
-| `X-Event-Type` | `need.action.requested.v1` (for a mapped body too) |
+| `X-Event-Type` | The record's type, §2.1: `need.action.requested.v1`, `form.action.requested.v1`, … (for a mapped body too) |
 | `X-Webhook-Timestamp` | Epoch seconds when this attempt was signed |
 | `X-Webhook-Signature` | `sha256=` + lowercase hex HMAC-SHA256 of `timestamp + "." + raw body bytes` |
 | `User-Agent` | `logsheet-outbound/1` |
@@ -238,7 +313,7 @@ is retried. Answer fast and do the work afterwards.
 
 | You answer | The request becomes | Retried? |
 |---|---|---|
-| 2xx with your number (§5.1) | `ACCEPTED`, the number shown on the need | no |
+| 2xx with your number (§5.1) | `ACCEPTED`, the number shown on the record | no |
 | 2xx without a number | `SENT` | no |
 | 2xx, but the success condition the plant set does not hold | `REJECTED`, «شرط موفقیت برقرار نبود» | no |
 | 4xx other than 408 and 429 | `REJECTED`, with your message if you sent one | no — a person reads why and may resend |
@@ -247,7 +322,8 @@ is retried. Answer fast and do the work afterwards.
 
 A resend — of a `FAILED` or `REJECTED` request — sends the **same id and the same bytes** again,
 so deduplicating on `X-Event-Id` is what keeps you from creating two work orders. Nothing is
-resent once the plant has closed the maintenance need.
+resent once the plant has closed the maintenance need, voided or reopened the form or the round, or
+deactivated the asset.
 
 A state you report through the integration API (§6) while the plant is still recording your answer
 to the POST is never lost: both writes lock the request, so whichever comes second sees the first.
@@ -271,7 +347,7 @@ The plant sets the number to `/result/woNumber`, the link to `/result/link` and 
 In the panel the administrator does not write pointers by hand: section ۵ of the button's form takes a
 **sample answer** (paste the one from your manual), lists its values, and a click says which one is the
 number, the link or the message. It then shows what the need would show. The sample goes through the
-same reader the delivery uses (`NeedActionDelivery.read`), and nothing is sent or stored — so please
+same reader the delivery uses (`OutboundDelivery.read`), and nothing is sent or stored — so please
 give the plant one real success answer and one real failure answer.
 
 What is kept is bounded and cleaned: the number at most 100 characters, the link and the message at
@@ -293,18 +369,62 @@ Content-Type: application/json
 ```
 
 `state` is `ACCEPTED`, `REJECTED` or `COMPLETED`; what may follow what, the idempotent repeat and
-every error are [integration-api.md](integration-api.md) §18. The report adds a line to the need's
-timeline. It never changes the need.
+every error are [integration-api.md](integration-api.md) §18. **The path keeps its name for every
+record**: `need-requests` is where a form's or a round's request is reported too. The report adds a line
+to the record's history. It never changes the record.
 
 ## 7. What a person in the plant sees
 
-On the need's page, a card «ارتباط با سامانه‌های دیگر» with the buttons this need qualifies for
-(a button may be limited to need types, units, priorities and states, and only a live need shows any)
-and every request made from it: the button, the system, the state, your number or link, the last
-error, and «ارسال دوباره» for a failed or refused one. A button marked «one open request» refuses a
-second press while one is `QUEUED`, `SENT` or `ACCEPTED`, naming it. Every step is a line on the
-need's timeline, shown under its request: what was pressed, sent, answered and reported, with times. The panel's «درخواست‌های ارسالی» lists every request with filters and an Excel file,
-and the need list shows each need's latest request and number.
+A card «ارتباط با سامانه‌های دیگر» on the record's own page, with the buttons this record offers this
+person now and every request made from it: the button, the system, the state, your number or link, the last
+error, and «ارسال دوباره» for a failed or refused one. The buttons stand on:
+
+| Record | In the panel | On the tablet |
+|---|---|---|
+| maintenance need | the need's page | — |
+| submitted form | the filing's page | the submitted form, open for reading |
+| round | the round's page, beside its facts | the finished round |
+| one asset of a round | a row of the round's page; the card opens in a dialog | the asset's page in the finished round |
+| asset | «وضعیت سلامت» of the asset | — |
+
+- Before a press the page names **which answers of the record will leave** and to which system.
+- A button marked «one open request» refuses a second press while one is `QUEUED`, `SENT` or `ACCEPTED`,
+  naming it.
+- A request made before the record's content last changed carries «پیش از آخرین تغییر»: the other system
+  still has the old answers.
+- Every step is a line on the record's history (a need's timeline; the history of the form or the round, an
+  asset's under its round). An asset outside a round has no history but its list of requests.
+- «درخواست‌های ارسالی» (`/outbound-actions/requests`) lists every request of every record with filters and
+  an Excel file, and the need list shows each need's latest request and number.
+
+### 7.1 Setting a button up — where, when and for whom
+
+1. **«این دکمه روی چه چیزی باشد»** — one of the five records. It is chosen once; an existing button keeps its
+   place because its requests belong to it. A form button names its form.
+2. **«پنل» / «تبلت»** — either or both. A need and an asset outside a round have no page on the tablet, so
+   the tablet is not offered there. **A new button is on the panel only until the tablet is ticked.**
+3. **«چه کسی ببیند»** — everybody who may press such a button, or **chosen roles**. A role chosen here still
+   needs the permission of that place ([security.md](security.md) §4); the form marks the roles that lack
+   it. OPERATOR and SUPERVISOR have those permissions from the start. **A role made later has none until it
+   is ticked in «نقش‌ها»**, and a button limited to chosen roles stays hidden from it until it is chosen on
+   the button.
+4. **When** — after the final submission, or only after approval; then the operational units, the round's
+   categories and templates, the asset classes (sub-classes included), the least severity of the reading,
+   and up to three conditions on the record's own answers («وضعیت = خراب»). So a button for the
+   operations rounds and another for the safety rounds are two buttons with two categories.
+5. **What it asks and sends** — up to five questions, the ticked answers, the body (§2, §3).
+
+A **form field** that a button compares, sends or maps cannot be disabled, deleted or given another key while that
+button exists: the form's editor names the button. A class parameter or a round question a button reads has no such
+guard yet; without it the condition does not hold and the value is sent empty.
+
+**On the tablet a press needs the server** and is never queued: a request that leaves hours later, on
+somebody else's shift, would surprise both sides. The tablet asks the server, and the server speaks to your
+system, so a tablet never needs to reach you. A press whose answer was lost carries its own id, and pressing
+again finds the request already made instead of making a second one.
+
+A button that only **opens** a page of your system («مشاهده») does not exist; a link you answer with is
+shown beside the request in the panel.
 
 ## 8. Checklist for a receiver
 
@@ -312,5 +432,6 @@ and the need list shows each need's latest request and number.
 2. Deduplicate on `X-Event-Id`: a repeat must answer as the first did, with the same number.
 3. Answer within a few seconds; put the number where the plant reads it (§5.1).
 4. Answer `4xx` only for a request that will never succeed as sent; a `4xx` is not retried.
-5. Ignore keys you do not know in the standard body.
+5. Ignore keys you do not know in the standard body, and answer `4xx` to an `X-Event-Type` you do not
+   handle.
 6. If your decision comes later, ask the plant for an integration key with the status switch (§6).

@@ -111,7 +111,7 @@
                         </div>
                     </div>
                     <span th:if="${!row.hasLines() and row.isEmpty()}" class="form-data-empty">
-                        <i class="bi bi-dash-circle" aria-hidden="true"></i> ثبت نشده
+                        <i class="bi bi-dash-circle" aria-hidden="true"></i> <th:block th:text="${row.emptyText()}">ثبت نشده</th:block>
                     </span>
                     <span th:if="${!row.hasLines() and !row.isEmpty() and (!row.hasAttachments() or formSubmissionId == null)}"
                           class="form-data-filled"
@@ -227,7 +227,7 @@
                     </div>
 
                     <span th:if="${!row.hasLines() and row.isEmpty()}" class="form-data-empty">
-                        <i class="bi bi-dash-circle" aria-hidden="true"></i> ثبت نشده
+                        <i class="bi bi-dash-circle" aria-hidden="true"></i> <th:block th:text="${row.emptyText()}">ثبت نشده</th:block>
                     </span>
                     <!--/* Both wrapped in <bdi>. The page is RTL and a unit is almost always Latin
                          («B», «°C», «rpm»); ASCII parentheses are bidi-neutral and get mirrored by

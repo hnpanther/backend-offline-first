@@ -9,5 +9,7 @@ public enum FormSubmissionActionType {
     /** Subject supervisor returned a SUBMITTED filing to editable DRAFT (V31). */
     REOPEN,
     /** Final submit — twin of log-sheet SUBMIT (V33). */
-    SUBMIT
+    SUBMIT,
+    /** V89: a button asked another system for something, or that system answered. */
+    EXTERNAL_REQUEST
 }

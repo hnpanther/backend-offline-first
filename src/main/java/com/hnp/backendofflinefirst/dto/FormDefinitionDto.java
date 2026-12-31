@@ -37,8 +37,9 @@ public class FormDefinitionDto {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private List<FormLayout.Item> layout;
     /**
-     * True when {@link #layout} contains an instruction. A tablet that does not send
-     * {@code X-Client-Features: layout-v1} is refused a new filing of this form.
+     * True when {@link #layout} contains an instruction or a field waits for another answer. A tablet
+     * whose {@code X-Client-Features} does not name {@code layout-v1} / {@code conditional-v1}
+     * accordingly is refused a new filing of this form.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Boolean upgradeRequired;

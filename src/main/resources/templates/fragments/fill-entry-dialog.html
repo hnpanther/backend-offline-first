@@ -43,9 +43,9 @@
                             از دورهای قبلی آمده و پیش از تکمیل این دور هم بوده است.
                             کادر قرمز یا زرد زیر یک مقدار با عبارت «مقدار واردشده …» فقط عددی را می‌سنجد که اکنون وارد می‌کنید.
                         </p>
-                        <div class="row g-3">
+                        <div class="row g-3" th:with="fieldRules=${@fieldValidation.dependencyRules(fieldDefs)}" th:attr="data-dependent-fields=${fieldRules}">
                             <div class="col-12 fill-field-column"
-                                 th:each="row : ${fieldRows}"
+                                 th:each="row : ${fieldRows}" th:attr="data-field-cell=${row.instruction} ? null : ${row.field.key}"
                                  th:classappend="${row.instruction} ? '' : 'col-md-6'">
                                 <div th:if="${row.instruction}" class="alert alert-secondary mb-0" style="white-space: pre-wrap" th:text="${row.body}"></div>
                                 <div th:unless="${row.instruction}" class="fill-field-box">
@@ -53,7 +53,8 @@
                                         <span th:text="${row.field.label}">فیلد</span>
                                         <span th:if="${row.field.unit != null and !row.field.unit.isEmpty()}"
                                               class="fill-field-unit" th:text="${row.field.unit}"></span>
-                                        <span th:if="${row.field.required}" class="fill-required-mark" title="این فیلد الزامی است">*</span>
+                                        <span th:if="${@fieldValidation.mayBeRequired(row.field)}" class="fill-required-mark" data-required-mark
+                                              th:classappend="${row.field.required} ? '' : 'd-none'" title="این فیلد الزامی است">*</span>
                                         <th:block th:replace="~{fragments/asset-card :: fieldAlarm(${assetCards.get(entry.assetId)}, ${row.field.key})}"></th:block>
                                     </label>
                                     <div th:replace="~{fragments/fill-field-input :: forEntry(field=${row.field}, entry=${entry})}"></div>

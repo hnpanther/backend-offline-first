@@ -64,7 +64,7 @@ public class OperationalListExportService {
     private final ReadingBreachCauseText breachCauses;
     private final AppSettingsService appSettingsService;
     private final DateUtils dateUtils;
-    private final com.hnp.backendofflinefirst.repository.NeedActionRequestRepository needActionRequestRepository;
+    private final com.hnp.backendofflinefirst.repository.OutboundRequestRepository needActionRequestRepository;
     private final com.hnp.backendofflinefirst.ui.FormFilingLabels formFilingLabels;
 
     @Transactional(readOnly = true)
@@ -129,7 +129,7 @@ public class OperationalListExportService {
         Map<Long, String> formTitles = formFilingLabels.titlesBySubmission(
                 needs.stream().map(AssetMaintenanceNeed::getFormSubmissionId).toList());
         // V71: the newest request each need sent to another system, one query for the file.
-        Map<Long, com.hnp.backendofflinefirst.entity.NeedActionRequest> latestRequest = new java.util.HashMap<>();
+        Map<Long, com.hnp.backendofflinefirst.entity.OutboundRequest> latestRequest = new java.util.HashMap<>();
         if (!needs.isEmpty()) {
             for (var request : needActionRequestRepository.findByNeedIds(
                     needs.stream().map(AssetMaintenanceNeed::getId).toList())) {

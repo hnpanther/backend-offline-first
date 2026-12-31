@@ -52,6 +52,13 @@ public final class FieldGateOperators {
     /** The sibling was not answered. */
     public static final String NOT_ANSWERED = "notAnswered";
 
+    /**
+     * The sibling's own band says «هشدار», «خطر» or «عادی» (roadmap §84). Only a dependent field may ask
+     * it, so it is not among {@link #labels}: a band that waits for another band would be a second,
+     * hidden chain of thresholds.
+     */
+    public static final String SEVERITY = "severity";
+
     /** Machine value to Persian label, in the order the dropdown shows them. */
     private static final Map<String, String> LABELS = new LinkedHashMap<>();
     private static final Map<String, String> LABELS_VIEW = Collections.unmodifiableMap(LABELS);

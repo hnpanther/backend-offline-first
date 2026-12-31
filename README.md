@@ -21,7 +21,7 @@ the same commit.
 | [docs/issue.md](docs/issue.md) | Investigation findings and remediation status. |
 | [docs/integration-api.md](docs/integration-api.md) | External read-only API contract, authentication and response examples — and its one write, a request's later status (§18). |
 | [docs/sign-in-code.md](docs/sign-in-code.md) | The one-time code after the password (V82): switching it on, its limits, the tablet's calls and **the contract of the service that receives the message** |
-| [docs/outbound-requests.md](docs/outbound-requests.md) | The guide for a system that **receives** a request from a maintenance need («ارتباط با سامانه‌های دیگر», V71): the three bodies (standard, mapped, both — V72), the headers and signature, what an answer does, reporting a later status. |
+| [docs/outbound-requests.md](docs/outbound-requests.md) | The guide for a system that **receives** a request from a need, a form filing, a round, an asset of a round or an asset («ارتباط با سامانه‌های دیگر», V71, V89): the three bodies (standard, mapped, both — V72), the headers and signature, what an answer does, reporting a later status. |
 | [docs/alarms.md](docs/alarms.md) | Alarm evaluation, response lifecycle and webhook delivery. |
 | [src/test/resources/ldap-tls/README.md](src/test/resources/ldap-tls/README.md) | LDAP TLS test certificates and fixture maintenance. |
 | **[docs/architecture.md](docs/architecture.md)** | **The map, and the place to start.** The four tiers and what each is for, a diagram of the whole system, how a round flows from generation to submission, the four runtime principles, and the three identifiers that cross the tablet/server boundary. |
@@ -390,6 +390,12 @@ This project implements a periodic industrial inspection ("round") system where:
   roles and publishes; users get a table, a chart, Excel and a print page. The unit limit is applied by the database, so
   an author cannot forget it. Off by default: it needs one script run by the database administrator
   ([docs/deployment.md](docs/deployment.md#print-formats-and-sql-reports-upgrade-v78)).
+- ✅ **A field that waits for another answer** (roadmap §84, 2026-12-31, no migration) — in a class, a form, and the
+  questions of a template or a custom round, a field can be shown, opened or made required only while up to three
+  conditions on other answers hold: «علت خرابی» only when «وضعیت» is «خراب», «عکس» only when «دما» is in danger. An answer
+  nobody was asked for is not stored, and the page says «پرسیده نشد». The same rule runs on the tablet, offline, and on the
+  server. **Every tablet needs the app of that date before the first one is used**
+  ([docs/forms.md](docs/forms.md#dependent-fields)).
 - ✅ **A calculated field** «محاسباتی (فرمول)» (roadmap §64, 2026-12-17, no migration) on a class
   parameter, a round question and a form field: one operation (جمع، تفریق، ضرب، تقسیم، کمینه،
   بیشینه، میانگین) over number fields of the same owner **and constants** — `p_out − p_in`, `A × 0.38 ×
@@ -476,6 +482,12 @@ This project implements a periodic industrial inspection ("round") system where:
   only work nobody had started. Each asset has one condition at «وضعیت سلامت تجهیزات»: suggested by
   the system from live alarms and urgent needs, and reviewable by an engineer, with a note, to any of
   six states. It is not a CMMS: no planning, parts or cost.
+- ✅ **Buttons to other systems on every record** (`V89`, roadmap §86) — the buttons described next can stand on a
+  maintenance need, **a submitted form, a round, one asset of a round, or an asset**. For each button the administrator
+  chooses whether it is on the panel, on the tablet or both, which roles see it, and on which records: unit, category,
+  template, class, severity, after submission or only after approval, and conditions on the answers. OPERATOR and
+  SUPERVISOR may press from the start; a role made later is given the permission in «نقش‌ها». On the tablet a press needs the
+  server and is never queued, and pressing again after a lost answer does not make a second request.
 - ✅ **Requests to other systems** — «ارتباط با سامانه‌های دیگر» (`V71`;
   [docs/outbound-requests.md](docs/outbound-requests.md), roadmap §66). An administrator registers a
   target system (its address behind the same SSRF guard as the webhooks; a credential — API-key
@@ -1624,6 +1636,9 @@ English exception messages (`"<label> must be in the future."` / `"<label> must 
 ---
 
 ## Project Structure
+
+To find the class, page or table behind one matter (a button, a sync, an alarm, a report), use the map in
+[docs/architecture.md](docs/architecture.md) §7 «Where to look for a matter»; §8 there says what each package owns. The tree:
 
 ```
 src/main/java/com/hnp/backendofflinefirst/

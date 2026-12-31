@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+<!--/* Buttons to other systems and the requests they made (V71, V89), the same on every kind of record.
+     The buttons are defined in «ارتباط با سامانه‌های دیگر» (their labels are the administrator's);
+     nothing a target answers ever changes the record.
+
+     card    RecordActionPages.Card
+     base    the record's own address: a press posts to {base}/actions/{actionId}
+     prefill what a question may start with (a need's description), or null
+     noun    what the record is called in the confirmation */-->
+<div th:fragment="actions(card, base, prefill, noun)" class="record-actions">
+    <div class="small text-muted mb-3">
+        این درخواست‌ها به سامانه‌های دیگر فرستاده می‌شوند و فقط با اتصال به سرور ثبت می‌شوند. پاسخ آن سامانه‌ها
+        چیزی را در این صفحه تغییر نمی‌دهد.
+    </div>
+    <details th:each="a : ${card.view().buttons()}" class="mb-2 border rounded p-2" th:attr="data-outbound-action=${a.action().id}">
+        <summary class="fw-semibold">
+            <span class="text-primary"><i class="bi bi-send mx-1" aria-hidden="true"></i><span th:text="${a.action().label}">صدور درخواست کار</span></span>
+            <span class="text-muted small fw-normal ms-1" th:text="'به سامانهٔ ' + ${a.targetName()}"></span>
+            <span th:if="${a.openRequest() != null}" class="badge bg-warning-subtle text-warning-emphasis ms-1"
+                  th:text="'درخواست باز ' + ${T(com.hnp.backendofflinefirst.service.outbound.OutboundRequestService).shortId(a.openRequest().id)}"></span>
+        </summary>
+        <div th:if="${a.openRequest() != null}" class="small text-muted mt-2">
+            برای همین مورد یک درخواست باز با همین دکمه هست؛ تا وقتی رد یا ناموفق نشده، درخواست دوم فرستاده نمی‌شود.
+        </div>
+        <form th:if="${a.openRequest() == null}" class="mt-3 col-lg-7"
+              th:action="@{${base + '/actions/' + a.action().id}}" method="post"
+              th:attr="data-confirm=${'«' + a.action().label + '» برای این ' + noun + ' به «' + a.targetName() + '» فرستاده شود؟'}">
+            <div th:each="q : ${a.questions()}" class="mb-2">
+                <label class="form-label small fw-semibold text-muted" th:for="${'q_' + a.action().id + '_' + q.key()}">
+                    <span th:text="${q.label()}"></span><span th:if="${q.required()}" class="text-danger"> *</span>
+                </label>
+                <input th:if="${q.kind().name() == 'SHORT_TEXT'}" type="text" class="form-control form-control-sm"
+                       th:id="${'q_' + a.action().id + '_' + q.key()}" th:name="${'answer_' + q.key()}"
+                       th:maxlength="${q.maxLength()}" th:required="${q.required()}"
+                       th:value="${q.prefill().name() == 'NEED_DESCRIPTION'} ? ${prefill} : ''">
+                <input th:if="${q.kind().name() == 'NUMBER'}" type="text" inputmode="decimal" dir="ltr" class="form-control form-control-sm"
+                       th:id="${'q_' + a.action().id + '_' + q.key()}" th:name="${'answer_' + q.key()}"
+                       maxlength="30" th:required="${q.required()}">
+                <textarea th:if="${q.kind().name() == 'LONG_TEXT'}" rows="3" class="form-control form-control-sm"
+                          th:id="${'q_' + a.action().id + '_' + q.key()}" th:name="${'answer_' + q.key()}"
+                          th:maxlength="${q.maxLength()}" th:required="${q.required()}"
+                          th:text="${q.prefill().name() == 'NEED_DESCRIPTION'} ? ${prefill} : ''"></textarea>
+                <select th:if="${q.kind().name() == 'CHOICE'}" class="form-select form-select-sm"
+                        th:id="${'q_' + a.action().id + '_' + q.key()}" th:name="${'answer_' + q.key()}" th:required="${q.required()}">
+                    <option value="">— انتخاب کنید —</option>
+                    <option th:each="o : ${q.choices()}" th:value="${o.label()}" th:text="${o.label()}"></option>
+                </select>
+                <!--/* A th:block: th:replace is evaluated before th:if on the same element. */-->
+                <th:block th:if="${q.kind().name() == 'DATE'}">
+                    <div th:replace="~{fragments/persian-datetime-input :: input(${'answer_' + q.key()}, null, ${q.required()}, 'form-control-sm')}"></div>
+                </th:block>
+            </div>
+            <!--/* What leaves the plant is said before the press, not after it. */-->
+            <p th:if="${!#lists.isEmpty(a.sentLabels())}" class="small text-muted mb-2" data-outbound-sent-fields
+               th:text="'این مقدارها همراه درخواست فرستاده می‌شود: ' + ${#strings.listJoin(a.sentLabels(), '، ')}"></p>
+            <button type="submit" class="btn btn-sm btn-primary" data-outbound-press>
+                <i class="bi bi-send me-1" aria-hidden="true"></i><span th:text="${a.action().label}"></span>
+            </button>
+        </form>
+    </details>
+
+    <div th:if="${!#lists.isEmpty(card.view().requests())}" class="table-responsive enterprise-table-viewport mt-3">
+        <table class="table table-sm align-middle mb-0 enterprise-data-table" data-enterprise-table-key="record-outbound-requests" data-outbound-requests>
+            <thead class="table-light">
+            <tr>
+                <th>شناسه</th><th>دکمه</th><th>سامانه</th><th>زمان</th><th>درخواست‌دهنده</th>
+                <th>وضعیت</th><th>شمارهٔ خارجی</th><th>پیام / خطا</th><th></th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="r : ${card.view().requests()}" th:attr="data-request-state=${r.state.name()}">
+                <td class="text-nowrap font-monospace small" th:title="${r.id}"
+                    th:text="${T(com.hnp.backendofflinefirst.service.outbound.OutboundRequestService).shortId(r.id)}"></td>
+                <td th:text="${r.actionLabel}"></td>
+                <td th:text="${r.targetName}"></td>
+                <td class="text-nowrap" th:text="${@dateUtils.format(r.requestedAt)}"></td>
+                <td th:text="${card.userNames().get(r.requestedByUserId)} ?: '—'"></td>
+                <td><span class="badge" th:classappend="${r.state.badge()}" th:text="${r.state.labelFa()}"></span>
+                    <span th:if="${r.state.name() == 'QUEUED' and r.attempts > 0}" class="small text-muted"
+                          th:text="'(تلاش ' + ${r.attempts} + ')'"></span>
+                    <span th:if="${card.view().outdated().contains(r.id)}" class="badge bg-warning-subtle text-warning-emphasis"
+                          data-request-outdated title="بعد از این درخواست، اطلاعات این صفحه تغییر کرده است؛ درخواست با اطلاعات قبلی فرستاده شده.">پیش از آخرین تغییر</span></td>
+                <td dir="ltr" class="text-nowrap">
+                    <a th:if="${r.externalId != null and card.linkable().contains(r.id)}" th:href="${r.externalUrl}"
+                       target="_blank" rel="noopener noreferrer" th:text="${r.externalId}"></a>
+                    <span th:if="${r.externalId != null and !card.linkable().contains(r.id)}" th:text="${r.externalId}"></span>
+                    <span th:if="${r.externalId == null}">—</span>
+                </td>
+                <td class="small text-break" dir="auto" th:text="${r.externalMessage} ?: (${@deliveryErrors.toFa(r.lastError)} ?: (${r.note} ?: ''))"></td>
+                <td>
+                    <form th:if="${r.state.isResendable() and r.targetId != null and #authorization.expression('hasAuthority(''' + card.view().record().type().panelPermission() + ''')')}"
+                          th:action="@{${base + '/requests/' + r.id + '/resend'}}" method="post"
+                          data-confirm="همین درخواست با همان شناسه و همان محتوا دوباره فرستاده شود؟">
+                        <button type="submit" class="btn btn-sm btn-outline-primary" title="ارسال دوباره" aria-label="ارسال دوباره">
+                            <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
+                        </button>
+                    </form>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!--/* The same content in a section of a filing's or a round's own page. */-->
+<section th:fragment="section(card, base, noun)" id="requests" class="card log-detail-section-card mb-3" data-outbound-card>
+    <header class="log-detail-section-header">
+        <div>
+            <span class="log-detail-section-icon"><i class="bi bi-box-arrow-up-left" aria-hidden="true"></i></span>
+            <div>
+                <h2>درخواست‌های خارجی</h2>
+                <p>فرستادن اطلاعات به سامانه‌های دیگر و نتیجهٔ هر درخواست</p>
+            </div>
+        </div>
+        <th:block th:replace="~{fragments/fold-count :: count(${#lists.size(card.view().requests())}, 'درخواست', '')}"></th:block>
+    </header>
+    <div class="card-body">
+        <div th:replace="~{fragments/record-actions :: actions(${card}, ${base}, null, ${noun})}"></div>
+    </div>
+</section>
+</body>
+</html>

@@ -4,8 +4,7 @@
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head><title>درخواست‌ها به سامانه‌های دیگر</title></head>
 <body>
-<!--/* V71 — every request a maintenance need's button made, newest first. Never a body, a
-     credential or a header value; the body is on the need's own page. */-->
+<!--/* V71 — every request a button made, newest first. Never a body, a credential or a header value. */-->
 <div id="pageContent" class="enterprise-list-page operations-page" data-outbound-requests-page>
     <link rel="stylesheet" th:href="@{/css/operations-pages.css}">
     <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
@@ -54,8 +53,15 @@
                     </select>
                 </div>
                 <div class="col-sm-6 col-lg-2">
-                    <label for="reqNeed" class="form-label small fw-semibold text-muted">شمارهٔ نیاز</label>
-                    <input id="reqNeed" name="needId" type="number" min="1" class="form-control form-control-sm" th:value="${needFilter}">
+                    <label for="reqSubject" class="form-label small fw-semibold text-muted">محل</label>
+                    <select id="reqSubject" name="subject" class="form-select form-select-sm" data-auto-submit>
+                        <option value="">همه</option>
+                        <option th:each="t : ${subjects}" th:value="${t.name()}" th:text="${t.labelFa()}" th:selected="${subjectFilter == t.name()}"></option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-2">
+                    <label for="reqRecord" class="form-label small fw-semibold text-muted">شناسهٔ مورد</label>
+                    <input id="reqRecord" name="recordId" type="number" min="1" class="form-control form-control-sm" th:value="${recordFilter}">
                 </div>
                 <div class="col-auto"><button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-search me-1" aria-hidden="true"></i>اعمال</button></div>
                 <div class="col-auto ms-auto"><a th:href="@{/outbound-requests}" class="btn btn-sm btn-outline-secondary">پیش‌فرض</a></div>
@@ -78,18 +84,25 @@
                 <thead class="table-light">
                 <tr>
                     <th>شناسه</th><th>زمان درخواست</th><th class="enterprise-primary-column">دکمه</th><th>سامانهٔ مقصد</th>
-                    <th>نیاز</th><th>وضعیت</th><th>شمارهٔ خارجی</th><th>تلاش</th><th>آخرین پاسخ</th><th>پیام / خطا</th>
+                    <th>برای</th><th>وضعیت</th><th>شمارهٔ خارجی</th><th>تلاش</th><th>آخرین پاسخ</th><th>پیام / خطا</th>
                     <th class="text-center enterprise-operation-column">عملیات</th>
                 </tr>
                 </thead>
                 <tbody>
                 <tr th:each="r : ${requests}" th:attr="data-request-state=${r.state.name()}">
                     <td class="text-nowrap font-monospace small" th:title="${r.id}"
-                        th:text="${T(com.hnp.backendofflinefirst.service.outbound.NeedActionRequestService).shortId(r.id)}"></td>
+                        th:text="${T(com.hnp.backendofflinefirst.service.outbound.OutboundRequestService).shortId(r.id)}"></td>
                     <td class="text-nowrap" th:text="${@dateUtils.format(r.requestedAt)}"></td>
                     <td class="enterprise-primary-cell" th:text="${r.actionLabel}"></td>
                     <td th:text="${r.targetName}"></td>
-                    <td><a th:href="@{/maintenance-needs/{id}(id=${r.needId})}" th:text="'#' + ${r.needId}"></a></td>
+                    <td class="text-nowrap" th:switch="${r.subject.name()}">
+                        <span class="text-muted small" th:text="${r.subject.labelFa()}"></span>
+                        <a th:case="'MAINTENANCE_NEED'" th:href="@{/maintenance-needs/{id}(id=${r.needId})}" th:text="'#' + ${r.needId}"></a>
+                        <a th:case="'FORM_SUBMISSION'" th:href="@{/form-submissions/{id}(id=${r.formSubmissionId})}" th:text="'#' + ${r.formSubmissionId}"></a>
+                        <a th:case="'LOG_SHEET'" th:href="@{/log-sheets/{id}(id=${r.logSheetId})}" th:text="'#' + ${r.logSheetId}"></a>
+                        <a th:case="'LOG_SHEET_ASSET'" th:href="@{/log-sheets/{id}/entries/{entryId}/actions(id=${r.logSheetId},entryId=${r.logSheetEntryId})}" th:text="'#' + ${r.logSheetEntryId}"></a>
+                        <a th:case="'ASSET'" th:href="@{/asset-conditions/{id}(id=${r.assetId})}" th:text="'#' + ${r.assetId}"></a>
+                    </td>
                     <td><span class="badge" th:classappend="${r.state.badge()}" th:text="${r.state.labelFa()}"></span></td>
                     <td dir="ltr">
                         <a th:if="${r.externalId != null and linkable.contains(r.id)}" th:href="${r.externalUrl}" target="_blank" rel="noopener noreferrer" th:text="${r.externalId}"></a>

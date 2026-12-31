@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hnp.backendofflinefirst.service.AttachmentReferences;
+import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
@@ -60,6 +61,32 @@ class FieldRuleVectorsTest {
         return cases("dateTime", 10, c -> assertThat(dateKind(FieldValidationSupport.dateTimeBoundsViolation(
                 c.get("epoch").asLong(), map(c.get("validation")), c.get("now").asLong())))
                 .isEqualTo(text(c.get("expect"))));
+    }
+
+    @TestFactory
+    Stream<DynamicTest> whichFieldsAreAskedAndRequired() throws Exception {
+        return cases("dependencies", 45, c -> {
+            List<FieldDefinition> fields = new ArrayList<>();
+            c.get("fields").forEach(f -> {
+                FieldDefinition field = new FieldDefinition();
+                field.setKey(f.get("key").asText());
+                field.setDataType(f.get("dataType").asText());
+                field.setRequired(f.get("required").asBoolean());
+                field.setValidation(map(f.get("validation")));
+                fields.add(field);
+            });
+            FieldDependencies.State state = FieldDependencies.evaluate(fields, map(c.get("answers")));
+            assertThat(fields.stream().filter(f -> !state.isAsked(f)).map(FieldDefinition::getKey).toList())
+                    .as("not asked").isEqualTo(texts(c.get("notAsked")));
+            assertThat(fields.stream().filter(state::isRequired).map(FieldDefinition::getKey).toList())
+                    .as("required").isEqualTo(texts(c.get("required")));
+        });
+    }
+
+    private static List<String> texts(JsonNode list) {
+        List<String> out = new ArrayList<>();
+        list.forEach(v -> out.add(v.asText()));
+        return out;
     }
 
     @TestFactory

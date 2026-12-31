@@ -92,25 +92,29 @@ public class LogSheetBundleService {
     @Transactional(readOnly = true)
     public LogSheetBundleDto buildFullBundle(LogSheet sheet, String clientFeatures) {
         LogSheetBundleDto bundle = buildFullBundle(sheet);
-        if (bundle.getLayout() != null
-                && !com.hnp.backendofflinefirst.domain.ClientFeatures.supportsLayout(clientFeatures)) {
-            throw new com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException(
-                    "This round needs a newer app.");
-        }
+        requireCapableTablet(clientFeatures, bundle.getLayout() != null, sheet);
         return bundle;
     }
 
     /**
-     * Refuses to start a round the tablet would show without its safety text. Called before claim
+     * Refuses to start a round the tablet would show without its safety text, or with a
+     * dependent field asked of everybody. Called before claim
      * so a refusal does not take the round out of the pool.
      */
     public void requireLayoutClient(LogSheet sheet, String clientFeatures) {
         if (instructionBlocks == null || sheet == null) {
             return;
         }
-        com.hnp.backendofflinefirst.domain.RoundLayout layout = instructionBlocks.present(
-                sheet, sheetFieldService.resolveForSheet(sheet));
-        if (layout != null && !com.hnp.backendofflinefirst.domain.ClientFeatures.supportsLayout(clientFeatures)) {
+        requireCapableTablet(clientFeatures,
+                instructionBlocks.present(sheet, sheetFieldService.resolveForSheet(sheet)) != null, sheet);
+    }
+
+    private void requireCapableTablet(String clientFeatures, boolean hasInstruction, LogSheet sheet) {
+        // Asked last: only an app that does not know dependent fields pays for looking.
+        boolean hasDependentField = !com.hnp.backendofflinefirst.domain.ClientFeatures.supportsConditional(clientFeatures)
+                && (com.hnp.backendofflinefirst.domain.FieldDependencies.any(sheetFieldService.resolveForSheet(sheet))
+                || fieldDefinitionsService.hasDependentField(sheet));
+        if (!com.hnp.backendofflinefirst.domain.ClientFeatures.canShow(clientFeatures, hasInstruction, hasDependentField)) {
             throw new com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException(
                     "This round needs a newer app.");
         }

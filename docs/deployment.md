@@ -159,7 +159,7 @@ empty — as the upgrade leaves it — `APP_ALARM_WEBHOOK_MAX_ATTEMPTS` / `app.a
 another. No restart: the sender reads it at every pass. Failed deliveries are listed and resent at
 «ارسال‌های وب‌هوک» (`/alarm-deliveries`).
 
-**Requests to other systems (V71)** — the buttons on a maintenance need, «ارتباط با سامانه‌های
+**Requests to other systems (V71)** — the buttons on a need, a form filing, a round, one of its assets or an asset, «ارتباط با سامانه‌های
 دیگر» ([outbound-requests.md](outbound-requests.md)) — use the same egress rules: a target's host
 must pass `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`, and the firewall should allow the application host to
 reach each target and nothing else. **Webhooks and these requests are the only outbound connections

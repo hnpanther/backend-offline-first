@@ -27,6 +27,8 @@ details[open] > summary .outbound-chevron { transform: rotate(180deg); }
 .outbound-field-inline > .form-select { width: auto; max-width: 100%; }
 .outbound-question-main { display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1.2fr) minmax(0, .9fr) minmax(0, 1fr) auto; gap: .6rem; align-items: end; }
 .outbound-item-extra { margin-top: .65rem; padding-top: .65rem; border-top: 1px dashed #dce4ee; }
+/* A question may start with a need's description only on a need. */
+.outbound-need-only { display: none; }
 .outbound-row-extra { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.1rem; }
 .outbound-row-main, .outbound-row-head { display: grid; grid-template-columns: minmax(0, 1.1fr) 14px minmax(0, 1.2fr) minmax(0, 1.1fr) 34px; gap: .5rem; align-items: center; }
 .outbound-row-head { padding: 0 .75rem .35rem; color: var(--enterprise-muted); font-size: .74rem; }

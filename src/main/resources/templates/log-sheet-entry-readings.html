@@ -215,9 +215,10 @@
                     <h2 class="modal-title h5" id="correctTitle" th:text="${readings.standing} ? 'اصلاح مقدار' : 'ثبت مقدار'">اصلاح مقدار</h2>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body" th:with="fieldRules=${@fieldValidation.dependencyRules(fieldDefs)},fixedAnswers=${@fieldValidation.dependencyFixed(entry.formData)}"
+                     th:attr="data-dependent-fields=${fieldRules},data-dependency-fixed=${fieldRules == null ? null : fixedAnswers}">
                     <p class="small text-muted">فقط مقدارهایی را که باید عوض شوند تغییر دهید. مقدار جدید به نام شما ثبت می‌شود و مقدار قبلی در «مقادیر پیشین» می‌ماند.</p>
-                    <div class="mb-3" th:each="field : ${readings.correctable}">
+                    <div class="mb-3" th:each="field : ${readings.correctable}" th:attr="data-field-cell=${field.key}">
                         <div class="form-label fw-semibold mb-1">
                             <span th:text="${field.label}"></span>
                             <span class="small text-muted" th:if="${!#strings.isEmpty(field.unit)}">(<bdi th:text="${field.unit}"></bdi>)</span>
@@ -238,6 +239,7 @@
             </form>
         </div>
     </div>
+    <script th:src="@{/js/field-dependencies.js}"></script>
     <script th:src="@{/js/entry-readings.js}"></script>
     </th:block>
 </div>

@@ -29,5 +29,7 @@ public enum LogSheetActionType {
     EXCUSE_APPROVE,
     EXCUSE_REJECT,
     /** V79: an excuse was taken back, or overtaken by what happened to the round. */
-    EXCUSE_WITHDRAW
+    EXCUSE_WITHDRAW,
+    /** V89: a button asked another system for something, or that system answered. */
+    EXTERNAL_REQUEST
 }

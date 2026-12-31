@@ -21,6 +21,11 @@ public enum OutboundBodyShape {
         return labelFa;
     }
 
+    /** Whether the standard envelope is at the top level. */
+    public boolean hasEnvelope() {
+        return this != MAPPED;
+    }
+
     /** Whether the action carries mapping rows. */
     public boolean hasMapping() {
         return this != STANDARD;

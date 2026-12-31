@@ -168,17 +168,17 @@ public class FormSubmissionService {
 
     @Transactional
     public FormSubmitResult upsertDraft(Long userId, FormDraftRequest request, ActionSource source) {
-        return upsertDraft(userId, request, source, true);
+        return upsertDraft(userId, request, source, EVERY_FEATURE);
     }
 
     @Transactional
     public FormSubmitResult upsertDraft(Long userId, FormDraftRequest request, ActionSource source,
-                                        boolean layoutSupported) {
+                                        String clientFeatures) {
         if (request == null) {
             return FormSubmitResult.fail(null, null, OUTCOME_VALIDATION_ERROR, "Draft request is required.");
         }
         try {
-            FormSubmission saved = upsertDraftInternal(userId, request, source, layoutSupported);
+            FormSubmission saved = upsertDraftInternal(userId, request, source, clientFeatures);
             return accepted(saved, OUTCOME_OK);
         } catch (StaleSubmission ex) {
             return FormSubmitResult.fail(ex.submissionId, request.getLocalId(), OUTCOME_CONFLICT, ex.getMessage());
@@ -191,12 +191,12 @@ public class FormSubmissionService {
 
     @Transactional
     public FormSubmitResult submitFinal(Long userId, FormSubmitRequest request, ActionSource source) {
-        return submitFinal(userId, request, source, true);
+        return submitFinal(userId, request, source, EVERY_FEATURE);
     }
 
     @Transactional
     public FormSubmitResult submitFinal(Long userId, FormSubmitRequest request, ActionSource source,
-                                        boolean layoutSupported) {
+                                        String clientFeatures) {
         if (request == null) {
             return FormSubmitResult.fail(null, null, OUTCOME_VALIDATION_ERROR, "Submit request is required.");
         }
@@ -222,7 +222,7 @@ public class FormSubmissionService {
                 if (!clientActionId.equals(target.getClientActionId())) throw new StaleSubmission(target.getId());
                 return accepted(target, OUTCOME_DUPLICATE);
             }
-            FormSubmission saved = submitFinalInternal(userId, request, source, clientActionId, layoutSupported);
+            FormSubmission saved = submitFinalInternal(userId, request, source, clientActionId, clientFeatures);
             return accepted(saved, OUTCOME_OK);
         } catch (StaleSubmission ex) {
             return FormSubmitResult.fail(ex.submissionId, request.getLocalId(), OUTCOME_CONFLICT, ex.getMessage());
@@ -352,8 +352,18 @@ public class FormSubmissionService {
         if (submission.getStatus() != required) throw new IllegalStateException(message);
     }
 
+    /** For a caller that is not an app on a tablet. */
+    private static final String EVERY_FEATURE = ClientFeatures.LAYOUT_V1 + "," + ClientFeatures.CONDITIONAL_V1;
+
+    private void requireCapableTablet(ActionSource source, String clientFeatures, FormDefinition form) {
+        if (source == ActionSource.MOBILE) {
+            ClientFeatures.requireForNewFiling(source, clientFeatures, instructionBlocks.formHasInstruction(form.getId()),
+                    com.hnp.backendofflinefirst.domain.FieldDependencies.any(formFieldService.activeDefinitions(form.getId())));
+        }
+    }
+
     private FormSubmission upsertDraftInternal(Long userId, FormDraftRequest request, ActionSource source,
-                                               boolean layoutSupported) {
+                                               String clientFeatures) {
         FormDefinition form = formDefinitionService.require(request.getFormDefinitionId());
         Long reporterUnitId = request.getReporterUnitId();
         // subject_unit_id mirrors reporter for V30 VIEW / review (no separate subject picker).
@@ -378,7 +388,7 @@ public class FormSubmissionService {
                 checkBase(submission, request.getExpectedUpdatedAt());
             }
         } else {
-            ClientFeatures.requireForNewFiling(source, layoutSupported, instructionBlocks.formHasInstruction(form.getId()));
+            requireCapableTablet(source, clientFeatures, form);
             requireFilingPlace(source, form);
             submission = newDraft(userId, form, reporterUnitId, subjectUnitId, request.getLocalId(), source);
         }
@@ -415,7 +425,7 @@ public class FormSubmissionService {
     }
 
     private FormSubmission submitFinalInternal(Long userId, FormSubmitRequest request, ActionSource source,
-                                               String clientActionId, boolean layoutSupported) {
+                                               String clientActionId, String clientFeatures) {
         FormSubmission submission = resolveTarget(userId, request.getSubmissionId(), request.getLocalId(), request.getExpectedUpdatedAt());
         if (submission != null) {
             if (source == ActionSource.MOBILE && request.getExpectedUpdatedAt() == null && actionLogger.wasReopened(submission.getId())) {
@@ -433,7 +443,7 @@ public class FormSubmissionService {
             form = formDefinitionService.require(request.getFormDefinitionId());
             Long reporterUnitId = request.getReporterUnitId();
             formAccessService.assertCanFill(userId, form, reporterUnitId);
-            ClientFeatures.requireForNewFiling(source, layoutSupported, instructionBlocks.formHasInstruction(form.getId()));
+            requireCapableTablet(source, clientFeatures, form);
             requireFilingPlace(source, form);
             submission = newDraft(userId, form, reporterUnitId, reporterUnitId,
                     request.getLocalId(), source);
@@ -500,9 +510,8 @@ public class FormSubmissionService {
                               Long actorUserId, ActionSource source, long now, long observedAt) {
         List<FieldDefinition> defs = formFieldService.resolveForSubmission(submission);
         Map<String, Object> previous = submission.getFormData();
-        // Calculated fields first, so the signature below hashes the server's values (roadmap §64).
-        Map<String, Object> storable = com.hnp.backendofflinefirst.domain.CalculatedValues.stamp(
-                formFieldService.storable(submission, new HashMap<>(incoming)), defs);
+        // Calculated fields are in it already, so the signature below hashes the server's values (roadmap §64).
+        Map<String, Object> storable = formFieldService.storable(submission, new HashMap<>(incoming));
         Map<String, Object> stamped = SignatureValues.stamp(
                 assetAnswerService.stamp(
                         lookupAnswerService.stamp(storable, previous, defs),

@@ -256,6 +256,43 @@
 </div>
 
 <!--/*
+  Roadmap §84: a field that waits for another answer of the same page. The rows are written by
+  answer-conditions.js, the same control a button's form uses; the server checks them again
+  (FieldRules). `candidates` are all fields of the page, `ownKey` is this field's own.
+*/-->
+<div th:fragment="dependency(validation, candidates, ownKey)" class="col-12" data-field-dependency
+     th:with="stored=${@fieldValidation.dependency(validation)}">
+    <div class="border rounded p-3">
+        <label class="form-label fw-semibold"><i class="bi bi-diagram-2 me-1" aria-hidden="true"></i>وابسته به پاسخ فیلدهای دیگر</label>
+        <select name="dependsEffect" class="form-select form-select-sm" data-dependency-effect>
+            <option value="" th:selected="${stored.effect() == ''}">خیر، همیشه پرسیده شود</option>
+            <option value="SHOW" th:selected="${stored.effect() == 'SHOW'}">فقط وقتی شرط برقرار است نمایش داده شود</option>
+            <option value="ENABLE" th:selected="${stored.effect() == 'ENABLE'}">همیشه دیده شود، ولی فقط وقتی شرط برقرار است باز باشد</option>
+            <option value="REQUIRE" th:selected="${stored.effect() == 'REQUIRE'}">همیشه پرسیده شود، ولی وقتی شرط برقرار است اجباری باشد</option>
+        </select>
+        <div class="mt-3 d-none" data-dependency-detail data-answer-conditions data-max="3"
+             th:with="operators=${@fieldValidation.dependencyOperators()},severities=${@fieldValidation.dependencySeverities()},
+                      others=${@fieldValidation.dependencyFields(candidates, ownKey)}"
+             th:attr="data-operators=${operators},data-severities=${severities},data-fields=${others}">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <span class="form-label mb-0">شرط: وقتی</span>
+                <select name="dependsMatch" class="form-select form-select-sm field-depends-match" aria-label="ترکیب شرط‌ها">
+                    <option value="ALL" th:selected="${stored.match() == 'ALL'}">همهٔ این‌ها</option>
+                    <option value="ANY" th:selected="${stored.match() == 'ANY'}">یکی از این‌ها</option>
+                </select>
+                <span class="form-label mb-0">برقرار باشد</span>
+            </div>
+            <input type="hidden" name="dependsConditions" th:value="${stored.conditions()}" data-conditions-value>
+            <div data-conditions-list></div>
+            <button type="button" class="btn btn-sm btn-outline-primary" data-conditions-add><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>افزودن شرط</button>
+            <p class="form-text mb-0" data-dependency-hint="ask">تا شرط برقرار نشود این فیلد پرسیده نمی‌شود و اگر پاسخی از قبل داشته باشد هنگام ذخیره حذف می‌شود. اگر «فیلد اجباری است» را هم بزنید، فقط وقتی پرسیده می‌شود اجباری است.</p>
+            <p class="form-text mb-0" data-dependency-hint="require">تیک «فیلد اجباری است» را نزنید؛ اجباری‌بودن را همین شرط تعیین می‌کند.</p>
+        </div>
+    </div>
+</div>
+
+
+<!--/*
   WHEN the thresholds above apply — a state condition.
 
   Why this is not another band: «warn me when the pump is running and drawing no current»

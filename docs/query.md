@@ -17,7 +17,9 @@ event type `ALARM_REPEATED` to §11's log, which prints whatever type a row hold
 for several people of a unit; no block reads that column. V85 adds the table §13b reads. V86 changes no block, but two things for whoever
 writes SQL by hand: **a `DELETE` on `log_sheets` or on a submitted filing is refused** unless the transaction says
 `SET LOCAL app.record_purge = 'on'` ([schema.md](schema.md#record-delete-guard)); void in the panel instead. And `otp_settings.enabled` is now `scope`.
-V87 adds the table §9b reads and one column no block uses. A rejected reading leaves `log_sheet_entries`, so every block here already counts it as not read. V88 changes permission rows only.
+V87 adds the table §9b reads and one column no block uses. A rejected reading leaves `log_sheet_entries`, so every block here already counts it as not read. V88 changes permission rows only. V89 renames
+`need_action_requests` to `outbound_requests` and lets a request belong to a form, a round, one of its assets or an asset: §12 and
+report 14.10 read the new name.
 
 **A report that users should run themselves** belongs in «گزارش‌های سفارشی» ([sql-reports.md](sql-reports.md)), over views that
 already hold the unit limit, rather than here.
@@ -532,16 +534,18 @@ For each new example document the time source, eligible states, access scope and
 What «درخواست‌های ارسالی» shows (V71), per target and state, and the same requeue as «ارسال دوبارهٔ
 همهٔ ناموفق‌ها» for when the panel cannot be used — after a target's outage longer than the attempts
 in force (`alarm.webhook.max_attempts`, shared with alarm receivers). As in
-`NeedActionRequestService.resend`, only a `FAILED` row whose target still exists is requeued, with
-its attempts reset, and only when no other open request of the same exclusive button holds the need
-(the unique index `ux_need_action_requests_open` would refuse it anyway). The running application
+`OutboundRequestService.resend`, only a `FAILED` row whose target still exists is requeued, with
+its attempts reset, only while its record is open (a live need, a submitted or approved form, a finished round, an active
+asset), and only when no other open request of the same exclusive button holds the record
+(the unique index `ux_outbound_requests_open` would refuse it anyway). The running application
 sends it within `app.alarm.webhook.poll-ms` (15 s) with the same bytes and the same `X-Event-Id`, so
 a target that already took it can deduplicate it. A `REJECTED` row is not requeued here: the target
 refused it, and a person should read why first. The body is not selected: it may carry personnel
 codes and the person's answers.
 
-The panel writes an `ACTION_RESENT` event on the need's timeline for each resend; the block writes
-the same event, attributed to `actor_id`, so the need's page still says what happened. An inactive or
+The panel writes one line on the record's history for each resend — `ACTION_RESENT` on a need, `EXTERNAL_REQUEST` on a
+form or a round — and the block writes the same, attributed to `actor_id`, so the record's page still says what
+happened. An asset outside a round has no history but its requests. An inactive or
 unknown `actor_id` requeues nothing.
 
 ```sql
@@ -549,38 +553,56 @@ unknown `actor_id` requeues nothing.
 \set target_id ''
 SELECT coalesce(t.name, r.target_name) AS target, r.state, count(*) AS requests,
        max(r.attempts) AS max_attempts, to_timestamp(max(r.requested_at) / 1000.0) AS newest
-FROM need_action_requests r
+FROM outbound_requests r
 LEFT JOIN outbound_targets t ON t.id = r.target_id
 GROUP BY 1, 2 ORDER BY 1, 2;
 
 BEGIN ISOLATION LEVEL REPEATABLE READ;
 SELECT id, username, active FROM users WHERE id=:'actor_id'::bigint;
-SELECT r.id, r.need_id, r.action_label, r.target_name, r.attempts, r.last_status_code, r.last_error
-  FROM need_action_requests r JOIN outbound_targets t ON t.id = r.target_id
+SELECT r.id, r.subject, r.record_id, r.action_label, r.target_name, r.attempts, r.last_status_code, r.last_error
+  FROM outbound_requests r JOIN outbound_targets t ON t.id = r.target_id
  WHERE r.state = 'FAILED' AND (nullif(:'target_id','') IS NULL OR r.target_id = nullif(:'target_id','')::bigint)
  ORDER BY r.requested_at, r.id;
 WITH operator_input AS (
   SELECT u.id AS actor, floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS ts
   FROM users u WHERE u.id=:'actor_id'::bigint AND u.active
 ), requeued AS (
-  UPDATE need_action_requests r
+  UPDATE outbound_requests r
      SET state='QUEUED', attempts=0, last_error=NULL, next_attempt_at=p.ts, updated_at=p.ts
     FROM operator_input p, outbound_targets t
    WHERE t.id = r.target_id AND r.state = 'FAILED'
      AND (nullif(:'target_id','') IS NULL OR r.target_id = nullif(:'target_id','')::bigint)
+     AND CASE r.subject
+           WHEN 'MAINTENANCE_NEED' THEN EXISTS (SELECT 1 FROM asset_maintenance_needs n
+                                                 WHERE n.id = r.need_id AND n.state IN ('OPEN','IN_PROGRESS'))
+           WHEN 'FORM_SUBMISSION' THEN EXISTS (SELECT 1 FROM form_submissions s
+                                                WHERE s.id = r.form_submission_id AND s.status IN ('SUBMITTED','APPROVED'))
+           WHEN 'ASSET' THEN EXISTS (SELECT 1 FROM asset_entries a WHERE a.id = r.asset_id AND a.active)
+           ELSE EXISTS (SELECT 1 FROM log_sheets l WHERE l.id = r.log_sheet_id AND l.status IN ('SUBMITTED','APPROVED'))
+         END
      AND NOT (r.exclusive AND EXISTS (
-           SELECT 1 FROM need_action_requests o
-            WHERE o.action_id = r.action_id AND o.need_id = r.need_id AND o.id <> r.id AND o.exclusive
+           SELECT 1 FROM outbound_requests o
+            WHERE o.action_id = r.action_id AND o.record_id = r.record_id AND o.id <> r.id AND o.exclusive
               AND o.state IN ('QUEUED','SENT','ACCEPTED')))
-  RETURNING r.id, r.need_id, r.action_label, r.target_name, p.actor, p.ts
-), events AS (
+  RETURNING r.id, r.need_id, r.form_submission_id, r.log_sheet_id, p.actor, p.ts,
+            r.action_label || ' → ' || r.target_name || ' (درخواست ' || left(r.id::text, 8) || '، با SQL)' AS line
+), needs AS (
   INSERT INTO asset_maintenance_need_events (need_id, event_type, state_before, state_after, note, actor_user_id, occurred_at)
-  SELECT q.need_id, 'ACTION_RESENT', n.state, n.state,
-         q.action_label || ' → ' || q.target_name || ' (درخواست ' || left(q.id::text, 8) || '، با SQL)',
-         q.actor, q.ts
+  SELECT q.need_id, 'ACTION_RESENT', n.state, n.state, q.line, q.actor, q.ts
     FROM requeued q JOIN asset_maintenance_needs n ON n.id = q.need_id
-  RETURNING need_id
-) SELECT (SELECT count(*) FROM requeued) AS requeued, (SELECT count(*) FROM events) AS timeline_events;
+  RETURNING 1
+), forms AS (
+  INSERT INTO form_submission_action_log (form_submission_id, action, source, actor_user_id, action_at, recorded_at, comment)
+  SELECT q.form_submission_id, 'EXTERNAL_REQUEST', 'WEB', q.actor, q.ts, q.ts, 'دوباره در صف قرار گرفت: ' || q.line
+    FROM requeued q WHERE q.form_submission_id IS NOT NULL
+  RETURNING 1
+), rounds AS (
+  INSERT INTO log_sheet_action_log (log_sheet_id, action, source, actor_user_id, action_at, recorded_at, comment)
+  SELECT q.log_sheet_id, 'EXTERNAL_REQUEST', 'WEB', q.actor, q.ts, q.ts, 'دوباره در صف قرار گرفت: ' || q.line
+    FROM requeued q WHERE q.log_sheet_id IS NOT NULL
+  RETURNING 1
+) SELECT (SELECT count(*) FROM requeued) AS requeued,
+         (SELECT count(*) FROM needs) + (SELECT count(*) FROM forms) + (SELECT count(*) FROM rounds) AS history_lines;
 ROLLBACK;
 ```
 
@@ -591,12 +613,12 @@ button added on the same need inside the transaction, 0 requeued and 0 events. B
 request was still `ACCEPTED` afterwards.
 
 A paused target's requeued rows wait, unattempted, until it is switched back on (only active targets
-are claimed). Nothing here deletes a request, and nothing here touches the need's state: a request
-never moves a need, by the panel or by SQL.
+are claimed). Nothing here deletes a request, and nothing here touches the record's state: a request
+never moves its record, by the panel or by SQL.
 
 Closing needs with §6 does not withdraw their requests: a work order already accepted by the CMMS
 is the CMMS's to cancel, and the request keeps its state. To list what is still open there for the
-needs §6 closed, read `need_action_requests` where `state IN ('QUEUED','SENT','ACCEPTED')` joined to
+needs §6 closed, read `outbound_requests` where `state IN ('QUEUED','SENT','ACCEPTED')` joined to
 the closed needs.
 
 ## 13. Forms waiting for approval, and one number's lookups and uses (read only)
@@ -1119,7 +1141,7 @@ SELECT u.code AS unit, n.need_type_label, n.priority, count(*) AS needs,
        round((percentile_cont(0.5) WITHIN GROUP (ORDER BY (n.closed_at - n.raised_at) / 3600000.0)
               FILTER (WHERE n.state = 'DONE'))::numeric, 1) AS done_hours_median,
        count(*) FILTER (WHERE n.state = 'CANCELLED') AS cancelled,
-       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM need_action_requests q WHERE q.need_id = n.id)) AS sent_to_other_system
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM outbound_requests q WHERE q.need_id = n.id)) AS sent_to_other_system
 FROM report_filter f
 JOIN asset_maintenance_needs n ON n.raised_at >= f.from_ms AND n.raised_at < f.until_ms
 LEFT JOIN asset_entries x ON x.id = n.asset_id

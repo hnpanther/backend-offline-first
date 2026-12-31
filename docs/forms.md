@@ -212,6 +212,13 @@ need is raised, moved or withdrawn, not when a page opens. An engineer may revie
 including `CRITICAL` and `UNKNOWN`, with a note; the review stands until it is changed or cleared,
 and is marked for a second look when the suggestion moves.
 
+**A form can be sent by itself too (V89, 2026-12-31).** A button that stands on a form appears on the filing's page — and, when
+the administrator ticked «تبلت», on the submitted form in the tablet — after the final submission or only after approval, for the
+roles chosen on the button and only when the answers meet its conditions. Only the answers ticked on the button leave. A filing
+reopened and submitted again shows «پیش از آخرین تغییر» beside its older requests, and a new press names the previous one. Voiding or
+reopening a filing withdraws nothing already sent. An answer from outside never moves the filing; each step is a line of its history.
+Setting one up, and what is sent: [outbound-requests.md](outbound-requests.md) §2.1 and §7.1.
+
 **To another system (V71).** A live need — from a filing or an alarm — can be sent to another system
 with a button on its page («ارتباط با سامانه‌های دیگر»): a work order, a requisition, whatever an
 administrator defines, in our standard envelope or in the target's own keys. The request names the
@@ -226,6 +233,35 @@ log-sheet question, a form field, and a form line column. `asset` and `lines` ar
 parameters and not an asset's own parameters. `lines` is a form field. `asset` is a form
 field, a line column, and a log-sheet question. `calculated` is a class parameter, a log-sheet
 question and a form field — never an asset's own parameter and never a line column.
+
+<a id="dependent-fields"></a>
+## A field that waits for another answer (2026-12-31, no migration)
+
+«وابسته به پاسخ فیلدهای دیگر», in the editors of a class, a form, and the questions of a template or a custom round. A field can be **shown**
+(«نمایش داده شود»), **enabled** («فعال شود») or made **required** («اجباری شود») while up to three conditions on other fields of the same page hold, all of them or
+any of them. A condition compares a choice, a tick box, a number or a text, asks whether the other field is answered, or asks for its **status**: «دما در هشدار
+یا خطر است».
+
+| What the operator meets | |
+|---|---|
+| shown | the field is absent until the condition holds, then appears in its place |
+| enabled | the field is seen, locked, with the reason under it: «فقط وقتی وضعیت یکی از: روشن» |
+| required | the star appears, and the final submission asks for it |
+
+- **An answer to a field that is no longer asked is not stored.** While the page is open it is kept, so a slip costs nothing: choosing the first answer again brings it
+  back. A line names the answers that will not be saved: «پاسخ «علت خرابی» با ذخیره حذف می‌شود، …». Its photographs go with it.
+- The server decides again on every write and **removes** such an answer instead of refusing the form.
+- «اجباری» on a field that waits means required while it is asked. A field nobody was asked never holds a form or a round back.
+- Chains work (up to three long): when B is not asked, whatever waits for B is not asked either.
+- A record that was not asked something says «پرسیده نشد» on its page instead of a blank.
+- A calculated field may wait for a condition, but nothing can wait for a calculated field.
+- A condition left half-written (no field, no comparison, no value) is refused when the field is saved.
+- It cannot be used in the columns of a line group or in the fields of a stage after a lookup.
+- **A form or a round that has one needs the app of 2026-12-31 or later**: an older one is refused before it starts («نسخهٔ جدید برنامه لازم است»,
+  `conditional-v1` on `X-Client-Features`), and whatever it had already started is delivered. Update every tablet before using the first one.
+- The condition is frozen with the form's version and with each round, so a change applies to what is started afterwards.
+
+The stored shape and the exact rules are in [schema.md](schema.md) «`dependsOn`»; the shared cases both programs run are in `field-rule-vectors.json`.
 
 ## A calculated field (2026-12-17, no migration)
 
@@ -339,7 +375,7 @@ A tablet declares `X-Client-Features: layout-v1`. A **new** filing of a form tha
 instruction is refused with `409` and code `CLIENT_UPGRADE_REQUIRED` («برای این فرم نسخهٔ
 جدید برنامه لازم است.») when the header does not include that token. A filing that already
 exists stays deliverable. The panel does not send the header; it always shows the text.
-Calculated fields are not part of this.
+A form with a field that waits for another answer asks for `conditional-v1` in the same way. Calculated fields are not part of this.
 
 The same text can be placed on a class's parameters, on one asset's own parameters
 (`/asset-entries/{id}/parameters`), and among a template's or a custom sheet's questions.

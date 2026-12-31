@@ -45,14 +45,35 @@ public final class FormDataValidationSupport {
             return List.of();
         }
         List<ValidationIssue> issues = new ArrayList<>();
+        FieldDependencies.State state = FieldDependencies.evaluate(fieldDefs, formData);
         for (FieldDefinition field : fieldDefs) {
-            if (field == null || field.getKey() == null || field.getKey().isBlank()) {
+            // A field nobody was asked is neither missing nor wrong; what came for it is not stored.
+            if (field == null || field.getKey() == null || field.getKey().isBlank() || !state.isAsked(field)) {
                 continue;
             }
             Object value = formData != null ? formData.get(field.getKey()) : null;
-            validateField(field, value, issues, now);
+            validateField(field, state.isRequired(field), value, issues, now);
         }
         return issues;
+    }
+
+    /**
+     * The fields that must be answered and are not, with the same idea of «required» and of «answered» as
+     * {@link #validate}. A line group is judged by its rows there, never here.
+     */
+    public static List<FieldDefinition> missingRequired(Map<String, Object> formData, List<FieldDefinition> fieldDefs) {
+        if (fieldDefs == null) {
+            return List.of();
+        }
+        FieldDependencies.State state = FieldDependencies.evaluate(fieldDefs, formData);
+        return fieldDefs.stream().filter(field -> {
+            if (field == null || field.getKey() == null || !state.isRequired(field)
+                    || CalculationSpec.isCalculated(field.getDataType()) || LineGroups.isLines(field.getDataType())) {
+                return false;
+            }
+            return isBlank(formData == null ? null : formData.get(field.getKey()),
+                    field.getDataType() == null ? "text" : field.getDataType());
+        }).toList();
     }
 
     /**
@@ -100,8 +121,9 @@ public final class FormDataValidationSupport {
             return List.of();
         }
         List<ValidationIssue> issues = new ArrayList<>();
+        FieldDependencies.State state = FieldDependencies.evaluate(fieldDefs, formData);
         for (FieldDefinition field : fieldDefs) {
-            if (field == null || field.getKey() == null || field.getKey().isBlank()) {
+            if (field == null || field.getKey() == null || field.getKey().isBlank() || !state.isAsked(field)) {
                 continue;
             }
             Object value = formData.get(field.getKey());
@@ -317,7 +339,8 @@ public final class FormDataValidationSupport {
         return "assetId=" + assetId;
     }
 
-    private static void validateField(FieldDefinition field, Object value, List<ValidationIssue> issues, long now) {
+    private static void validateField(FieldDefinition field, boolean required, Object value,
+                                      List<ValidationIssue> issues, long now) {
         String key = field.getKey();
         String display = fieldDisplayName(field);
         String dataType = field.getDataType() != null ? field.getDataType() : "text";
@@ -328,7 +351,7 @@ public final class FormDataValidationSupport {
         }
 
         boolean lines = LineGroups.isLines(dataType);
-        if (!lines && field.isRequired() && isBlank(value, dataType)) {
+        if (!lines && required && isBlank(value, dataType)) {
             issues.add(new ValidationIssue(display, MISSING));
             return;
         }
@@ -336,7 +359,7 @@ public final class FormDataValidationSupport {
             return;
         }
         if (lines && isBlank(value, dataType)
-                && !field.isRequired() && LineGroups.minRows(field.getValidation()) == 0) {
+                && !required && LineGroups.minRows(field.getValidation()) == 0) {
             return;
         }
         validateAnsweredValue(field, value, dataType, issues, now, true);

@@ -63,7 +63,7 @@
         <!--/* Marker so a cleared lookup/multiselect is distinguishable from «section absent». */-->
         <input type="hidden" name="fd_present" value="1">
 
-        <div class="card-body">
+        <div class="card-body" th:with="fieldRules=${@fieldValidation.dependencyRules(fields)}" th:attr="data-dependent-fields=${fieldRules}">
             <div class="row g-3 mb-4" th:if="${reporterUnitOptions != null and !#lists.isEmpty(reporterUnitOptions)}">
                 <div class="col-md-6">
                     <label class="form-label">واحد ثبت‌کننده <span class="text-danger">*</span></label>
@@ -85,12 +85,12 @@
 
             <hr class="my-3">
 
-            <div th:each="row : ${fillRows}" class="mb-3">
+            <div th:each="row : ${fillRows}" class="mb-3" th:attr="data-field-cell=${row.instruction} ? null : ${row.field.key}">
                 <div th:if="${row.instruction}" class="alert alert-secondary mb-0" style="white-space: pre-wrap" th:text="${row.body}"></div>
                 <th:block th:unless="${row.instruction}">
                     <label class="form-label fw-semibold">
                         <span th:text="${row.field.label != null ? row.field.label : row.field.key}">فیلد</span>
-                        <span th:if="${row.field.required}" class="text-danger">*</span>
+                        <span th:if="${@fieldValidation.mayBeRequired(row.field)}" class="text-danger" data-required-mark th:classappend="${row.field.required} ? '' : 'd-none'">*</span>
                         <span th:if="${row.field.unit != null and !#strings.isEmpty(row.field.unit)}" class="text-muted small"
                               th:text="' · ' + ${row.field.unit}"></span>
                     </label>
@@ -127,6 +127,7 @@
 
     <!--/* Inside #pageContent — markup outside is dropped by the layout (AGENTS.md #52). */-->
     <div th:replace="~{fragments/reference-documents :: viewer}"></div>
+    <script th:src="@{/js/field-dependencies.js}"></script>
     <script th:src="@{/js/signature-pad.js}"></script>
     <script th:src="@{/js/lookup-field.js}"></script>
     <script th:src="@{/js/asset-field.js}"></script>

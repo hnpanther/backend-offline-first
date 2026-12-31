@@ -4,7 +4,7 @@
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head><title>ارتباط با سامانه‌های دیگر</title></head>
 <body>
-<!--/* V71 — target systems and the buttons a maintenance need offers («صدور درخواست کار»,
+<!--/* V71 — target systems and the buttons a record offers («صدور درخواست کار»,
      «درخواست کالا» …: the labels are the administrator's). Never shows a credential, a secret
      header or a signing secret after it is saved; the signing secret once, as a flash. */-->
 <div id="pageContent" class="enterprise-list-page outbound-form-page" data-outbound-page>
@@ -46,10 +46,10 @@
 
     <div class="alert alert-light border small">
         <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
-        <strong>۱)</strong> سامانهٔ مقصد را ثبت کنید. <strong>۲)</strong> برای آن دکمه بسازید. <strong>۳)</strong> دکمه روی صفحهٔ
-        <a th:href="@{/maintenance-needs}">نیاز نگهداری</a> دیده می‌شود و با زدن آن، درخواستی با شناسهٔ یکتا
+        <strong>۱)</strong> سامانهٔ مقصد را ثبت کنید. <strong>۲)</strong> برای آن دکمه بسازید. <strong>۳)</strong> دکمه روی نیاز نگهداری،
+        فرم ثبت‌شده، لاگ شیت، یک تجهیز از لاگ شیت یا خود تجهیز دیده می‌شود — هر کدام را که برایش انتخاب کنید، در پنل یا تبلت — و با زدن آن، درخواستی با شناسهٔ یکتا
         (<bdi><code>X-Event-Id</code></bdi>) و امضای همان سامانه (<bdi><code>X-Webhook-Signature</code></bdi>) به سامانهٔ مقصد
-        فرستاده می‌شود. پاسخ سامانهٔ مقصد فقط روی همان درخواست و تاریخچهٔ نیاز نوشته می‌شود و وضعیت نیاز را تغییر نمی‌دهد.
+        فرستاده می‌شود. پاسخ سامانهٔ مقصد فقط روی همان درخواست و تاریخچهٔ همان مورد نوشته می‌شود و خود آن را تغییر نمی‌دهد.
         نشانی‌ها همان قاعدهٔ وب‌هوک‌های آلارم را دارند<span th:if="${!#lists.isEmpty(allowedHosts)}"> — فقط این میزبان‌ها مجازند:
             <bdi th:each="h, st : ${allowedHosts}"><code th:text="${h}"></code><span th:if="${!st.last}">، </span></bdi></span>.
         <div th:if="${secretsKeyProblem != null}" class="text-danger mt-1" data-secrets-key-problem>
@@ -190,7 +190,7 @@
     <!--/* ── Buttons ─────────────────────────────────────────────────────── */-->
     <div class="card enterprise-data-card">
         <div class="card-header bg-transparent d-flex justify-content-between align-items-center">
-            <span class="fw-semibold">دکمه‌های نیاز نگهداری</span>
+            <span class="fw-semibold">دکمه‌ها</span>
             <a sec:authorize="hasAuthority('POST:/outbound-actions')" class="btn btn-sm btn-primary" th:href="@{/outbound-actions/new}">
                 <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>دکمهٔ تازه
             </a>
@@ -200,7 +200,7 @@
             <table class="table table-sm table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="outbound-actions">
                 <thead class="table-light">
                 <tr>
-                    <th>شناسه</th><th class="enterprise-primary-column">عنوان دکمه</th><th>سامانهٔ مقصد</th><th>بدنه</th>
+                    <th>شناسه</th><th class="enterprise-primary-column">عنوان دکمه</th><th>محل</th><th>پنل / تبلت</th><th>نقش‌ها</th><th>سامانهٔ مقصد</th><th>بدنه</th>
                     <th>پرسش‌ها</th><th>فقط یک درخواست باز</th><th>نسخهٔ نگاشت</th><th>وضعیت</th>
                     <th class="text-center enterprise-operation-column">عملیات</th>
                 </tr>
@@ -209,6 +209,9 @@
                 <tr th:each="a : ${actions}" th:attr="data-action-id=${a.id()}">
                     <td th:text="${a.id()}"></td>
                     <td class="enterprise-primary-cell" th:text="${a.label()}"></td>
+                    <td th:text="${a.subjectLabel()} + (${a.formTitle() != null} ? ' «' + ${a.formTitle()} + '»' : '')"></td>
+                    <td th:text="${a.shownOn()}"></td>
+                    <td th:text="${a.roles()}"></td>
                     <td th:text="${a.targetName()}"></td>
                     <td th:text="${a.bodyShapeLabel()} + (${a.rowCount() > 0} ? ' (' + ${a.rowCount()} + ' کلید)' : '')"></td>
                     <td th:text="${a.questionCount()}"></td>
@@ -225,7 +228,7 @@
                     </td>
                 </tr>
                 <tr th:if="${#lists.isEmpty(actions)}" class="enterprise-empty-row">
-                    <td colspan="9" class="text-center text-muted py-4 enterprise-empty-cell">هنوز دکمه‌ای تعریف نشده است</td>
+                    <td colspan="12" class="text-center text-muted py-4 enterprise-empty-cell">هنوز دکمه‌ای تعریف نشده است</td>
                 </tr>
                 </tbody>
             </table>

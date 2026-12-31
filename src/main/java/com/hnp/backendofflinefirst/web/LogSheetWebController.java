@@ -1,7 +1,10 @@
 package com.hnp.backendofflinefirst.web;
 
 import com.hnp.backendofflinefirst.security.PermissionCodes;
+import com.hnp.backendofflinefirst.domain.OutboundSubjectType;
 import com.hnp.backendofflinefirst.domain.ReadingDecisionKind;
+import com.hnp.backendofflinefirst.service.outbound.OutboundRequestService;
+import com.hnp.backendofflinefirst.web.support.RecordActionPages;
 import com.hnp.backendofflinefirst.service.EntryReadingsViewService;
 import com.hnp.backendofflinefirst.service.ReadingDecisionService;
 import com.hnp.backendofflinefirst.web.support.NewestFirst;
@@ -140,6 +143,8 @@ public class LogSheetWebController {
     private final LogSheetEntryRevisionService revisionService;
     private final LogSheetProgressViewService progressViewService;
     private final ReferenceLabelService referenceLabelService;
+    private final RecordActionPages recordActionPages;
+    private final OutboundRequestService outboundRequestService;
     private final LogSheetFieldService sheetFieldService;
     private final LogSheetRevisionService sheetRevisionService;
     private final LogSheetFieldRepository logSheetFieldRepository;
@@ -458,6 +463,12 @@ public class LogSheetWebController {
                 entryReadingsViewService.ofRound(id, entries, revisionsByEntryId, voidSubmissions));
         model.addAttribute("canDecideReadings", canSupervise && readingDecisionService.refusal(sheet) == null
                 && SecurityUtils.hasPermission(PermissionCodes.GET_ENTRY_READINGS));
+        // V89: buttons to other systems, on the round and on each of its assets.
+        recordActionPages.addTo(model, OutboundSubjectType.LOG_SHEET, id);
+        model.addAttribute("assetRequests", outboundRequestService.latestOfRoundAssets(id));
+        model.addAttribute("assetActionsOffered", sheet.getStatus().isCompleted()
+                && SecurityUtils.hasPermission(OutboundSubjectType.LOG_SHEET_ASSET.panelPermission())
+                && outboundRequestService.anyOffered(OutboundSubjectType.LOG_SHEET_ASSET, null, false, userId));
         model.addAttribute("progress", progressViewService.summariseOne(id));
         // The round's own questions and the corrections to their answers. The questions come off
         // the sheet's frozen snapshot, so the first is free; the second is one query for the
@@ -655,7 +666,7 @@ public class LogSheetWebController {
         // a filter that is nearly always a no-op teaches people that the filters do not work.
         model.addAttribute("hasEmptyParameters", rows.stream()
                 .flatMap(row -> row.fields().stream())
-                .anyMatch(FormDataViewHelper.FormFieldRow::isEmpty));
+                .anyMatch(row -> row.isEmpty() && !row.notAsked()));
         model.addAttribute("completionUncertain", clockReports.isCompletionUncertain(id, submission.getCompletedAt()));
         putAcceptance(model, sheet, submission);
         return "log-sheet-void-submission";
@@ -981,6 +992,7 @@ public class LogSheetWebController {
                                    @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
                                    // Roadmap §64: a calculated question's formula — see CalculatedFieldForm.
                                    CalculationInput calculation,
+                                   DependencyInput dependency,
                                    RedirectAttributes ra) {
         customLogSheetService.assertCanEditOwnQuestions(
                 logSheetAccessService.requireVisibleLogSheet(id), SecurityUtils.currentUserId());
@@ -1013,9 +1025,8 @@ public class LogSheetWebController {
                 lookupAcceptsCodeMarker, lookupAcceptsCodeChecked, rateMaxDelta)),
                 form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
                 includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked));
-        field.setValidation(CalculatedFieldForm.apply(field.getValidation(), form.getDataType(), form.isRequired(),
-                calculation, key,
-                CalculatedFieldGuard.ofQuestions(sheetFieldService.editorRowsForSheet(id))));
+        field.setValidation(FieldRules.apply(CalculatedFieldGuard.Field.of(field), form.isRequired(), field.getValidation(),
+                calculation, dependency, CalculatedFieldGuard.ofQuestions(sheetFieldService.editorRowsForSheet(id))));
         try {
             field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText()));
         } catch (IllegalArgumentException ex) {
@@ -1081,6 +1092,7 @@ public class LogSheetWebController {
                                       @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
                                       // Roadmap §64: a calculated question's formula — see CalculatedFieldForm.
                                       CalculationInput calculation,
+                                      DependencyInput dependency,
                                       RedirectAttributes ra) {
         customLogSheetService.assertCanEditOwnQuestions(
                 logSheetAccessService.requireVisibleLogSheet(id), SecurityUtils.currentUserId());
@@ -1114,10 +1126,9 @@ public class LogSheetWebController {
                 form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
                 includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked);
         List<CalculatedFieldGuard.Field> siblingQuestions = CalculatedFieldGuard.ofQuestions(sheetFieldService.editorRowsForSheet(id));
-        validation = CalculatedFieldForm.apply(validation, form.getDataType(), form.isRequired(),
-                calculation, key, siblingQuestions);
-        CalculatedFieldGuard.assertNotAnOperand(CalculatedFieldGuard.Field.of(field), key, form.getDataType(),
-                siblingQuestions);
+        CalculatedFieldGuard.Field posted = CalculatedFieldGuard.Field.posted(fieldId, key, form.getLabel(), form.getDataType(), validation);
+        validation = FieldRules.apply(posted, form.isRequired(), validation, calculation, dependency, siblingQuestions);
+        FieldRules.requireStillServes(CalculatedFieldGuard.Field.of(field), posted, siblingQuestions);
         final String helpText;
         try {
             helpText = com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText());
@@ -1163,8 +1174,8 @@ public class LogSheetWebController {
         }
         LogSheetField field = existing.get();
         if (disabled) {
-            // Roadmap §64: not while a calculated question reads it.
-            CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.Field.of(field),
+            // Roadmap §64: not while a calculated or a dependent question reads it.
+            FieldRules.requireUnused(CalculatedFieldGuard.Field.of(field),
                     CalculatedFieldGuard.ofQuestions(sheetFieldService.editorRowsForSheet(id)));
         }
         if (field.isDeleted() != disabled) {
@@ -1203,7 +1214,7 @@ public class LogSheetWebController {
             ra.addFlashAttribute("errorMessage", FaMessages.logSheetFieldInUseUseDisable());
             return "redirect:/log-sheets/" + id + "/fields";
         }
-        CalculatedFieldGuard.assertUnused(CalculatedFieldGuard.Field.of(field),
+        FieldRules.requireUnused(CalculatedFieldGuard.Field.of(field),
                 CalculatedFieldGuard.ofQuestions(sheetFieldService.editorRowsForSheet(id)));
         logSheetFieldRepository.delete(field);
         ra.addFlashAttribute("successMessage", FaMessages.logSheetFieldDeleted());

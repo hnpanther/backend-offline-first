@@ -317,6 +317,20 @@ any asset on the round.
 **A correction keeps what it replaced**, in `log_sheet_revisions`, shown collapsed on the sheet's
 detail page. A first fill writes nothing there.
 
+### A question or a parameter that waits for another answer (2026-12-31)
+
+A question of the round may wait for another question, and a parameter of an asset for another parameter of the same asset ([forms.md](forms.md#dependent-fields)).
+For a round that means:
+
+- every write path — the tablet's progress and final submission, the panel's dialog, the round's questions, a supervisor's correction — drops the answer of a field
+  that is not asked (`StorableAnswers`) before the calculated values and the severity are worked out. A parameter that was not asked has no reading, so it neither
+  counts for an alarm nor resets one ([alarms.md](alarms.md));
+- «بدون پاسخ پرسش‌های اجباری، لاگ شیت تکمیل نشود» and the required fields of an asset ask only for what is asked;
+- the condition is frozen with the round. A round raised yesterday does not know a condition added today;
+- **a round that has one goes only to an app that names `conditional-v1`**: an older one is refused the bundle and the claim (`409`, `CLIENT_UPGRADE_REQUIRED`), and work
+  already on the device is delivered;
+- a photograph taken for a field whose opening answer has not reached the server yet waits, and is attached when that answer arrives.
+
 ### `required`, and the switch that makes it a condition of completion (V79)
 
 **By default `required` is judged on exactly one request.** The editor offers `required` and the validator honours it — on
@@ -2215,6 +2229,7 @@ and a delivered one by the server's verdict; the two are never compared with eac
 | GET | `/api/log-sheets/{id}/entries` | Entries alone |
 | GET | `/api/log-sheets/{id}/assets/{assetId}/history` | Older accepted rounds of one asset of this round, for the asset card's «سوابق بیشتر» — online only, keyset-paged, refused unless the round names the asset (§3, *The asset card beside each asset*) |
 | GET | `/api/log-sheets/{id}/fields/{key}/assets` | Search for an asset question of this round. Reuses the bundle authority. A blank query returns nothing. Refused unless the round is visible and that question is type `asset` |
+| GET, POST | `/api/log-sheets/{id}/actions`, `/{actionId}`; `/api/log-sheets/{id}/assets/{assetId}/actions`, `/{actionId}` | V89: the buttons and requests of a finished round, or of one asset of it, and one press (`{requestId, answers}`). Online only, `no-store`; repeating a `requestId` answers with the request already made |
 | POST | `/api/log-sheets/{id}/claim` | Claim from the pool |
 | POST | `/api/log-sheets/{id}/release` | Return to the pool |
 | POST | `/api/log-sheets/{id}/assign` | Assign (supervisor) |
@@ -2541,15 +2556,24 @@ error advice, zone and page limits as the log-sheet half. What is different, fro
 The consumer's guide is [integration-api.md](integration-api.md) §17, including the trap that a
 reopened filing answers 404 until it is submitted again.
 
+### Buttons to other systems on a round (V89)
+
+A button may stand on a whole round or on one asset of it, in the panel, on the tablet, or both. It appears once the round is submitted — or only once it is approved —
+and never on a voided or reopened one. It can be limited to categories (the category **frozen onto the round**), templates, units, classes, the severity of the reading
+and conditions on the answers, and to roles. On the round's page the round's own card stands beside its facts; an asset with a request or a button shows it on its row and
+opens the card in a dialog, asked from the server only then, so a round of fifty assets loads no slower. Every step is a line of the round's history
+(`EXTERNAL_REQUEST`), naming the asset. A correction after a request marks it «پیش از آخرین تغییر». Endpoints: `POST /log-sheets/{id}/actions/{actionId}`,
+`GET /log-sheets/{id}/entries/{entryId}/actions`, `POST …/actions/{actionId}`, `POST …/requests/{requestId}/resend`. The rest is
+[outbound-requests.md](outbound-requests.md).
+
 ### The one write: a request's later status (V71)
 
 `POST /integration/v1/need-requests/{id}/status` is not about log sheets: it lets a system that
-received a request from a maintenance need («ارتباط با سامانه‌های دیگر», [outbound-requests.md](outbound-requests.md))
+received a request from a button of any record («ارتباط با سامانه‌های دیگر», [outbound-requests.md](outbound-requests.md))
 report later that it accepted, refused or finished it. It shares this surface — the key, the
 filter chain, the usage log, the error shape — and needs its own switch on the key,
 `api_keys.need_status_write`, off by default and never implied by a read scope. It changes the
-request and writes a line on the need's timeline; it never changes the need, and nothing about a
-round. The contract is [integration-api.md](integration-api.md) §18.
+request and writes a line on the record's history; it never changes the record. The contract is [integration-api.md](integration-api.md) §18.
 
 ## Printing a round (V78)
 

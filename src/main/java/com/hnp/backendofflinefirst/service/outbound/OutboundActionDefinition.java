@@ -7,16 +7,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.hnp.backendofflinefirst.domain.AnswerCondition;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
+import com.hnp.backendofflinefirst.domain.OutboundSubjectType;
 import com.hnp.backendofflinefirst.domain.PersianSearchNormalizer;
-import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -56,15 +58,59 @@ public final class OutboundActionDefinition {
 
     // ================================================================== who sees the button
 
+    /** From when a submitted record offers the button. */
+    public enum Offered {
+        AFTER_SUBMIT("بعد از ثبت نهایی"), AFTER_APPROVAL("فقط بعد از تأیید سرپرست");
+
+        private final String labelFa;
+
+        Offered(String labelFa) {
+            this.labelFa = labelFa;
+        }
+
+        public String labelFa() {
+            return labelFa;
+        }
+    }
+
+    public static final int MAX_CONDITIONS = 3;
+
     /**
-     * Optional narrowing of where a button is offered. An empty list means «any». A closed need
-     * never offers an action, whatever is ticked.
+     * Which records show the button. An empty list means «all»; every part that is set must hold. One
+     * record for every kind: {@link #forSubject} drops what a kind has no use for, because a control the
+     * form hides still posts its value.
+     *
+     * @param unitIds     the record's own unit, exactly (an asset: any unit that owns its place)
+     * @param minSeverity {@code WARNING} or {@code DANGER}: the reading's verdict is at least this
+     * @param conditions  questions about the record's own answers, all of which must hold
      */
-    public record Filters(List<String> needTypes, List<Long> unitIds, List<String> priorities, List<String> states) {
+    public record Filters(List<String> needTypes, List<Long> unitIds, List<String> priorities, List<String> states,
+                          Offered offered, List<Long> categoryIds, List<Long> templateIds, List<Long> classIds,
+                          String minSeverity, List<AnswerCondition> conditions) {
+
+        /** A need's filters (V71). */
+        public Filters(List<String> needTypes, List<Long> unitIds, List<String> priorities, List<String> states) {
+            this(needTypes, unitIds, priorities, states, null, null, null, null, null, null);
+        }
 
         public Filters {
             needTypes = clean(needTypes);
-            unitIds = unitIds == null ? List.of() : unitIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+            unitIds = ids(unitIds);
+            categoryIds = ids(categoryIds);
+            templateIds = ids(templateIds);
+            classIds = ids(classIds);
+            offered = offered == null ? Offered.AFTER_SUBMIT : offered;
+            minSeverity = minSeverity == null || minSeverity.isBlank() ? null : minSeverity.trim().toUpperCase(Locale.ROOT);
+            if (minSeverity != null && !minSeverity.equals("WARNING") && !minSeverity.equals("DANGER")) {
+                throw new IllegalArgumentException("شدت «" + minSeverity + "» شناخته نیست.");
+            }
+            conditions = conditions == null ? List.of() : List.copyOf(conditions);
+            if (conditions.size() > MAX_CONDITIONS) {
+                throw new IllegalArgumentException("هر دکمه حداکثر ۳ شرط روی پاسخ‌ها دارد.");
+            }
+            for (AnswerCondition condition : conditions) {
+                condition.requireReadable(condition.field());
+            }
             priorities = clean(priorities).stream().map(p -> p.toUpperCase(Locale.ROOT)).toList();
             states = clean(states).stream().map(s -> s.toUpperCase(Locale.ROOT)).toList();
             for (String priority : priorities) {
@@ -80,34 +126,95 @@ public final class OutboundActionDefinition {
             }
         }
 
+        private static List<Long> ids(List<Long> raw) {
+            return raw == null ? List.of() : raw.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        }
+
         public static Filters none() {
             return new Filters(List.of(), List.of(), List.of(), List.of());
         }
 
-        public boolean matches(AssetMaintenanceNeed need) {
-            if (need == null || need.getState() == null || !need.getState().isLive()) {
-                return false;
-            }
-            return (needTypes.isEmpty() || needTypes.contains(need.getNeedTypeCode()))
-                    && (unitIds.isEmpty() || unitIds.contains(need.getOperationalUnitId()))
-                    && (priorities.isEmpty() || (need.getPriority() != null && priorities.contains(need.getPriority().name())))
-                    && (states.isEmpty() || states.contains(need.getState().name()));
+        /** The same filters with only the parts this kind of record can be asked about. */
+        public Filters forSubject(OutboundSubjectType type) {
+            boolean need = type == OutboundSubjectType.MAINTENANCE_NEED;
+            boolean round = type == OutboundSubjectType.LOG_SHEET || type == OutboundSubjectType.LOG_SHEET_ASSET;
+            boolean classed = type == OutboundSubjectType.LOG_SHEET_ASSET || type == OutboundSubjectType.ASSET;
+            return new Filters(need ? needTypes : null, unitIds, need ? priorities : null, need ? states : null,
+                    type.hasFields() ? offered : null, round ? categoryIds : null, round ? templateIds : null,
+                    classed ? classIds : null, type == OutboundSubjectType.LOG_SHEET_ASSET ? minSeverity : null,
+                    type.hasFields() ? conditions : null);
+        }
+
+        public boolean limited() {
+            return !(needTypes.isEmpty() && unitIds.isEmpty() && priorities.isEmpty() && states.isEmpty()
+                    && categoryIds.isEmpty() && templateIds.isEmpty() && classIds.isEmpty() && minSeverity == null
+                    && conditions.isEmpty() && offered == Offered.AFTER_SUBMIT);
+        }
+
+        /** The unit list; every kind of record is asked this one the same way. */
+        public boolean allowsUnit(Long unitId) {
+            return unitIds.isEmpty() || (unitId != null && unitIds.contains(unitId));
+        }
+
+        public boolean allowsAnswers(Map<String, Object> answers) {
+            return conditions.stream().allMatch(c -> c.holds(answers));
         }
 
         public static Filters parse(String json) {
             JsonNode node = read(json, "{}");
+            List<AnswerCondition> conditions = new ArrayList<>();
+            for (JsonNode condition : node.path("conditions")) {
+                conditions.add(AnswerCondition.parse(JSON.convertValue(condition, Map.class)));
+            }
             return new Filters(texts(node.get("needTypes")), longs(node.get("unitIds")),
-                    texts(node.get("priorities")), texts(node.get("states")));
+                    texts(node.get("priorities")), texts(node.get("states")),
+                    enumOf(Offered.class, text(node.get("offered"))), longs(node.get("categoryIds")),
+                    longs(node.get("templateIds")), longs(node.get("classIds")), text(node.get("minSeverity")), conditions);
         }
 
+        /** The four keys of V71 always; a later one only when it says something. */
         public String toJson() {
             ObjectNode node = JsonNodeFactory.instance.objectNode();
             node.set("needTypes", JSON.valueToTree(needTypes));
             node.set("unitIds", JSON.valueToTree(unitIds));
             node.set("priorities", JSON.valueToTree(priorities));
             node.set("states", JSON.valueToTree(states));
+            if (offered != Offered.AFTER_SUBMIT) {
+                node.put("offered", offered.name());
+            }
+            putIds(node, "categoryIds", categoryIds);
+            putIds(node, "templateIds", templateIds);
+            putIds(node, "classIds", classIds);
+            if (minSeverity != null) {
+                node.put("minSeverity", minSeverity);
+            }
+            if (!conditions.isEmpty()) {
+                node.set("conditions", JSON.valueToTree(conditions.stream().map(AnswerCondition::toMap).toList()));
+            }
             return node.toString();
         }
+
+        private static void putIds(ObjectNode node, String key, List<Long> ids) {
+            if (!ids.isEmpty()) {
+                node.set(key, JSON.valueToTree(ids));
+            }
+        }
+    }
+
+    /** Up to how many of a record's own answers a press may send. */
+    public static final int MAX_SENT_FIELDS = 60;
+
+    /** The ticked keys of the record's own answers, cleaned and bounded. */
+    public static List<String> sentFields(List<String> keys) {
+        List<String> out = clean(keys);
+        if (out.size() > MAX_SENT_FIELDS) {
+            throw new IllegalArgumentException("حداکثر ۶۰ فیلد همراه درخواست فرستاده می‌شود.");
+        }
+        return out;
+    }
+
+    public static List<String> parseSentFields(String json) {
+        return texts(read(json, "[]"));
     }
 
     // ================================================================== a value we show and the value we send
@@ -526,13 +633,13 @@ public final class OutboundActionDefinition {
                 OutboundCatalogue.ValueType type = OutboundCatalogue.typeOf(field);
                 if (type == OutboundCatalogue.ValueType.TIME) {
                     timeFormat = timeFormat == null ? TimeFormat.ISO_UTC : timeFormat;
-                } else if (type != OutboundCatalogue.ValueType.ANSWER) {
+                } else if (type != OutboundCatalogue.ValueType.ANSWER && type != OutboundCatalogue.ValueType.FIELD) {
                     // An answer keeps its format: it applies only when the question is a date.
                     timeFormat = null;
                 }
                 // A control the form hides still posts its value; what the field cannot use is dropped here.
                 boolean converts = switch (type) {
-                    case ANSWER -> true;
+                    case ANSWER, FIELD -> true;
                     case NUMBER -> sendAs == SendAs.TEXT;
                     case TEXT -> sendAs == SendAs.NUMBER;
                     case SUPERVISORS -> sendAs == SendAs.NUMBER && supervisors.as() == SupervisorAs.CODES;
@@ -541,7 +648,7 @@ public final class OutboundActionDefinition {
                 if (!converts) {
                     sendAs = SendAs.AS_IS;
                 }
-                if (type != OutboundCatalogue.ValueType.TEXT || (valueMap != null && valueMap.values().isEmpty())) {
+                if (!type.mayBeTranslated() || (valueMap != null && valueMap.values().isEmpty())) {
                     valueMap = null;
                 }
             } else {

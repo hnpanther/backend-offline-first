@@ -28,7 +28,7 @@
                             current=${entry.formData != null ? entry.formData[field.key] : null},
                             assetId=${entry.assetId})}"></div>
 
-<div th:fragment="field(field, fname, current, assetId)" class="fill-field-control"
+<div th:fragment="field(field, fname, current, assetId)" class="fill-field-control" th:data-answer="${fname}"
      th:attr="role=${field.helpText != null} ? 'group' : null, aria-describedby=${field.helpText != null} ? 'field-help-' + ${fname} : null"
      th:with="
      options=${field.validation != null ? field.validation['options'] : null},
@@ -82,7 +82,8 @@
                          data-warning-options=${#strings.listJoin(warnOpts, '|')},
                          data-danger-options=${#strings.listJoin(dangerOpts, '|')},
                          data-allow-custom=${allowCustom}">
-            <option value="" th:unless="${field.required}">— انتخاب —</option>
+            <!--/* A dependent field appears while the page is open, so it must not arrive already answered. */-->
+            <option value="" th:unless="${field.required and @fieldValidation.dependency(field.validation).effect() == ''}">— انتخاب —</option>
             <option th:each="opt : ${options}" th:value="${opt}" th:text="${opt}"
                     th:selected="${current != null and current.toString() == opt.toString()}"></option>
             <option th:each="v : ${customOpts}" th:value="${v}" th:text="${v + ' · دستی'}"

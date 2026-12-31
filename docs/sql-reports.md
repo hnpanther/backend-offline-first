@@ -108,6 +108,7 @@ and pickers for a unit, a person, an asset, a class, a template and a form.
 - **A day is a plant day.** `DATE_FROM` is its first instant and `DATE_TO` the first instant after it, so
   `t >= :from AND t < :to` holds both days whole.
 - A unit filter named `unit` also gives `:unit_ids`, the unit with everything under it: `unit_id = ANY (:unit_ids)`.
+- A field that waits for another answer and was not asked is empty, exactly like one nobody answered: the views read stored answers.
 - An empty optional filter is NULL: write `(:unit IS NULL OR unit_id = ANY (:unit_ids))`.
 - `:current_user_id` is the reader, filled by the server.
 - A picker offers, and accepts, only what the reader's scope holds.

@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedEventType;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
-import com.hnp.backendofflinefirst.domain.NeedActionRequestState;
+import com.hnp.backendofflinefirst.domain.OutboundRequestState;
 import com.hnp.backendofflinefirst.domain.OutboundAuthKind;
 import com.hnp.backendofflinefirst.domain.OutboundBodyShape;
 import com.hnp.backendofflinefirst.entity.AssetClass;
@@ -15,7 +15,7 @@ import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
 import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeedEvent;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.Location;
-import com.hnp.backendofflinefirst.entity.NeedActionRequest;
+import com.hnp.backendofflinefirst.entity.OutboundRequest;
 import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.entity.OutboundAction;
 import com.hnp.backendofflinefirst.entity.SubFunction;
@@ -26,7 +26,7 @@ import com.hnp.backendofflinefirst.repository.AssetMaintenanceNeedEventRepositor
 import com.hnp.backendofflinefirst.repository.AssetMaintenanceNeedRepository;
 import com.hnp.backendofflinefirst.repository.FieldDefinitionRepository;
 import com.hnp.backendofflinefirst.repository.LocationRepository;
-import com.hnp.backendofflinefirst.repository.NeedActionRequestRepository;
+import com.hnp.backendofflinefirst.repository.OutboundRequestRepository;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
 import com.hnp.backendofflinefirst.repository.UserRepository;
 import com.hnp.backendofflinefirst.security.Capabilities;
@@ -34,9 +34,9 @@ import com.hnp.backendofflinefirst.service.ApiKeyService;
 import com.hnp.backendofflinefirst.service.AssetHierarchyService;
 import com.hnp.backendofflinefirst.service.OperationalUnitService;
 import com.hnp.backendofflinefirst.service.alarm.SignedWebhookPost;
-import com.hnp.backendofflinefirst.service.outbound.NeedActionBodies;
-import com.hnp.backendofflinefirst.service.outbound.NeedActionDelivery;
-import com.hnp.backendofflinefirst.service.outbound.NeedActionRequestService;
+import com.hnp.backendofflinefirst.service.outbound.OutboundBodies;
+import com.hnp.backendofflinefirst.service.outbound.OutboundDelivery;
+import com.hnp.backendofflinefirst.service.outbound.OutboundRequestService;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.AnswerMapping;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyMapping;
@@ -176,11 +176,11 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired AssetEntryRepository assetRepository;
     @Autowired AssetMaintenanceNeedRepository needRepository;
     @Autowired AssetMaintenanceNeedEventRepository eventRepository;
-    @Autowired NeedActionRequestRepository requestRepository;
+    @Autowired OutboundRequestRepository requestRepository;
     @Autowired OutboundTargetService targetService;
     @Autowired OutboundActionService actionService;
-    @Autowired NeedActionRequestService requestService;
-    @Autowired NeedActionDelivery delivery;
+    @Autowired OutboundRequestService requestService;
+    @Autowired OutboundDelivery delivery;
     @Autowired ApiKeyService apiKeyService;
     @Autowired WebApplicationContext context;
 
@@ -223,7 +223,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
             return; // The seed itself failed; its own exception is the report.
         }
         jdbc.update("DELETE FROM outbound_actions WHERE target_id = ?", targetId);
-        jdbc.update("DELETE FROM need_action_requests WHERE need_id = ?", need.getId());
+        jdbc.update("DELETE FROM outbound_requests WHERE need_id = ?", need.getId());
         jdbc.update("DELETE FROM outbound_targets WHERE name LIKE ?", "%" + suffix);
         jdbc.update("DELETE FROM asset_maintenance_needs WHERE asset_id = ?", asset.getId());
         jdbc.update("DELETE FROM alarms WHERE id = ?", alarmId);
@@ -269,9 +269,9 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                 new AnswerMapping("/result/woNumber", "/result/link", "/result/message", null, null, null));
         ANSWERS.add(new Answer(201, "{\"result\":{\"woNumber\":\"WO-77\",\"link\":\"http://127.0.0.1/wo/77\",\"message\":\"ثبت شد\"}}", Map.of()));
 
-        NeedActionRequest request = requestService.press(need.getId(), action.getId(), Map.of("desc", "تعویض بیرینگ سمت کوپلینگ"),
+        OutboundRequest request = press(need.getId(), action.getId(), Map.of("desc", "تعویض بیرینگ سمت کوپلینگ"),
                 requester.getId());
-        assertThat(request.getState()).isEqualTo(NeedActionRequestState.QUEUED);
+        assertThat(request.getState()).isEqualTo(OutboundRequestState.QUEUED);
         delivery.drain();
 
         assertThat(RECEIVED).hasSize(1);
@@ -301,8 +301,8 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(received.header("X-Webhook-Signature")).isEqualTo("sha256=" + SignedWebhookPost.signature(
                 signingSecret, timestamp, received.body().getBytes(StandardCharsets.UTF_8)));
 
-        NeedActionRequest done = requestRepository.findById(request.getId()).orElseThrow();
-        assertThat(done.getState()).isEqualTo(NeedActionRequestState.ACCEPTED);
+        OutboundRequest done = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(done.getState()).isEqualTo(OutboundRequestState.ACCEPTED);
         assertThat(done.getExternalId()).isEqualTo("WO-77");
         assertThat(done.getExternalMessage()).isEqualTo("ثبت شد");
         assertThat(done.getMappingVersion()).isEqualTo(1);
@@ -319,7 +319,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         OutboundAction action = action("درخواست کالا", OutboundBodyShape.STANDARD, false, Filters.none(),
                 List.of(new Question("qty", "تعداد", QuestionKind.SHORT_TEXT, true, List.of(), null)), null,
                 AnswerMapping.defaults());
-        requestService.press(need.getId(), action.getId(), Map.of("qty", "2"), requester.getId());
+        press(need.getId(), action.getId(), Map.of("qty", "2"), requester.getId());
         delivery.drain();
 
         JsonNode root = JSON.readTree(RECEIVED.getFirst().body());
@@ -346,8 +346,8 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         // No person's name in the standard envelope.
         assertThat(RECEIVED.getFirst().body()).doesNotContain(requester.getFullName());
         // A 2xx without a number is SENT.
-        assertThat(requestRepository.findByNeedIdOrderByRequestedAtDesc(need.getId()).getFirst().getState())
-                .isEqualTo(NeedActionRequestState.SENT);
+        assertThat(requestsOfNeed(need.getId()).getFirst().getState())
+                .isEqualTo(OutboundRequestState.SENT);
     }
 
     @Test
@@ -360,7 +360,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                         constant("WorkOrder.Type", ConstantType.TEXT, "CM"),
                         field("WorkOrder.Qty", "answers.qty", true)), null),
                 AnswerMapping.defaults());
-        NeedActionRequest request = requestService.press(need.getId(), action.getId(), Map.of("qty", "4"), requester.getId());
+        OutboundRequest request = press(need.getId(), action.getId(), Map.of("qty", "4"), requester.getId());
         assertThat(request.getBodyShape()).isEqualTo(OutboundBodyShape.BOTH);
         delivery.drain();
 
@@ -378,7 +378,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         // The envelope part is byte-for-byte what a STANDARD button builds from the same facts.
         ObjectNode envelopeOnly = ((ObjectNode) root.deepCopy());
         envelopeOnly.remove("WorkOrder");
-        assertThat(envelopeOnly.fieldNames()).toIterable().containsExactlyElementsOf(NeedActionBodies.STANDARD_TOP_KEYS);
+        assertThat(envelopeOnly.fieldNames()).toIterable().containsExactlyElementsOf(OutboundBodies.STANDARD_TOP_KEYS);
 
         // A mapped path that starts with an envelope key is refused at save — it would rewrite our contract.
         assertThatThrownBy(() -> action("هر دو نادرست", OutboundBodyShape.BOTH, false, Filters.none(), List.of(),
@@ -401,10 +401,10 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     void theProtectedKeysAreTheEnvelopesKeys() throws Exception {
         OutboundAction action = action("کلیدها", OutboundBodyShape.STANDARD, false, Filters.none(), List.of(), null,
                 AnswerMapping.defaults());
-        requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        press(need.getId(), action.getId(), Map.of(), requester.getId());
         delivery.drain();
         assertThat(JSON.readTree(RECEIVED.getFirst().body()).fieldNames()).toIterable()
-                .containsExactlyElementsOf(NeedActionBodies.STANDARD_TOP_KEYS);
+                .containsExactlyElementsOf(OutboundBodies.STANDARD_TOP_KEYS);
     }
 
     // ================================================================== refusals at the press
@@ -414,23 +414,23 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     void oneOpenRequestPerNeedForAnExclusiveButton() throws Exception {
         OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.STANDARD, true, Filters.none(), List.of(), null,
                 AnswerMapping.defaults());
-        NeedActionRequest first = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
-        assertThatThrownBy(() -> requestService.press(need.getId(), action.getId(), Map.of(), requester.getId()))
+        OutboundRequest first = press(need.getId(), action.getId(), Map.of(), requester.getId());
+        assertThatThrownBy(() -> press(need.getId(), action.getId(), Map.of(), requester.getId()))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining(NeedActionRequestService.shortId(first.getId()));
+                .hasMessageContaining(OutboundRequestService.shortId(first.getId()));
 
         ANSWERS.add(new Answer(422, "{\"message\":\"کد تجهیز در سامانه نیست\"}", Map.of()));
         delivery.drain();
-        NeedActionRequest rejected = requestRepository.findById(first.getId()).orElseThrow();
-        assertThat(rejected.getState()).isEqualTo(NeedActionRequestState.REJECTED);
+        OutboundRequest rejected = requestRepository.findById(first.getId()).orElseThrow();
+        assertThat(rejected.getState()).isEqualTo(OutboundRequestState.REJECTED);
         assertThat(rejected.getExternalMessage()).isEqualTo("کد تجهیز در سامانه نیست");
         assertThat(rejected.getAttempts()).isEqualTo(1);
 
         // Rejected is not open: a new press is allowed — and a resend of the rejected one would be refused now.
-        NeedActionRequest second = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        OutboundRequest second = press(need.getId(), action.getId(), Map.of(), requester.getId());
         assertThatThrownBy(() -> requestService.resend(first.getId(), requester.getId()))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining(NeedActionRequestService.shortId(second.getId()));
+                .hasMessageContaining(OutboundRequestService.shortId(second.getId()));
     }
 
     @Test
@@ -438,29 +438,29 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     void thePressIsRefusedWithAReason() {
         OutboundAction needsCriticality = action("با بحرانیت", OutboundBodyShape.MAPPED, false, Filters.none(), List.of(),
                 new BodyMapping(List.of(field("Criticality", "asset.criticality", true)), null), AnswerMapping.defaults());
-        assertThatThrownBy(() -> requestService.press(need.getId(), needsCriticality.getId(), Map.of(), requester.getId()))
+        assertThatThrownBy(() -> press(need.getId(), needsCriticality.getId(), Map.of(), requester.getId()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("بحرانیت تجهیز");
 
         OutboundAction highOnly = action("فقط فوری", OutboundBodyShape.STANDARD, false,
                 new Filters(List.of(), List.of(), List.of("HIGH"), List.of()), List.of(), null, AnswerMapping.defaults());
-        assertThat(requestService.availableFor(need)).extracting(a -> a.action().getId()).doesNotContain(highOnly.getId());
-        assertThatThrownBy(() -> requestService.press(need.getId(), highOnly.getId(), Map.of(), requester.getId()))
+        assertThat(offered(need)).extracting(a -> a.action().getId()).doesNotContain(highOnly.getId());
+        assertThatThrownBy(() -> press(need.getId(), highOnly.getId(), Map.of(), requester.getId()))
                 .isInstanceOf(IllegalStateException.class);
 
         OutboundAction choice = action("با انتخاب", OutboundBodyShape.STANDARD, false, Filters.none(),
                 List.of(new Question("kind", "نوع", QuestionKind.CHOICE, true, List.of("PM", "CM"), null)), null,
                 AnswerMapping.defaults());
-        assertThatThrownBy(() -> requestService.press(need.getId(), choice.getId(), Map.of("kind", "XX"), requester.getId()))
+        assertThatThrownBy(() -> press(need.getId(), choice.getId(), Map.of("kind", "XX"), requester.getId()))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> requestService.press(need.getId(), choice.getId(), Map.of(), requester.getId()))
+        assertThatThrownBy(() -> press(need.getId(), choice.getId(), Map.of(), requester.getId()))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("نوع");
 
         jdbc.update("UPDATE asset_maintenance_needs SET state = 'DONE', close_reason = 'DONE', close_note = 'x', closed_at = 1 WHERE id = ?",
                 need.getId());
-        assertThatThrownBy(() -> requestService.press(need.getId(), choice.getId(), Map.of("kind", "PM"), requester.getId()))
+        assertThatThrownBy(() -> press(need.getId(), choice.getId(), Map.of("kind", "PM"), requester.getId()))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("بسته");
-        assertThat(requestRepository.findByNeedIdOrderByRequestedAtDesc(need.getId())).isEmpty();
+        assertThat(requestsOfNeed(need.getId())).isEmpty();
     }
 
     // ================================================================== what the answer does
@@ -470,15 +470,15 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     void aTargetThatIsDownFailsAfterTheAttemptsAndIsResentUnchanged() {
         OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.STANDARD, true, Filters.none(), List.of(), null,
                 AnswerMapping.defaults());
-        NeedActionRequest request = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        OutboundRequest request = press(need.getId(), action.getId(), Map.of(), requester.getId());
         ANSWERS.add(new Answer(503, "", Map.of()));
         ANSWERS.add(new Answer(503, "", Map.of()));
         delivery.drain();
-        assertThat(requestRepository.findById(request.getId()).orElseThrow().getState()).isEqualTo(NeedActionRequestState.QUEUED);
-        jdbc.update("UPDATE need_action_requests SET next_attempt_at = 0 WHERE id = ?", request.getId());
+        assertThat(requestRepository.findById(request.getId()).orElseThrow().getState()).isEqualTo(OutboundRequestState.QUEUED);
+        jdbc.update("UPDATE outbound_requests SET next_attempt_at = 0 WHERE id = ?", request.getId());
         delivery.drain();
-        NeedActionRequest failed = requestRepository.findById(request.getId()).orElseThrow();
-        assertThat(failed.getState()).isEqualTo(NeedActionRequestState.FAILED);
+        OutboundRequest failed = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(failed.getState()).isEqualTo(OutboundRequestState.FAILED);
         assertThat(failed.getAttempts()).isEqualTo(2);
         assertThat(failed.getLastStatusCode()).isEqualTo(503);
 
@@ -488,8 +488,8 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(RECEIVED).hasSize(3);
         assertThat(RECEIVED.get(2).body()).isEqualTo(RECEIVED.get(0).body());
         assertThat(RECEIVED.get(2).header("X-Event-Id")).isEqualTo(request.getId().toString());
-        NeedActionRequest accepted = requestRepository.findById(request.getId()).orElseThrow();
-        assertThat(accepted.getState()).isEqualTo(NeedActionRequestState.ACCEPTED);
+        OutboundRequest accepted = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(accepted.getState()).isEqualTo(OutboundRequestState.ACCEPTED);
         assertThat(accepted.getExternalId()).isEqualTo("REQ-9");
         assertThat(eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(need.getId()))
                 .extracting(AssetMaintenanceNeedEvent::getEventType)
@@ -502,8 +502,8 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     void aClosedNeedSendsNothingOnAResend() {
         OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.STANDARD, true, Filters.none(), List.of(), null,
                 AnswerMapping.defaults());
-        NeedActionRequest request = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
-        jdbc.update("UPDATE need_action_requests SET state = 'FAILED' WHERE id = ?", request.getId());
+        OutboundRequest request = press(need.getId(), action.getId(), Map.of(), requester.getId());
+        jdbc.update("UPDATE outbound_requests SET state = 'FAILED' WHERE id = ?", request.getId());
         jdbc.update("UPDATE asset_maintenance_needs SET state = 'DONE', close_reason = 'DONE', close_note = 'x', closed_at = 1 WHERE id = ?",
                 need.getId());
 
@@ -514,7 +514,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         delivery.drain();
         assertThat(RECEIVED).isEmpty();
         assertThat(requestRepository.findById(request.getId()).orElseThrow().getState())
-                .isEqualTo(NeedActionRequestState.FAILED);
+                .isEqualTo(OutboundRequestState.FAILED);
         assertThat(eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(need.getId()))
                 .extracting(AssetMaintenanceNeedEvent::getEventType)
                 .doesNotContain(MaintenanceNeedEventType.ACTION_RESENT);
@@ -525,16 +525,16 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     void theSuccessConditionAndTheLocationHeader() {
         OutboundAction strict = action("شرط‌دار", OutboundBodyShape.STANDARD, false, Filters.none(), List.of(), null,
                 new AnswerMapping(null, null, "/error", "/ok", "true", null));
-        NeedActionRequest refused = requestService.press(need.getId(), strict.getId(), Map.of(), requester.getId());
+        OutboundRequest refused = press(need.getId(), strict.getId(), Map.of(), requester.getId());
         ANSWERS.add(new Answer(200, "{\"ok\":false,\"error\":\"unknown asset\"}", Map.of()));
         delivery.drain();
-        NeedActionRequest row = requestRepository.findById(refused.getId()).orElseThrow();
-        assertThat(row.getState()).isEqualTo(NeedActionRequestState.REJECTED);
+        OutboundRequest row = requestRepository.findById(refused.getId()).orElseThrow();
+        assertThat(row.getState()).isEqualTo(OutboundRequestState.REJECTED);
         assertThat(row.getExternalMessage()).isEqualTo("unknown asset");
 
         OutboundAction located = action("از هدر", OutboundBodyShape.STANDARD, false, Filters.none(), List.of(), null,
                 new AnswerMapping(null, null, null, null, null, "Location"));
-        NeedActionRequest created = requestService.press(need.getId(), located.getId(), Map.of(), requester.getId());
+        OutboundRequest created = press(need.getId(), located.getId(), Map.of(), requester.getId());
         ANSWERS.add(new Answer(201, "", Map.of("Location", "/api/work-orders/WO-501?x=1")));
         delivery.drain();
         assertThat(requestRepository.findById(created.getId()).orElseThrow().getExternalId()).isEqualTo("WO-501");
@@ -585,7 +585,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(preview.headers().values()).noneMatch(v -> v.contains(TOKEN) || v.contains("s3cr3t"));
         delivery.drain();
         assertThat(RECEIVED).isEmpty();
-        assertThat(requestRepository.findByNeedIdOrderByRequestedAtDesc(need.getId())).isEmpty();
+        assertThat(requestsOfNeed(need.getId())).isEmpty();
     }
 
     @Test
@@ -599,9 +599,9 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         // Without a need named, a sample is taken only from what the viewer sees — here nothing.
         assertThatThrownBy(() -> actionService.preview(action.getId(), null, requester))
                 .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> requestService.press(need.getId(), action.getId(), Map.of(), requester.getId()))
+        assertThatThrownBy(() -> press(need.getId(), action.getId(), Map.of(), requester.getId()))
                 .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-        assertThat(requestRepository.findByNeedIdOrderByRequestedAtDesc(need.getId())).isEmpty();
+        assertThat(requestsOfNeed(need.getId())).isEmpty();
     }
 
     @Test
@@ -619,7 +619,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         unitService.update(unitId, form, List.of(supervisorLow.getId(), supervisorPrimary.getId()), List.of());
         assertThat(unitService.primarySupervisorIds(unitId)).containsExactly(supervisorPrimary.getId());
 
-        requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        press(need.getId(), action.getId(), Map.of(), requester.getId());
         delivery.drain();
         JsonNode body = JSON.readTree(RECEIVED.getFirst().body());
         assertThat(body.get("own")).extracting(JsonNode::asText)
@@ -642,7 +642,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(stored.supervisors()).isEqualTo(
                 new SupervisorOptions(SupervisorUnits.OWN, SupervisorCount.FIRST, SupervisorAs.CODES));
 
-        requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        press(need.getId(), action.getId(), Map.of(), requester.getId());
         delivery.drain();
         JsonNode supervisor = JSON.readTree(RECEIVED.getLast().body()).at("/WorkOrder/Supervisor");
         assertThat(supervisor.isTextual()).isTrue();
@@ -650,7 +650,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
 
         // With no «سرپرست اصلی» marked, the lowest personnel code — and the request's note says so.
         jdbc.update("UPDATE unit_supervisors SET is_primary = FALSE WHERE unit_id = ?", unitId);
-        NeedActionRequest second = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        OutboundRequest second = press(need.getId(), action.getId(), Map.of(), requester.getId());
         delivery.drain();
         String lowest = java.util.stream.Stream.of(supervisorPrimary.getPersonnelCode(), supervisorLow.getPersonnelCode())
                 .sorted().findFirst().orElseThrow();
@@ -668,7 +668,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     void theTargetReportsTheStatusLater() throws Exception {
         OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.STANDARD, true, Filters.none(), List.of(), null,
                 AnswerMapping.defaults());
-        NeedActionRequest request = requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+        OutboundRequest request = press(need.getId(), action.getId(), Map.of(), requester.getId());
         delivery.drain();
 
         var allowed = apiKeyService.create("CMMS-status " + suffix, null, null, null);
@@ -696,8 +696,8 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         mvc.perform(post(path).header("X-API-Key", allowed.apiKey()).contentType("application/json").content("{\"state\":\"DONE\"}"))
                 .andExpect(status().isBadRequest());
 
-        NeedActionRequest row = requestRepository.findById(request.getId()).orElseThrow();
-        assertThat(row.getState()).isEqualTo(NeedActionRequestState.COMPLETED);
+        OutboundRequest row = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(row.getState()).isEqualTo(OutboundRequestState.COMPLETED);
         assertThat(row.getExternalId()).isEqualTo("WO-88");
         assertThat(needRepository.findById(need.getId()).orElseThrow().getState()).isEqualTo(MaintenanceNeedState.OPEN);
         assertThat(eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(need.getId()))
@@ -715,7 +715,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
 
         mvc.perform(post("/outbound-actions").with(user(admin)).with(csrf())
-                        .param("label", "درخواست کالا " + suffix).param("targetId", String.valueOf(targetId))
+                        .param("label", "درخواست کالا " + suffix).param("targetId", String.valueOf(targetId)).param("onPanel", "true")
                         .param("active", "true").param("oneOpen", "true").param("bodyShape", "MAPPED")
                         .param("qKey", "qty", "").param("qLabel", "تعداد", "").param("qKind", "SHORT_TEXT", "SHORT_TEXT")
                         .param("qRequired", "true", "false").param("qPrefill", "NONE", "NONE").param("qOptions", "[]", "[]")
@@ -751,7 +751,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(history).containsOnlyOnce("data-event=\"REQUEST\"").containsOnlyOnce("data-event=\"ACTION_REQUESTED\"")
                 .containsOnlyOnce("data-event=\"ACTION_SENT\"").contains("tone-info\">ارسال شد<");
 
-        String list = mvc.perform(get("/outbound-requests").param("needId", String.valueOf(need.getId())).with(user(admin)))
+        String list = mvc.perform(get("/outbound-requests").param("subject", "MAINTENANCE_NEED").param("recordId", String.valueOf(need.getId())).with(user(admin)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(list).contains("درخواست کالا " + suffix).contains("data-request-state=\"SENT\"");
         mvc.perform(get("/outbound-requests/export").with(user(admin))).andExpect(status().isOk());
@@ -767,7 +767,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
 
         // «استاندارد + نگاشت‌شده» from the form: saved as BOTH, the typed nesting key dropped, checked on the edit page.
         mvc.perform(post("/outbound-actions").with(user(admin)).with(csrf())
-                        .param("label", "هر دو " + suffix).param("targetId", String.valueOf(targetId))
+                        .param("label", "هر دو " + suffix).param("targetId", String.valueOf(targetId)).param("onPanel", "true")
                         .param("active", "true").param("bodyShape", "BOTH").param("standardAt", "logsheetEvent")
                         .param("rowPath", "Item.Asset").param("rowSource", "asset.code").param("rowConstant", "")
                         .param("rowTimeFormat", "").param("rowSendAs", "AS_IS").param("rowWhenEmpty", "OMIT")
@@ -789,7 +789,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         // comes back with the label, every row, the questions and the answer pointers — not an empty
         // form (found live: ten typed rows were lost to one empty row). Nothing is stored.
         String refused = mvc.perform(post("/outbound-actions").with(user(admin)).with(csrf())
-                        .param("label", "رد شده " + suffix).param("targetId", String.valueOf(targetId))
+                        .param("label", "رد شده " + suffix).param("targetId", String.valueOf(targetId)).param("onPanel", "true")
                         .param("active", "true").param("bodyShape", "MAPPED")
                         .param("qKey", "note").param("qLabel", "یادداشت کار").param("qKind", "SHORT_TEXT")
                         .param("qRequired", "false").param("qPrefill", "NONE").param("qOptions", "")
@@ -812,7 +812,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
 
         // The same on an edit: the saved button is untouched and the form posts back to it.
         String refusedEdit = mvc.perform(post("/outbound-actions/" + actionId).with(user(admin)).with(csrf())
-                        .param("label", "ویرایش رد شده").param("targetId", String.valueOf(targetId))
+                        .param("label", "ویرایش رد شده").param("targetId", String.valueOf(targetId)).param("onPanel", "true")
                         .param("bodyShape", "MAPPED").param("rowPath", "X.Y").param("rowSource", ""))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(refusedEdit).contains("value=\"ویرایش رد شده\"")
@@ -835,9 +835,9 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(page).contains("<option value=\"کلاس ۱\">کلاس ۱</option>").doesNotContain("value=\"11\"");
         signIn();
-        assertThatThrownBy(() -> requestService.press(need.getId(), actionId, Map.of("cls", "11", "qty", "2"), requester.getId()))
+        assertThatThrownBy(() -> press(need.getId(), actionId, Map.of("cls", "11", "qty", "2"), requester.getId()))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("از فهرست نیست");
-        assertThatThrownBy(() -> requestService.press(need.getId(), actionId, Map.of("cls", "کلاس ۱", "qty", "دو"), requester.getId()))
+        assertThatThrownBy(() -> press(need.getId(), actionId, Map.of("cls", "کلاس ۱", "qty", "دو"), requester.getId()))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("باید عدد باشد");
 
         mvc.perform(post("/maintenance-needs/" + need.getId() + "/actions/" + actionId).with(user(admin())).with(csrf())
@@ -856,7 +856,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(body.at("/data/answers/cls").toString()).isEqualTo("11");
         assertThat(body.at("/data/answers/qty").toString()).isEqualTo("100");
         assertThat(body.at("/data/answerLabels")).isEqualTo(JSON.readTree("{\"cls\":\"کلاس ۱\"}"));
-        String stored = jdbc.queryForObject("SELECT answers::text FROM need_action_requests WHERE need_id = ?", String.class, need.getId());
+        String stored = jdbc.queryForObject("SELECT answers::text FROM outbound_requests WHERE need_id = ?", String.class, need.getId());
         assertThat(JSON.readTree(stored).at("/cls")).isEqualTo(JSON.readTree("{\"label\":\"کلاس ۱\",\"value\":11}"));
 
         // The edit page brings every part back, and saving it unchanged is not a new version.
@@ -872,7 +872,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(status().is3xxRedirection());
         assertThat(jdbc.queryForObject("SELECT mapping_version FROM outbound_actions WHERE id = ?", Integer.class, actionId)).isEqualTo(2);
         signIn();
-        requestService.press(need.getId(), actionId, Map.of("cls", "کلاس ۲", "qty", "1"), requester.getId());
+        press(need.getId(), actionId, Map.of("cls", "کلاس ۲", "qty", "1"), requester.getId());
         delivery.drain();
         assertThat(JSON.readTree(RECEIVED.getLast().body()).at("/WO/Class").toString()).isEqualTo("\"15\"");
     }
@@ -897,11 +897,11 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                             new OutboundActionDefinition.ValueMap(List.of(new OutboundActionDefinition.MappedValue("نیست", "1")),
                                     OutboundActionDefinition.ValueType.NUMBER, keep))), null), AnswerMapping.defaults());
             if (keep) {
-                requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+                press(need.getId(), action.getId(), Map.of(), requester.getId());
                 delivery.drain();
                 assertThat(JSON.readTree(RECEIVED.getLast().body()).get("P").asText()).isEqualTo(need.getPriority().name());
             } else {
-                assertThatThrownBy(() -> requestService.press(need.getId(), action.getId(), Map.of(), requester.getId()))
+                assertThatThrownBy(() -> press(need.getId(), action.getId(), Map.of(), requester.getId()))
                         .isInstanceOf(IllegalStateException.class).hasMessageContaining("«" + need.getPriority().name() + "»");
             }
         }
@@ -912,13 +912,16 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     void everyCatalogueFieldBuilds() throws Exception {
         List<BodyRow> rows = new ArrayList<>();
         for (OutboundCatalogue.Entry entry : OutboundCatalogue.entries()) {
+            if (!OutboundCatalogue.isOffered(entry.key(), com.hnp.backendofflinefirst.domain.OutboundSubjectType.MAINTENANCE_NEED)) {
+                continue; // Another kind of record's; RecordActionIntegrationTest builds those.
+            }
             rows.add(new BodyRow("F" + rows.size(), entry.key(), null, null, null, null, WhenEmpty.NULL, false, null));
         }
         for (int from = 0; from < rows.size(); from += OutboundActionDefinition.MAX_ROWS) {
             List<BodyRow> part = rows.subList(from, Math.min(rows.size(), from + OutboundActionDefinition.MAX_ROWS));
             OutboundAction action = action("همه " + from, OutboundBodyShape.MAPPED, false, Filters.none(), List.of(),
                     new BodyMapping(part, null), AnswerMapping.defaults());
-            requestService.press(need.getId(), action.getId(), Map.of(), requester.getId());
+            press(need.getId(), action.getId(), Map.of(), requester.getId());
             delivery.drain();
             assertThat(JSON.readTree(RECEIVED.getLast().body())).hasSize(part.size());
         }
@@ -966,7 +969,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(mvc.perform(get("/outbound-actions/options/operational-units").param("q", "OU-" + suffix).with(user(viewer)))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).contains("OU-" + suffix);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM outbound_actions", Long.class)).isEqualTo(actions);
-        assertThat(requestRepository.findByNeedIdOrderByRequestedAtDesc(need.getId())).isEmpty();
+        assertThat(requestsOfNeed(need.getId())).isEmpty();
         assertThat(RECEIVED).isEmpty();
     }
 
@@ -993,6 +996,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     private org.springframework.util.LinkedMultiValueMap<String, String> codedButton(String label, String valueType) {
         var form = new org.springframework.util.LinkedMultiValueMap<String, String>();
         form.add("label", label);
+        form.add("onPanel", "true");
         form.add("targetId", String.valueOf(targetId));
         form.add("active", "true");
         form.add("bodyShape", "BOTH");
@@ -1029,8 +1033,8 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private OutboundAction action(String label, OutboundBodyShape shape, boolean oneOpen, Filters filters,
                                   List<Question> questions, BodyMapping mapping, AnswerMapping answer) {
-        return actionService.create(new OutboundActionService.Form(label + " " + suffix, targetId, true, oneOpen, filters,
-                questions, shape, mapping, answer, null), requester.getId());
+        return actionService.create(new OutboundActionService.Form(OutboundActionService.Shown.ON_NEEDS, label + " " + suffix, targetId, true, oneOpen, filters,
+                questions, shape, mapping, answer, null, List.of()), requester.getId());
     }
 
     private static BodyRow field(String path, String field, boolean required) {
@@ -1148,5 +1152,20 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         user.setPasswordHash("x");
         user.setActive(true);
         return userRepository.save(user);
+    }
+
+    private OutboundRequest press(Long needId, Long actionId, Map<String, String> answers, Long actorId) {
+        return requestService.press(com.hnp.backendofflinefirst.domain.OutboundSubjectType.MAINTENANCE_NEED, needId, actionId,
+                answers, OutboundRequestService.Presser.panel(actorId));
+    }
+
+    private List<OutboundRequest> requestsOfNeed(Long needId) {
+        return requestRepository.findBySubjectAndRecordIdOrderByRequestedAtDesc(
+                com.hnp.backendofflinefirst.domain.OutboundSubjectType.MAINTENANCE_NEED, needId);
+    }
+
+    private List<OutboundRequestService.Available> offered(AssetMaintenanceNeed need) {
+        return requestService.view(com.hnp.backendofflinefirst.domain.OutboundSubjectType.MAINTENANCE_NEED, need.getId(),
+                requester.getId(), false, true).buttons();
     }
 }

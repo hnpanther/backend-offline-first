@@ -88,7 +88,7 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V69 | `V69__integration_attachment_access.sql` | **Attachment files on the integration API.** `api_keys.attachment_access BOOLEAN NOT NULL DEFAULT FALSE` — whether the key may download files at the `contentPath` each attachment carries; false for every existing key. No index (read on the row authentication loads), no permission (set through `POST:/integration-keys/{id}/scope`). Also, without a migration, `api_key_usage.outcome` gains `THROTTLED` (429) ([security.md](security.md) §7, [integration-api.md](integration-api.md) §9). |
 | V70 | `V70__alarm_rounds_and_webhook_attempts.sql` | Two changes of the 2026-12-13 request in one version. (1) `log_sheets.source_alarm_id` (FK `alarms`, `ON DELETE SET NULL`, never updated): the alarm a custom round was raised from with «صدور لاگ‌شیت برای این تجهیز» ([log-sheets.md](log-sheets.md), [alarms.md](alarms.md) §5c); NULL for every other round and for every round that existed before. Partial `idx_log_sheets_source_alarm (source_alarm_id, id) WHERE source_alarm_id IS NOT NULL` for the alarm page's list. (2) One `app_settings` row, `alarm.webhook.max_attempts`, seeded **empty** — empty means `app.alarm.webhook.max-attempts` (10), so the upgrade changes nothing until an administrator types a number (bounds 1–50) — and `idx_alarm_webhook_deliveries_state_id (state, id)` for the new «ارسال‌های وب‌هوک» list ([alarms.md](alarms.md) §7). No permission: the list and its file reuse `GET:/alarm-webhooks`, «ارسال دوبارهٔ همهٔ ناموفق‌ها» reuses `POST:/alarm-deliveries/{id}/retry` ([security.md](security.md) §4). |
 | V71 | `V71__outbound_actions_to_other_systems.sql` | **«ارتباط با سامانه‌های دیگر» — a maintenance need's request to another system** (roadmap §66 phases 2, 2b and 3). `outbound_targets` (a registered system: URL behind the SSRF guard, a generated signing secret, a credential `NONE`/`API_KEY_HEADER`/`BEARER`/`BASIC` whose secret is AES-GCM under `APP_OUTBOUND_SECRETS_KEY`) with up to five `outbound_target_headers`; `outbound_actions` (the buttons an administrator names — «صدور درخواست کار», «درخواست کالا» — each with filters, up to five questions, a `STANDARD` or `MAPPED` body and how to read the answer, all JSON validated by one class; `subject` is `MAINTENANCE_NEED` only, a column so another subject can be added later); `need_action_requests` (one press: the body built at the press and sent verbatim on every attempt, its own outbox, `ux_need_action_requests_open` for one open request of an exclusive button per need). The need's event CHECK gains seven `ACTION_*` types; `unit_supervisors.is_primary` («سرپرست اصلی», at most one per unit); `api_keys.need_status_write`, the first thing an integration key may write. Four permissions, all derived ([security.md](security.md) §4). [§ Requests to other systems](#requests-to-other-systems-v71) below. |
-| V72 | `V72__outbound_body_shape_both.sql` | **A button may send the standard envelope and mapped keys together** («استاندارد + نگاشت‌شده», 2026-12-14). Widens `ck_outbound_actions_body_shape` and `ck_need_action_requests_body_shape` to `STANDARD`, `MAPPED`, `BOTH`; nothing else. `BOTH` is the envelope at the top level, unchanged, with the mapped keys beside it — a row may not start with one of the envelope's keys. Every existing row stays valid. [§ Requests to other systems](#requests-to-other-systems-v71) below; receiver's view in [outbound-requests.md](outbound-requests.md) §3.2. |
+| V72 | `V72__outbound_body_shape_both.sql` | **A button may send the standard envelope and mapped keys together** («استاندارد + نگاشت‌شده», 2026-12-14). Widens `ck_outbound_actions_body_shape` and `ck_outbound_requests_body_shape` to `STANDARD`, `MAPPED`, `BOTH`; nothing else. `BOTH` is the envelope at the top level, unchanged, with the mapped keys beside it — a row may not start with one of the envelope's keys. Every existing row stays valid. [§ Requests to other systems](#requests-to-other-systems-v71) below; receiver's view in [outbound-requests.md](outbound-requests.md) §3.2. |
 | V73 | `V73__log_sheets_created_at_index.sql` | **An index on `log_sheets.created_at`** (2026-12-17). The dashboard, the compliance report and the overview's twelve-month trend (one query per month) window rounds by `created_at`, and nothing indexed it, so each read the whole table, snapshots included. Measured on five years at 40 rounds a day, 50 users at once: the dashboard 3.9 s → 0.9 s, the 30-day overview 23 s → 7.9 s ([performance.md](performance.md#4n-measured-five-years-at-40-rounds-and-80-filings-a-day-2026-12-17)). Nothing else. |
 | V74 | `V74__form_approval_policy_and_verification.sql` | **A form's approval policy and looking an approved filing up by number** (2026-12-19, roadmap §60). `form_definitions.approval_policy` (`NONE`/`OPTIONAL`/`REQUIRED`, default `OPTIONAL` — every earlier form) and `verification_profile` (jsonb, only with `REQUIRED`: `ck_form_definitions_verification_requires_approval`). On `form_submissions`: the policy frozen at final submit, `verification_number` (as written) and `verification_key` (folded, unique per form for ever: `ux_form_submissions_verification_key`), the validity window in epoch ms with its CHECKs, and the partial `idx_form_submissions_awaiting_approval`. Two tables: `form_verification_checks`, the audit of every lookup (never the typed text), and `form_verification_uses`, «استفاده شد» recorded at server time, idempotent by (person, `client_action_id`). Two permissions derived from `GET:/api/forms`. Behaviour in [forms.md](forms.md#approval-policy-v74). |
 | V75 | `V75__form_verification_stages.sql` | **Stages recorded after a lookup, with their own fields and photographs** (2026-12-19, roadmap §60). `form_verification_uses.stage_values` (the use's answers by field key) and `stage_fields` (a copy of the stage's fields then). `form_submissions.verification_closed_at` / `verification_closed_by_use_id` (→ the use, RESTRICT; `ck_form_submissions_verification_closed` keeps the two together), set by a closing stage. `CLOSED` added to `ck_form_verification_checks_verdict`. A third attachment owner: `attachments.verification_check_id` (the lookup a stage photograph was taken on, RESTRICT), `verification_use_id` (the use that claimed it, RESTRICT) and `verification_stage`; `ck_attachments_one_owner` becomes exactly one of log sheet, filing and lookup, `ck_attachments_verification_shape` keeps the three together, and two partial indexes serve a use's photographs and the sweep of unclaimed ones. The profile's `useActions` becomes `stages` (jsonb, no migration of rows: a V74 profile is read as stages without fields). Behaviour in [forms.md](forms.md#recording-a-use--a-stage-with-its-own-fields-v75). |
@@ -108,8 +108,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V86 | `V86__record_delete_guard_and_sign_in_channels.sql` | **Records nothing deletes by accident, and what a sign-in asks, per door** (2026-12-31; roadmap §70, §77, §80). `refuse_record_delete()` and four triggers refuse a `DELETE` or `TRUNCATE` on `log_sheets` and `form_submissions`, a draft filing excepted ([below](#record-delete-guard)). `otp_settings.enabled` becomes `scope` (`NONE` / `PANEL` / `TABLET` / `BOTH`); what was on stays on for both. One `app_settings` row, `login.captcha_scope` (`NONE`), and the ADMIN permission `POST:/otp-settings/captcha`. No existing record is changed. |
 | V87 | `V87__reading_decisions.sql` | **Which reading of an asset stands** (2026-12-31; roadmap §83). The table [`log_sheet_reading_decisions`](#reading-decisions-table), `log_sheet_entry_revisions.reading_created_at`, and the permission `POST:/log-sheets/{id}/entries/{entryId}/readings` for every role that may accept a kept submission. No existing row is changed. |
 | V88 | `V88__reading_decision_permissions.sql` | **Each action on an asset's reading has its own permission** (2026-12-31). V87's single row becomes `GET:/log-sheets/{id}/entries/{entryId}/readings` with its grants; `…/take`, `…/restore` and `…/reject` go to the same roles, `…/correct` to ADMIN only. No table changes. |
+| V89 | `V89__buttons_on_every_record.sql` | **Buttons to other systems on every record** (2026-12-31, roadmap §86). `outbound_actions` gains where a button is shown (`on_panel`, `on_tablet`), to whom (`all_roles`, the table `outbound_action_roles`), its form and the answers it sends; `need_action_requests` **is renamed `outbound_requests`** and takes any of five records; a filing's history gains `EXTERNAL_REQUEST`; eleven permissions, one per endpoint. Buttons and requests made before it keep their meaning: on the panel, on a need, for everybody who may press. |
 
-**The next new change is `V89__*.sql`.** Which of V4–V88 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V90__*.sql`.** Which of V4–V89 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -960,9 +961,40 @@ the class's gate rather than inheriting it. `AssetFieldResolver.prunedBandOverri
 into `field_overrides_snapshot`, so the device, the stored severity and the alarm evaluation all
 read the same rule.
 
-A **sheet-level question** (`log_sheet_fields`) cannot carry one: it belongs to the round, not to
+A **sheet-level question** (`log_sheet_fields`) cannot carry a gated band: it belongs to the round, not to
 an asset, so there is no per-asset `form_data` to gate on. `FieldValidationSupport.build`'s
 ten-argument overload is the one those two editors call, and it writes no gate.
+
+### `dependsOn` — a field that waits for another answer (roadmap §84, no migration)
+
+`validation.dependsOn` on a class field, an asset's own field, a form field or a round's question:
+
+```json
+{ "dependsOn": { "v": 1, "effect": "SHOW", "match": "ALL",
+                 "when": [ { "field": "temp", "op": "severity", "values": ["WARNING", "DANGER"] } ] } }
+```
+
+| Key | Values |
+|---|---|
+| `effect` | `SHOW` (absent from the page until it holds), `ENABLE` (seen, locked, with the reason) or `REQUIRE` (optional until it holds) |
+| `match` | `ALL` or `ANY` of the conditions |
+| `when` | one to three conditions on **other answers of the same page**: the operators of a gate above, plus `severity`, whose `values` are the statuses `OK`, `WARNING`, `DANGER` of the other field's own bands |
+
+The field's ordinary `required` keeps its meaning while the field can be answered: a shown field that is «اجباری» is
+required once it is shown. `domain/FieldDependencies` is the only judge, on the panel's save and the tablet's alike:
+
+- **An answer to a field that is not asked is removed on every write, never refused** (`StorableAnswers`). It then
+  counts as unanswered for whatever depends on it, so a chain closes by itself.
+- An unanswered source satisfies nothing but `notAnswered`. A tick box that is asked and not ticked is «خیر».
+- A condition on a field the page does not have is not applied: an asset that leaves a parameter out is asked what
+  depended on it.
+- At save the editors refuse an unknown, disabled or calculated source, a comparison the source cannot answer, an option
+  it does not offer, a circle, and a chain longer than three. A field others wait for cannot be deleted, disabled,
+  renamed or retyped, and an option a condition names cannot be removed (`web/FieldRules`).
+- It is frozen with the rest of the definition: a round already raised and a form version already published keep the
+  condition they were made with.
+- Not in a per-asset override: the condition of a class field applies to every asset of the class. Not in the columns of
+  a line group nor in the fields of a stage after a lookup (§84, phase 3).
 
 **`parent_id` makes a class a sub-class (V5).** A sub-class inherits its parent's field
 definitions and overrides them **by `field_key`** — inheritance, not copying, so a field added
@@ -2377,7 +2409,8 @@ CREATE INDEX idx_lsal_log_sheet_id ON log_sheet_action_log (log_sheet_id);
 
 `action` ∈ `GENERATE`, `CLAIM`, `RELEASE`, `ASSIGN`, `REASSIGN`, `TAKEOVER`, `EXTEND`,
 `ADMIN_REOPEN`, `VOID`, `UNVOID`, `CANCEL`, `START`, `COMPLETE`, `SUBMIT`, `EXPIRE`, `SUPERSEDE`, and since V79
-`ACCEPT_SUBMISSION`, `EXCUSE_REQUEST`, `EXCUSE_APPROVE`, `EXCUSE_REJECT`, `EXCUSE_WITHDRAW`.
+`ACCEPT_SUBMISSION`, `EXCUSE_REQUEST`, `EXCUSE_APPROVE`, `EXCUSE_REJECT`, `EXCUSE_WITHDRAW`, V87 `READING_DECISION`, and V89
+`EXTERNAL_REQUEST` (a request to another system: asked, answered, resent).
 `source` ∈ `WEB`, `MOBILE`, `SERVER`.
 
 **`action_at` vs `recorded_at` is the offline-first distinction that matters most here.**
@@ -2577,7 +2610,7 @@ CREATE TABLE form_submissions (
     synced_at, device_time_at
 );
 CREATE TABLE form_submission_action_log (   -- V30 review; REOPEN V31; SUBMIT V33
-    id, form_submission_id, action APPROVE|UNAPPROVE|VOID|UNVOID|REOPEN|SUBMIT,
+    id, form_submission_id, action APPROVE|UNAPPROVE|VOID|UNVOID|REOPEN|SUBMIT|EXTERNAL_REQUEST (V89),
     source, actor_user_id, action_at, recorded_at, comment,
     client_action_id  -- V36 unique non-null SUBMIT receipt
 );
@@ -3773,10 +3806,11 @@ recomputes them once, just before commit. A refresh that changes nothing writes 
 
 ### Requests to other systems (V71)
 
-A button on a maintenance need's page sends one request to another system — a CMMS work order, a
-warehouse requisition, whatever an administrator defines. The design is roadmap §66; the receiver's
+A button on a record's page sends one request to another system — a CMMS work order, a warehouse
+requisition, whatever an administrator defines. The record is a maintenance need and, since V89, a submitted
+form, a round, one asset of a round or an asset. The design is roadmap §66 and §86; the receiver's
 contract is [outbound-requests.md](outbound-requests.md). Nothing a target answers ever changes the
-need: the request has its own states and they appear on the need's timeline.
+record: the request has its own states and they appear on the record's history.
 
 **`outbound_targets`** — one row per system. `url` passes `AlarmWebhookTargetPolicy` (the same SSRF
 guard and `app.alarm.webhook.allowed-hosts` as an alarm receiver) on every save and every attempt.
@@ -3794,16 +3828,25 @@ transport writes itself (`Authorization`, `Content-Type`, `Host`, `User-Agent`, 
 refused, and so is a value with a control character, so a header cannot inject another.
 
 **`outbound_actions`** — the buttons. `label` is the administrator's own («صدور درخواست کار»,
-«درخواست کالا»); nothing in the code names the kind of work. `subject` is `MAINTENANCE_NEED` and its
-CHECK lists only that — a column rather than an assumption, so a button on an alarm or an asset can
-be added later by widening the CHECK. The four JSON columns are read and validated whole by
-`OutboundActionDefinition`:
+«درخواست کالا»); nothing in the code names the kind of work. `subject` says which record it stands on:
+`MAINTENANCE_NEED`, `FORM_SUBMISSION`, `LOG_SHEET`, `LOG_SHEET_ASSET` or `ASSET` (V89; one class per
+value, [architecture.md](architecture.md#7-where-to-look-for-a-matter)). It never changes after the button
+is made, because its requests belong to that kind of record. V89's columns:
+
+| Column | Meaning |
+|---|---|
+| `form_definition_id` | The form whose filings show it; set exactly when `subject` is `FORM_SUBMISSION` (CHECK). `RESTRICT`: a form with a button is not deleted |
+| `on_panel`, `on_tablet` | Where it is shown; at least one (CHECK). The tablet only for a form, a round or an asset of a round (CHECK), because it has no page for the other two. A button is on the panel only until the tablet is ticked |
+| `all_roles` | `TRUE`: everybody who holds the permission that presses it. `FALSE`: only the roles in **`outbound_action_roles`** (`action_id`, `role_id`, both `CASCADE`). A role chosen there still needs the permission |
+| `sent_fields` | Keys of the record's own answers the standard envelope carries, at most what the administrator ticked; `[]` sends none |
+
+The JSON columns are read and validated whole by `OutboundActionDefinition`:
 
 | Column | Shape |
 |---|---|
-| `filters` | `{needTypes, unitIds, priorities, states}` — empty lists mean any. Only a live need (`OPEN`, `IN_PROGRESS`) ever shows a button. |
+| `filters` | `{needTypes, unitIds, priorities, states}` — empty lists mean any. Only a live need (`OPEN`, `IN_PROGRESS`) ever shows a button. Since V89 also `offered` (`AFTER_SUBMIT`, `AFTER_APPROVAL`), `categoryIds`, `templateIds`, `classIds` (a class counts its sub-classes), `minSeverity` (`WARNING`, `DANGER`) and `conditions` (at most three `{field, op, values\|value}` on the record's own answers, `AnswerCondition`, all of which must hold). A key that means nothing on the button's record is dropped at save (`Filters.forSubject`), since a hidden control still posts its value. |
 | `questions` | At most five `{key, label, kind, required, options, prefill}`; `kind` is `SHORT_TEXT` (200), `LONG_TEXT` (2,000), `CHOICE` (up to 20 options), `DATE` or `NUMBER` (2026-12-22; at most 18 digits, 9 of them decimals); `prefill` `NEED_DESCRIPTION` fills a text question with the need's description. **An option is either a plain string — its text is what is sent, as every option was before 2026-12-22 — or `{label, value}`**: the person sees `label`, the target gets `value`. `valueType` (`NUMBER` or `BOOLEAN`, absent for text) is the JSON type every code of the question is sent in; a code that does not fit it is refused at save. No migration: both shapes read, and an old button is written back unchanged. |
-| `body_mapping` | For `body_shape = MAPPED` or `BOTH` (V72): `{rows, standardAt}` — each row a dotted key path (up to four segments, each a letter or `_` then letters, digits, `_` or `-`, at most 64) taking a catalogue field (`OutboundCatalogue`) or a typed constant (`TEXT`, `NUMBER`, `BOOLEAN`, `NULL`), with a time format, `numberAsText` or `textAsNumber` (2026-12-22; absent = its own type, and text that is not a number stays text), what to do when empty (`OMIT`, `NULL`, `EMPTY_STRING`), «required» (an empty value refuses the press), an optional `valueMap` `{type, keepOthers, values: [{from, to}]}` on a text field (2026-12-22; at most 50 pairs: our value → the target's code, typed like an option's; a value not listed is sent as it is with `keepOthers`, otherwise it counts as empty), and for `unit.supervisors` which units, all or the first, and codes or objects (`unit.supervisors.first` is stored with `FIRST` and `CODES` whatever was posted). `standardAt` optionally carries the whole standard envelope under one key too — `MAPPED` only. Two rows writing one key, or a key that is both a value and an object, are refused. **`BOTH` (V72)** sends the standard envelope at the top level, unchanged, with the rows beside it: `standardAt` is always null and a row whose first key is one of the envelope's (`specversion`, `id`, `type`, `source`, `time`, `subject`, `data`) is refused at save (`NeedActionBodies.STANDARD_TOP_KEYS`), so the envelope a receiver reads is the one a `STANDARD` button sends. `ck_outbound_actions_body_shape` and `ck_need_action_requests_body_shape` list `STANDARD`, `MAPPED`, `BOTH`. |
+| `body_mapping` | For `body_shape = MAPPED` or `BOTH` (V72): `{rows, standardAt}` — each row a dotted key path (up to four segments, each a letter or `_` then letters, digits, `_` or `-`, at most 64) taking a catalogue field (`OutboundCatalogue`) or a typed constant (`TEXT`, `NUMBER`, `BOOLEAN`, `NULL`), with a time format, `numberAsText` or `textAsNumber` (2026-12-22; absent = its own type, and text that is not a number stays text), what to do when empty (`OMIT`, `NULL`, `EMPTY_STRING`), «required» (an empty value refuses the press), an optional `valueMap` `{type, keepOthers, values: [{from, to}]}` on a text field (2026-12-22; at most 50 pairs: our value → the target's code, typed like an option's; a value not listed is sent as it is with `keepOthers`, otherwise it counts as empty), and for `unit.supervisors` which units, all or the first, and codes or objects (`unit.supervisors.first` is stored with `FIRST` and `CODES` whatever was posted). `standardAt` optionally carries the whole standard envelope under one key too — `MAPPED` only. Two rows writing one key, or a key that is both a value and an object, are refused. **`BOTH` (V72)** sends the standard envelope at the top level, unchanged, with the rows beside it: `standardAt` is always null and a row whose first key is one of the envelope's (`specversion`, `id`, `type`, `source`, `time`, `subject`, `data`) is refused at save (`OutboundBodies.STANDARD_TOP_KEYS`), so the envelope a receiver reads is the one a `STANDARD` button sends. `ck_outbound_actions_body_shape` and `ck_need_action_requests_body_shape` list `STANDARD`, `MAPPED`, `BOTH`. |
 | `answer_mapping` | JSON Pointers for the external id, a link and a message (defaults `/externalId`, `/url`, `/message`), an optional success condition (`successPointer` equal to a JSON value), and `externalIdHeader` (e.g. `Location`, whose last path segment is the number). |
 
 `answer_max_bytes` (1–64 KiB) bounds what is read of an answer. `mapping_version` increases when the
@@ -3811,11 +3854,16 @@ shape, the body or the questions change (compared as JSON, not as text: `jsonb` 
 own order, and until 2026-12-22 every save counted as a change), and is copied onto each request, so a request always says
 which definition built it. A target with a button cannot be deleted (`ON DELETE RESTRICT`).
 
-**`need_action_requests`** — one press. `id` is a UUID and is also `X-Event-Id`, so a receiver can
+**`outbound_requests`** — one press (V71's `need_action_requests`, renamed in V89). **`subject` says which one of
+`need_id`, `form_submission_id`, `log_sheet_id` + `log_sheet_entry_id`, `log_sheet_id`, `asset_id` is filled**
+(`ck_outbound_requests_record`), and `record_id` is that id, stored and generated, so every list and lock asks one
+column. A form, a round and a need take their requests with them (`CASCADE`); an asset with a request is not deleted
+(`RESTRICT`). `previous_request_id` is the last request of the same button for the same record; `source` is `WEB` or
+`MOBILE`. `id` is a UUID and is also `X-Event-Id`, so a receiver can
 deduplicate a resend. `action_label` and `target_name` are frozen at the press; `action_id` and
 `target_id` become NULL if either is later deleted, and the request keeps its history. `body` is the
-exact bytes, built at the press from the need as it was then, and sent unchanged on every attempt —
-a later edit of the need, the unit's supervisors or the button never changes a request already made.
+exact bytes, built at the press from the record as it was then, and sent unchanged on every attempt —
+a later edit of the record, the unit's supervisors or the button never changes a request already made.
 `answers` are the person's answers to the questions; since 2026-12-22 a choice answer is
 `{"label": "کلاس ۱", "value": 11}` — what was read and what was sent — and older rows keep the plain
 text. A reader takes `jsonb_typeof` into account. States:
@@ -3829,19 +3877,21 @@ text. A reader takes `jsonb_typeof` into account. States:
 | `FAILED` | The attempts ran out (`alarm.webhook.max_attempts`, shared with alarm receivers). Resendable by hand. |
 | `COMPLETED` | Reported later by the target through `POST /integration/v1/need-requests/{id}/status`. |
 
-`exclusive` is the button's «one open request» at the press. `ux_need_action_requests_open` makes
-it a fact rather than a check: at most one `QUEUED`/`SENT`/`ACCEPTED` row per (action, need) when
+`exclusive` is the button's «one open request» at the press. `ux_outbound_requests_open` makes
+it a fact rather than a check: at most one `QUEUED`/`SENT`/`ACCEPTED` row per (action, record) when
 exclusive, so two people pressing at the same moment get one request and one clear message.
-`idx_need_action_requests_due` (partial on `QUEUED`) is the outbox's claim, `FOR UPDATE SKIP LOCKED`
+`idx_outbound_requests_due` (partial on `QUEUED`) is the outbox's claim, `FOR UPDATE SKIP LOCKED`
 joined to active targets so a switched-off target's requests wait rather than fail;
-`idx_need_action_requests_need` serves the need's page and the list's «آخرین درخواست خارجی»;
-`idx_need_action_requests_state` serves «درخواست‌های ارسالی» filtered by state.
+`idx_outbound_requests_record` serves a record's page; one partial index per foreign key serves the need list's
+«آخرین درخواست خارجی», a round's page asking about all its assets at once, and the cascades;
+`idx_outbound_requests_state` serves «درخواست‌های ارسالی» filtered by state.
 `external_id` (100), `external_url` (500, shown as a link only when http(s) on an allow-listed
 host) and `external_message` (500) are cut and stripped of control characters before they are
 stored. The row is **not** in `audit_log`: its timeline events (`ACTION_REQUESTED`, `ACTION_RESENT`,
 `ACTION_SENT`, `ACTION_ACCEPTED`, `ACTION_REJECTED`, `ACTION_FAILED`, `ACTION_COMPLETED` on
-`asset_maintenance_need_events`) are its audit, and each attempt's bookkeeping would otherwise
-flood the log.
+`asset_maintenance_need_events`; `EXTERNAL_REQUEST` on `form_submission_action_log` and `log_sheet_action_log`)
+are its audit, and each attempt's bookkeeping would otherwise flood the log. An asset outside a round has no log:
+its requests on its page are its history.
 
 **`api_keys.need_status_write`** — whether a key may report a request's later state. Off for every
 key, never implied by a read scope, set beside the key's other scope switches.
@@ -5123,7 +5173,7 @@ CREATE TABLE form_submission_action_log (
     CONSTRAINT form_submission_action_log_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT form_submission_action_log_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE CASCADE,
     CONSTRAINT ck_form_action_receipt CHECK (((client_action_id IS NULL) OR ((action)::text = 'SUBMIT'::text))),
-    CONSTRAINT ck_form_submission_action_log_action CHECK (((action)::text = ANY ((ARRAY['APPROVE'::character varying, 'UNAPPROVE'::character varying, 'VOID'::character varying, 'UNVOID'::character varying, 'REOPEN'::character varying, 'SUBMIT'::character varying])::text[])))
+    CONSTRAINT ck_form_submission_action_log_action CHECK (((action)::text = ANY ((ARRAY['APPROVE'::character varying, 'UNAPPROVE'::character varying, 'VOID'::character varying, 'UNVOID'::character varying, 'REOPEN'::character varying, 'SUBMIT'::character varying, 'EXTERNAL_REQUEST'::character varying])::text[])))
 );
 CREATE INDEX idx_form_submission_action_log_submission ON form_submission_action_log USING btree (form_submission_id, recorded_at DESC);
 CREATE UNIQUE INDEX ux_form_submit_receipt ON form_submission_action_log USING btree (client_action_id) WHERE (client_action_id IS NOT NULL);
@@ -5995,45 +6045,6 @@ CREATE UNIQUE INDEX ux_mobile_inventory_items_imei2 ON mobile_inventory_items US
 CREATE UNIQUE INDEX ux_mobile_inventory_items_serial_lower ON mobile_inventory_items USING btree (lower((serial_number)::text)) WHERE (serial_number IS NOT NULL);
 CREATE UNIQUE INDEX ux_mobile_inventory_items_tag_lower ON mobile_inventory_items USING btree (lower((tag)::text));
 
-CREATE TABLE need_action_requests (
-    id                   uuid NOT NULL,
-    action_id            bigint,
-    action_label         character varying(100) NOT NULL,
-    target_id            bigint,
-    target_name          character varying(100) NOT NULL,
-    need_id              bigint NOT NULL,
-    state                character varying(20) NOT NULL,
-    exclusive            boolean NOT NULL,
-    answers              jsonb NOT NULL,
-    body                 text NOT NULL,
-    body_shape           character varying(10) NOT NULL,
-    mapping_version      integer NOT NULL,
-    requested_by_user_id bigint NOT NULL,
-    requested_at         bigint NOT NULL,
-    attempts             integer DEFAULT 0 NOT NULL,
-    next_attempt_at      bigint NOT NULL,
-    last_attempt_at      bigint,
-    last_status_code     integer,
-    last_error           character varying(500),
-    external_id          character varying(100),
-    external_url         character varying(500),
-    external_message     character varying(500),
-    note                 character varying(500),
-    updated_at           bigint NOT NULL,
-    CONSTRAINT need_action_requests_pkey PRIMARY KEY (id),
-    CONSTRAINT need_action_requests_action_id_fkey FOREIGN KEY (action_id) REFERENCES outbound_actions(id) ON DELETE SET NULL,
-    CONSTRAINT need_action_requests_need_id_fkey FOREIGN KEY (need_id) REFERENCES asset_maintenance_needs(id) ON DELETE CASCADE,
-    CONSTRAINT need_action_requests_requested_by_user_id_fkey FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
-    CONSTRAINT need_action_requests_target_id_fkey FOREIGN KEY (target_id) REFERENCES outbound_targets(id) ON DELETE SET NULL,
-    CONSTRAINT ck_need_action_requests_body_shape CHECK (((body_shape)::text = ANY ((ARRAY['STANDARD'::character varying, 'MAPPED'::character varying, 'BOTH'::character varying])::text[]))),
-    CONSTRAINT ck_need_action_requests_state CHECK (((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'SENT'::character varying, 'ACCEPTED'::character varying, 'REJECTED'::character varying, 'FAILED'::character varying, 'COMPLETED'::character varying])::text[])))
-);
-CREATE INDEX idx_need_action_requests_due ON need_action_requests USING btree (next_attempt_at, id) WHERE ((state)::text = 'QUEUED'::text);
-CREATE INDEX idx_need_action_requests_need ON need_action_requests USING btree (need_id, requested_at);
-CREATE INDEX idx_need_action_requests_state ON need_action_requests USING btree (state, requested_at DESC);
-CREATE UNIQUE INDEX ux_need_action_requests_open ON need_action_requests USING btree (action_id, need_id) WHERE (exclusive AND ((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'SENT'::character varying, 'ACCEPTED'::character varying])::text[])));
-COMMENT ON TABLE need_action_requests IS 'V71: one press of an outbound action on a maintenance need. The body is built at the press and sent verbatim on every attempt; nothing that comes back ever moves the need.';
-
 CREATE TABLE nfc_fault_reports (
     id                  bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
     log_sheet_id        bigint NOT NULL,
@@ -6100,6 +6111,16 @@ CREATE TABLE otp_settings (
 COMMENT ON TABLE otp_settings IS 'V82: where a one-time sign-in code is posted, its credential (encrypted) and the text of the message. One row.';
 COMMENT ON COLUMN otp_settings.scope IS 'V86: where the code is asked: NONE, PANEL, TABLET or BOTH.';
 
+CREATE TABLE outbound_action_roles (
+    action_id bigint NOT NULL,
+    role_id   bigint NOT NULL,
+    CONSTRAINT outbound_action_roles_pkey PRIMARY KEY (action_id, role_id),
+    CONSTRAINT outbound_action_roles_action_id_fkey FOREIGN KEY (action_id) REFERENCES outbound_actions(id) ON DELETE CASCADE,
+    CONSTRAINT outbound_action_roles_role_id_fkey FOREIGN KEY (role_id) REFERENCES roles(id) ON DELETE CASCADE
+);
+CREATE INDEX idx_outbound_action_roles_role ON outbound_action_roles USING btree (role_id);
+COMMENT ON TABLE outbound_action_roles IS 'V89: the roles that see a button of outbound_actions whose all_roles is false. A role still needs the permission of the endpoint that presses it.';
+
 CREATE TABLE outbound_actions (
     id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
     label              character varying(100) NOT NULL,
@@ -6117,15 +6138,85 @@ CREATE TABLE outbound_actions (
     created_at         bigint NOT NULL,
     created_by_user_id bigint,
     updated_at         bigint NOT NULL,
+    form_definition_id bigint,
+    on_panel           boolean DEFAULT true NOT NULL,
+    on_tablet          boolean DEFAULT false NOT NULL,
+    all_roles          boolean DEFAULT true NOT NULL,
+    sent_fields        jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT outbound_actions_pkey PRIMARY KEY (id),
+    CONSTRAINT outbound_actions_form_definition_id_fkey FOREIGN KEY (form_definition_id) REFERENCES form_definitions(id) ON DELETE RESTRICT,
     CONSTRAINT outbound_actions_target_id_fkey FOREIGN KEY (target_id) REFERENCES outbound_targets(id) ON DELETE RESTRICT,
     CONSTRAINT ck_outbound_actions_answer_bytes CHECK (((answer_max_bytes >= 1024) AND (answer_max_bytes <= 65536))),
     CONSTRAINT ck_outbound_actions_body_shape CHECK (((body_shape)::text = ANY ((ARRAY['STANDARD'::character varying, 'MAPPED'::character varying, 'BOTH'::character varying])::text[]))),
+    CONSTRAINT ck_outbound_actions_form CHECK ((((subject)::text = 'FORM_SUBMISSION'::text) = (form_definition_id IS NOT NULL))),
     CONSTRAINT ck_outbound_actions_label CHECK ((length(btrim((label)::text)) > 0)),
     CONSTRAINT ck_outbound_actions_mapped_has_rows CHECK ((((body_shape)::text = 'STANDARD'::text) OR (body_mapping IS NOT NULL))),
-    CONSTRAINT ck_outbound_actions_subject CHECK (((subject)::text = 'MAINTENANCE_NEED'::text))
+    CONSTRAINT ck_outbound_actions_shown CHECK ((on_panel OR on_tablet)),
+    CONSTRAINT ck_outbound_actions_subject CHECK (((subject)::text = ANY ((ARRAY['MAINTENANCE_NEED'::character varying, 'FORM_SUBMISSION'::character varying, 'LOG_SHEET'::character varying, 'LOG_SHEET_ASSET'::character varying, 'ASSET'::character varying])::text[]))),
+    CONSTRAINT ck_outbound_actions_tablet CHECK (((NOT on_tablet) OR ((subject)::text = ANY ((ARRAY['FORM_SUBMISSION'::character varying, 'LOG_SHEET'::character varying, 'LOG_SHEET_ASSET'::character varying])::text[]))))
 );
+CREATE INDEX idx_outbound_actions_form ON outbound_actions USING btree (form_definition_id) WHERE (form_definition_id IS NOT NULL);
 CREATE INDEX idx_outbound_actions_target ON outbound_actions USING btree (target_id);
+
+CREATE TABLE outbound_requests (
+    id                   uuid NOT NULL,
+    action_id            bigint,
+    action_label         character varying(100) NOT NULL,
+    target_id            bigint,
+    target_name          character varying(100) NOT NULL,
+    need_id              bigint,
+    state                character varying(20) NOT NULL,
+    exclusive            boolean NOT NULL,
+    answers              jsonb NOT NULL,
+    body                 text NOT NULL,
+    body_shape           character varying(10) NOT NULL,
+    mapping_version      integer NOT NULL,
+    requested_by_user_id bigint NOT NULL,
+    requested_at         bigint NOT NULL,
+    attempts             integer DEFAULT 0 NOT NULL,
+    next_attempt_at      bigint NOT NULL,
+    last_attempt_at      bigint,
+    last_status_code     integer,
+    last_error           character varying(500),
+    external_id          character varying(100),
+    external_url         character varying(500),
+    external_message     character varying(500),
+    note                 character varying(500),
+    updated_at           bigint NOT NULL,
+    subject              character varying(30) NOT NULL,
+    form_submission_id   bigint,
+    log_sheet_id         bigint,
+    log_sheet_entry_id   bigint,
+    asset_id             bigint,
+    previous_request_id  uuid,
+    source               character varying(10) DEFAULT 'WEB'::character varying NOT NULL,
+    record_id            bigint GENERATED ALWAYS AS (COALESCE(need_id, form_submission_id, log_sheet_entry_id, log_sheet_id, asset_id)) STORED,
+    CONSTRAINT need_action_requests_pkey PRIMARY KEY (id),
+    CONSTRAINT need_action_requests_action_id_fkey FOREIGN KEY (action_id) REFERENCES outbound_actions(id) ON DELETE SET NULL,
+    CONSTRAINT need_action_requests_need_id_fkey FOREIGN KEY (need_id) REFERENCES asset_maintenance_needs(id) ON DELETE CASCADE,
+    CONSTRAINT need_action_requests_requested_by_user_id_fkey FOREIGN KEY (requested_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT need_action_requests_target_id_fkey FOREIGN KEY (target_id) REFERENCES outbound_targets(id) ON DELETE SET NULL,
+    CONSTRAINT outbound_requests_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE RESTRICT,
+    CONSTRAINT outbound_requests_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE CASCADE,
+    CONSTRAINT outbound_requests_log_sheet_entry_id_fkey FOREIGN KEY (log_sheet_entry_id) REFERENCES log_sheet_entries(id) ON DELETE CASCADE,
+    CONSTRAINT outbound_requests_log_sheet_id_fkey FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT outbound_requests_previous_request_id_fkey FOREIGN KEY (previous_request_id) REFERENCES outbound_requests(id) ON DELETE SET NULL,
+    CONSTRAINT ck_outbound_requests_body_shape CHECK (((body_shape)::text = ANY ((ARRAY['STANDARD'::character varying, 'MAPPED'::character varying, 'BOTH'::character varying])::text[]))),
+    CONSTRAINT ck_outbound_requests_record CHECK ((((need_id IS NOT NULL) = ((subject)::text = 'MAINTENANCE_NEED'::text)) AND ((form_submission_id IS NOT NULL) = ((subject)::text = 'FORM_SUBMISSION'::text)) AND ((log_sheet_id IS NOT NULL) = ((subject)::text = ANY ((ARRAY['LOG_SHEET'::character varying, 'LOG_SHEET_ASSET'::character varying])::text[]))) AND ((log_sheet_entry_id IS NOT NULL) = ((subject)::text = 'LOG_SHEET_ASSET'::text)) AND ((asset_id IS NOT NULL) = ((subject)::text = 'ASSET'::text)))),
+    CONSTRAINT ck_outbound_requests_source CHECK (((source)::text = ANY ((ARRAY['WEB'::character varying, 'MOBILE'::character varying])::text[]))),
+    CONSTRAINT ck_outbound_requests_state CHECK (((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'SENT'::character varying, 'ACCEPTED'::character varying, 'REJECTED'::character varying, 'FAILED'::character varying, 'COMPLETED'::character varying])::text[])))
+);
+CREATE INDEX idx_outbound_requests_asset ON outbound_requests USING btree (asset_id) WHERE (asset_id IS NOT NULL);
+CREATE INDEX idx_outbound_requests_due ON outbound_requests USING btree (next_attempt_at, id) WHERE ((state)::text = 'QUEUED'::text);
+CREATE INDEX idx_outbound_requests_entry ON outbound_requests USING btree (log_sheet_entry_id) WHERE (log_sheet_entry_id IS NOT NULL);
+CREATE INDEX idx_outbound_requests_form ON outbound_requests USING btree (form_submission_id) WHERE (form_submission_id IS NOT NULL);
+CREATE INDEX idx_outbound_requests_need ON outbound_requests USING btree (need_id) WHERE (need_id IS NOT NULL);
+CREATE INDEX idx_outbound_requests_previous ON outbound_requests USING btree (previous_request_id) WHERE (previous_request_id IS NOT NULL);
+CREATE INDEX idx_outbound_requests_record ON outbound_requests USING btree (subject, record_id, requested_at DESC);
+CREATE INDEX idx_outbound_requests_sheet ON outbound_requests USING btree (log_sheet_id) WHERE (log_sheet_id IS NOT NULL);
+CREATE INDEX idx_outbound_requests_state ON outbound_requests USING btree (state, requested_at DESC);
+CREATE UNIQUE INDEX ux_outbound_requests_open ON outbound_requests USING btree (action_id, record_id) WHERE (exclusive AND ((state)::text = ANY ((ARRAY['QUEUED'::character varying, 'SENT'::character varying, 'ACCEPTED'::character varying])::text[])));
+COMMENT ON TABLE outbound_requests IS 'V71, V89: one press of a button of outbound_actions on one record, and its delivery. body is the exact text sent on every attempt; the id is X-Event-Id.';
 
 CREATE TABLE outbound_target_headers (
     target_id    bigint NOT NULL,

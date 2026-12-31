@@ -44,7 +44,7 @@
         </label>
         <button type="button" class="btn btn-sm btn-outline-danger outbound-remove" data-remove title="حذف پرسش" aria-label="حذف پرسش"><i class="bi bi-trash" aria-hidden="true"></i></button>
     </div>
-    <div class="outbound-item-extra" data-show-for="SHORT_TEXT LONG_TEXT">
+    <div class="outbound-item-extra" data-show-for="SHORT_TEXT LONG_TEXT" th:classappend="${shown.subject().name() != 'MAINTENANCE_NEED'} ? 'outbound-need-only' : ''">
         <label class="outbound-field outbound-field-inline">
             <span>مقدار اولیه</span>
             <select name="qPrefill" class="form-select form-select-sm">
@@ -81,6 +81,7 @@
                 <option th:each="o : ${answerOptions}" th:value="${o.value()}" th:text="${o.label()}"
                         th:attr="data-type=${o.type()}" th:selected="${o.value() == r.source()}"></option>
             </optgroup>
+            <optgroup label="پاسخ‌های ثبت‌شده" data-fields-group></optgroup>
             <optgroup th:each="g : ${sourceGroups}" th:label="${g.label()}">
                 <option th:each="o : ${g.options()}" th:value="${o.value()}" th:text="${o.label()}" th:title="${o.value()}"
                         th:attr="data-type=${o.type()}" th:selected="${o.value() == r.source()}"></option>

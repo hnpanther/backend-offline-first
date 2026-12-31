@@ -343,6 +343,16 @@ public class LogSheetFieldDefinitionsService {
         return sheet.getFieldOverridesSnapshot().get(String.valueOf(assetId));
     }
 
+    /** Whether a parameter frozen onto this round waits for another answer (roadmap §84). */
+    public boolean hasDependentField(LogSheet sheet) {
+        java.util.stream.Stream<FieldDefinitionSnapshot> frozen = sheet.getEntrySchema() != null
+                ? sheet.getEntrySchema().definitions().stream().flatMap(List::stream)
+                : sheet.getFieldDefinitionsSnapshot() == null ? java.util.stream.Stream.empty()
+                : sheet.getFieldDefinitionsSnapshot().stream();
+        return frozen.anyMatch(f -> f.getValidation() != null
+                && f.getValidation().containsKey(com.hnp.backendofflinefirst.domain.FieldDependency.KEY));
+    }
+
     public List<FieldDefinition> resolve(LogSheet sheet) {
         return resolveForClassIds(sheet, null);
     }
