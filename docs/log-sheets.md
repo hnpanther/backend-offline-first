@@ -760,7 +760,15 @@ their frozen classes — otherwise `404`). The panel's fill page reads the same 
 each asset's dialog under the asset card. The **detail page** (2026-12-12) reads the same route in
 its own «مستندات مرجع» card: the template's documents, each class's once under «مستندات کلاس …»,
 and each asset's own under «مستندات تجهیز …» — a class manual is not repeated on every pump of the
-class. Neither the card nor the viewer is on a page whose round has no document. A PDF opens in a
+class. Neither the card nor the viewer is on a page whose round has no document.
+
+**Sections that are closed until opened (2026-12-31).** On the detail page «مستندات مرجع», «سینک‌های ابطال‌شده»,
+«ثبت‌هایی که سرپرست کنار گذاشته است», «گزارش‌های خرابی NFC» and «آلارم‌های مرتبط با این لاگ شیت» are `<details>`,
+closed when the page opens. The heading says what each holds («۳ سند», «۲ تخطی», or «خالی»), so nothing has to be opened to
+learn that it is empty; the first three are absent when they have nothing. The alarms stand open only while the page says
+«در حال بررسی». «مستندات» in the page's own menu opens its section.
+
+ A PDF opens in a
 viewer bundled with the application (pdf.js), because Chrome on Android does not show a PDF inside a
 page; a JPG or PNG picture (V64) opens in the same dialog as an image, with the same zoom. **Phase 1 is online only**:
 nothing is stored on the device, and offline the tablet shows the list with the buttons disabled and
@@ -1881,7 +1889,7 @@ and the row leaves the tablet with its retention. `AcceptKeptSubmissionIntegrati
 ## A supervisor decides which reading of one asset stands (V87, roadmap §83)
 
 **Nobody has to visit the assets.** «تأیید» on the round accepts every reading as it stands. Only when one
-reading must be replaced, corrected or refused does the supervisor press «بررسی ثبت‌ها» on that asset's
+reading must be replaced or refused does the supervisor press «بررسی ثبت‌ها» on that asset's
 row, before approving, and only that asset changes. The approval dialog says how many were changed.
 
 `/log-sheets/{id}/entries/{entryId}/readings` shows the reading that stands, every other reading anybody
@@ -1891,7 +1899,7 @@ recorded for the asset in this round (newest first, only the parameters that dif
 |---|---|---|
 | `TAKE` | «این ثبت معتبر شود» on a reading from «سینک‌های ابطال‌شده» | it stands with its **own** author, time and way of capture; the submission stays open |
 | `RESTORE` | the same button on an earlier reading of this round | the same |
-| `CORRECT` | «اصلاح مقدار» (or «ثبت مقدار» on an empty asset) | the changed values under the supervisor's name; the first-recorded time stays |
+| `CORRECT` | «اصلاح مقدار» (or «ثبت مقدار» on an empty asset), **ADMIN only until a role is given it** | the changed values under that person's name; the first-recorded time stays |
 | `REJECT` | «رد این ثبت» | no reading stands: the row is empty, as if nobody had read the asset |
 
 - **A reason is required**, up to 1,000 characters. `ReadingDecisionService.decide` is one transaction under the
@@ -1899,13 +1907,18 @@ recorded for the asset in this round (newest first, only the parameters that dif
 - **Only `SUBMITTED`.** An approved round needs its approval withdrawn first, a voided one its restore. An open
   round belongs to a tablet. The round is not reopened: its completer, time and state stay.
 - **Nothing is lost.** What stood goes to `log_sheet_entry_revisions` with its author and time and is shown in
-  «مقادیر پیشین» with the decision under it, and on the round's page in «سینک‌های ابطال‌شده» as «ثبت‌هایی که سرپرست
+  «مقادیر پیشین» with the decision under it, and on the round's page in its own section «ثبت‌هایی که سرپرست
   کنار گذاشته است»: which asset, whose reading, what replaced it, who decided, when and why. The round's history gets
   one `READING_DECISION` line. Any decision may be followed by another, back and forth.
 - **A rejected reading leaves the row**, so every report, dashboard and export counts the asset as not read,
   with no condition of its own. «ثبت رد شد» is read, never stored: the row is empty and its newest decision is
   `REJECT` (`RejectedReadings`). A later reading ends it by itself.
 - **The only reading of a round** without answered questions cannot be rejected: that is «ابطال».
+- **Each action is an endpoint with its own permission (V88)**: opening the page, `…/take`, `…/restore`, `…/reject`,
+  `…/correct` ([security.md](security.md)). A button a person may not use is not drawn, and the server refuses it either way.
+- **Choosing is not writing.** A supervisor chooses between recorded readings. Typing a value nobody recorded is
+  ADMIN's alone until the roles page gives it to somebody; a supervisor who needs another value reopens the round, takes
+  it and records it there.
 - **What a correction can write**: numbers, texts, choices, dates, a place, a reference-list code. Photographs,
   voice, signatures and calculated values are not typed here: files and signatures stay as they are, a calculated
   value is computed again. For another photograph the round is reopened.
@@ -2185,7 +2198,8 @@ and a delivered one by the server's verdict; the two are never compared with eac
 | POST | `/log-sheets/{id}/attachments/{attachmentId}/delete` | Delete, and stop the reading naming it. The attachment must be **on the sheet in the path** — the two ids otherwise answer different questions ([security.md](security.md#seeing-a-log-sheet-and-changing-it-are-two-different-permissions)) |
 | GET | `/log-sheets/{id}/void-submissions/{voidId}` | Inspect a kept submission beside the round as it stands |
 | POST | `/log-sheets/{id}/void-submissions/{voidId}/accept` | V79: make it the main submission ([§6](#accept-submission)); reason required |
-| GET / POST | `/log-sheets/{id}/entries/{entryId}/readings` | V87: every reading of one asset; choose, correct, reject or put one back ([§6](#reading-decisions)); reason required |
+| GET | `/log-sheets/{id}/entries/{entryId}/readings` | V87: every reading of one asset ([§6](#reading-decisions)) |
+| POST | `/log-sheets/{id}/entries/{entryId}/readings/take`, `…/restore`, `…/reject`, `…/correct` | V88: decide which one stands, each with its own permission; reason required |
 | POST | `/log-sheets/{id}/not-done` | V79: «نتوانستم انجام دهم» from the panel, by the round's assignee; the authority of `/complete` |
 | GET / POST | `/log-sheet-excuses`, `…/{id}/decide`, `…/{id}/withdraw` | V79: the excuses of the reader's units ([§6](#excuses)); record, approve, reject, take back |
 | GET / POST | `/log-sheet-excuse-events`, `…/{id}/end`, `…/{id}/cancel` | V79: events that stopped whole units |

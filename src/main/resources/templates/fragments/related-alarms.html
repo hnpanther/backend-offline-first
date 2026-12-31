@@ -82,10 +82,13 @@
     <button type="button" class="btn btn-sm btn-outline-secondary d-none" data-related-retry>به‌روزرسانی</button>
 </div>
 
-<!--/* The two sections below are drawn by their page and, alone, by GET …/{id}/related-alarms. */-->
-<section th:fragment="sheetSection" class="card log-detail-section-card mb-3 enterprise-data-card"
-         th:attr="data-related-url=@{/log-sheets/{id}/related-alarms(id=${logSheet.id})},data-related-pending=${relatedPending}">
-    <header class="log-detail-section-header">
+<!--/* The two sections below are drawn by their page and, alone, by GET …/{id}/related-alarms. The round's
+     is closed until somebody opens it, its count on the heading; it stands open only while it says «در حال
+     بررسی», which nobody would see otherwise. */-->
+<details th:fragment="sheetSection" class="card log-detail-section-card log-detail-fold mb-3"
+         th:attr="data-related-url=@{/log-sheets/{id}/related-alarms(id=${logSheet.id})},data-related-pending=${relatedPending}"
+         th:open="${relatedPending}">
+    <summary class="log-detail-section-header">
         <div>
             <span class="log-detail-section-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
             <div>
@@ -93,8 +96,11 @@
                 <p>آلارم‌هایی که قرائت این لاگ شیت آن‌ها را ایجاد یا تکرار کرده، یا به حالت عادی برگردانده است</p>
             </div>
         </div>
-        <div class="d-flex flex-wrap gap-1"><th:block th:replace="~{fragments/related-alarms :: counts(${relatedAlarms})}"></th:block></div>
-    </header>
+        <div class="d-flex flex-wrap gap-1">
+            <th:block th:unless="${#lists.isEmpty(relatedAlarms)}"><th:block th:replace="~{fragments/related-alarms :: counts(${relatedAlarms})}"></th:block></th:block>
+            <th:block th:if="${#lists.isEmpty(relatedAlarms) and !relatedPending}"><th:block th:replace="~{fragments/fold-count :: count(0, 'آلارم', '')}"></th:block></th:block>
+        </div>
+    </summary>
     <div th:replace="~{fragments/related-alarms :: waiting}"></div>
     <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
     <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(relatedAlarms)}">
@@ -109,7 +115,7 @@
         <i class="bi bi-bell-slash" aria-hidden="true"></i>
         <strong>آلارمی برای این لاگ شیت ثبت نشده است.</strong>
     </div>
-</section>
+</details>
 
 <!--/* A filing's section also lists the maintenance needs raised from it. */-->
 <section th:fragment="filingSection" id="related" class="card log-detail-section-card mb-3 enterprise-data-card" data-form-related

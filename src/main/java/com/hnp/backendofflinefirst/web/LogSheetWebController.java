@@ -457,7 +457,7 @@ public class LogSheetWebController {
         model.addAttribute("readingDecisions",
                 entryReadingsViewService.ofRound(id, entries, revisionsByEntryId, voidSubmissions));
         model.addAttribute("canDecideReadings", canSupervise && readingDecisionService.refusal(sheet) == null
-                && SecurityUtils.hasPermission(PermissionCodes.DECIDE_READING));
+                && SecurityUtils.hasPermission(PermissionCodes.GET_ENTRY_READINGS));
         model.addAttribute("progress", progressViewService.summariseOne(id));
         // The round's own questions and the corrections to their answers. The questions come off
         // the sheet's frozen snapshot, so the first is free; the second is one query for the
@@ -704,7 +704,7 @@ public class LogSheetWebController {
      * For whoever may decide between them; everybody else reads the outcome on the round's own page.
      */
     @GetMapping("/{id}/entries/{entryId}/readings")
-    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/entries/{entryId}/readings')")
+    @PreAuthorize("hasAuthority('GET:/log-sheets/{id}/entries/{entryId}/readings')")
     public String entryReadings(@PathVariable Long id, @PathVariable Long entryId, Model model) {
         LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(id);
         supervisorGuard.require(SecurityUtils.currentUserId(), sheet);
@@ -721,27 +721,69 @@ public class LogSheetWebController {
         model.addAttribute("attachmentsById", files);
         model.addAttribute("readings", entryReadingsViewService.ofEntry(sheet, entry, fields, files));
         model.addAttribute("refusal", refusal == null ? null : ErrorTranslator.toFa(refusal));
+        model.addAttribute("permitted", permittedReadingDecisions());
         addAssetCodes(model, List.of(entry));
         return "log-sheet-entry-readings";
     }
 
-    /** Rejects, puts back, takes from a kept submission or corrects the reading of one asset (V87). */
-    @PostMapping("/{id}/entries/{entryId}/readings")
-    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/entries/{entryId}/readings')")
-    public String decideReading(@PathVariable Long id, @PathVariable Long entryId,
-                                @RequestParam ReadingDecisionKind kind,
-                                @RequestParam(required = false) Long sourceId,
+    /** «این ثبت معتبر شود»: the asset's reading of a kept submission becomes the one that stands. */
+    @PostMapping("/{id}/entries/{entryId}/readings/take")
+    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/entries/{entryId}/readings/take')")
+    public String takeReading(@PathVariable Long id, @PathVariable Long entryId, @RequestParam Long sourceId,
+                              @RequestParam(required = false) String reason,
+                              @RequestParam(required = false) Long seenUpdatedAt, RedirectAttributes ra) {
+        return decideReading(id, entryId, new ReadingDecisionService.Choice(
+                ReadingDecisionKind.TAKE, sourceId, Map.of(), reason, seenUpdatedAt), ra);
+    }
+
+    /** «این ثبت معتبر شود» on an earlier reading of the asset: it stands again. */
+    @PostMapping("/{id}/entries/{entryId}/readings/restore")
+    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/entries/{entryId}/readings/restore')")
+    public String restoreReading(@PathVariable Long id, @PathVariable Long entryId, @RequestParam Long sourceId,
+                                 @RequestParam(required = false) String reason,
+                                 @RequestParam(required = false) Long seenUpdatedAt, RedirectAttributes ra) {
+        return decideReading(id, entryId, new ReadingDecisionService.Choice(
+                ReadingDecisionKind.RESTORE, sourceId, Map.of(), reason, seenUpdatedAt), ra);
+    }
+
+    /** «رد این ثبت»: no reading of the asset stands. */
+    @PostMapping("/{id}/entries/{entryId}/readings/reject")
+    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/entries/{entryId}/readings/reject')")
+    public String rejectReading(@PathVariable Long id, @PathVariable Long entryId,
                                 @RequestParam(required = false) String reason,
-                                @RequestParam(required = false) Long seenUpdatedAt,
-                                HttpServletRequest request, RedirectAttributes ra) {
+                                @RequestParam(required = false) Long seenUpdatedAt, RedirectAttributes ra) {
+        return decideReading(id, entryId, new ReadingDecisionService.Choice(
+                ReadingDecisionKind.REJECT, null, Map.of(), reason, seenUpdatedAt), ra);
+    }
+
+    /** «اصلاح مقدار»: a value nobody recorded, written under the name of whoever posts it. */
+    @PostMapping("/{id}/entries/{entryId}/readings/correct")
+    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/entries/{entryId}/readings/correct')")
+    public String correctReading(@PathVariable Long id, @PathVariable Long entryId,
+                                 @RequestParam(required = false) String reason,
+                                 @RequestParam(required = false) Long seenUpdatedAt,
+                                 HttpServletRequest request, RedirectAttributes ra) {
+        Map<String, Object> typed = parseEntryValues(request).getOrDefault(String.valueOf(entryId), Map.of());
+        return decideReading(id, entryId, new ReadingDecisionService.Choice(
+                ReadingDecisionKind.CORRECT, null, typed, reason, seenUpdatedAt), ra);
+    }
+
+    private String decideReading(Long id, Long entryId, ReadingDecisionService.Choice choice, RedirectAttributes ra) {
         logSheetAccessService.requireVisibleLogSheet(id);
-        Map<String, Object> typed = kind == ReadingDecisionKind.CORRECT
-                ? parseEntryValues(request).getOrDefault(String.valueOf(entryId), Map.of()) : Map.of();
-        readingDecisionService.decide(id, entryId,
-                new ReadingDecisionService.Choice(kind, sourceId, typed, reason, seenUpdatedAt), SecurityUtils.currentUserId());
-        ra.addFlashAttribute("successMessage", FaMessages.readingDecided(kind));
+        readingDecisionService.decide(id, entryId, choice, SecurityUtils.currentUserId());
+        ra.addFlashAttribute("successMessage", FaMessages.readingDecided(choice.kind()));
         // Back to the same page: it shows what stands now, under the message.
         return "redirect:/log-sheets/" + id + "/entries/" + entryId + "/readings";
+    }
+
+    /** The decisions this person's roles include (V88), by name: a button is drawn for no other. */
+    private static Set<String> permittedReadingDecisions() {
+        return Map.of(ReadingDecisionKind.TAKE, PermissionCodes.POST_ENTRY_READING_TAKE,
+                        ReadingDecisionKind.RESTORE, PermissionCodes.POST_ENTRY_READING_RESTORE,
+                        ReadingDecisionKind.REJECT, PermissionCodes.POST_ENTRY_READING_REJECT,
+                        ReadingDecisionKind.CORRECT, PermissionCodes.POST_ENTRY_READING_CORRECT)
+                .entrySet().stream().filter(e -> SecurityUtils.hasPermission(e.getValue()))
+                .map(e -> e.getKey().name()).collect(Collectors.toSet());
     }
 
     @PostMapping("/generate")

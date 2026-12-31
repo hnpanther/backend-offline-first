@@ -217,7 +217,13 @@
 
             var bodyRows = table.tBodies.length ? table.tBodies[0].rows.length : 0;
             if (bodyRows > 12) viewport.classList.add('enterprise-table-viewport--limited');
-            if (table.scrollWidth > viewport.clientWidth) viewport.classList.add('is-scrollable');
+            var markScrollable = function () {
+                viewport.classList.toggle('is-scrollable', table.scrollWidth > viewport.clientWidth);
+            };
+            // A closed section has no width to measure until it is opened.
+            var closed = table.closest('details:not([open])');
+            if (closed) closed.addEventListener('toggle', markScrollable, {once: true});
+            else markScrollable();
 
             createTableTools(table, headers, index, viewport);
             table.dataset.enterpriseEnhanced = 'true';

@@ -10,7 +10,7 @@ function field(value = '') { return {value, focus() {}}; }
 /** The page with its confirmation dialog and the lists of the correction dialog. */
 function page({dialog = true, lists = []} = {}) {
     const parts = {'[data-decide-title]': {}, '[data-decide-text]': {}, '[data-decide-confirm]': {}};
-    const form = {elements: {kind: field(), sourceId: field('9'), reason: field('قبلی')}};
+    const form = {action: '/log-sheets/1', elements: {sourceId: field('9'), reason: field('قبلی')}};
     const modal = {
         handlers: {}, addEventListener(type, fn) { this.handlers[type] = fn; },
         querySelector: s => (s === '[data-decide-form]' ? form : parts[s])
@@ -29,15 +29,16 @@ function page({dialog = true, lists = []} = {}) {
 test('the dialog says and posts what the pressed button means, and forgets the last one', () => {
     const p = page();
     p.modal.handlers['show.bs.modal']({relatedTarget: {dataset: {
-        kind: 'TAKE', source: '41', title: 'این ثبت معتبر شود؟', text: 'متن', confirm: 'معتبر شود', tone: 'success'}}});
-    assert.equal(p.form.elements.kind.value, 'TAKE');
+        action: '/r/take', source: '41', title: 'این ثبت معتبر شود؟', text: 'متن', confirm: 'معتبر شود', tone: 'success'}}});
+    assert.equal(p.form.action, '/r/take');
     assert.equal(p.form.elements.sourceId.value, '41');
     assert.equal(p.form.elements.reason.value, '');
     assert.equal(p.parts['[data-decide-title]'].textContent, 'این ثبت معتبر شود؟');
     assert.equal(p.parts['[data-decide-confirm]'].className, 'btn btn-success');
 
     p.modal.handlers['show.bs.modal']({relatedTarget: {dataset: {
-        kind: 'REJECT', title: 'رد؟', text: '', confirm: 'رد شود', tone: 'danger'}}});
+        action: '/r/reject', title: 'رد؟', text: '', confirm: 'رد شود', tone: 'danger'}}});
+    assert.equal(p.form.action, '/r/reject');
     assert.equal(p.form.elements.sourceId.value, '', 'a rejection must not carry the source of the button before it');
 });
 

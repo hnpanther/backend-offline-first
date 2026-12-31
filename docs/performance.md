@@ -1575,3 +1575,22 @@ server's time becomes the limit, the queries of `buildFullBundle` are the next t
 
 `/operational-units` read every user to draw its pickers. It now reads the people it shows: 47 KB, 9 queries and 4 user rows, with a small directory and with 5,000
 more users in it (`OperationalUnitsPagePeopleIntegrationTest`). The picker asks the server for a page of names at a time.
+
+<a id="round-page"></a>
+## The page of a round with 300 assets (2026-12-31)
+
+300 assets of 12 parameters, 100 of them with a superseded reading, one kept submission of the whole round: 4.4 MB of HTML, about
+120 KB on the wire, 42,000 elements. Server started as in production; browser times on the development machine.
+
+| | Before | Now |
+|---|---|---|
+| The server builds and sends the page, warm | about 1.2 s | about 0.75 s |
+| Scripts of the page, before it can be used | 590–720 ms | about 300 ms |
+| Clearing the search box, all rows back | about 430 ms | about 240 ms |
+
+- **Links.** Each of the 900 links to a page was searched as a static file in every JAR (22% of the samples of a profile). Only links into
+  `static/` are now (`StaticLinkConfig`). Every page of the panel gains from it, a long list most.
+- **Layout.** The browser lays out the parameter table of an asset when it comes near the window (`content-visibility`, app.css). Its
+  width is a constant, so no column moves while scrolling.
+- **Left:** the rest is Thymeleaf writing 3,600 parameter rows. A round has about 50 assets in practice, a sixth of this.
+- **Under an IDE the same page takes about three times as long**: devtools switches the template cache off. Measure without it.

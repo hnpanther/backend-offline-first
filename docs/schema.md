@@ -107,8 +107,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 
 | V86 | `V86__record_delete_guard_and_sign_in_channels.sql` | **Records nothing deletes by accident, and what a sign-in asks, per door** (2026-12-31; roadmap §70, §77, §80). `refuse_record_delete()` and four triggers refuse a `DELETE` or `TRUNCATE` on `log_sheets` and `form_submissions`, a draft filing excepted ([below](#record-delete-guard)). `otp_settings.enabled` becomes `scope` (`NONE` / `PANEL` / `TABLET` / `BOTH`); what was on stays on for both. One `app_settings` row, `login.captcha_scope` (`NONE`), and the ADMIN permission `POST:/otp-settings/captcha`. No existing record is changed. |
 | V87 | `V87__reading_decisions.sql` | **Which reading of an asset stands** (2026-12-31; roadmap §83). The table [`log_sheet_reading_decisions`](#reading-decisions-table), `log_sheet_entry_revisions.reading_created_at`, and the permission `POST:/log-sheets/{id}/entries/{entryId}/readings` for every role that may accept a kept submission. No existing row is changed. |
+| V88 | `V88__reading_decision_permissions.sql` | **Each action on an asset's reading has its own permission** (2026-12-31). V87's single row becomes `GET:/log-sheets/{id}/entries/{entryId}/readings` with its grants; `…/take`, `…/restore` and `…/reject` go to the same roles, `…/correct` to ADMIN only. No table changes. |
 
-**The next new change is `V88__*.sql`.** Which of V4–V87 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V89__*.sql`.** Which of V4–V88 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to

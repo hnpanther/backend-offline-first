@@ -246,13 +246,13 @@
              then each asset's own — today's list, as the fill page and the tablet show it. Every
              button reads the bytes through this round's route, which checks the round again.
              Filtered in th:with because a fragment's parameters refuse a bean reference (#213). */-->
-        <section id="documents" class="card log-detail-section-card mb-3"
+        <details class="card log-detail-section-card log-detail-fold mb-3"
                  th:if="${roundDocuments != null and !#lists.isEmpty(roundDocuments)}"
                  th:with="docPrefix='/log-sheets/' + ${logSheet.id} + '/documents/',
                           templateDocuments=${@referenceDocumentView.forTemplate(roundDocuments)},
                           classDocuments=${@referenceDocumentView.byOwner(roundDocuments, 'ASSET_CLASS')},
                           assetDocuments=${@referenceDocumentView.byOwner(roundDocuments, 'ASSET')}">
-            <header class="log-detail-section-header">
+            <summary class="log-detail-section-header">
                 <div>
                     <span class="log-detail-section-icon"><i class="bi bi-journal-text" aria-hidden="true"></i></span>
                     <div>
@@ -260,8 +260,9 @@
                         <p>دستورالعمل‌ها و تصاویر قالب، کلاس‌ها و تجهیزات این لاگ شیت</p>
                     </div>
                 </div>
-            </header>
-            <div class="card-body log-detail-documents">
+                <th:block th:replace="~{fragments/fold-count :: count(${#lists.size(roundDocuments)}, 'سند', '')}"></th:block>
+            </summary>
+            <div id="documents" class="card-body log-detail-documents">
                 <div th:replace="~{fragments/reference-documents :: list(${templateDocuments}, ${docPrefix}, 'مستندات قالب')}"></div>
                 <th:block th:each="group : ${classDocuments}">
                     <th:block th:with="groupDocs=${group.value},
@@ -276,7 +277,7 @@
                     </th:block>
                 </th:block>
             </div>
-        </section>
+        </details>
 
         <section id="actions" class="card log-detail-section-card log-detail-actions-card mb-3">
             <header class="log-detail-section-header">
@@ -412,8 +413,8 @@
 
         <th:block th:if="${excuse != null and excuse.shown()}"><th:block th:replace="~{fragments/log-sheet-excuse :: section}"></th:block></th:block>
 
-        <section th:if="${!#lists.isEmpty(voidSubmissions) or !#lists.isEmpty(readingDecisions.setAside)}" class="card log-detail-section-card log-detail-void-card mb-3 enterprise-data-card">
-            <header class="log-detail-section-header is-danger">
+        <details th:unless="${#lists.isEmpty(voidSubmissions)}" class="card log-detail-section-card log-detail-fold log-detail-void-card mb-3">
+            <summary class="log-detail-section-header is-danger">
                 <div>
                     <span class="log-detail-section-icon"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i></span>
                     <div>
@@ -421,10 +422,10 @@
                         <p>ارسال‌هایی که لاگ‌شیت نپذیرفته (تکمیل توسط شخص دیگر، تغییر انتساب، لغو یا گذشتن مهلت) و ثبت‌های اصلی پیشین. سرپرست می‌تواند هر کدام را از «مشاهده داده‌ها» ثبت اصلی کند</p>
                     </div>
                 </div>
-                <span class="log-detail-count" th:text="${#lists.size(voidSubmissions) + #lists.size(readingDecisions.setAside)}">0</span>
-            </header>
-            <div th:unless="${#lists.isEmpty(voidSubmissions)}" class="enterprise-table-tools" data-enterprise-tools-slot></div>
-            <div th:unless="${#lists.isEmpty(voidSubmissions)}" class="table-responsive log-detail-table-wrap enterprise-table-viewport">
+                <th:block th:replace="~{fragments/fold-count :: count(${#lists.size(voidSubmissions)}, 'ارسال', 'is-danger')}"></th:block>
+            </summary>
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="table-responsive log-detail-table-wrap enterprise-table-viewport">
                 <table class="table log-detail-table mb-0 enterprise-data-table" data-enterprise-table-key="0">
                     <thead><tr><th>ارسال‌کننده</th><th>زمان تکمیل در دستگاه</th><th>زمان سینک</th><th>دلیل</th>
                         <th class="text-center">داده‌ها</th></tr></thead>
@@ -469,23 +470,42 @@
                     </tbody>
                 </table>
             </div>
-            <!--/* V87: one line per asset whose reading a supervisor rejected or replaced. The value itself is
-                 under «مقادیر پیشین» of that asset; the rest of that person's round was never set aside. */-->
-            <div th:unless="${#lists.isEmpty(readingDecisions.setAside)}" class="p-3 border-top" data-readings-set-aside>
-                <h3 class="h6 mb-2">ثبت‌هایی که سرپرست کنار گذاشته است</h3>
-                <ul class="list-unstyled small mb-0" th:with="nameByEntry=${readingDecisions.nameByEntry}">
-                    <li class="mb-1" th:each="d : ${readingDecisions.setAside}">
-                        <a th:href="'#entry-' + ${d.entryId}"><bdi th:text="${nameByEntry.get(d.entryId)}"></bdi></a>
-                        از ثبت <strong><bdi th:text="${d.removedBy}"></bdi></strong>
-                        (<span th:text="${@dateUtils.format(d.removedAt)}"></span>) <span th:text="${d.outcome}"></span>
-                        <span class="text-muted">— <bdi th:text="${d.decidedBy}"></bdi>، <span th:text="${@dateUtils.format(d.decidedAt)}"></span>؛ دلیل: <bdi th:text="${d.reason}"></bdi></span>
-                    </li>
-                </ul>
-            </div>
-        </section>
+        </details>
 
-        <section class="card log-detail-section-card mb-3 enterprise-data-card">
-            <header class="log-detail-section-header">
+        <!--/* V87: one row per asset whose reading a supervisor rejected or replaced. The value itself is
+             under «مقادیر پیشین» of that asset; the rest of that person's round was never set aside. */-->
+        <details th:unless="${#lists.isEmpty(readingDecisions.setAside)}" class="card log-detail-section-card log-detail-fold mb-3"
+                 data-readings-set-aside>
+            <summary class="log-detail-section-header">
+                <div>
+                    <span class="log-detail-section-icon"><i class="bi bi-ui-checks" aria-hidden="true"></i></span>
+                    <div>
+                        <h2>ثبت‌هایی که سرپرست کنار گذاشته است</h2>
+                        <p>مقدار هر کدام در «مقادیر پیشین» همان تجهیز مانده است</p>
+                    </div>
+                </div>
+                <th:block th:replace="~{fragments/fold-count :: count(${#lists.size(readingDecisions.setAside)}, 'ثبت', '')}"></th:block>
+            </summary>
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="table-responsive log-detail-table-wrap enterprise-table-viewport">
+                <table class="table log-detail-table mb-0 enterprise-data-table" data-enterprise-table-key="readings-set-aside"
+                       th:with="nameByEntry=${readingDecisions.nameByEntry}">
+                    <thead><tr><th class="enterprise-primary-column">دارایی</th><th>ثبت کنار گذاشته‌شده</th><th>نتیجه</th><th>تصمیم‌گیرنده</th><th>دلیل</th></tr></thead>
+                    <tbody>
+                    <tr th:each="d : ${readingDecisions.setAside}">
+                        <td class="enterprise-primary-cell"><a th:href="'#entry-' + ${d.entryId}"><bdi th:text="${nameByEntry.get(d.entryId)}"></bdi></a></td>
+                        <td><bdi th:text="${d.removedBy}"></bdi><div class="small text-muted" th:text="${@dateUtils.format(d.removedAt)}"></div></td>
+                        <td th:text="${d.outcome}"></td>
+                        <td><bdi th:text="${d.decidedBy}"></bdi><div class="small text-muted" th:text="${@dateUtils.format(d.decidedAt)}"></div></td>
+                        <td><bdi th:text="${d.reason}"></bdi></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </details>
+
+        <details class="card log-detail-section-card log-detail-fold mb-3">
+            <summary class="log-detail-section-header">
                 <div>
                     <span class="log-detail-section-icon"><i class="bi bi-exclamation-diamond" aria-hidden="true"></i></span>
                     <div>
@@ -493,8 +513,8 @@
                         <p>وقتی تگ یک دارایی قابل اسکن نباشد، ثبت دستی برای همان دارایی در این لاگ‌شیت باز می‌شود</p>
                     </div>
                 </div>
-                <span class="log-detail-count" th:text="${#lists.size(nfcFaultReports)}">0</span>
-            </header>
+                <th:block th:replace="~{fragments/fold-count :: count(${#lists.size(nfcFaultReports)}, 'گزارش', 'is-warning')}"></th:block>
+            </summary>
             <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
             <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(nfcFaultReports)}">
                 <table class="table log-detail-table mb-0 enterprise-data-table" data-enterprise-table-key="1">
@@ -540,9 +560,9 @@
                     </button>
                 </form>
             </div>
-        </section>
+        </details>
 
-        <section th:replace="~{fragments/related-alarms :: sheetSection}"></section>
+        <details th:replace="~{fragments/related-alarms :: sheetSection}"></details>
 
         <!--/* The round's own answers, above the per-asset table because they are about the
              round rather than about any row in it. Renders nothing when the sheet asks no
@@ -766,7 +786,7 @@
                                 <a th:if="${canDecideReadings}"
                                    th:href="@{/log-sheets/{id}/entries/{entryId}/readings(id=${logSheet.id}, entryId=${entry.id})}"
                                    class="btn btn-sm btn-outline-secondary me-1" data-review-readings
-                                   title="بررسی ثبت‌ها: جایگزینی، اصلاح یا رد ثبت این تجهیز" aria-label="بررسی ثبت‌ها">
+                                   title="بررسی ثبت‌ها: ثبت‌های دیگر این تجهیز، جایگزینی یا رد ثبت آن" aria-label="بررسی ثبت‌ها">
                                     <i class="bi bi-list-check" aria-hidden="true"></i>
                                 </a>
                                 <a sec:authorize="hasAuthority('GET:/reports')"

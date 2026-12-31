@@ -214,8 +214,13 @@ public final class PermissionCodes {
     public static final String POST_LOG_SHEETS_UNAPPROVE = code("POST", "/log-sheets/{id}/unapprove");
     public static final String POST_LOG_SHEETS_VOID = code("POST", "/log-sheets/{id}/void");
     public static final String POST_LOG_SHEETS_UNVOID = code("POST", "/log-sheets/{id}/unvoid");
-    /** «بررسی ثبت‌ها» (V87): both the page and its decisions. */
-    public static final String DECIDE_READING = code("POST", "/log-sheets/{id}/entries/{entryId}/readings");
+    /** «بررسی ثبت‌ها» (V87): the page. Each decision made on it has a permission of its own (V88). */
+    public static final String GET_ENTRY_READINGS = code("GET", "/log-sheets/{id}/entries/{entryId}/readings");
+    public static final String POST_ENTRY_READING_TAKE = code("POST", "/log-sheets/{id}/entries/{entryId}/readings/take");
+    public static final String POST_ENTRY_READING_RESTORE = code("POST", "/log-sheets/{id}/entries/{entryId}/readings/restore");
+    public static final String POST_ENTRY_READING_REJECT = code("POST", "/log-sheets/{id}/entries/{entryId}/readings/reject");
+    /** Writing a new value rather than choosing between the recorded ones: ADMIN only until granted. */
+    public static final String POST_ENTRY_READING_CORRECT = code("POST", "/log-sheets/{id}/entries/{entryId}/readings/correct");
     public static final String POST_LOG_SHEETS_REOPEN = code("POST", "/log-sheets/{id}/reopen");
     public static final String POST_LOG_SHEETS_CANCEL = code("POST", "/log-sheets/{id}/cancel");
     public static final String GET_REPORTS = code("GET", "/reports");

@@ -218,9 +218,9 @@ This project implements a periodic industrial inspection ("round") system where:
   compares it with the round, chooses what to take, writes a reason and presses «پذیرش به‌عنوان ثبت اصلی», even when it was
   finished earlier. What it replaces becomes a previous value and is kept whole; nothing is deleted. See
   [docs/log-sheets.md](docs/log-sheets.md#accept-submission).
-- ✅ **A supervisor replaces, corrects or rejects one asset's reading (V87).** «تأیید» on the round accepts everything;
+- ✅ **A supervisor replaces or rejects one asset's reading (V87).** «تأیید» on the round accepts everything;
   only an asset that is wrong gets a visit: «بررسی ثبت‌ها» on its row shows every reading anybody recorded for it, and one
-  press makes another one stand, corrects a value, rejects the reading or puts one back, with a reason. The round is not
+  press makes another one stand, rejects the reading or puts one back, with a reason. Typing a new value there is the administrator's until a role is given it. Each action has its own permission (V88). The round is not
   reopened, nothing is lost, reports and alarms follow, and the next operator's tablet shows the reading that stands. See
   [docs/log-sheets.md](docs/log-sheets.md#reading-decisions).
 - ✅ **«عذر موجه»: a storm is told apart from neglect (V79).** The operator says «نتوانستم انجام دهم» or «پایان ناتمام
@@ -1300,7 +1300,7 @@ PENDING  ──►  ASSIGNED  ──►  IN_PROGRESS  ──►  SUBMITTED  ─�
 | Approve | `SUBMITTED` → `APPROVED` | same | `POST:/log-sheets/{id}/approve` |
 | Unapprove | `APPROVED` → `SUBMITTED` | **system admin only by default** (V8) | `POST:/log-sheets/{id}/unapprove` |
 | Accept a kept submission (V79) | `SUBMITTED` / `VOIDED` / `EXPIRED` / `CANCELLED` / `PENDING` → `SUBMITTED` | supervisor of the unit, with a reason | `POST:/log-sheets/{id}/void-submissions/{voidId}/accept` |
-| Decide one asset's reading (V87) | stays `SUBMITTED` | supervisor of the unit, with a reason | `POST:/log-sheets/{id}/entries/{entryId}/readings` |
+| Decide one asset's reading (V87, V88) | stays `SUBMITTED` | supervisor of the unit, with a reason; writing a value is ADMIN's by default | `POST:/log-sheets/{id}/entries/{entryId}/readings/take`, `/restore`, `/reject`, `/correct` |
 
 Void preserves entry `formData` and completion timestamps. Reopen clears completion timestamps so the sheet can be edited again (voided sheets must be unvoided first).
 

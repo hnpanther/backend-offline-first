@@ -12158,7 +12158,7 @@ API, the SQL report views and three partial indexes. One forgotten reader shows 
 | Planned | Built | Why |
 |---|---|---|
 | for the administrator only at first | every role that may accept a kept submission, for a supervisor of the round's unit | the same person could already replace every reading with that acceptance |
-| choose, reject, put back | and **correct** a value on the spot, under the supervisor's name | reopening a round for one digit takes it off the reports and changes its deadline |
+| choose, reject, put back | and **correct** a value on the spot, under the person's name; since V88 each action has its own permission and correcting is ADMIN's only at first (the owner's decision: a supervisor reopens and takes the round over instead) | reopening a round for one digit takes it off the reports and changes its deadline |
 | nobody decides about their own reading | dropped | a supervisor must be able to undo their own correction; the approver may already be the person who walked the round |
 | a submission taken in part is closed | it stays open, and no whole copy of the round is made for a part | the second asset is often noticed later; the replaced reading is kept with its decision |
 | one column per candidate, side by side | the standing reading, then each other one with only the parameters that differ | five columns do not fit a small screen, and most candidates differ in one value |
@@ -12175,6 +12175,7 @@ API, the SQL report views and three partial indexes. One forgotten reader shows 
 ---
 
 <a id="field-dependencies"></a>
+<a id="dependent-fields"></a>
 # 84. A field that another answer shows, enables or makes required — **not built; planned 2026-12-30**
 
 *Raised as: "fields are defined in the class, on the asset itself, in forms and in questions. A condition is wanted: a second field is enabled when a choice field is x, or is not shown until it is y, or when a
@@ -12233,6 +12234,30 @@ An unanswered field satisfies nothing except «is not answered»: «we do not kn
 
 It is one more key of `validation`, beside `conditions`. It is therefore frozen into every round and form version with the rest: **a condition changed today applies to rounds issued from now on**, never to one already walked.
 
+### One field, walked through
+
+A pump's class has «وضعیت» (choice), «فشار خروجی» (number, normal 6 to 9, danger below 4), «اقدام انجام‌شده» (text) and «عکس گیج» (photo), with two conditions:
+
+- «فشار خروجی» — `ENABLE` when «وضعیت» is «روشن»
+- «اقدام انجام‌شده» and «عکس گیج» — `SHOW`, required, when «فشار خروجی» **has the status** «هشدار یا خطر»
+
+| The operator | «فشار خروجی» | «اقدام» and «عکس گیج» | What is stored |
+|---|---|---|---|
+| opens the asset | grey: «فقط وقتی وضعیت = روشن» | absent | nothing |
+| «وضعیت» = خاموش | grey | absent | status only; the asset is **complete** |
+| «وضعیت» = روشن, pressure 7.2 | open, green | absent | status and pressure |
+| pressure becomes 3.5 | red | **appear, required** | saving without them is refused: «اقدام انجام‌شده را وارد کنید» |
+| writes «شیر تنظیم شد», then corrects the pressure to 7.2 | green | disappear, after «پاسخ «اقدام انجام‌شده» با ذخیره حذف می‌شود» | status and pressure; neither the text nor the photo |
+| changes «وضعیت» to خاموش | grey | absent (the chain: a pressure that was not asked has no status) | status only |
+
+### Conditions that are not a field
+
+*Asked on 2026-12-31: "…on another field **and other conditions**".* A condition may also look at a **fact frozen onto the round when it was issued**: the asset's criticality («عکس فقط برای تجهیز بحرانیت A») and
+whether the reading was scanned or entered without a tag («دلیل ثبت بدون تگ» required). These are phase 4, with the key `fact` in place of `field`.
+
+**Not** the time of day, the shift, the user's role or the asset's present condition. The tablet decides offline and the server decides again hours later; a fact that can change in between would make the two disagree and
+remove an answer the operator was right to give.
+
 ## The answer of a hidden or disabled field
 
 This is where such a feature usually goes wrong, so it is fixed here:
@@ -12257,6 +12282,7 @@ Three programs must agree: Java, the tablet, and the panel's fill page. **Today 
 
 | Part | Change |
 |---|---|
+| `domain/AnswerCondition` (new, taken out of the band conditions) | one evaluator for bands, dependent fields and the buttons of [§86](#button-shape) |
 | `domain/FieldDependencies` (new, pure) | `parse`, `validateFor(siblings)` (type, unknown field, self, circle, length), `evaluate(definitions, answers)` → the inactive keys and the required keys, in the order of the chain |
 | `FieldGateOperators` | `severity`, with its values |
 | `FieldValidationSupport.build` | the new key rebuilt from the form, or every save of the editor drops it (the trap of AGENTS.md #210) |
@@ -12414,7 +12440,7 @@ written for a maintenance need: `outbound_actions.subject` allows `MAINTENANCE_N
 | The filing's page | a section «ارسال به سامانه‌های دیگر»: the buttons, each request with its state, number, link and steps, drawn by the same fragment as the need's page |
 | «فرم‌های ارسال‌شده» | the filter «ارسال‌نشده به …», because the question at the end of a day is what was forgotten |
 
-**The next subject is one class.** Alarms, rounds or a status request can be added the same way when somebody asks; nothing is prepared for them now.
+**The next subject is one class.** Rounds, assets in a round and assets follow in [«One button for every kind of record»](#general-button); an alarm or a status request can be added the same way when somebody asks.
 
 ## In code
 
@@ -12428,7 +12454,7 @@ written for a maintenance need: `outbound_actions.subject` allows `MAINTENANCE_N
 | `FormSubmissionActionType` | `ACTION_REQUESTED`, `ACTION_ACCEPTED`, `ACTION_REJECTED`, `ACTION_FAILED`, `ACTION_COMPLETED` in the filing's history, with the CHECK of its table |
 | Permission | `POST:/form-submissions/{id}/actions/{actionId}` «ارسال فرم به سامانهٔ دیگر», given at the start to whoever may approve filings. An operator gets it only when the plant decides so |
 
-The migration is the one written in §76 under «B. Its own migration», with this section's states and permission added. The table keeps the name `need_action_requests`. A later state arrives through the same call of the integration API ([integration-api.md](integration-api.md) §18), whose
+The migration is the one written in §76 under «B. Its own migration», with this section's states and permission added. The table is renamed, see [«The clean shape»](#button-shape). A later state arrives through the same call of the integration API ([integration-api.md](integration-api.md) §18), whose
 documents say the request may belong to a filing.
 
 ## Phases
@@ -12453,7 +12479,7 @@ something elsewhere. What is the best way for these?"*
 
 | Setting | Values |
 |---|---|
-| **On what** (`subject`) | a maintenance need (today), a form filing, a round, one asset in a round |
+| **On what** (`subject`) | a maintenance need (today), a form filing, a round, one asset in a round, an asset by itself |
 | **What it does** (`effect`) | «ارسال»: the outbox of this section. «مشاهده»: a question asked by our server, its answer shown and **stored nowhere** |
 | **Where** (`surface`) | the panel, the tablet, or both |
 | **Who and when** | roles, the states of the record, up to three conditions on its answers |
@@ -12473,10 +12499,147 @@ Rules for all of them:
 - **«کالاهای مرتبط» belongs beside each asset, not on the round:** the question needs one asset's code. The other system rarely knows our code, so a mapping table «کد تجهیز ما ← کد آنجا» is kept per system and filled from an Excel file. An asset without a mapping says «کد این تجهیز در انبار تعریف نشده است» instead of an empty list.
 - At most three buttons are shown on one record; the rest stand under «بیشتر».
 
+<a id="button-shape"></a>
+
+### The clean shape: one engine, five subjects
+
+*Asked again on 2026-12-31, with the asset by itself added: "a button may be on the round, on an asset, on an asset inside a round or on a form, and today it is on the
+need. What is the cleanest, most standard way?"*
+
+What differs between the five is small; what is the same is large and already written for the need. So the code is cut there.
+
+| The engine, once | The subject, five times |
+|---|---|
+| the button's definition, questions, body, value maps | which record this is, and the caller's right to it (each keeps its **own** access rule) |
+| the preview and the confirmation | may this button be pressed now, and if not, the Persian reason |
+| the outbox, retries, signature, credentials, the answer's number and link | the facts it can send (its part of the catalogue) |
+| one open request, bulk retry, the list, the later status | where the event is written |
+| the HTML fragment with the buttons and the requests | the filter an administrator sets |
+
+```java
+interface ActionSubject {                              // service/outbound/subject
+    SubjectType type();
+    Subject lock(long id, long actorUserId);           // found, visible, locked; or a Persian refusal
+    Optional<String> whyNot(Subject s, ButtonDefinition b);   // state, filter, conditions
+    List<OutboundCatalogue.Entry> catalogue(ButtonDefinition b);
+    Facts facts(Subject s, Set<String> wanted);        // only what the body names
+    void record(Subject s, RequestEvent event);        // its own history
+}
+```
+
+`OutboundRequestService.press(type, id, actionId, answers, actor)` knows none of them. **A test walks every `SubjectType` and fails when one lacks its class, its permission, its
+foreign key or its place in the list**, so a sixth cannot be half added.
+
+| Subject | Where the button stands | Offered when | The filter | Its own facts | Its history |
+|---|---|---|---|---|---|
+| `MAINTENANCE_NEED` | the need's page | the need is live | type, priority, state, unit | as today | the need's events |
+| `FORM_SUBMISSION` | the filing's page | after submit, or only after approval | the form, conditions on its fields | the ticked fields | the filing's log |
+| `LOG_SHEET` | the head of the round's page | after submit, or only after approval | templates, units, conditions on the round's questions | round, unit, who and when, counts (read, warning, danger), the ticked questions | the round's log |
+| `LOG_SHEET_ASSET` | the asset's row on the round's page, beside «بررسی ثبت‌ها» | the same, **and the asset has a reading** | classes, conditions on that asset's answers, its severity included | the asset, its place, the ticked parameters with unit and severity | the round's log, naming the asset |
+| `ASSET` | «وضعیت تجهیز» of that asset, and the asset card | the asset is active | classes, criticality | the asset, its place, its condition | none of its own: the request list filtered by asset |
+
+**Which one to choose** is said on the button's page, because it is the question an administrator will have: *about what happened in this round* → the round or the asset in it;
+*about the equipment, whatever round* → the asset; *work that somebody must follow to the end* → the maintenance need, which has states of its own. A button on a round is never a
+second way to track work.
+
+**Not generic pointers.** A `subject_type` + `subject_id` pair is shorter and lets a request point at nothing. Each subject has its own foreign key and exactly one is filled, as
+`attachments` does since V75:
+
+```sql
+ALTER TABLE need_action_requests RENAME TO outbound_requests;   -- with its indexes and constraints
+ALTER TABLE outbound_requests
+    ALTER COLUMN need_id DROP NOT NULL,
+    ADD COLUMN form_submission_id BIGINT REFERENCES form_submissions (id)   ON DELETE RESTRICT,
+    ADD COLUMN log_sheet_id       BIGINT REFERENCES log_sheets (id)         ON DELETE RESTRICT,
+    ADD COLUMN log_sheet_entry_id BIGINT REFERENCES log_sheet_entries (id)  ON DELETE RESTRICT,
+    ADD COLUMN asset_id           BIGINT REFERENCES asset_entries (id)      ON DELETE RESTRICT,
+    ADD COLUMN previous_request_id UUID REFERENCES outbound_requests (id)   ON DELETE SET NULL,
+    ADD CONSTRAINT ck_outbound_requests_one_subject CHECK (
+        num_nonnulls(need_id, form_submission_id, log_sheet_id, log_sheet_entry_id, asset_id) = 1);
+-- and one partial unique index per subject for «فقط یک درخواست باز», as ux_need_action_requests_open today
+
+CREATE TABLE outbound_action_roles (          -- no row: everybody who holds the permission
+    action_id BIGINT NOT NULL REFERENCES outbound_actions (id) ON DELETE CASCADE,
+    role_id   BIGINT NOT NULL REFERENCES roles (id)            ON DELETE CASCADE,
+    PRIMARY KEY (action_id, role_id));
+```
+
+- **The rename is this section's one change of an earlier decision** (it kept the old name). With five subjects `need_action_requests` would mislead every reader of `query.md`; it is one
+  statement now and dearer every year. It ships with the move of phase 1. Only the columns of the subjects a phase ships are added in that phase.
+- **What outsiders see does not change**: the path `/need-requests/{id}/status`, the key's switch and `need.action.requested.v1` stay. A request's id is a UUID, so the same call serves every
+  subject. New envelopes: `form.action.requested.v1`, `round.action.requested.v1`, `round-asset.action.requested.v1`, `asset.action.requested.v1`, each with the same outer keys.
+
+**Permissions, one for each subject and each effect**, so a new group can be given exactly one of them:
+
+| | Send | View |
+|---|---|---|
+| need | `POST:/maintenance-needs/{id}/actions/{actionId}` (today's) | `GET:/maintenance-needs/{id}/views/{actionId}` |
+| filing | `POST:/form-submissions/{id}/actions/{actionId}` | `GET:/form-submissions/{id}/views/{actionId}` |
+| round | `POST:/log-sheets/{id}/actions/{actionId}` | `GET:/log-sheets/{id}/views/{actionId}` |
+| asset in a round | `POST:/log-sheets/{id}/entries/{entryId}/actions/{actionId}` | `GET:/log-sheets/{id}/entries/{entryId}/views/{actionId}` |
+| asset | `POST:/asset-entries/{id}/actions/{actionId}` | `GET:/asset-entries/{id}/views/{actionId}` |
+
+Filing: at first whoever may approve filings. The other new ones: ADMIN only, until the roles page gives them. Four things must all agree at the press: the permission, the button's own roles
+when it names any, the record's access rule, and the button's filter and conditions.
+
+**Conditions are one piece of code.** «Offered only if the answers say so», a field that depends on another ([§84](#dependent-fields)) and the state conditions of bands (§36) ask the same question of
+the same kind of answer. `domain/AnswerCondition` (the operators of `FieldGateOperators` and the evaluation) is taken out of the bands first and used by all three; a second evaluator for buttons is refused in review.
+
+### Four complete examples
+
+**1. A filing, sent.** «ثبت در کمیته انضباطی»: the scenario above. The button and what leaves:
+
+```json
+{ "subject": "FORM_SUBMISSION", "form": "hse-violation", "effect": "SEND", "target": "کمیته انضباطی",
+  "offered": "AFTER_APPROVAL", "roles": ["سرپرست HSE"], "oneOpen": true,
+  "when": { "match": "ALL", "conditions": [ { "field": "severity", "op": "in", "values": ["medium", "high"] } ] },
+  "questions": [ { "key": "note", "label": "توضیح سرپرست", "kind": "LONG_TEXT", "required": true } ],
+  "fields": ["severity", "violation_type", "person", "place"] }
+```
+
+```json
+{ "specversion": "1.0", "id": "7d0e…", "type": "form.action.requested.v1", "source": "logsheet",
+  "time": "2027-01-05T07:20:11Z", "subject": "form-submission/9120",
+  "data": {
+    "action": { "id": 12, "label": "ثبت در کمیته انضباطی" },
+    "requestedBy": { "username": "m.rezaei", "personnelCode": "70011" },
+    "filing": { "id": 9120, "number": null, "form": { "code": "hse-violation", "title": "ثبت تخلف HSE" },
+                "unit": { "code": "U-UTIL", "name": "یوتیلیتی" }, "filedByPersonnelCode": "84512",
+                "submittedAt": "2027-01-05T05:02:00Z", "approvedAt": "2027-01-05T07:18:40Z" },
+    "fields": { "severity": { "code": "high", "label": "شدید" }, "violation_type": { "code": "ppe", "label": "نداشتن لوازم حفاظت فردی" },
+                "person": { "code": "91177", "label": "…" }, "place": { "value": "کنار پمپ P-101A" } },
+    "answers": { "note": "بار دوم در این ماه" }, "previousRequestId": null } }
+```
+
+The committee answers `201 {"no":"1405/331"}`; the filing shows «ثبت شد — شماره ۱۴۰۵/۳۳۱».
+
+**2. A round, sent.** «ارسال خلاصه شیفت به اتوماسیون اداری» on the template «بازدید روزانه یوتیلیتی», after approval, for supervisors. The body is the round's counts and three ticked questions, never its
+hundreds of readings: a system that needs those has the integration API.
+
+**3. One asset in a round, sent.** «درخواست کالا» for the class «پمپ», only when «لرزش» is «خطر», asked with «کد کالا» and «تعداد». In a round of 51 assets it stands on the two rows whose vibration is in danger and on no other.
+Mapped for a warehouse that has its own words:
+
+```json
+{ "Equipment": "P-101A", "Item": "BRG-6205", "Qty": 2, "Reason": "لرزش 9.8 mm/s، خطر", "RequestedBy": "70011", "Ref": "7d0e…" }
+```
+
+If the supervisor later rejects that reading (V87), the round says «درخواست کالا بر پایه ثبتی فرستاده شده که دیگر معتبر نیست», and nothing is called back.
+
+**4. An asset, viewed.** «کالاهای مرتبط» on «وضعیت تجهیز» and beside the asset in a round, in the panel and on the tablet. Our server asks the warehouse with its own code for P-101A:
+
+| کد کالا | نام | موجودی | محل |
+|---|---|---|---|
+| BRG-6205 | بلبرینگ 6205 | ۴۰ | انبار مرکزی |
+| SEAL-32 | مکانیکال سیل ۳۲ | ۰ | انبار ۲ |
+
+«از انبار مرکزی، ساعت ۱۰:۴۲». One definition may stand on several subjects when the question needs only the asset's code, so example 4 is written once and not twice.
+
+### Order
+
 | Order | | Needs from outside |
 |---|---|---|
-| 1 | phases 1 and 2 above: the move behind `ActionSubject`, and sending a filing (the HSE scenario) | the receiving system's keys |
-| 2 | sending from a round and from one asset in it, in the panel | the same |
+| 1 | phases 1 and 2 above: the move behind `ActionSubject`, the rename, and sending a filing (the HSE scenario) | the receiving system's keys |
+| 2 | sending from a round, one asset in it, and an asset, in the panel | the same |
 | 3 | «مشاهده» in the panel and on the tablet, with the mapping table | **one real request and answer, and a test environment, from the warehouse's team** |
 | 4 | sending from the tablet, online, for delivered work | |
 
@@ -12524,7 +12687,7 @@ Four additions, each useful alone, none of them a formula box. In the suggested 
 
 | | Addition | Example | Size |
 |---|---|---|---|
-| **1** | A calculated field as an input of another | «اختلاف فشار = فشار خروجی − فشار ورودی», then «توان هیدرولیکی = اختلاف فشار × دبی ÷ ۳۶٫۷», then «راندمان = توان هیدرولیکی ÷ توان موتور × ۱۰۰» | medium |
+| **1** | A calculated field as an input of another | «اختلاف فشار = فشار خروجی − فشار ورودی», then «توان هیدرولیکی = اختلاف فشار × دبی ÷ ۳۶», then «راندمان = توان هیدرولیکی ÷ توان موتور × ۱۰۰» | medium |
 | **2** | The time between two times | «مدت توقف (ساعت) = زمان راه‌اندازی − زمان توقف» | small |
 | **3** | A number that a choice stands for | «حجم = ارتفاع سطح × مساحت مخزن», where «نوع مخزن» is a choice: A = 12.5, B = 28.3 | small to medium |
 | **4** | The total of a column of a line group, on the form | «جمع ساعت کار = جمع ستون ساعت» | small to medium |
@@ -12533,6 +12696,24 @@ Four additions, each useful alone, none of them a formula box. In the suggested 
 
 **Use it only when the middle value is wanted for itself**, with its own unit, band and alarm. «اختلاف فشار» below 2 bar is a warning of its own, and it is seen in the report. When nobody asks for the middle value, a group in one field is shorter.
 
+A pump, with the numbers an operator would type:
+
+| Field | Kind | Value | |
+|---|---|---|---|
+| فشار ورودی، فشار خروجی (bar) | number | 2.1 and 8.4 | |
+| دبی (m³/h)، توان موتور (kW) | number | 120 and 30 | |
+| **اختلاف فشار** | خروجی − ورودی | **6.3** bar | below 2: warning, with its own alarm |
+| **توان هیدرولیکی** | اختلاف فشار × دبی ÷ 36 | **21.0** kW | |
+| **راندمان** | توان هیدرولیکی ÷ توان موتور × 100 | **70.0** % | below 55: warning |
+
+```json
+{ "v": 3, "op": "chained", "scale": 1,
+  "expr": { "op": "multiply", "operands": [
+      { "group": { "op": "divide", "operands": [ {"field": "hydraulic_power"}, {"field": "motor_power"} ] } }, { "const": "100" } ] } }
+```
+
+The field's own sentence stays one line, «راندمان = (توان هیدرولیکی ÷ توان موتور) × ۱۰۰», and each name in it is a value the reader sees on the same page.
+
 - **The value that is shown is the value that is used**: the middle value rounded to its own decimals, not the hidden long number. Whoever checks the result by hand then gets the same answer. A group stays unrounded, because nobody sees it.
 - **At most three deep, and no circle**; both refused when the field is saved, with the names: «راندمان به خودش برمی‌گردد: راندمان ← توان ← راندمان».
 - **A missing input travels up.** Without «دبی» both «توان هیدرولیکی» and «راندمان» are «ورودی ناقص», and the message names «دبی», not «توان».
@@ -12540,7 +12721,13 @@ Four additions, each useful alone, none of them a formula box. In the suggested 
 - Deleting or retyping a middle field is refused by `CalculatedFieldGuard`, as for any input. A calculated field one asset removes from itself is refused when another of that asset's fields needs it.
 - An older tablet shows no preview and still delivers: the outer operation is a word it does not know, as in §85.
 
-## 2 to 4 in short
+## 2 to 4
+
+| | Typed | Stored rule | Result |
+|---|---|---|---|
+| between two times | توقف ۰۸:۱۰، راه‌اندازی ۱۴:۴۰ | `{"v":3,"op":"elapsed","unit":"HOURS","scale":1,"from":"stopped_at","to":"started_at"}` | **6.5** ساعت |
+| a choice's number | نوع مخزن = B، ارتفاع سطح = 3.2 | an operand `{"choice":"tank_type","numbers":{"A":12.5,"B":28.3}}` in a `multiply` | **90.56** m³ |
+| a column's total | سه ردیف نفر: ۴، ۴ و ۶٫۵ ساعت | an operand `{"column":{"group":"crew","field":"hours","op":"sum"}}` | **14.5** نفرساعت |
 
 - **Between two times:** both of the type date-and-time; the result in minutes, hours or days. A negative result is «زمان پایان پیش از شروع است» and not a number. Date-only fields give whole days.
 - **A choice's number:** the administrator writes one number beside each option, in the calculated field and not in the choice itself. An option without a number gives «ورودی ناقص». The table is frozen with the round, so tomorrow's correction does not change yesterday's result.

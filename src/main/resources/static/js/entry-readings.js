@@ -10,7 +10,7 @@
             var form = modal.querySelector('[data-decide-form]');
             modal.addEventListener('show.bs.modal', function (event) {
                 var asked = event.relatedTarget.dataset;
-                form.elements.kind.value = asked.kind;
+                form.action = asked.action;
                 form.elements.sourceId.value = asked.source || '';
                 form.elements.reason.value = '';
                 modal.querySelector('[data-decide-title]').textContent = asked.title;

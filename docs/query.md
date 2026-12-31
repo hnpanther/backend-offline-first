@@ -17,7 +17,7 @@ event type `ALARM_REPEATED` to §11's log, which prints whatever type a row hold
 for several people of a unit; no block reads that column. V85 adds the table §13b reads. V86 changes no block, but two things for whoever
 writes SQL by hand: **a `DELETE` on `log_sheets` or on a submitted filing is refused** unless the transaction says
 `SET LOCAL app.record_purge = 'on'` ([schema.md](schema.md#record-delete-guard)); void in the panel instead. And `otp_settings.enabled` is now `scope`.
-V87 adds the table §9b reads and one column no block uses. A rejected reading leaves `log_sheet_entries`, so every block here already counts it as not read.
+V87 adds the table §9b reads and one column no block uses. A rejected reading leaves `log_sheet_entries`, so every block here already counts it as not read. V88 changes permission rows only.
 
 **A report that users should run themselves** belongs in «گزارش‌های سفارشی» ([sql-reports.md](sql-reports.md)), over views that
 already hold the unit limit, rather than here.

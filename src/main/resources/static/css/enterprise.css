@@ -2263,7 +2263,52 @@ tr:hover > .enterprise-operation-column { background: #f6faff !important; }
 .void-compare-table tbody td { overflow-wrap: anywhere; }
 
 /* «بررسی ثبت‌ها» (V87): each other reading of the asset, one under the other. */
-.entry-reading + .entry-reading { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e2e8f0; }
+/* A section of the round's page that is closed until somebody needs it; its heading says what it holds. */
+.log-detail-fold > summary { min-height: 54px; padding-block: .55rem; border-bottom: 0; border-radius: 14px; list-style: none; cursor: pointer; }
+/* A closed row stays plain: no accent line above it. */
+.log-detail-fold.enterprise-data-card::before { display: none; }
+.log-detail-fold > summary::-webkit-details-marker { display: none; }
+.log-detail-fold > summary:hover { background: #f8fafc; }
+.log-detail-fold > summary:focus-visible { outline: 2px solid var(--enterprise-primary); outline-offset: 2px; }
+.log-detail-fold > summary > :nth-child(2) { margin-inline-start: auto; }
+.log-detail-fold > summary::after {
+    content: '';
+    flex: 0 0 auto;
+    width: .5rem;
+    height: .5rem;
+    margin: -.2rem .15rem 0;
+    border: solid #94a3b8;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+.log-detail-fold[open] > summary { border-bottom: 1px solid #edf1f5; border-radius: 14px 14px 0 0; }
+.log-detail-fold[open] > summary::after { margin-top: .25rem; transform: rotate(-135deg); }
+.log-detail-fold:not([open]) > summary p { display: none; }
+.log-detail-fold:not([open]) .log-detail-section-icon { width: 32px; height: 32px; }
+/* The number and its noun are flex items, which drop the space between them. */
+.log-detail-count { gap: .25rem; }
+.log-detail-count.is-empty { background: transparent; color: #94a3b8; font-weight: 500; }
+.log-detail-count.has-items { background: #eff6ff; color: #1d4ed8; }
+.log-detail-count.has-items.is-warning { background: #fff7e6; color: #9a5b00; }
+.log-detail-count.has-items.is-danger { background: #fef2f2; color: #b91c1c; }
+#documents { scroll-margin-top: 190px; }
+
+/* «بررسی ثبت‌ها»: the round page's parts, plus the readings themselves. */
+.entry-readings-back { position: relative; z-index: 1; flex: 0 0 auto; }
+.entry-readings-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.entry-readings-page .log-detail-section-card .btn-sm { font-size: .74rem; }
+.entry-reading { padding: .9rem 1rem; }
+.entry-reading + .entry-reading { border-top: 1px solid #edf1f5; }
+.entry-reading-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; }
+.entry-reading-meta { font-size: .72rem; }
+.entry-reading-values { margin-top: .7rem; font-size: .78rem; }
+.entry-reading-values > .table, .entry-reading-values .form-data-table > .table { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
+.entry-reading-values .table th, .entry-reading-values .table td { padding: .4rem .65rem; font-size: .76rem; vertical-align: middle; }
+.entry-reading-values .table thead th { background: #f6f8fb; color: #66768a; font-size: .68rem; }
+.entry-reading-note { display: flex; align-items: flex-start; gap: .4rem; margin: 0; color: #64748b; font-size: .76rem; line-height: 1.8; }
+.entry-reading-values + .entry-reading-note, .entry-reading-head + .entry-reading-note { margin-top: .55rem; }
+.entry-reading-note.is-problem { color: #b91c1c; }
+.entry-reading-outcome { margin: 0 0 .4rem; color: #334155; font-size: .8rem; font-weight: 600; }
 .entry-reading-table.enterprise-data-table { min-width: 0; }
 .entry-reading-table th, .entry-reading-table td { width: 33%; overflow-wrap: anywhere; vertical-align: top; }
 .entry-reading-table tbody th { font-weight: 500; }

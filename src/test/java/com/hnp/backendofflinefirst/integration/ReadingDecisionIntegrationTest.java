@@ -52,6 +52,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -415,7 +416,7 @@ class ReadingDecisionIntegrationTest extends AbstractPostgresIntegrationTest {
                 choice(sheet, ReadingDecisionKind.REJECT, null, null, "دلیل"), stranger.getId())))
                 .isInstanceOf(AccessDeniedException.class);
         for (var caller : List.of(plant.signIn(plant.reza, "OPERATOR"), plant.signIn(stranger, "SUPERVISOR"))) {
-            mockMvc.perform(post(pageOf(sheet, 0)).with(csrf()).with(authentication(caller)).param("kind", "REJECT")
+            mockMvc.perform(post(pageOf(sheet, 0) + "/reject").with(csrf()).with(authentication(caller))
                     .param("reason", "x").param("seenUpdatedAt", plant.sheet(sheet).getUpdatedAt().toString()));
             String page = mockMvc.perform(get(pageOf(sheet, 0)).with(authentication(caller)))
                     .andReturn().getResponse().getContentAsString();
@@ -426,11 +427,110 @@ class ReadingDecisionIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(content().string(not(containsString("data-review-readings"))));
     }
 
+    // ------------------------------------------------------------------ a permission for each action (V88)
+
+    private static final String PAGE = "GET:/log-sheets/{id}/entries/{entryId}/readings";
+    private static final String TAKE = "POST:/log-sheets/{id}/entries/{entryId}/readings/take";
+    private static final String RESTORE = "POST:/log-sheets/{id}/entries/{entryId}/readings/restore";
+    private static final String REJECT = "POST:/log-sheets/{id}/entries/{entryId}/readings/reject";
+    private static final String CORRECT = "POST:/log-sheets/{id}/entries/{entryId}/readings/correct";
+
+    @Test
+    void theAdministratorAloneMayWriteAValueAndTheOtherActionsWentToWhoeverHadThem() {
+        assertThat(rolesWith(CORRECT)).containsExactly("ADMIN");
+        List<String> before = rolesWith("POST:/log-sheets/{id}/void-submissions/{voidId}/accept");
+        assertThat(before).contains("SUPERVISOR");
+        for (String code : List.of(PAGE, TAKE, RESTORE, REJECT)) {
+            assertThat(rolesWith(code)).as(code).containsExactlyInAnyOrderElementsOf(before);
+        }
+        assertThat(rolesWith("POST:/log-sheets/{id}/entries/{entryId}/readings")).isEmpty();
+    }
+
+    @Test
+    void eachActionIsRefusedWithoutItsOwnPermissionAndItsButtonIsNotDrawn() throws Exception {
+        LogSheet sheet = rezaFinishedAliRefused();
+        restore(rejectedFirst(sheet), 1, 0, "برگشت");
+        Map<String, String> endingOf = Map.of(TAKE, "/take", RESTORE, "/restore", REJECT, "/reject", CORRECT, "/correct");
+        grant("SUPERVISOR", CORRECT);
+        for (String missing : endingOf.keySet()) {
+            revoke("SUPERVISOR", missing);
+            var caller = authentication(plant.signIn(plant.supervisor, "SUPERVISOR"));
+            // Asset 0 has Ali's kept reading to take; asset 1 has an earlier one to put back.
+            int asset = missing.equals(RESTORE) ? 1 : 0;
+            String page = mockMvc.perform(get(pageOf(sheet, asset)).with(caller)).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            for (var action : endingOf.entrySet()) {
+                boolean offeredHere = !action.getKey().equals(asset == 1 ? TAKE : RESTORE);
+                if (offeredHere) {
+                    assertThat(page.contains(pageOf(sheet, asset) + action.getValue() + "\""))
+                            .as("%s without %s", action.getKey(), missing).isEqualTo(!action.getKey().equals(missing));
+                }
+            }
+            Map<String, Object> standing = Map.copyOf(plant.entry(sheet, asset).getFormData());
+            int decided = revisionsOf(plant.entry(sheet, asset)).size();
+            mockMvc.perform(post(pageOf(sheet, asset) + endingOf.get(missing)).with(csrf()).with(caller)
+                            .param("sourceId", "1").param("reason", "دلیل")
+                            .param("fd_" + plant.entry(sheet, asset).getId() + "_temp", "40")
+                            .param("seenUpdatedAt", plant.sheet(sheet).getUpdatedAt().toString()))
+                    .andExpect(flash().attribute("successMessage", nullValue()));
+            assertThat(plant.entry(sheet, asset).getFormData()).as("without %s", missing).isEqualTo(standing);
+            assertThat(revisionsOf(plant.entry(sheet, asset))).hasSize(decided);
+            grant("SUPERVISOR", missing);
+        }
+    }
+
+    @Test
+    void withoutThePagePermissionTheRoundOffersNoWayInAndWithItAloneThePageIsReadOnly() throws Exception {
+        LogSheet sheet = rezaFinishedAliRefused();
+        for (String code : List.of(TAKE, RESTORE, REJECT)) {
+            revoke("SUPERVISOR", code);
+        }
+        var reader = authentication(plant.signIn(plant.supervisor, "SUPERVISOR"));
+        assertThat(mockMvc.perform(get(pageOf(sheet, 0)).with(reader)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .contains("data-standing-reading", "data-reading-candidate")
+                .doesNotContain("data-bs-target=\"#decideModal\"", "data-correct-form");
+
+        revoke("SUPERVISOR", PAGE);
+        var nobody = authentication(plant.signIn(plant.supervisor, "SUPERVISOR"));
+        assertThat(mockMvc.perform(get(pageOf(sheet, 0)).with(nobody)).andReturn().getResponse().getContentAsString())
+                .doesNotContain("data-standing-reading");
+        mockMvc.perform(get("/log-sheets/" + sheet.getId()).with(nobody))
+                .andExpect(content().string(not(containsString("data-review-readings"))));
+    }
+
+    /** Asset 1's reading set aside, so that it has one to put back. */
+    private LogSheet rejectedFirst(LogSheet sheet) {
+        reject(sheet, 1, "نادرست");
+        return sheet;
+    }
+
+    private List<String> rolesWith(String permission) {
+        return jdbc.queryForList("""
+                SELECT r.code FROM role_permissions rp JOIN roles r ON r.id = rp.role_id
+                  JOIN permissions p ON p.id = rp.permission_id WHERE p.code = ?""", String.class, permission);
+    }
+
+    /** As a site does on the roles page. */
+    private void grant(String role, String permission) {
+        jdbc.update("""
+                INSERT INTO role_permissions (role_id, permission_id)
+                SELECT r.id, p.id FROM roles r CROSS JOIN permissions p WHERE r.code = ? AND p.code = ?
+                ON CONFLICT DO NOTHING""", role, permission);
+    }
+
+    private void revoke(String role, String permission) {
+        jdbc.update("""
+                DELETE FROM role_permissions rp USING roles r, permissions p
+                 WHERE rp.role_id = r.id AND rp.permission_id = p.id AND r.code = ? AND p.code = ?""", role, permission);
+    }
+
     // ------------------------------------------------------------------ the pages
 
     @Test
     void thePageOffersEveryOtherReadingAndTheRoundSaysAfterwardsWhatHappened() throws Exception {
         LogSheet sheet = rezaFinishedAliRefused();
+        grant("SUPERVISOR", CORRECT);
         var supervisor = authentication(plant.signIn(plant.supervisor, "SUPERVISOR"));
 
         mockMvc.perform(get("/log-sheets/" + sheet.getId()).with(supervisor))
@@ -439,19 +539,19 @@ class ReadingDecisionIntegrationTest extends AbstractPostgresIntegrationTest {
                 .andExpect(content().string(not(containsString("data-approve-decisions"))));
         String page = mockMvc.perform(get(pageOf(sheet, 0)).with(supervisor)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(page).contains("data-kind=\"TAKE\"", "data-kind=\"REJECT\"", "اصلاح مقدار", "علی", "85")
+        assertThat(page).contains(pageOf(sheet, 0) + "/take\"", pageOf(sheet, 0) + "/reject\"", "اصلاح مقدار", "علی", "85")
                 .doesNotContain("خطای نامشخص");
         assertThat(page.split("data-reading-candidate", -1)).hasSize(2);
 
-        mockMvc.perform(post(pageOf(sheet, 0)).with(csrf()).with(supervisor).param("kind", "TAKE")
+        mockMvc.perform(post(pageOf(sheet, 0) + "/take").with(csrf()).with(supervisor)
                         .param("sourceId", plant.kept(sheet).getFirst().getId().toString()).param("reason", "علی درست خوانده")
                         .param("seenUpdatedAt", plant.sheet(sheet).getUpdatedAt().toString()))
                 .andExpect(flash().attributeExists("successMessage"));
-        mockMvc.perform(post(pageOf(sheet, 1)).with(csrf()).with(supervisor).param("kind", "REJECT")
+        mockMvc.perform(post(pageOf(sheet, 1) + "/reject").with(csrf()).with(supervisor)
                         .param("reason", "اشتباه").param("seenUpdatedAt", plant.sheet(sheet).getUpdatedAt().toString()))
                 .andExpect(flash().attributeExists("successMessage"));
         String entry = plant.entry(sheet, 2).getId().toString();
-        mockMvc.perform(post(pageOf(sheet, 2)).with(csrf()).with(supervisor).param("kind", "CORRECT")
+        mockMvc.perform(post(pageOf(sheet, 2) + "/correct").with(csrf()).with(supervisor)
                         .param("fd_" + entry + "_temp", "44").param("reason", "خواندم")
                         .param("seenUpdatedAt", plant.sheet(sheet).getUpdatedAt().toString()))
                 .andExpect(flash().attributeExists("successMessage"));
@@ -463,11 +563,17 @@ class ReadingDecisionIntegrationTest extends AbstractPostgresIntegrationTest {
                 "با ثبت علی", "data-reading-mark=\"rejected\"", "data-reading-mark=\"corrected\"",
                 "با مقدار اصلاح‌شدهٔ سرپرست جایگزین شد", "علی درست خوانده", "بررسی ثبت یک تجهیز",
                 "ثبت 2 تجهیز به تصمیم سرپرست عوض شده و 1 تجهیز رد شده است");
+        // What the round holds beside its assets is closed, and its heading says how much there is.
+        assertThat(round).contains("ثبت‌هایی که سرپرست کنار گذاشته است", ">1 ارسال</span>", ">3 ثبت</span>");
+        // Every section starts closed; only the alarms stand open, and only while they are being worked out.
+        assertThat(round.replace("data-related-pending=\"true\" open=\"open\"", ""))
+                .doesNotContain("<details open", "\" open=\"open\"");
+        assertThat(round.split("log-detail-fold", -1)).as("voids, readings set aside, NFC faults, alarms").hasSize(5);
         // Ali's reading now stands; Reza's is the one on offer, once.
         String again = mockMvc.perform(get(pageOf(sheet, 0)).with(supervisor)).andReturn().getResponse().getContentAsString();
-        assertThat(again).contains("data-kind=\"RESTORE\"").doesNotContain("data-kind=\"TAKE\"");
+        assertThat(again).contains("/restore\"").doesNotContain("/take\"");
         assertThat(mockMvc.perform(get(pageOf(sheet, 1)).with(supervisor)).andReturn().getResponse().getContentAsString())
-                .contains("این تجهیز ثبت معتبری ندارد", "data-rejection", "ثبت مقدار").doesNotContain("data-kind=\"REJECT\"");
+                .contains("این تجهیز ثبت معتبری ندارد", "data-rejection", "ثبت مقدار").doesNotContain("/reject\"");
 
         // One press approves all of it, and the page of an asset then says why nothing can be changed.
         supervising(() -> assignments.approve(sheet.getId(), plant.supervisor.getId(), ActionSource.WEB, null));

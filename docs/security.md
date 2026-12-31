@@ -2366,7 +2366,11 @@ unpacked size and its XML is read with external entities off. An answer is writt
 | Code | What | Granted (derived) to |
 |---|---|---|
 | `POST:/log-sheets/{id}/void-submissions/{voidId}/accept` | make a kept submission the round's main one | every role holding `POST:/log-sheets/{id}/reopen` |
-| `POST:/log-sheets/{id}/entries/{entryId}/readings` | V87: choose, correct, reject or put back the reading of one asset, before approval ([log-sheets.md](log-sheets.md#reading-decisions)). The page (`GET`, the same path) needs it too, because it names every author. `LogSheetSupervisorGuard` asks for a supervisor of the round's unit as well | every role holding the acceptance above: it could already replace any reading |
+| `GET:/log-sheets/{id}/entries/{entryId}/readings` | «بررسی ثبت‌ها»: every reading of one asset, with their authors ([log-sheets.md](log-sheets.md#reading-decisions)). Every decision below is made on this page, so its role needs this one too. `LogSheetSupervisorGuard` asks for a supervisor of the round's unit as well, here and for each decision | V88: every role that held V87's single permission, i.e. every role holding the acceptance above |
+| `POST:/log-sheets/{id}/entries/{entryId}/readings/take` | make the asset's reading of a kept submission the one that stands | the same roles |
+| `POST:/log-sheets/{id}/entries/{entryId}/readings/restore` | put back an earlier reading of the round | the same roles |
+| `POST:/log-sheets/{id}/entries/{entryId}/readings/reject` | refuse the reading that stands | the same roles |
+| `POST:/log-sheets/{id}/entries/{entryId}/readings/correct` | **write a value nobody recorded**, without reopening the round | **ADMIN only** (V88). Without it a value is changed by reopening the round and recording it there |
 | `GET:/log-sheet-excuses` | the excuses and events of the reader's units, with their files | every role holding `POST:/log-sheets/{id}/extend` |
 | `POST:/log-sheet-excuses` | record, approve, reject, take back | the same |
 | `POST:/log-sheet-excuse-events` | record an event, change its end, cancel it | the same |

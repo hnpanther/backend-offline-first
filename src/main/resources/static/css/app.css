@@ -1739,6 +1739,14 @@ tr.log-sheet-entry-filled:hover > td {
 }
 
 .log-detail-form-data-cell { min-width: 250px; }
+/* A round of 300 assets holds 300 such tables, and laying them all out took half a second at every
+   change of the filter. The browser now lays out the ones near the window. The width is a constant so
+   that no column moves while scrolling; a height it has once drawn is remembered. */
+.log-detail-form-data-cell > .form-data-table {
+    contain: inline-size;
+    content-visibility: auto;
+    contain-intrinsic-size: 300px auto 300px;
+}
 .log-detail-form-data-cell .form-data-table > .table { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
 .log-detail-form-data-cell .form-data-table th,
 .log-detail-form-data-cell .form-data-table td { padding: 0.35rem 0.45rem; font-size: 0.67rem; }

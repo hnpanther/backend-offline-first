@@ -118,6 +118,9 @@
                 var target = document.querySelector(link.getAttribute('href'));
                 if (!target) return;
                 event.preventDefault();
+                // «مستندات مرجع» is closed until somebody asks for it.
+                var fold = target.closest('details');
+                if (fold) fold.open = true;
                 target.scrollIntoView({behavior: 'smooth', block: 'start'});
             });
         });

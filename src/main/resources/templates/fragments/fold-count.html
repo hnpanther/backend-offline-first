@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* What a closed section of a page holds, readable without opening it: «۳ سند», or «خالی».
+     `tone` is '', 'is-warning' or 'is-danger', and colours only a section that has something. */-->
+<th:block th:fragment="count(total, noun, tone)">
+    <span class="log-detail-count" th:classappend="${total == 0 ? 'is-empty' : 'has-items ' + tone}"
+          th:text="${total == 0 ? 'خالی' : total + ' ' + noun}">خالی</span>
+</th:block>
+</body>
+</html>
