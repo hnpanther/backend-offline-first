@@ -81,6 +81,8 @@ public record IntegrationLogSheetDetail(
      * @param entrySource  how the asset was reached — an NFC scan, or a manual fallback. Worth
      *                     publishing because it is the difference between a reading taken at
      *                     the equipment and one typed from somewhere else
+     * @param readingRejectedAt when a supervisor rejected this asset's reading (V87); null unless the
+     *                     asset is empty for that reason. The reason itself is not published
      */
     public record AssetRecord(
             IntegrationReferences.Asset asset,
@@ -89,7 +91,8 @@ public record IntegrationLogSheetDetail(
             List<String> breachedFields,
             String filledAt,
             IntegrationReferences.Person filledBy,
-            String entrySource) {}
+            String entrySource,
+            String readingRejectedAt) {}
 
     /**
      * One recorded parameter value.

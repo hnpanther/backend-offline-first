@@ -39,16 +39,20 @@ public interface AssetStatusChangeRequestRepository extends JpaRepository<AssetS
      *
      * <p>Guards against duplicates when a sheet is completed more than once — reopened for a
      * correction, or restored after being voided. A rejected request is deliberately excluded:
-     * once a supervisor has said no, a re-completion asking again is a new question.
+     * once a supervisor has said no, a re-completion asking again is a new question. So is one that
+     * asks for <b>another</b> status, because the reading was replaced or corrected (V87): the older
+     * request stays beside it, marked as resting on a reading that no longer stands.
      */
     @Query("""
             SELECT COUNT(r) > 0 FROM AssetStatusChangeRequest r
             WHERE r.logSheetId = :logSheetId
               AND r.assetId = :assetId
+              AND r.requestedStatus = :requestedStatus
               AND r.status <> com.hnp.backendofflinefirst.domain.AssetStatusRequestStatus.REJECTED
             """)
     boolean existsOpenOrApprovedForSheetAndAsset(@Param("logSheetId") Long logSheetId,
-                                                 @Param("assetId") Long assetId);
+                                                 @Param("assetId") Long assetId,
+                                                 @Param("requestedStatus") String requestedStatus);
 
     /**
      * The approval queue, unit-scoped through the asset's log sheets and locations.

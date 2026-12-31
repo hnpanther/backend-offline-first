@@ -96,7 +96,7 @@ public class AssetStatusRequestService {
             // A sheet can be completed more than once (reopened for a correction, or restored
             // after a void). Raising a second identical request each time would bury the
             // supervisor in duplicates of the same question.
-            if (requestRepository.existsOpenOrApprovedForSheetAndAsset(sheet.getId(), asset.getId())) {
+            if (requestRepository.existsOpenOrApprovedForSheetAndAsset(sheet.getId(), asset.getId(), reading.value())) {
                 continue;
             }
 

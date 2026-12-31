@@ -16,7 +16,7 @@ public enum AlarmCloseReason {
     RESOLVED,
     /** The condition cleared after it had been acknowledged. */
     RETURNED_TO_NORMAL,
-    /** Every reading behind it was withdrawn: its rounds were voided. */
+    /** Every reading behind it was withdrawn: its rounds were voided, or a supervisor rejected or replaced it (V87). */
     EVIDENCE_WITHDRAWN,
     /** Its rule was switched off, and nobody is to be bothered by it any more. */
     RULE_DISABLED;
@@ -29,7 +29,7 @@ public enum AlarmCloseReason {
         return switch (this) {
             case RESOLVED -> "تعیین تکلیف شد";
             case RETURNED_TO_NORMAL -> "بازگشت به حالت عادی";
-            case EVIDENCE_WITHDRAWN -> "قرائت‌های پشتوانه باطل شدند";
+            case EVIDENCE_WITHDRAWN -> "قرائت‌های پشتوانه باطل یا رد شدند";
             case RULE_DISABLED -> "قاعده غیرفعال شد";
         };
     }

@@ -17,6 +17,7 @@ import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetCategory;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
+import com.hnp.backendofflinefirst.entity.LogSheetReadingDecision;
 import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.repository.AssetClassRepository;
@@ -71,6 +72,7 @@ public class IntegrationLogSheetService {
     private final LogSheetEntryRepository logSheetEntryRepository;
     private final AttachmentRepository attachmentRepository;
     private final AttachmentService attachmentService;
+    private final RejectedReadings rejectedReadings;
     private final OperationalUnitRepository operationalUnitRepository;
     private final UserRepository userRepository;
     private final AssetEntryRepository assetEntryRepository;
@@ -242,6 +244,8 @@ public class IntegrationLogSheetService {
                         .sorted(FieldDefinitionSnapshot.displayOrder())
                         .toList();
 
+        Map<Long, LogSheetReadingDecision> rejected = rejectedReadings.of(sheet.getId(), entries);
+
         return new IntegrationLogSheetDetail(
                 toSummary(sheet, units, users, categoriesOf(List.of(sheet)), entries.size(), attachments.size()),
                 snapshot.stream()
@@ -250,7 +254,8 @@ public class IntegrationLogSheetService {
                                 f.isRequired(), f.getClassId(), f.getOrder()))
                         .toList(),
                 entries.stream()
-                        .map(entry -> toAssetRecord(sheet, entry, assets, classes, users, snapshot, attachmentsById))
+                        .map(entry -> toAssetRecord(sheet, entry, assets, classes, users, snapshot, attachmentsById,
+                                rejected.get(entry.getId())))
                         .toList(),
                 toSheetForm(sheet, users, attachmentsById),
                 iso(sheet.getExpiredAt()),
@@ -299,7 +304,8 @@ public class IntegrationLogSheetService {
             Map<Long, AssetClass> classes,
             Map<Long, User> users,
             List<FieldDefinitionSnapshot> snapshot,
-            Map<String, Attachment> attachmentsById) {
+            Map<String, Attachment> attachmentsById,
+            LogSheetReadingDecision rejection) {
 
         AssetEntry asset = entry.getAssetId() == null ? null : assets.get(entry.getAssetId());
         AssetClass assetClass = entry.getClassId() == null ? null : classes.get(entry.getClassId());
@@ -321,7 +327,8 @@ public class IntegrationLogSheetService {
                 entry.getBreachedFields(),
                 iso(entry.getUpdatedAt()),
                 personOf(entry.getFilledByUserId(), users),
-                entry.getEntrySource() == null ? null : entry.getEntrySource().name());
+                entry.getEntrySource() == null ? null : entry.getEntrySource().name(),
+                rejection == null ? null : iso(rejection.getDecidedAt()));
     }
 
     /**

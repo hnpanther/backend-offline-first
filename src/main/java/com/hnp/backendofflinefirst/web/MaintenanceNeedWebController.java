@@ -55,6 +55,7 @@ public class MaintenanceNeedWebController {
     private final MaintenanceNeedService needService;
     private final OperationalUnitRepository unitRepository;
     private final UserRepository userRepository;
+    private final com.hnp.backendofflinefirst.repository.AlarmRepository alarmRepository;
     private final OperationalListExportService exportService;
     private final com.hnp.backendofflinefirst.ui.AssetFilterSupport assetFilterSupport;
     private final com.hnp.backendofflinefirst.ui.FormFilingLabels formFilingLabels;
@@ -140,6 +141,9 @@ public class MaintenanceNeedWebController {
         model.addAttribute("activePage", "maintenance-needs");
         model.addAttribute("need", need);
         model.addAttribute("unitById", units(List.of(need)));
+        model.addAttribute("sourceReadingWithdrawn", need.getAlarmId() != null && alarmRepository.findById(need.getAlarmId())
+                .filter(alarm -> alarm.getCloseReason() == com.hnp.backendofflinefirst.domain.AlarmCloseReason.EVIDENCE_WITHDRAWN)
+                .isPresent());
         Map<Long, String> formTitles = formFilingLabels.titlesBySubmission(
                 java.util.Collections.singletonList(need.getFormSubmissionId()));
         model.addAttribute("formTitleBySubmission", formTitles);

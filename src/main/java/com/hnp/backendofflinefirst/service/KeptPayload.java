@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.LogSheetEntrySource;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
 import com.hnp.backendofflinefirst.entity.LogSheetVoidSubmission;
 
@@ -58,6 +59,24 @@ final class KeptPayload {
         return submission.isDisplaced() && round != null
                 ? new RoundAnswerWriter.Author(round.sheetFormFilledByUserId(), round.sheetFormUpdatedAt(), round.sheetFormSource())
                 : new RoundAnswerWriter.Author(submission.getSubmittedByUserId(), submission.getSyncedAt(), "MOBILE");
+    }
+
+    /** One element as the reading it is: whose, when and how, with {@code formData} as it will be stored. */
+    static EntryReadingWriter.Reading reading(LogSheetVoidSubmission submission, Map<String, Object> element,
+                                              Map<String, Object> formData) {
+        Long createdAt = longOf(element.get(CREATED_AT));
+        Long updatedAt = longOf(element.get(UPDATED_AT));
+        Object source = element.get(ENTRY_SOURCE);
+        if (submission.isDisplaced()) {
+            return new EntryReadingWriter.Reading(formData, createdAt, updatedAt,
+                    source == null ? null : LogSheetEntrySource.valueOf(String.valueOf(source)),
+                    longOf(element.get(FILLED_BY)));
+        }
+        Long finished = submission.getCompletedAt() != null ? submission.getCompletedAt() : submission.getSyncedAt();
+        updatedAt = updatedAt != null ? updatedAt : finished;
+        return new EntryReadingWriter.Reading(formData, createdAt != null ? createdAt : updatedAt, updatedAt,
+                LogSheetEntrySource.reported((String) source, (Boolean) element.get(MANUAL_ENTRY)),
+                submission.getSubmittedByUserId());
     }
 
     static Long longOf(Object value) {

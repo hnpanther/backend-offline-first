@@ -481,6 +481,10 @@ Three sections, three different questions about whether the data can be trusted.
 > reported **zero** silent assets on a plant where 46 active assets had never been read — hiding
 > precisely the equipment the section exists to surface. `DataQualityReportIntegrationTest` pins
 > both directions.
+>
+> **A reading a supervisor rejected (V87) is not a reading in any report**: it leaves the row, so the same rule
+> covers it here, in progress, breaches, the dashboard and every export, without a condition of its own. A chosen or
+> corrected reading counts with its own author and severity. The round's place in time and its punctuality do not change.
 
 **Two pagers on one page, and they are independent.** سلامت تگ‌های NFC steps through `nfcPage`,
 دارایی‌های بدون قرائت through `page`; both share `days` and `size`. Each pager's links carry the

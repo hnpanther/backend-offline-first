@@ -2,13 +2,12 @@ package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.ActionReason;
 import com.hnp.backendofflinefirst.domain.ActionSource;
-import com.hnp.backendofflinefirst.domain.EntrySeverityEvaluator;
 import com.hnp.backendofflinefirst.domain.LogSheetActionType;
-import com.hnp.backendofflinefirst.domain.LogSheetEntrySource;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetActionLog;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
+import com.hnp.backendofflinefirst.entity.LogSheetEntryRevision;
 import com.hnp.backendofflinefirst.entity.LogSheetVoidSubmission;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
@@ -34,9 +33,11 @@ import java.util.Set;
  * «پذیرش به‌عنوان ثبت اصلی» (V79): a supervisor makes a submission the server had refused the main
  * one of its round, and says why.
  *
- * <p><b>Nothing is deleted.</b> Every reading it replaces becomes a previous value of its asset, and
- * the submission that stood is kept whole beside the refused ones ({@code DISPLACED}), so accepting
- * that copy puts the round back. What cannot be taken back is what already left: a webhook sent, a
+ * <p><b>Nothing is deleted.</b> Every reading it replaces becomes a previous value of its asset, with
+ * the decision beside it (V87). When the submission is taken <b>whole</b>, the one that stood is also
+ * kept whole beside the refused ones ({@code DISPLACED}), so accepting that copy puts the round back.
+ * When only <b>some assets</b> are taken, the round stays the work of whoever finished it: no copy of it
+ * is made, and the submission stays open so that another asset may be taken from it later. What cannot be taken back is what already left: a webhook sent, a
  * decision another person took on the old reading.
  *
  * <p><b>The time of the submission does not matter</b>, only that the supervisor decided: one
@@ -58,8 +59,8 @@ public class LogSheetVoidAcceptanceService {
     private final LogSheetSupervisorGuard supervisorGuard;
     private final KeptSubmissionPlanner planner;
     private final RoundAnswerWriter roundAnswerWriter;
-    private final LogSheetEntryRevisionService revisionService;
-    private final RateOfChangeApplier rateOfChangeApplier;
+    private final EntryReadingWriter readingWriter;
+    private final ReadingDecisionLog decisionLog;
     private final AttachmentService attachmentService;
     private final AssetStatusRequestService assetStatusRequestService;
     private final AlarmQueue alarmQueue;
@@ -123,11 +124,11 @@ public class LogSheetVoidAcceptanceService {
         long now = System.currentTimeMillis();
         boolean hadSubmission = sheet.getStatus() == LogSheetStatus.SUBMITTED || sheet.getStatus() == LogSheetStatus.VOIDED;
         boolean whole = chosen.size() == plan.assets().size() && roundAnswers == (plan.round() != null);
-        LogSheetVoidSubmission displaced = hadSubmission ? keepStanding(sheet, entries, now) : null;
+        LogSheetVoidSubmission displaced = hadSubmission && whole ? keepStanding(sheet, entries, now) : null;
         Long previousCompleter = sheet.getCompletedByUserId();
         String history = describe(submission, displaced, chosen.size(), plan.assets().size(), whole, reason);
 
-        chosen.forEach(change -> applyReading(sheet, submission, change, actorUserId, now));
+        chosen.forEach(change -> applyReading(sheet, submission, change, reason, actorUserId, now));
         entryRepository.saveAll(chosen.stream().map(AssetChange::entry).toList());
         if (roundAnswers) {
             applyRoundAnswers(sheet, submission, actorUserId, now);
@@ -147,10 +148,12 @@ public class LogSheetVoidAcceptanceService {
         sheet.setUpdatedAt(now);
         logSheetRepository.save(sheet);
 
-        submission.setAcceptedAt(now);
-        submission.setAcceptedByUserId(actorUserId);
-        submission.setAcceptReason(reason);
-        submissionRepository.save(submission);
+        if (whole || !hadSubmission) {
+            submission.setAcceptedAt(now);
+            submission.setAcceptedByUserId(actorUserId);
+            submission.setAcceptReason(reason);
+            submissionRepository.save(submission);
+        }
 
         attachmentService.exchangeKeptFiles(sheet, entries, displaced);
         actionLogger.record(sheetId, LogSheetActionType.ACCEPT_SUBMISSION, ActionSource.WEB, actorUserId,
@@ -189,30 +192,11 @@ public class LogSheetVoidAcceptanceService {
     }
 
     private void applyReading(LogSheet sheet, LogSheetVoidSubmission submission, AssetChange change,
-                              Long actorUserId, long now) {
-        LogSheetEntry entry = change.entry();
-        Map<String, Object> element = change.element();
-        revisionService.recordSupersededValue(entry, sheet, actorUserId, ActionSource.WEB, now);
-        entry.setFormData(change.next());
-        EntrySeverityEvaluator.apply(entry, change.fields());
-
-        Long createdAt = KeptPayload.longOf(element.get(KeptPayload.CREATED_AT));
-        Long updatedAt = KeptPayload.longOf(element.get(KeptPayload.UPDATED_AT));
-        if (submission.isDisplaced()) {
-            entry.setFilledByUserId(KeptPayload.longOf(element.get(KeptPayload.FILLED_BY)));
-            Object source = element.get(KeptPayload.ENTRY_SOURCE);
-            entry.setEntrySource(source == null ? null : LogSheetEntrySource.valueOf(String.valueOf(source)));
-        } else {
-            Long finished = submission.getCompletedAt() != null ? submission.getCompletedAt() : submission.getSyncedAt();
-            updatedAt = updatedAt != null ? updatedAt : finished;
-            createdAt = createdAt != null ? createdAt : updatedAt;
-            entry.setFilledByUserId(submission.getSubmittedByUserId());
-            entry.setEntrySource(LogSheetEntrySource.reported((String) element.get(KeptPayload.ENTRY_SOURCE),
-                    (Boolean) element.get(KeptPayload.MANUAL_ENTRY)));
-        }
-        entry.setCreatedAt(createdAt);
-        entry.setUpdatedAt(updatedAt);
-        rateOfChangeApplier.apply(entry, change.fields(), updatedAt != null ? updatedAt : now);
+                              String reason, Long actorUserId, long now) {
+        EntryReadingWriter.Reading reading = KeptPayload.reading(submission, change.element(), change.next());
+        LogSheetEntryRevision replaced = readingWriter.put(sheet, change.entry(), change.fields(), reading,
+                reading.updatedAt() != null ? reading.updatedAt() : now, actorUserId, now);
+        decisionLog.taken(change.entry(), replaced, submission, reason, actorUserId, now);
     }
 
     private void applyRoundAnswers(LogSheet sheet, LogSheetVoidSubmission submission, Long actorUserId, long now) {

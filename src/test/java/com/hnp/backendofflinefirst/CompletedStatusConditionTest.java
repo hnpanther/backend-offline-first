@@ -74,7 +74,10 @@ class CompletedStatusConditionTest {
             "LogSheetViewHelper.java",
             // makes a kept submission the round's main one: refused outright on an APPROVED round, so
             // «already finished» means exactly SUBMITTED here, and SUBMITTED is what it moves to
-            "LogSheetVoidAcceptanceService.java"
+            "LogSheetVoidAcceptanceService.java",
+            // which reading of an asset stands: decided on a finished round before its approval only,
+            // APPROVED is refused with its own sentence
+            "ReadingDecisionService.java"
     );
 
     /**

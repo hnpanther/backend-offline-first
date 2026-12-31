@@ -59,14 +59,24 @@ public class LogSheetEntryRevisionService {
                                          Long actorUserId,
                                          ActionSource source,
                                          long supersededAt) {
+        return keepSupersededValue(entry, sheet, actorUserId, source, supersededAt) != null;
+    }
+
+    /** As {@link #recordSupersededValue}, answering the row that was written, or null when there was no reading. */
+    @Transactional
+    public LogSheetEntryRevision keepSupersededValue(LogSheetEntry entry,
+                                                     LogSheet sheet,
+                                                     Long actorUserId,
+                                                     ActionSource source,
+                                                     long supersededAt) {
         if (entry == null || entry.getId() == null) {
-            return false;
+            return null;
         }
         Map<String, Object> previous = entry.getFormData();
         if (!com.hnp.backendofflinefirst.domain.FormDataValidationSupport
                 .hasMeaningfulFormData(previous)) {
             // Nothing was replaced. See the class javadoc.
-            return false;
+            return null;
         }
 
         LogSheetEntryRevision revision = new LogSheetEntryRevision();
@@ -88,13 +98,26 @@ public class LogSheetEntryRevisionService {
         // Both are the operator's clock, which is the point: a history line says when somebody
         // was at the equipment.
         revision.setRecordedAt(entry.getUpdatedAt() != null ? entry.getUpdatedAt() : entry.getCreatedAt());
+        revision.setReadingCreatedAt(entry.getCreatedAt());
         revision.setSupersededByUserId(actorUserId);
         revision.setSupersededAt(supersededAt);
         revision.setSupersededSource(source);
         revision.setSheetStatus(sheet != null ? sheet.getStatus() : null);
         revision.setAttachmentSnapshot(snapshotAttachments(previous));
-        repository.save(revision);
-        return true;
+        return repository.save(revision);
+    }
+
+    /**
+     * The readings a supervisor's decision took off the assets of this round (V87), by asset id. A
+     * tablet that still holds one of them sends it again after the round was reopened, and it must not
+     * undo the decision.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, List<LogSheetEntryRevision>> setAsideByAsset(Long logSheetId) {
+        Map<Long, List<LogSheetEntryRevision>> out = new LinkedHashMap<>();
+        repository.findSetAsideOnSheet(logSheetId).forEach(revision ->
+                out.computeIfAbsent(revision.getAssetId(), k -> new java.util.ArrayList<>()).add(revision));
+        return out;
     }
 
     /**

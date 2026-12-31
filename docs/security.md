@@ -2366,6 +2366,7 @@ unpacked size and its XML is read with external entities off. An answer is writt
 | Code | What | Granted (derived) to |
 |---|---|---|
 | `POST:/log-sheets/{id}/void-submissions/{voidId}/accept` | make a kept submission the round's main one | every role holding `POST:/log-sheets/{id}/reopen` |
+| `POST:/log-sheets/{id}/entries/{entryId}/readings` | V87: choose, correct, reject or put back the reading of one asset, before approval ([log-sheets.md](log-sheets.md#reading-decisions)). The page (`GET`, the same path) needs it too, because it names every author. `LogSheetSupervisorGuard` asks for a supervisor of the round's unit as well | every role holding the acceptance above: it could already replace any reading |
 | `GET:/log-sheet-excuses` | the excuses and events of the reader's units, with their files | every role holding `POST:/log-sheets/{id}/extend` |
 | `POST:/log-sheet-excuses` | record, approve, reject, take back | the same |
 | `POST:/log-sheet-excuse-events` | record an event, change its end, cancel it | the same |

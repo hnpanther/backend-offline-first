@@ -279,6 +279,16 @@ public final class FaMessages {
         return "پرسش فعال شد و از این پس در لاگ شیت‌های جدید پرسیده می‌شود.";
     }
 
+    /** After a supervisor's decision about one asset's reading (V87). */
+    public static String readingDecided(com.hnp.backendofflinefirst.domain.ReadingDecisionKind kind) {
+        return switch (kind) {
+            case REJECT -> "ثبت این تجهیز رد شد؛ در گزارش‌ها قرائت‌نشده حساب می‌شود و مقدار آن در «مقادیر پیشین» مانده است.";
+            case RESTORE -> "ثبت انتخاب‌شده بازگردانده شد و مقدار معتبر این تجهیز است.";
+            case TAKE -> "ثبت انتخاب‌شده مقدار معتبر این تجهیز شد.";
+            case CORRECT -> "مقدار اصلاح‌شده به نام شما ثبت شد.";
+        };
+    }
+
     public static String logSheetSubmissionAccepted() {
         return "ثبت انتخاب‌شده ثبت اصلی این لاگ شیت شد. مقدارهای قبلی در «مقادیر پیشین» مانده‌اند.";
     }

@@ -214,6 +214,8 @@ public final class PermissionCodes {
     public static final String POST_LOG_SHEETS_UNAPPROVE = code("POST", "/log-sheets/{id}/unapprove");
     public static final String POST_LOG_SHEETS_VOID = code("POST", "/log-sheets/{id}/void");
     public static final String POST_LOG_SHEETS_UNVOID = code("POST", "/log-sheets/{id}/unvoid");
+    /** «بررسی ثبت‌ها» (V87): both the page and its decisions. */
+    public static final String DECIDE_READING = code("POST", "/log-sheets/{id}/entries/{entryId}/readings");
     public static final String POST_LOG_SHEETS_REOPEN = code("POST", "/log-sheets/{id}/reopen");
     public static final String POST_LOG_SHEETS_CANCEL = code("POST", "/log-sheets/{id}/cancel");
     public static final String GET_REPORTS = code("GET", "/reports");

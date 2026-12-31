@@ -533,6 +533,7 @@ In the order the round carries them.
 | `values` | One row per parameter of this asset's class, in schema order |
 | `maxSeverity` | Worst severity across this asset's values: `OK`, `WARNING`, `DANGER`. **Null means nothing was evaluated** — this asset was not read |
 | `breachedFields` | The keys that breached, most severe first |
+| `readingRejectedAt` | Since V87: server time at which a supervisor rejected this asset's reading; absent otherwise. The asset then has no values, like one nobody read. It goes away when a new reading stands |
 | `filledAt` | Device time of the last edit to this asset's values |
 | `filledBy` | Who recorded them |
 | `entrySource` | How the asset was reached: `PWA_NFC` (tag scanned), `PWA_QR` (QR scanned), `PWA_MANUAL` (picked by hand on the tablet), `WEB` (typed in the panel). Reported by the client, not witnessed by the server — it is a record of what the operator did, not a credential |
@@ -898,7 +899,8 @@ round by the time a supervisor approves or voids it. It will never see the chang
 Since V79 the same re-read covers one more case. A supervisor may make a submission the server had refused **the main one**
 («پذیرش به‌عنوان ثبت اصلی»): the readings of a round you already hold change, its `completedAt` and completer may become those of the accepted
 submission, even an earlier one, and a round you saw as `EXPIRED` may become `SUBMITTED`. Replace the whole round by its
-`id`; do not merge it field by field. Excuses for rounds not done («عذر موجه») are not published: such a round is simply `EXPIRED` here.
+`id`; do not merge it field by field. Since V87 the same happens to **one asset** of a `SUBMITTED` round: a supervisor may choose another
+recorded reading, correct it or reject it. The round's `updatedAt` moves; its `completedAt` does not. Excuses for rounds not done («عذر موجه») are not published: such a round is simply `EXPIRED` here.
 
 **2. `completedAt` is device time.** The tablet works offline; a round finished in a cellar on
 Monday may reach the server on Wednesday. It is windowed on when the work was *done*, not when it

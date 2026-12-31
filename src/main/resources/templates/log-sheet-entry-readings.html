@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:th="http://www.thymeleaf.org">
+<head><title>بررسی ثبت‌های تجهیز</title></head>
+<body>
+<!--/*
+  «بررسی ثبت‌ها» (V87): the one reading that stands for an asset of a finished round, every other one
+  recorded for it, and what was decided before. Nobody has to come here: approving the round approves
+  every asset. It is for the one asset whose reading must be replaced, corrected or rejected.
+
+  Reads from the model: logSheet, entry, fieldDefs, attachmentsById, readings, refusal, assetCodeById.
+*/-->
+<div id="pageContent" class="enterprise-list-page entry-readings-page"
+     th:with="open=${refusal == null}, code=${assetCodeById[entry.assetId]}">
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb log-detail-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li><a href="/log-sheets"><i class="bi bi-clipboard2-data" aria-hidden="true"></i>لاگ شیت‌ها</a></li>
+            <li>
+                <a th:href="@{/log-sheets/{id}(id=${logSheet.id})}">
+                    <i class="bi bi-file-earmark-text" aria-hidden="true"></i>
+                    <span th:text="'#' + ${logSheet.id}"></span>
+                </a>
+            </li>
+            <li class="active" aria-current="page">بررسی ثبت‌ها</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+        <div>
+            <h1 class="page-title mb-1"><bdi th:text="${entry.assetName}">پمپ</bdi>
+                <code class="fs-6" th:if="${code != null}" th:text="${code}"></code></h1>
+            <p class="text-muted small mb-0">
+                <span th:text="${logSheet.templateName}"></span> — تصمیم فقط دربارهٔ همین تجهیز است و بقیهٔ لاگ شیت دست نمی‌خورد.
+            </p>
+        </div>
+        <a th:href="@{/log-sheets/{id}(id=${logSheet.id})} + '#entry-' + ${entry.id}" class="btn btn-outline-secondary">
+            <i class="bi bi-arrow-right me-1" aria-hidden="true"></i>بازگشت به لاگ‌شیت
+        </a>
+    </div>
+
+    <div th:unless="${open}" class="alert alert-warning" role="note" data-readings-refusal th:text="${refusal}"></div>
+
+    <section class="card enterprise-data-card mb-3" aria-labelledby="standingTitle" data-standing-reading>
+        <header class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <h2 class="h6 mb-1" id="standingTitle"><i class="bi bi-check-circle me-1" aria-hidden="true"></i>ثبت معتبر</h2>
+                <p class="small text-muted mb-0" th:if="${readings.standing}">
+                    <bdi th:text="${@labels.userDisplayName(entry.filledByUserId)}"></bdi>
+                    · <span th:text="${@dateUtils.format(entry.updatedAt)}"></span>
+                    · <span th:text="${@logSheetView.entrySourceLabel(entry.entrySource)}"></span>
+                </p>
+            </div>
+            <div class="d-flex gap-2" th:if="${open}">
+                <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#correctModal"
+                        th:unless="${#lists.isEmpty(readings.correctable)}">
+                    <i class="bi bi-pencil me-1" aria-hidden="true"></i><span th:text="${readings.standing} ? 'اصلاح مقدار' : 'ثبت مقدار'">اصلاح مقدار</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#decideModal"
+                        th:if="${readings.standing}" data-kind="REJECT" data-title="این ثبت رد شود؟" data-confirm="رد شود" data-tone="danger"
+                        data-text="این تجهیز در گزارش‌ها قرائت‌نشده حساب می‌شود و آلارم‌ها دوباره محاسبه می‌شوند. مقدار آن حذف نمی‌شود و تا پیش از تأیید لاگ شیت می‌توانید آن را بازگردانید.">
+                    <i class="bi bi-x-circle me-1" aria-hidden="true"></i>رد این ثبت
+                </button>
+            </div>
+        </header>
+        <div class="card-body">
+            <div th:if="${readings.standing}"
+                 th:insert="~{fragments/form-data-display :: tableEntry(${entry.formData}, ${fieldDefs}, ${attachmentsById}, ${logSheet.id}, null, ${entry.breachCauses})}"></div>
+            <p th:unless="${readings.standing}" class="mb-0">
+                <i class="bi bi-dash-circle me-1" aria-hidden="true"></i>این تجهیز ثبت معتبری ندارد.
+                <span th:if="${readings.rejection != null}" data-rejection>
+                    ثبت <bdi th:text="${readings.rejection.removedBy}"></bdi> را
+                    <bdi th:text="${readings.rejection.decidedBy}"></bdi> در
+                    <span th:text="${@dateUtils.format(readings.rejection.decidedAt)}"></span> رد کرد. دلیل:
+                    <bdi th:text="${readings.rejection.reason}"></bdi>
+                </span>
+            </p>
+        </div>
+    </section>
+
+    <section class="card enterprise-data-card mb-3" aria-labelledby="othersTitle">
+        <header class="card-header">
+            <h2 class="h6 mb-1" id="othersTitle"><i class="bi bi-collection me-1" aria-hidden="true"></i>ثبت‌های دیگر این تجهیز
+                <span class="badge bg-light text-dark border" th:text="${#lists.size(readings.candidates)}">0</span></h2>
+            <p class="small text-muted mb-0">هر مقداری که کسی در این لاگ شیت برای این تجهیز ثبت کرده است؛ جدیدترین بالا. فقط پارامترهای متفاوت آمده است.</p>
+        </header>
+        <div class="card-body">
+            <p th:if="${#lists.isEmpty(readings.candidates)}" class="text-muted mb-0">ثبت دیگری برای این تجهیز وجود ندارد.</p>
+            <article class="entry-reading" th:each="c : ${readings.candidates}" data-reading-candidate>
+                <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+                    <div>
+                        <strong><bdi th:text="${c.author}"></bdi></strong>
+                        <span class="small text-muted"> · <span th:text="${@dateUtils.format(c.at)}"></span> · <span th:text="${c.source}"></span></span>
+                        <div class="small text-muted" th:text="${c.origin}"></div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-success" th:if="${open and c.problem == null}"
+                            data-bs-toggle="modal" data-bs-target="#decideModal"
+                            th:data-kind="${c.action.name()}" th:data-source="${c.sourceId}"
+                            data-title="این ثبت معتبر شود؟" data-confirm="معتبر شود" data-tone="success"
+                            th:data-text="${'مقدار ثبت‌شده توسط ' + c.author + ' مقدار معتبر این تجهیز می‌شود و گزارش‌ها و آلارم‌ها دوباره محاسبه می‌شوند. ثبت فعلی حذف نمی‌شود و همین‌جا می‌ماند.'}">
+                        <i class="bi bi-check2 me-1" aria-hidden="true"></i>این ثبت معتبر شود
+                    </button>
+                </div>
+                <div class="small text-danger mt-1" th:if="${c.problem != null}" th:text="'قابل انتخاب نیست: ' + ${c.problem}"></div>
+                <div class="table-responsive enterprise-table-viewport mt-2" th:unless="${#lists.isEmpty(c.fields)}">
+                    <table class="table table-sm mb-0 entry-reading-table enterprise-data-table" data-enterprise-table-key="entry-readings" data-enterprise-live="true">
+                        <thead><tr><th scope="col">پارامتر</th><th scope="col">ثبت معتبر</th><th scope="col">این ثبت</th></tr></thead>
+                        <tbody>
+                        <tr th:each="f : ${c.fields}">
+                            <th scope="row" th:text="${f.label}"></th>
+                            <td><th:block th:if="${f.current != null}"><th:block th:insert="~{fragments/void-field-table :: value(${f.current})}"></th:block></th:block><span th:if="${f.current == null}" class="form-data-empty">ثبت نشده</span></td>
+                            <td><th:block th:if="${f.next != null}"><th:block th:insert="~{fragments/void-field-table :: value(${f.next})}"></th:block></th:block><span th:if="${f.next == null}" class="form-data-empty">ثبت نشده</span></td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="small text-muted mt-1" th:if="${#lists.isEmpty(c.fields)}">مقدارها با ثبت معتبر یکی است؛ فقط ثبت‌کننده یا زمان آن فرق دارد.</div>
+                <div class="small text-muted mt-1" th:if="${!#lists.isEmpty(c.fields) and c.unchanged > 0}" th:text="${c.unchanged} + ' پارامتر دیگر یکی است'"></div>
+            </article>
+        </div>
+    </section>
+
+    <section class="card enterprise-data-card mb-3" th:unless="${#lists.isEmpty(readings.decisions)}" aria-labelledby="decisionsTitle">
+        <header class="card-header"><h2 class="h6 mb-0" id="decisionsTitle"><i class="bi bi-clock-history me-1" aria-hidden="true"></i>تصمیم‌های ثبت‌شده</h2></header>
+        <ul class="list-group list-group-flush small">
+            <li class="list-group-item" th:each="d : ${readings.decisions}" data-reading-decision>
+                <div>
+                    <th:block th:if="${d.removedBy != null}">ثبت <bdi th:text="${d.removedBy}"></bdi>
+                        (<span th:text="${@dateUtils.format(d.removedAt)}"></span>)</th:block>
+                    <span th:text="${d.outcome}"></span>
+                </div>
+                <div class="text-muted"><bdi th:text="${d.decidedBy}"></bdi>، <span th:text="${@dateUtils.format(d.decidedAt)}"></span> — دلیل: <bdi th:text="${d.reason}"></bdi></div>
+            </li>
+        </ul>
+    </section>
+
+    <th:block th:if="${open}">
+    <div class="modal fade" id="decideModal" tabindex="-1" aria-hidden="true" aria-labelledby="decideTitle">
+        <div class="modal-dialog modal-dialog-centered">
+            <form method="post" class="modal-content" data-decide-form
+                  th:action="@{/log-sheets/{id}/entries/{entryId}/readings(id=${logSheet.id}, entryId=${entry.id})}">
+                <input type="hidden" name="seenUpdatedAt" th:value="${logSheet.updatedAt}">
+                <input type="hidden" name="kind" value="">
+                <input type="hidden" name="sourceId" value="">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="decideTitle" data-decide-title>تصمیم</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
+                </div>
+                <div class="modal-body">
+                    <p data-decide-text></p>
+                    <label class="form-label" for="decideReason">دلیل</label>
+                    <textarea class="form-control" id="decideReason" name="reason" rows="3" maxlength="1000" required></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                    <button type="submit" class="btn" data-decide-confirm>تأیید</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="modal fade" id="correctModal" tabindex="-1" aria-hidden="true" aria-labelledby="correctTitle"
+         th:unless="${#lists.isEmpty(readings.correctable)}">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+            <form method="post" class="modal-content" data-correct-form
+                  th:action="@{/log-sheets/{id}/entries/{entryId}/readings(id=${logSheet.id}, entryId=${entry.id})}">
+                <input type="hidden" name="seenUpdatedAt" th:value="${logSheet.updatedAt}">
+                <input type="hidden" name="kind" value="CORRECT">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="correctTitle" th:text="${readings.standing} ? 'اصلاح مقدار' : 'ثبت مقدار'">اصلاح مقدار</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="بستن"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted">فقط مقدارهایی را که باید عوض شوند تغییر دهید. مقدار جدید به نام شما ثبت می‌شود و مقدار قبلی در «مقادیر پیشین» می‌ماند.</p>
+                    <div class="mb-3" th:each="field : ${readings.correctable}">
+                        <div class="form-label fw-semibold mb-1">
+                            <span th:text="${field.label}"></span>
+                            <span class="small text-muted" th:if="${!#strings.isEmpty(field.unit)}">(<bdi th:text="${field.unit}"></bdi>)</span>
+                        </div>
+                        <div th:insert="~{fragments/fill-field-input :: forEntry(field=${field}, entry=${entry})}"></div>
+                    </div>
+                    <p class="small text-muted" th:unless="${#lists.isEmpty(readings.notCorrectable)}">
+                        این موردها همین‌جا اصلاح نمی‌شوند و دست نمی‌خورند: <bdi th:text="${#strings.listJoin(readings.notCorrectable, '، ')}"></bdi>.
+                        برای تغییر آن‌ها لاگ شیت را باز کنید.
+                    </p>
+                    <label class="form-label" for="correctReason">دلیل</label>
+                    <textarea class="form-control" id="correctReason" name="reason" rows="2" maxlength="1000" required></textarea>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
+                    <button type="submit" class="btn btn-primary">ثبت به نام من</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    <script th:src="@{/js/entry-readings.js}"></script>
+    </th:block>
+</div>
+</body>
+</html>

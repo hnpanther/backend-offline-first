@@ -412,7 +412,7 @@
 
         <th:block th:if="${excuse != null and excuse.shown()}"><th:block th:replace="~{fragments/log-sheet-excuse :: section}"></th:block></th:block>
 
-        <section th:if="${!#lists.isEmpty(voidSubmissions)}" class="card log-detail-section-card log-detail-void-card mb-3 enterprise-data-card">
+        <section th:if="${!#lists.isEmpty(voidSubmissions) or !#lists.isEmpty(readingDecisions.setAside)}" class="card log-detail-section-card log-detail-void-card mb-3 enterprise-data-card">
             <header class="log-detail-section-header is-danger">
                 <div>
                     <span class="log-detail-section-icon"><i class="bi bi-exclamation-octagon" aria-hidden="true"></i></span>
@@ -421,10 +421,10 @@
                         <p>ارسال‌هایی که لاگ‌شیت نپذیرفته (تکمیل توسط شخص دیگر، تغییر انتساب، لغو یا گذشتن مهلت) و ثبت‌های اصلی پیشین. سرپرست می‌تواند هر کدام را از «مشاهده داده‌ها» ثبت اصلی کند</p>
                     </div>
                 </div>
-                <span class="log-detail-count" th:text="${#lists.size(voidSubmissions)}">0</span>
+                <span class="log-detail-count" th:text="${#lists.size(voidSubmissions) + #lists.size(readingDecisions.setAside)}">0</span>
             </header>
-            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
-            <div class="table-responsive log-detail-table-wrap enterprise-table-viewport">
+            <div th:unless="${#lists.isEmpty(voidSubmissions)}" class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div th:unless="${#lists.isEmpty(voidSubmissions)}" class="table-responsive log-detail-table-wrap enterprise-table-viewport">
                 <table class="table log-detail-table mb-0 enterprise-data-table" data-enterprise-table-key="0">
                     <thead><tr><th>ارسال‌کننده</th><th>زمان تکمیل در دستگاه</th><th>زمان سینک</th><th>دلیل</th>
                         <th class="text-center">داده‌ها</th></tr></thead>
@@ -448,6 +448,10 @@
                                       th:text="${@labels.userNameFrom(userNames, v.acceptedByUserId)} + '، ' + ${@dateUtils.format(v.acceptedAt)}"></span>
                                 <bdi class="d-block" th:text="${v.acceptReason}"></bdi>
                             </div>
+                            <div th:if="${v.acceptedAt == null and readingDecisions.takenAssets.get(v.id) != null}" class="small mt-1" data-partly-taken>
+                                <span class="badge bg-success-subtle text-success-emphasis"
+                                      th:text="'ثبت ' + ${readingDecisions.takenAssets.get(v.id)} + ' تجهیز از این ارسال معتبر شد'"></span>
+                            </div>
                         </td>
                         <td class="text-center">
                             <!--/* Said here because a reviewer decides from this row whether to open
@@ -464,6 +468,19 @@
                     </tr>
                     </tbody>
                 </table>
+            </div>
+            <!--/* V87: one line per asset whose reading a supervisor rejected or replaced. The value itself is
+                 under «مقادیر پیشین» of that asset; the rest of that person's round was never set aside. */-->
+            <div th:unless="${#lists.isEmpty(readingDecisions.setAside)}" class="p-3 border-top" data-readings-set-aside>
+                <h3 class="h6 mb-2">ثبت‌هایی که سرپرست کنار گذاشته است</h3>
+                <ul class="list-unstyled small mb-0" th:with="nameByEntry=${readingDecisions.nameByEntry}">
+                    <li class="mb-1" th:each="d : ${readingDecisions.setAside}">
+                        <a th:href="'#entry-' + ${d.entryId}"><bdi th:text="${nameByEntry.get(d.entryId)}"></bdi></a>
+                        از ثبت <strong><bdi th:text="${d.removedBy}"></bdi></strong>
+                        (<span th:text="${@dateUtils.format(d.removedAt)}"></span>) <span th:text="${d.outcome}"></span>
+                        <span class="text-muted">— <bdi th:text="${d.decidedBy}"></bdi>، <span th:text="${@dateUtils.format(d.decidedAt)}"></span>؛ دلیل: <bdi th:text="${d.reason}"></bdi></span>
+                    </li>
+                </ul>
             </div>
         </section>
 
@@ -645,7 +662,7 @@
                         <tr th:each="entry, st : ${entries}"
                             th:with="hasData=${@formDataView.hasMeaningfulData(entry.formData)},
                                      breached=${entry.maxSeverity == 'WARNING' or entry.maxSeverity == 'DANGER'}"
-                            class="log-detail-entry-row"
+                            class="log-detail-entry-row" th:id="'entry-' + ${entry.id}"
                             th:classappend="${hasData} ? 'log-sheet-entry-filled'"
                             th:data-entry-state="${hasData} ? 'filled' : 'empty'"
                             th:data-entry-breached="${breached} ? 'yes' : 'no'">
@@ -668,6 +685,14 @@
                                     <span th:if="${entry.maxSeverity == 'WARNING'}"
                                           class="badge bg-warning-subtle text-warning-emphasis status-badge"
                                           th:title="${entry.breachedFields != null ? #strings.listJoin(entry.breachedFields, '، ') : ''}">هشدار</span>
+                                    <th:block th:with="d=${readingDecisions.latest.get(entry.id)}" th:if="${readingDecisions.latest.get(entry.id) != null}">
+                                        <span th:if="${readingDecisions.rejected.contains(entry.id)}" data-reading-mark="rejected"
+                                              class="badge bg-danger-subtle text-danger-emphasis status-badge"
+                                              th:title="${d.decidedBy + ' — ' + d.reason}">ثبت رد شد</span>
+                                        <span th:if="${d.kind.name() == 'CORRECT'}" data-reading-mark="corrected"
+                                              class="badge bg-info-subtle text-info-emphasis status-badge"
+                                              th:title="${d.decidedBy + ' — ' + d.reason}">اصلاح‌شده توسط سرپرست</span>
+                                    </th:block>
                                 </div>
                             </td>
                             <td class="log-detail-asset-marks-cell">
@@ -728,11 +753,22 @@
                                             <span th:text="'(' + ${@logSheetView.actionSourceLabel(rev.supersededSource)} + ')'"></span>
                                             در
                                             <span th:text="${@dateUtils.format(rev.supersededAt)}"></span>
+                                            <th:block th:with="d=${readingDecisions.byRevision.get(rev.id)}" th:if="${readingDecisions.byRevision.get(rev.id) != null}">
+                                                <div data-revision-decision>
+                                                    <strong th:text="${d.outcome}"></strong> — دلیل: <bdi th:text="${d.reason}"></bdi>
+                                                </div>
+                                            </th:block>
                                         </div>
                                     </div>
                                 </details>
                             </td>
                             <td class="text-center text-nowrap enterprise-operation-column">
+                                <a th:if="${canDecideReadings}"
+                                   th:href="@{/log-sheets/{id}/entries/{entryId}/readings(id=${logSheet.id}, entryId=${entry.id})}"
+                                   class="btn btn-sm btn-outline-secondary me-1" data-review-readings
+                                   title="بررسی ثبت‌ها: جایگزینی، اصلاح یا رد ثبت این تجهیز" aria-label="بررسی ثبت‌ها">
+                                    <i class="bi bi-list-check" aria-hidden="true"></i>
+                                </a>
                                 <a sec:authorize="hasAuthority('GET:/reports')"
                                    th:if="${entry.assetId != null}"
                                    th:href="@{/reports/asset-parameters(assetId=${entry.assetId}, q=${assetCodeById[entry.assetId]})}"
@@ -938,7 +974,12 @@
                              read it. */-->
                         <div class="alert alert-info d-flex gap-2 align-items-start">
                             <i class="bi bi-info-circle mt-1" aria-hidden="true"></i>
-                            <span>با تأیید، داده‌های ثبت‌شده تغییری نمی‌کنند و لاگ‌شیت در همه گزارش‌ها مثل قبل محاسبه می‌شود. تنها ثبت می‌شود که شما آن را بررسی و تأیید کرده‌اید.</span>
+                            <span>
+                                با تأیید، داده‌های ثبت‌شده تغییری نمی‌کنند و لاگ‌شیت در همه گزارش‌ها مثل قبل محاسبه می‌شود. تنها ثبت می‌شود که شما آن را بررسی و تأیید کرده‌اید.
+                                <span th:if="${canDecideReadings}">همهٔ تجهیزها با همین یک تأیید پذیرفته می‌شوند؛ اگر ثبت تجهیزی باید عوض یا رد شود، پیش از تأیید از دکمهٔ «بررسی ثبت‌ها» (<i class="bi bi-list-check" aria-hidden="true"></i>) در ردیف همان تجهیز انجام دهید.</span>
+                                <strong class="d-block mt-1" th:unless="${readingDecisions.isEmpty()}" data-approve-decisions
+                                        th:text="${'در این لاگ شیت ثبت ' + readingDecisions.changedCount() + ' تجهیز به تصمیم سرپرست عوض شده و ' + #sets.size(readingDecisions.rejected) + ' تجهیز رد شده است.'}"></strong>
+                            </span>
                         </div>
 
                         <!--/* This used to read «با «لغو تأیید» قابل برگشت است», tacked onto the

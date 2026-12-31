@@ -23,7 +23,7 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, and of [§79 to §86](#requests-2026-12-30), planned 2026-12-30, the three that are left: [§83](#reading-decisions) — choosing or rejecting one asset's reading, [§84](#field-dependencies) — a field that depends on another answer, [§86](#filing-buttons) — a button on a form filing) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, and of [§79 to §86](#requests-2026-12-30), planned 2026-12-30, the two that are left: [§84](#field-dependencies) — a field that depends on another answer, [§86](#filing-buttons) — a button on a form filing) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
@@ -656,7 +656,7 @@ If the class's field list changed, the previous value's key may not exist on the
 <a id="void-one-asset"></a>
 # 10. Voiding one asset's row on a log sheet
 
-> **The plan to build is [§83](#reading-decisions)** (2026-12-30): the rejected reading leaves the row and can be put back,
+> **Built as [§83](#reading-decisions)** (V87, 2026-12-31): the rejected reading leaves the row and can be put back,
 > instead of the three columns proposed below. This section stays for the list of readers and the question it asks.
 
 *Requested: "there should be a way to void one row of data — one asset — on a log sheet."*
@@ -11340,6 +11340,7 @@ page, and compute nothing.
 ## Sending the filing — U4
 
 **[§86](#filing-buttons) completes this part and can be built alone, before the rest of this section** (2026-12-30).
+**U3 as a button** («مشاهده کالاهای مرتبط» beside an asset, in the panel and on the tablet) is one kind of the general button decided on 2026-12-31: [§86, «One button for every kind of record»](#general-button).
 
 - `outbound_actions.subject` also allows `FORM_SUBMISSION`, with the form it belongs to, the states it is offered in
   (submitted, approved), and **who may press it**: the filer, whoever may approve, or both, always inside their unit scope
@@ -11889,7 +11890,7 @@ today, and the alarm queue shows the alarm as soon as it exists.
 ---
 
 <a id="requests-2026-12-30"></a>
-**Requested together on 2026-12-30: §79 to §86.** Checked against the code that day. **§79, §80, §81, §82 and §85 were built on 2026-12-31**; §83, §84 and §86 are not. «New app» means the tablets must be updated first.
+**Requested together on 2026-12-30: §79 to §86.** Checked against the code that day. **§79 to §83 and §85 were built on 2026-12-31**; §84 and §86 are not. «New app» means the tablets must be updated first.
 
 | § | What | Size | New app | Migration | Suggested order |
 |---|---|---|---|---|---|
@@ -11898,7 +11899,7 @@ today, and the alarm queue shows the alarm as soon as it exists.
 | [82](#searchable-class) | a search box on the class filter | small | no | no | 1 |
 | [80](#sign-in-per-channel) | **built 2026-12-31** — captcha and one-time code, chosen per channel | medium | for the tablet's captcha only | yes | 2 |
 | [85](#two-step-formula) | **built 2026-12-31** — average, and one group inside a formula | medium | for the preview only | no | 3 |
-| [83](#reading-decisions) | choosing, rejecting and restoring one asset's reading | medium to large | no | yes | 4 |
+| [83](#reading-decisions) | **built 2026-12-31** — choosing, correcting, rejecting and restoring one asset's reading | medium to large | for the note about a rejected reading only | yes | 4 |
 | [86](#filing-buttons) | a button on a form filing that sends it to another system | medium | no (phase 1) | yes | 5 |
 | [84](#field-dependencies) | a field shown, enabled or required by another answer | large | yes | no | 6 |
 
@@ -12134,166 +12135,42 @@ The panel already has two searchable selects: `remote-select.js`, which asks the
 ---
 
 <a id="reading-decisions"></a>
-# 83. Which reading of an asset stands: taken from a voided submission, rejected, and put back — **not built; planned 2026-12-30**
+# 83. Which reading of an asset stands: chosen, corrected, rejected and put back — **built 2026-12-31 (V87)**
 
 *Raised as: "from the voided submissions of a log sheet one should be able to choose which asset's data comes out of the void and replaces the present one, or the other way round: which recorded asset
-is rejected and voided, and afterwards can be brought back. This needs a very careful plan. Only for the administrator now; later we may give it to supervisors."*
+is rejected and voided, and afterwards can be brought back." And, when it was built: "the supervisor must not have to approve the assets one by one; approving the log sheet approves them all."*
 
-**This answers [§10](#void-one-asset)**, and takes a different way from the one sketched there; the reason is under «The decision that makes this small».
+**The behaviour is in [log-sheets.md](log-sheets.md#reading-decisions)**, the table in [schema.md](schema.md#reading-decisions-table), who may in [security.md](security.md#round-endings-v79). It answers [§10](#void-one-asset).
 
-## What exists and what does not
+## The idea
 
-| Wanted | Today |
-|---|---|
-| Take **some assets** from a voided submission | **Built (V79).** «پذیرش به‌عنوان ثبت اصلی» shows the two side by side and lets the supervisor tick assets ([log-sheets.md](log-sheets.md#accept-submission)) |
-| Take one more asset from the **same** submission later | **No.** `accepted_at` closes a submission after the first time, even when only one of twenty assets was taken |
-| Choose an asset's reading among **several** voided submissions at once | No: each has its own page |
-| **Reject** one asset's reading | No. Only the whole round can be voided |
-| Bring a rejected or replaced reading **back** | A whole displaced submission, yes. One asset, no |
+For each asset of a finished round **one reading stands, or none**, and everything ever recorded for it stays beside it as a candidate. The supervisor points at the one that stands. Rejecting is pointing at none; bringing back is pointing at it again.
 
-## The idea in one sentence
+## The decision that makes it small: a rejected reading leaves the row
 
-For each asset of a finished round **one reading stands, or none**, and everything ever recorded for it stays beside it as a candidate. The administrator points at the one that stands. Rejecting is pointing at none; bringing back is pointing at it again.
-
-## The candidates of one asset
-
-| Candidate | Where it is stored today |
-|---|---|
-| The reading that stands | `log_sheet_entries` |
-| What each voided submission holds for this asset | `log_sheet_void_submissions.payload`, `REFUSED` and `DISPLACED` |
-| Each earlier reading, corrected or rejected | `log_sheet_entry_revisions`, with its author, time, source, severity and causes |
-
-Nothing new has to store a reading. What is missing is the **decision**: who chose what, when and why.
-
-## The decision that makes this small: a rejected reading leaves the row
-
-§10 proposed to keep the reading in the row and mark it void. Every reader of the row must then learn the mark: the list's progress, the dashboard's breaches, compliance, silent assets, data quality, the asset card, the alarm engine, the integration
+§10 proposed to keep the reading in the row and mark it void. Every reader of the row must then learn the mark: progress, breaches, compliance, silent assets, data quality, the asset card, the alarm engine, the integration
 API, the SQL report views and three partial indexes. One forgotten reader shows a rejected reading as valid, silently.
 
-**Instead the reading moves to `log_sheet_entry_revisions` and the row becomes `{}`**, which every one of them already understands as «nobody read this asset». No predicate, no index and no report changes, and none can be forgotten. It is
-also the true statement: after a rejection the plant has no valid reading of that asset in that round. §10's warning against clearing `max_severity` was about clearing it while the reading stays in the row; here it goes with the reading.
+**Instead the reading moves to `log_sheet_entry_revisions` and the row becomes `{}`**, which every one of them already understands as «nobody read this asset». No predicate, no index and no report changed.
 
-The page and the reports that name unread assets then say **why**: «ثبت این تجهیز رد شد» instead of «ثبت نشده».
+## What was decided differently from the plan of 2026-12-30
 
-## The three actions
+| Planned | Built | Why |
+|---|---|---|
+| for the administrator only at first | every role that may accept a kept submission, for a supervisor of the round's unit | the same person could already replace every reading with that acceptance |
+| choose, reject, put back | and **correct** a value on the spot, under the supervisor's name | reopening a round for one digit takes it off the reports and changes its deadline |
+| nobody decides about their own reading | dropped | a supervisor must be able to undo their own correction; the approver may already be the person who walked the round |
+| a submission taken in part is closed | it stays open, and no whole copy of the round is made for a part | the second asset is often noticed later; the replaced reading is kept with its decision |
+| one column per candidate, side by side | the standing reading, then each other one with only the parameters that differ | five columns do not fit a small screen, and most candidates differ in one value |
+| a tablet that sends the rejected reading again | the guard covers a replaced and a corrected reading too | an old copy would undo these decisions in the same way |
+| three action types in the history | one, `READING_DECISION`, whose text says what happened | |
 
-| Action | What happens in one transaction, under the round's row lock |
-|---|---|
-| **رد ثبت** (`REJECT`) | the standing reading is copied to the revisions; the row becomes empty (`form_data`, severity, breaches, causes, author, source, times); one decision is written |
-| **بازگرداندن** (`RESTORE`) | the reading of the chosen revision goes back with **its own** author, time and source. If another reading stands, that one goes to the revisions first |
-| **جایگزینی از ثبت ابطال‌شده** (`TAKE`) | that asset's reading of the chosen submission, by the same steps as V79 (`KeptSubmissionPlanner` for the check, `applyReading` for the writing). The submission is **not** closed, so other assets may be taken later |
+## Left
 
-Common to the three:
-
-- **A reason is required**, up to 1,000 characters, and a confirmation dialog that shows the values going out and coming in.
-- **Checked again on the server:** the values against the round's **frozen** schema (never today's), and the round's `updated_at` against the page's. If somebody changed it meanwhile the page asks to compare again.
-- **Severity is judged again** with the round's frozen bands, and the rate of change against the asset's previous accepted reading, as V79 does.
-- **No reading is ever edited.** An administrator who wants another number uses the existing correction; here only recorded readings are chosen.
-
-## When it is allowed
-
-| Round | |
-|---|---|
-| `SUBMITTED` | yes |
-| `APPROVED` | no: «ابتدا تأیید را پس بگیرید». A signature stands over the readings it was given for |
-| `ASSIGNED`, `IN_PROGRESS` | no: a tablet is filling it |
-| `VOIDED` | no: restore the round first |
-| `EXPIRED`, `CANCELLED`, `PENDING` | not here: nobody has finished it. V79's acceptance makes a kept submission its main one, whole or in part, and then these actions apply |
-
-Rejecting the **last** reading of a round that has no answered questions is refused with a pointer to «ابطال لاگ‌شیت»: that is what it would be.
-
-## What follows from it
-
-| Affected | Behaviour |
-|---|---|
-| **Alarms** | `alarmQueue.request` after the commit, as for a void. An alarm that stood on this reading alone is withdrawn, one whose run had other readings is counted again. A closed alarm stays closed and its history keeps the event. The dialog says how many live alarms name this round |
-| **Asset condition** | follows the alarms, as today |
-| **Maintenance need** raised from such an alarm | never changed by itself: somebody may already be working. The need's page gets the line «ثبت مبنای این نیاز رد شد» |
-| **Status request** raised from the reading | stays in the queue and says its reading was rejected, the rule a voided round already follows |
-| **Later rounds** | keep the rate-of-change verdict they were stored with, although their «previous reading» may be the rejected one. Judging history again is what the frozen verdict exists to prevent. The page of the decision names the next round when it carries such a verdict |
-| **Progress, reports, dashboard, asset card, compliance** | the asset is unread: 19 of 20. Whether the round was on time does not change |
-| **Photographs, signatures** | a rejected reading's files stay with the round and are protected through the revision (`protectedAttachmentIds`). Taken from a submission, they move as in V79 (`exchangeKeptFiles`). A restored file whose row carries `reclaimed_at` is taken out of quarantine |
-| **Outside** | a webhook already sent cannot be called back, and none is sent for a withdrawal (`AlarmWebhookEvents` has raised, escalated and repeated only). The dialog says so when one was sent for such an alarm |
-| **Integration API** | the round's `updated_at` moves, so an `UPDATED` window reads it again. The entry gains one optional field, `readingRejectedAt`; the reason is not published, because it may name a person |
-| **Print, Excel, SQL reports** | the asset is empty with «رد شده»; a new view `reading_decisions` in the schema `report` |
-| **The tablet** | nothing changes in the app. A finished round is not sent again. If the round is reopened, the asset arrives empty and may be read again, and a new reading simply stands |
-
-**One guard on the sync path.** A tablet that still holds its own copy of a reopened round sends the asset again. If what it sends is exactly the rejected reading (same answers, and a device time not later than the rejected one), it is not applied and the asset stays rejected; anything newer
-stands. It belongs beside `wouldBlankUnseenAnswer` in `LogSheetService`, with a test in both repositories' contract.
-
-## The page
-
-On the round's page every asset's menu gets «بررسی ثبت‌ها», shown when the person may use it and the asset has a reading or a candidate. It opens `/log-sheets/{id}/entries/{entryId}/readings`:
-
-- one column per candidate, the standing one first, then the newest; one row per parameter; **only the cells that differ are marked**;
-- under each column: who, when on the device and when on the server, how it was captured (NFC, QR, by hand), its photographs, and for a submission why it was not accepted;
-- one button per candidate, «این ثبت معتبر شود», and «رد ثبت فعلی» under the standing one;
-- below, the decisions of this asset, newest first (§79);
-- on a small screen the candidates stand under each other instead of beside.
-
-On the round's page a rejected asset carries the badge «ثبت رد شد» with who, when and why, and «بازگرداندن». The list of rounds has a filter «دارای ثبت ردشده». V79's page of a whole submission stays; its assets already taken are marked instead of the page being closed.
-
-## Who may
-
-- **One new permission**, `POST:/log-sheets/{id}/entries/{entryId}/readings` «لاگ‌شیت — انتخاب، رد و بازگرداندن ثبت یک تجهیز», given to **ADMIN only**. Opening the page needs it too. Everybody who may see the round sees the badge and the reason.
-- **Written from the first day for a supervisor too:** the service calls `LogSheetSupervisorGuard`, so giving the permission to a role later on the roles page is safe and needs no code.
-- **To decide before building:** V79's acceptance is today held by every role that may reopen a round, and it can already replace assets. If that must be the administrator's as well, its permission is taken from the role on the roles page; the code does not change.
-- Nobody decides about their own reading unless they are an administrator: a rule in the service, so it holds the day a supervisor who also walks rounds gets the permission.
-
-## In code
-
-| Part | Content |
-|---|---|
-| `service/reading/ReadingCandidates` | reads the standing reading, the submissions' elements and the revisions of one entry into one list; what the page draws and what the action checks |
-| `service/reading/ReadingDecisionService` | `reject`, `restore`, `take`; one transaction each |
-| `service/reading/EntryReadingWriter` | «put this reading on this row», moved out of `LogSheetVoidAcceptanceService.applyReading`, which then calls it. Two writers of a row would drift |
-| `entity/LogSheetReadingDecision`, its repository | |
-| `web/ReadingDecisionWebController`, `entry-readings.html` | the page and its three posts |
-| `LogSheetActionType` | `READING_REJECT`, `READING_RESTORE`, `READING_TAKE`, so the round's own history tells the story |
-
-```sql
-CREATE TABLE log_sheet_reading_decisions (
-    id                  BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    log_sheet_id        BIGINT        NOT NULL REFERENCES log_sheets (id) ON DELETE CASCADE,
-    log_sheet_entry_id  BIGINT        NOT NULL REFERENCES log_sheet_entries (id) ON DELETE CASCADE,
-    kind                VARCHAR(10)   NOT NULL,
-    removed_revision_id BIGINT        REFERENCES log_sheet_entry_revisions (id) ON DELETE CASCADE,  -- what stood before; null when nothing did
-    source_revision_id  BIGINT        REFERENCES log_sheet_entry_revisions (id) ON DELETE CASCADE,  -- RESTORE
-    source_submission_id BIGINT       REFERENCES log_sheet_void_submissions (id) ON DELETE CASCADE, -- TAKE
-    reason              VARCHAR(1000) NOT NULL,
-    decided_by_user_id  BIGINT        NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
-    decided_at          BIGINT        NOT NULL,
-    CONSTRAINT ck_reading_decisions_reason CHECK (length(btrim(reason)) > 0),
-    CONSTRAINT ck_reading_decisions_kind CHECK (
-        (kind = 'REJECT'  AND removed_revision_id IS NOT NULL AND source_revision_id IS NULL     AND source_submission_id IS NULL)
-     OR (kind = 'RESTORE' AND source_revision_id  IS NOT NULL AND source_submission_id IS NULL)
-     OR (kind = 'TAKE'    AND source_submission_id IS NOT NULL AND source_revision_id IS NULL))
-);
-CREATE INDEX idx_reading_decisions_entry ON log_sheet_reading_decisions (log_sheet_entry_id, id DESC);
-CREATE INDEX idx_reading_decisions_sheet ON log_sheet_reading_decisions (log_sheet_id);
-
--- A restored reading gets its own first-recorded time back; the revisions keep only the last one today.
-ALTER TABLE log_sheet_entry_revisions ADD COLUMN reading_created_at BIGINT;
-```
-
-**«Rejected» is read, never stored on the row:** the entry's latest decision is `REJECT` and the row is empty. A later reading then ends it by itself, and no write path has a flag to clear.
-The row's own answers and signatures are written with the values stored then: a restore does not stamp a new signer or recompute a calculated value.
-
-## Order of work
-
-1. `EntryReadingWriter` moved out, with today's tests green and nothing visible.
-2. The migration, `REJECT` and `RESTORE`, the badge, the history lines, the alarms. **Useful alone.**
-3. The page with all candidates, and `TAKE`; V79's page marks the assets already taken.
-4. The sync guard, the filter, the integration field, the SQL view, print and Excel.
-5. Later, if asked: rejecting several assets of one round with one reason, for an instrument found out of calibration.
-
-**A form filing is not part of this.** It has one author and one set of answers, and reopening it already keeps every earlier version.
-
-## Done means
-
-Reject, restore, take, take a second asset from the same submission, reject what was taken, restore over another reading; each refused state; two administrators at the same second; a reading with a photograph, a signature and a calculated value put back byte for byte; an alarm raised only by the
-rejected reading withdrawn, and counted again after the restore; a need that keeps its state; the reopened round with an old tablet copy, unchanged and newer; every number of the dashboard and the reports before and after equal to a round where that asset was never read; a role without the permission; a
-supervisor of another unit with it. Documents: `log-sheets.md`, `schema.md`, `query.md`, `security.md`, `alarms.md`, `reports.md`, `integration-api.md`, `sql-reports.md`.
+- **A filter «دارای ثبت ردشده» on the list of rounds**: left out on purpose. The round's page, the SQL report view `reading_decisions` and [query.md](query.md) §9b answer the question; add it when a supervisor asks for the list.
+- Rejecting several assets of one round with one reason, for an instrument found out of calibration.
+- The page does not name a later round whose rate-of-change verdict was measured from a rejected reading. The verdict stays as stored.
+- A form filing is not part of this: it has one author and one set of answers, and reopening it already keeps every earlier version.
 
 ---
 
@@ -12459,7 +12336,7 @@ A formula is **one** operation over two to eight operands, each a number field o
 
 ## Later, if a real case asks
 
-**A calculated field as an operand of another** (with an order, no circle, three deep). It is only better than a group when the middle value is wanted for itself, for example with its own band and alarm; until then the same number can be written twice as a group.
+**A calculated field as an operand of another** (with an order, no circle, three deep; planned with examples in [§88](#calculated-next)). It is only better than a group when the middle value is wanted for itself, for example with its own band and alarm; until then the same number can be written twice as a group.
 
 ## In code
 
@@ -12565,6 +12442,44 @@ documents say the request may belong to a filing.
 
 **Other ways that already work today,** for a system that prefers to ask: the integration API gives form filings to a key that was granted the form (V68). The difference is who decides: there every filing is readable, here a person sends one.
 
+<a id="general-button"></a>
+
+## One button for every kind of record — decided 2026-12-31, not built
+
+*Raised as: "a log sheet may need a button too: «مشاهده کالاهای مرتبط», only to look at something in another system, in the panel or on the tablet, or custom buttons that create
+something elsewhere. What is the best way for these?"*
+
+**There is one thing, «دکمه», defined once in «ارتباط با سامانه‌های دیگر», with four settings.** Not one feature per screen.
+
+| Setting | Values |
+|---|---|
+| **On what** (`subject`) | a maintenance need (today), a form filing, a round, one asset in a round |
+| **What it does** (`effect`) | «ارسال»: the outbox of this section. «مشاهده»: a question asked by our server, its answer shown and **stored nowhere** |
+| **Where** (`surface`) | the panel, the tablet, or both |
+| **Who and when** | roles, the states of the record, up to three conditions on its answers |
+
+| | «مشاهده» | «ارسال» |
+|---|---|---|
+| Example | «کالاهای مرتبط» beside an asset: the spare parts and their stock | «ثبت در کمیته انضباطی» on a filing, «درخواست کالا» on an asset |
+| Built on | the queries of [§76](#connected-form) (U3): one question, named outputs, at most 50 rows | the outbox of V71, moved behind `ActionSubject` as above |
+| Changes the record | never | only its history, and the number and link that come back |
+| Without a connection | grey, «برای مشاهده، اتصال به سرور لازم است» | grey; offered only for work the server already holds |
+| Other system down | the section says so with «تلاش دوباره»; the round goes on | the request waits in the queue |
+
+Rules for all of them:
+
+- **The tablet never calls another system.** It asks our server, which holds the address and the key and decides who may see what.
+- **What must become part of the record is a field, not a button** (§76, U1 and U2). A button that shows something leaves no trace in the round, on purpose: a report must never depend on what somebody happened to look at.
+- **«کالاهای مرتبط» belongs beside each asset, not on the round:** the question needs one asset's code. The other system rarely knows our code, so a mapping table «کد تجهیز ما ← کد آنجا» is kept per system and filled from an Excel file. An asset without a mapping says «کد این تجهیز در انبار تعریف نشده است» instead of an empty list.
+- At most three buttons are shown on one record; the rest stand under «بیشتر».
+
+| Order | | Needs from outside |
+|---|---|---|
+| 1 | phases 1 and 2 above: the move behind `ActionSubject`, and sending a filing (the HSE scenario) | the receiving system's keys |
+| 2 | sending from a round and from one asset in it, in the panel | the same |
+| 3 | «مشاهده» in the panel and on the tablet, with the mapping table | **one real request and answer, and a test environment, from the warehouse's team** |
+| 4 | sending from the tablet, online, for delivered work | |
+
 ## Done means
 
 Both «offered when» with each state; each «pressed by», in and out of the unit, with and without the permission; a condition that holds and one that does not, pressed by a hand-made request; two people at the same second; reopen, void and a second press with `previousRequestId`; a receiver that is slow, down, answers 4xx or without a number; a field the button uses, removed; a
@@ -12596,3 +12511,46 @@ The three questions, answered:
 
 What a level means belongs to the app, so a better codec needs no server change. The upload of a photo in the panel is unchanged. An older server sends nothing and the tablet stays at «استاندارد».
 Tests: `CaptureQualitySettingsIntegrationTest`, PWA `captureQuality.test.ts`, `mediaCapture.test.ts`.
+
+---
+
+<a id="calculated-next"></a>
+
+# 88. What a calculated field could do next — **not built; planned 2026-12-31**
+
+*Raised as: "a plan with exact examples for improving the calculated field". What it does today, a group and an average included, is [§85](#two-step-formula) and [forms.md](forms.md#formula-groups).*
+
+Four additions, each useful alone, none of them a formula box. In the suggested order:
+
+| | Addition | Example | Size |
+|---|---|---|---|
+| **1** | A calculated field as an input of another | «اختلاف فشار = فشار خروجی − فشار ورودی», then «توان هیدرولیکی = اختلاف فشار × دبی ÷ ۳۶٫۷», then «راندمان = توان هیدرولیکی ÷ توان موتور × ۱۰۰» | medium |
+| **2** | The time between two times | «مدت توقف (ساعت) = زمان راه‌اندازی − زمان توقف» | small |
+| **3** | A number that a choice stands for | «حجم = ارتفاع سطح × مساحت مخزن», where «نوع مخزن» is a choice: A = 12.5, B = 28.3 | small to medium |
+| **4** | The total of a column of a line group, on the form | «جمع ساعت کار = جمع ستون ساعت» | small to medium |
+
+## 1. A calculated field as an input
+
+**Use it only when the middle value is wanted for itself**, with its own unit, band and alarm. «اختلاف فشار» below 2 bar is a warning of its own, and it is seen in the report. When nobody asks for the middle value, a group in one field is shorter.
+
+- **The value that is shown is the value that is used**: the middle value rounded to its own decimals, not the hidden long number. Whoever checks the result by hand then gets the same answer. A group stays unrounded, because nobody sees it.
+- **At most three deep, and no circle**; both refused when the field is saved, with the names: «راندمان به خودش برمی‌گردد: راندمان ← توان ← راندمان».
+- **A missing input travels up.** Without «دبی» both «توان هیدرولیکی» and «راندمان» are «ورودی ناقص», and the message names «دبی», not «توان».
+- The server computes in order of dependency (`CalculatedValues.stamp`), the tablet's preview in the same order (`calculation.ts`), and both are held together by new cases in `calculation-vectors.json`. Correcting «دبی» moves both results in one revision.
+- Deleting or retyping a middle field is refused by `CalculatedFieldGuard`, as for any input. A calculated field one asset removes from itself is refused when another of that asset's fields needs it.
+- An older tablet shows no preview and still delivers: the outer operation is a word it does not know, as in §85.
+
+## 2 to 4 in short
+
+- **Between two times:** both of the type date-and-time; the result in minutes, hours or days. A negative result is «زمان پایان پیش از شروع است» and not a number. Date-only fields give whole days.
+- **A choice's number:** the administrator writes one number beside each option, in the calculated field and not in the choice itself. An option without a number gives «ورودی ناقص». The table is frozen with the round, so tomorrow's correction does not change yesterday's result.
+- **A column's total:** sum, average, least, most or count, over the rows that have the value. The fields of the lines themselves stay without formulas, as today.
+
+## Stays out
+
+A previous reading as an input (the rate-of-change limit does that, and the tablet may not hold it), another asset's values, «if … then …» inside a formula (a band with a state condition, or §84, says it better), and free text formulas.
+
+## Done means
+
+The shared cases equal in both languages: a chain of three with a rounding that a hidden number would change; a circle and a fourth level refused; a missing input at the bottom; a correction that moves two results; an alarm raised by a middle value; a round issued before the change, unchanged. No migration.
+**Suggested order:** 1 and 2 together, then 3; 4 when a form asks for it.

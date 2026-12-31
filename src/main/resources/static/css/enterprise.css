@@ -2261,3 +2261,11 @@ tr:hover > .enterprise-operation-column { background: #f6faff !important; }
 .void-compare-table tbody + tbody { border-top: 2px solid #dce4ee; }
 .void-compare-table tbody th { min-width: 14rem; vertical-align: top; font-weight: 600; }
 .void-compare-table tbody td { overflow-wrap: anywhere; }
+
+/* «بررسی ثبت‌ها» (V87): each other reading of the asset, one under the other. */
+.entry-reading + .entry-reading { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e2e8f0; }
+.entry-reading-table.enterprise-data-table { min-width: 0; }
+.entry-reading-table th, .entry-reading-table td { width: 33%; overflow-wrap: anywhere; vertical-align: top; }
+.entry-reading-table tbody th { font-weight: 500; }
+/* «بازگشت به لاگ‌شیت» lands on the asset's row, below the fixed header and the section tabs. */
+.log-detail-entry-row { scroll-margin-top: 9rem; }

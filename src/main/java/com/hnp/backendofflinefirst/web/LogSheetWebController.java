@@ -1,5 +1,9 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.security.PermissionCodes;
+import com.hnp.backendofflinefirst.domain.ReadingDecisionKind;
+import com.hnp.backendofflinefirst.service.EntryReadingsViewService;
+import com.hnp.backendofflinefirst.service.ReadingDecisionService;
 import com.hnp.backendofflinefirst.web.support.NewestFirst;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.domain.ActionSource;
@@ -124,6 +128,8 @@ public class LogSheetWebController {
     private final DateUtils dateUtils;
     private final LogSheetVoidSubmissionViewService voidSubmissionViewService;
     private final LogSheetVoidAcceptanceService voidAcceptanceService;
+    private final ReadingDecisionService readingDecisionService;
+    private final EntryReadingsViewService entryReadingsViewService;
     private final LogSheetSupervisorGuard supervisorGuard;
     private final com.hnp.backendofflinefirst.excuse.service.ExcuseReader excuseReader;
     private final NfcFaultReportService nfcFaultReportService;
@@ -447,6 +453,11 @@ public class LogSheetWebController {
         // the map, so the template reads it as a plain null check.
         Map<Long, List<LogSheetEntryRevision>> revisionsByEntryId = revisionService.findForSheetByEntryId(id);
         model.addAttribute("revisionsByEntryId", NewestFirst.ofEach(revisionsByEntryId));
+        // V87: which readings a supervisor chose, corrected or rejected, and whether this viewer may.
+        model.addAttribute("readingDecisions",
+                entryReadingsViewService.ofRound(id, entries, revisionsByEntryId, voidSubmissions));
+        model.addAttribute("canDecideReadings", canSupervise && readingDecisionService.refusal(sheet) == null
+                && SecurityUtils.hasPermission(PermissionCodes.DECIDE_READING));
         model.addAttribute("progress", progressViewService.summariseOne(id));
         // The round's own questions and the corrections to their answers. The questions come off
         // the sheet's frozen snapshot, so the first is free; the second is one query for the
@@ -686,6 +697,51 @@ public class LogSheetWebController {
                 assets == null ? Set.of() : assets, roundAnswers, reason, seenUpdatedAt), SecurityUtils.currentUserId());
         ra.addFlashAttribute("successMessage", FaMessages.logSheetSubmissionAccepted());
         return "redirect:/log-sheets/" + id;
+    }
+
+    /**
+     * «بررسی ثبت‌ها» (V87): the reading of one asset that stands, and every other one recorded for it.
+     * For whoever may decide between them; everybody else reads the outcome on the round's own page.
+     */
+    @GetMapping("/{id}/entries/{entryId}/readings")
+    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/entries/{entryId}/readings')")
+    public String entryReadings(@PathVariable Long id, @PathVariable Long entryId, Model model) {
+        LogSheet sheet = logSheetAccessService.requireVisibleLogSheet(id);
+        supervisorGuard.require(SecurityUtils.currentUserId(), sheet);
+        LogSheetEntry entry = logSheetEntryRepository.findByIdAndLogSheetId(entryId, id)
+                .orElseThrow(() -> new IllegalArgumentException(FaMessages.logSheetEntryNotFound()));
+        List<FieldDefinition> fields = fieldDefinitionsService.resolveForEntry(sheet, entry);
+        Map<String, Attachment> files = attachmentService.findForEntry(id, entry.getAssetId()).stream()
+                .collect(Collectors.toMap(Attachment::getId, a -> a, (a, b) -> a, LinkedHashMap::new));
+        String refusal = readingDecisionService.refusal(sheet);
+        model.addAttribute("activePage", "log-sheets");
+        model.addAttribute("logSheet", sheet);
+        model.addAttribute("entry", entry);
+        model.addAttribute("fieldDefs", fields);
+        model.addAttribute("attachmentsById", files);
+        model.addAttribute("readings", entryReadingsViewService.ofEntry(sheet, entry, fields, files));
+        model.addAttribute("refusal", refusal == null ? null : ErrorTranslator.toFa(refusal));
+        addAssetCodes(model, List.of(entry));
+        return "log-sheet-entry-readings";
+    }
+
+    /** Rejects, puts back, takes from a kept submission or corrects the reading of one asset (V87). */
+    @PostMapping("/{id}/entries/{entryId}/readings")
+    @PreAuthorize("hasAuthority('POST:/log-sheets/{id}/entries/{entryId}/readings')")
+    public String decideReading(@PathVariable Long id, @PathVariable Long entryId,
+                                @RequestParam ReadingDecisionKind kind,
+                                @RequestParam(required = false) Long sourceId,
+                                @RequestParam(required = false) String reason,
+                                @RequestParam(required = false) Long seenUpdatedAt,
+                                HttpServletRequest request, RedirectAttributes ra) {
+        logSheetAccessService.requireVisibleLogSheet(id);
+        Map<String, Object> typed = kind == ReadingDecisionKind.CORRECT
+                ? parseEntryValues(request).getOrDefault(String.valueOf(entryId), Map.of()) : Map.of();
+        readingDecisionService.decide(id, entryId,
+                new ReadingDecisionService.Choice(kind, sourceId, typed, reason, seenUpdatedAt), SecurityUtils.currentUserId());
+        ra.addFlashAttribute("successMessage", FaMessages.readingDecided(kind));
+        // Back to the same page: it shows what stands now, under the message.
+        return "redirect:/log-sheets/" + id + "/entries/" + entryId + "/readings";
     }
 
     @PostMapping("/generate")

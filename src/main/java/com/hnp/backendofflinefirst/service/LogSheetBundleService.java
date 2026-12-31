@@ -12,6 +12,7 @@ import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.Location;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
+import com.hnp.backendofflinefirst.entity.LogSheetReadingDecision;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.entity.LogSheetTemplate;
 import com.hnp.backendofflinefirst.entity.MainFunction;
@@ -78,6 +79,7 @@ public class LogSheetBundleService {
     private final AssetCardService assetCardService;
     private final ReferenceDocumentService referenceDocumentService;
     private final TabletVisibility tabletVisibility;
+    private final RejectedReadings rejectedReadings;
     /** Null in a unit test that builds this service without the instruction store. */
     private final InstructionBlockService instructionBlocks;
 
@@ -118,7 +120,10 @@ public class LogSheetBundleService {
     @Transactional(readOnly = true)
     public LogSheetBundleDto buildFullBundle(LogSheet sheet) {
         List<LogSheetEntry> rawEntries = logSheetEntryRepository.findByLogSheetId(sheet.getId());
-        Map<Long, String> fillerNames = resolveFillerNames(rawEntries);
+        Map<Long, LogSheetReadingDecision> rejected = rejectedReadings.of(sheet.getId(), rawEntries);
+        Map<Long, String> fillerNames = resolveUserNames(java.util.stream.Stream.concat(
+                rawEntries.stream().map(LogSheetEntry::getFilledByUserId),
+                rejected.values().stream().map(LogSheetReadingDecision::getDecidedByUserId)));
         boolean showsHistory = tabletVisibility.showsAssetHistory();
         Map<Long, Map<String, String>> previousByAsset = showsHistory
                 ? previousReadings(rawEntries, sheet.getId()) : java.util.Collections.emptyMap();
@@ -134,6 +139,11 @@ public class LogSheetBundleService {
                     Map<String, String> previous = previousByAsset.get(entry.getAssetId());
                     if (previous != null && !previous.isEmpty()) {
                         dto.setPreviousReadings(previous);
+                    }
+                    LogSheetReadingDecision rejection = rejected.get(entry.getId());
+                    if (rejection != null) {
+                        dto.setRejection(new LogSheetEntryDto.Rejection(rejection.getDecidedAt(),
+                                fillerNames.get(rejection.getDecidedByUserId()), rejection.getReason()));
                     }
                     dto.setAssetCard(entry.getAssetId() == null ? null : cards.get(entry.getAssetId()));
                     return dto;
@@ -181,7 +191,7 @@ public class LogSheetBundleService {
     }
 
     /**
-     * Display names for whoever filled these entries, in one query.
+     * Display names for whoever filled these entries or rejected a reading, in one query.
      *
      * <p>One lookup for the whole sheet rather than one per entry: a round carries up to a few
      * dozen assets and the bundle is fetched on every sync, so a per-row lookup would be a few
@@ -191,11 +201,8 @@ public class LogSheetBundleService {
      * that no longer exists — the device then shows the row as filled by nobody, which is the
      * truth once the user is gone.
      */
-    private Map<Long, String> resolveFillerNames(List<LogSheetEntry> entries) {
-        Set<Long> ids = entries.stream()
-                .map(LogSheetEntry::getFilledByUserId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
+    private Map<Long, String> resolveUserNames(java.util.stream.Stream<Long> userIds) {
+        Set<Long> ids = userIds.filter(Objects::nonNull).collect(Collectors.toSet());
         if (ids.isEmpty()) {
             return Map.of();
         }

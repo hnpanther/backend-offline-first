@@ -81,7 +81,8 @@
                     <tr th:each="asset, row : ${section.assets()}">
                         <td class="number" th:text="${row.count}">1</td>
                         <td class="asset-name"><bdi th:text="${asset.name()}">پمپ</bdi>
-                            <small th:unless="${#strings.isEmpty(asset.code())}"><bdi th:text="${asset.code()}">P-101</bdi></small></td>
+                            <small th:unless="${#strings.isEmpty(asset.code())}"><bdi th:text="${asset.code()}">P-101</bdi></small>
+                            <small th:if="${asset.rejected()}">ثبت رد شد</small></td>
                         <td th:each="answer : ${asset.answers()}" th:classappend="${'tone-' + #strings.toLowerCase(answer.tone().name())}">
                             <th:block th:insert="~{print/pieces :: value(${answer}, false)}"></th:block></td>
                     </tr>

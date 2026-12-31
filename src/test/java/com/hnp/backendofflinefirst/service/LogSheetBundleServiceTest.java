@@ -47,6 +47,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class LogSheetBundleServiceTest {
 
+    @Mock private RejectedReadings rejectedReadings;
     @Mock LogSheetAccessService logSheetAccessService;
     @Mock LogSheetEntryRepository logSheetEntryRepository;
     @Mock LogSheetTemplateRepository templateRepository;

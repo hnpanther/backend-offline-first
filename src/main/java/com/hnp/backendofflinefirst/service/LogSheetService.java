@@ -21,6 +21,7 @@ import com.hnp.backendofflinefirst.domain.FormDataValidationSupport.ValidationIs
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
+import com.hnp.backendofflinefirst.entity.LogSheetEntryRevision;
 import com.hnp.backendofflinefirst.entity.LogSheetVoidSubmission;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
@@ -536,6 +537,7 @@ public class LogSheetService {
                 .filter(entry -> entry.getAssetId() != null)
                 .collect(Collectors.toMap(LogSheetEntry::getAssetId, entry -> entry, (left, right) -> left));
         List<FieldDefinition> fieldDefs = resolveFieldDefinitions(sheet, serverEntries);
+        Map<Long, List<LogSheetEntryRevision>> setAside = revisionService.setAsideByAsset(sheet.getId());
 
         long now = System.currentTimeMillis();
         for (LogSheetEntryDto dto : entryDtos) {
@@ -572,6 +574,11 @@ public class LogSheetService {
                                     + "server createdAt={}/updatedAt={}, actor={})",
                             sheet.getId(), assetId, dto.getCreatedAt(), dto.getUpdatedAt(),
                             entry.getCreatedAt(), entry.getUpdatedAt(), actorUserId);
+                    continue;
+                }
+                if (isReturnOfSetAsideReading(dto, entryDefs, setAside.get(assetId), actorUserId, now)) {
+                    log.info("Ignored a reading a supervisor set aside, sent again by a tablet that still holds it "
+                            + "— sheet {} asset {} (actor={})", sheet.getId(), assetId, actorUserId);
                     continue;
                 }
                 // A mobile submit always resends every entry currently on the device, including
@@ -1852,6 +1859,26 @@ public class LogSheetService {
         }
         return !Objects.equals(dto.getCreatedAt(), entry.getCreatedAt())
                 || !Objects.equals(dto.getUpdatedAt(), entry.getUpdatedAt());
+    }
+
+    /**
+     * Whether the device sent back exactly a reading a supervisor took off this asset (V87).
+     *
+     * <p>A tablet that filled the round before it was reopened may still hold its own copy as unsent
+     * work, and would undo the decision without anybody meaning to. The same answers with a device time
+     * not later than the reading set aside are that copy. Anything newer is somebody at the equipment
+     * again, and stands, even when it says the same.
+     */
+    private boolean isReturnOfSetAsideReading(LogSheetEntryDto dto, List<FieldDefinition> entryDefs,
+                                              List<LogSheetEntryRevision> setAside, Long actorUserId, long now) {
+        if (setAside == null || !hasEntryFormData(dto.getFormData())) {
+            return false;
+        }
+        return setAside.stream().anyMatch(kept -> (dto.getUpdatedAt() == null || kept.getRecordedAt() == null
+                || dto.getUpdatedAt() <= kept.getRecordedAt())
+                && Objects.equals(kept.getFormData(), SignatureValues.stamp(
+                        lookupAnswerService.stamp(StorableAnswers.of(dto.getFormData(), entryDefs), kept.getFormData(), entryDefs),
+                        kept.getFormData(), entryDefs, actorUserId, now)));
     }
 
     /**

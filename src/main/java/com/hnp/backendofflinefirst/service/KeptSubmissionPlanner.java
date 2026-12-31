@@ -83,6 +83,20 @@ public class KeptSubmissionPlanner {
         return new Plan(List.copyOf(assets), roundChange(sheet, submission));
     }
 
+    /**
+     * What this submission holds for one asset of the round, where it differs from the reading that
+     * stands. Null when it holds nothing for it, or the same.
+     */
+    public AssetChange changeOf(LogSheet sheet, LogSheetVoidSubmission submission, LogSheetEntry entry,
+                                List<FieldDefinition> fields) {
+        if (submission.getPayload() == null || entry.getAssetId() == null) {
+            return null;
+        }
+        return submission.getPayload().stream()
+                .filter(element -> entry.getAssetId().equals(KeptPayload.longOf(element.get(KeptPayload.ASSET_ID))))
+                .findFirst().map(element -> assetChange(sheet, submission, entry, element, fields)).orElse(null);
+    }
+
     private AssetChange assetChange(LogSheet sheet, LogSheetVoidSubmission submission, LogSheetEntry entry,
                                     Map<String, Object> element, List<FieldDefinition> fields) {
         Map<String, Object> sent = KeptPayload.formData(element);

@@ -95,12 +95,12 @@ public class LogSheetVoidSubmissionViewService {
     }
 
     /** No problem stays no problem: the translator answers a missing message with a sentence of its own. */
-    private static String inPersian(String problem) {
+    static String inPersian(String problem) {
         return problem == null ? null : ErrorTranslator.toFa(problem);
     }
 
     /** The parameters whose values differ, in the order the round's own schema asks them. */
-    private List<ComparedField> differences(Map<String, Object> current, Map<String, Object> next,
+    List<ComparedField> differences(Map<String, Object> current, Map<String, Object> next,
                                             List<FieldDefinition> defs, Map<String, Attachment> files) {
         Map<String, FormDataViewHelper.FormFieldRow> before = rowsByKey(current, defs, files);
         Map<String, FormDataViewHelper.FormFieldRow> after = rowsByKey(next, defs, files);

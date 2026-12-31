@@ -1860,7 +1860,9 @@ transaction under the round's row lock:
   the supervisor's reason is the authority. Readings keep their own author and their own time.
 - **All or part.** Taken whole, or onto a round nobody had finished, the round becomes the work of the
   person who sent it, at their completion time. Taken in part, the round stays the work of whoever finished
-  it and only the chosen readings change author.
+  it and only the chosen readings change author. Since V87 a part taken from a finished round makes no
+  `DISPLACED` copy and **does not close the submission**: another asset may be taken from it later. Each
+  replaced reading carries its own decision ([below](#reading-decisions)).
 - **Which rounds.** `EXPIRED`, `CANCELLED`, `PENDING`, `SUBMITTED` and `VOIDED` become or stay `SUBMITTED`.
   `ASSIGNED` / `IN_PROGRESS` is refused until it is released, because a tablet is still filling it.
   `APPROVED` is refused until the approval is withdrawn.
@@ -1871,9 +1873,56 @@ transaction under the round's row lock:
   change places (`AttachmentService.exchangeKeptFiles`), and an excuse for the old state is taken back.
   The history line `ACCEPT_SUBMISSION` names both people, how much was taken and why.
 
-A submission can be accepted once. **Known limit:** the tablet whose submission was refused keeps saying
+A submission taken whole is closed; one taken in part stays open. **Known limit:** the tablet whose submission was refused keeps saying
 «این لاگ‌شیت قبلاً توسط شخص دیگری تکمیل شده است» on its own row after the acceptance; the panel is right,
 and the row leaves the tablet with its retention. `AcceptKeptSubmissionIntegrationTest`.
+
+<a id="reading-decisions"></a>
+## A supervisor decides which reading of one asset stands (V87, roadmap §83)
+
+**Nobody has to visit the assets.** «تأیید» on the round accepts every reading as it stands. Only when one
+reading must be replaced, corrected or refused does the supervisor press «بررسی ثبت‌ها» on that asset's
+row, before approving, and only that asset changes. The approval dialog says how many were changed.
+
+`/log-sheets/{id}/entries/{entryId}/readings` shows the reading that stands, every other reading anybody
+recorded for the asset in this round (newest first, only the parameters that differ), and the decisions so far.
+
+| Action | On the page | What happens |
+|---|---|---|
+| `TAKE` | «این ثبت معتبر شود» on a reading from «سینک‌های ابطال‌شده» | it stands with its **own** author, time and way of capture; the submission stays open |
+| `RESTORE` | the same button on an earlier reading of this round | the same |
+| `CORRECT` | «اصلاح مقدار» (or «ثبت مقدار» on an empty asset) | the changed values under the supervisor's name; the first-recorded time stays |
+| `REJECT` | «رد این ثبت» | no reading stands: the row is empty, as if nobody had read the asset |
+
+- **A reason is required**, up to 1,000 characters. `ReadingDecisionService.decide` is one transaction under the
+  round's row lock; if the round changed after the page was opened, the supervisor compares again.
+- **Only `SUBMITTED`.** An approved round needs its approval withdrawn first, a voided one its restore. An open
+  round belongs to a tablet. The round is not reopened: its completer, time and state stay.
+- **Nothing is lost.** What stood goes to `log_sheet_entry_revisions` with its author and time and is shown in
+  «مقادیر پیشین» with the decision under it, and on the round's page in «سینک‌های ابطال‌شده» as «ثبت‌هایی که سرپرست
+  کنار گذاشته است»: which asset, whose reading, what replaced it, who decided, when and why. The round's history gets
+  one `READING_DECISION` line. Any decision may be followed by another, back and forth.
+- **A rejected reading leaves the row**, so every report, dashboard and export counts the asset as not read,
+  with no condition of its own. «ثبت رد شد» is read, never stored: the row is empty and its newest decision is
+  `REJECT` (`RejectedReadings`). A later reading ends it by itself.
+- **The only reading of a round** without answered questions cannot be rejected: that is «ابطال».
+- **What a correction can write**: numbers, texts, choices, dates, a place, a reference-list code. Photographs,
+  voice, signatures and calculated values are not typed here: files and signatures stay as they are, a calculated
+  value is computed again. For another photograph the round is reopened.
+- **What follows**: severity and rate of change are judged again with the round's frozen bands, alarms are
+  evaluated again ([alarms.md](alarms.md)), a changed status answer raises its request, and a waiting status request or a
+  maintenance need whose reading was taken away **says so and is not changed**: somebody may already be working on it.
+- **Not judged again**: the rate-of-change verdict of rounds finished later.
+
+**The next operator.** After such a decision the round may be reopened or extended and given to anybody. Each bundle
+entry carries the reading that stands with its real author, and a rejected asset arrives empty with `rejection
+{at, byName, reason}`; the tablet shows «ثبت قبلی رد شد» and the reason. **A tablet cannot undo a decision by
+accident:** an entry equal to a reading that was set aside, with a device time not later than it, is an old copy
+and is ignored (`LogSheetService.isReturnOfSetAsideReading`). A newer reading stands, even with the same numbers.
+The files of a set-aside reading are kept and do not count against the asset's photo limit.
+
+Tests: `ReadingDecisionIntegrationTest`, `CorrectableFieldsTest`, and with two tablets and a running server
+«continued after a supervisor chose one reading» in the PWA's `liveSyncScenarios.test.ts`.
 
 <a id="excuses"></a>
 ## A round that was not done, or was finished in part, for a valid reason (V79, roadmap §47)
@@ -2136,6 +2185,7 @@ and a delivered one by the server's verdict; the two are never compared with eac
 | POST | `/log-sheets/{id}/attachments/{attachmentId}/delete` | Delete, and stop the reading naming it. The attachment must be **on the sheet in the path** — the two ids otherwise answer different questions ([security.md](security.md#seeing-a-log-sheet-and-changing-it-are-two-different-permissions)) |
 | GET | `/log-sheets/{id}/void-submissions/{voidId}` | Inspect a kept submission beside the round as it stands |
 | POST | `/log-sheets/{id}/void-submissions/{voidId}/accept` | V79: make it the main submission ([§6](#accept-submission)); reason required |
+| GET / POST | `/log-sheets/{id}/entries/{entryId}/readings` | V87: every reading of one asset; choose, correct, reject or put one back ([§6](#reading-decisions)); reason required |
 | POST | `/log-sheets/{id}/not-done` | V79: «نتوانستم انجام دهم» from the panel, by the round's assignee; the authority of `/complete` |
 | GET / POST | `/log-sheet-excuses`, `…/{id}/decide`, `…/{id}/withdraw` | V79: the excuses of the reader's units ([§6](#excuses)); record, approve, reject, take back |
 | GET / POST | `/log-sheet-excuse-events`, `…/{id}/end`, `…/{id}/cancel` | V79: events that stopped whole units |

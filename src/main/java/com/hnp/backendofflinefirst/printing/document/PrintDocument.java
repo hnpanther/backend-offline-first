@@ -161,16 +161,24 @@ public record PrintDocument(boolean round, Long id, String title, String statusL
         }
     }
 
-    /** @param read false when nothing was recorded for the asset */
+    /**
+     * @param read     false when no reading of the asset stands
+     * @param rejected that there was one and a supervisor rejected it (V87)
+     */
     public record AssetSheet(Long assetId, String name, String code, String position, Long classId, String className,
-                             boolean read, Tone tone, String operator, List<Item> items) {
+                             boolean read, Tone tone, String operator, List<Item> items, boolean rejected) {
+        public AssetSheet(Long assetId, String name, String code, String position, Long classId, String className,
+                          boolean read, Tone tone, String operator, List<Item> items) {
+            this(assetId, name, code, position, classId, className, read, tone, operator, items, false);
+        }
+
         public List<Answer> answers() {
             return items.stream().map(Item::answer).filter(java.util.Objects::nonNull).toList();
         }
 
-        /** «عادی», «هشدار», «خطر», or that nobody read it. */
+        /** «عادی», «هشدار», «خطر», that nobody read it, or that its reading was rejected. */
         public String statusLabel() {
-            return !read ? "ثبت نشده" : tone == Tone.NONE ? "عادی" : tone.label();
+            return rejected ? "ثبت رد شد" : !read ? "ثبت نشده" : tone == Tone.NONE ? "عادی" : tone.label();
         }
     }
 

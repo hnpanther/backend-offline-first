@@ -145,6 +145,9 @@
                                     <span class="badge bg-light text-dark border status-badge"
                                           th:text="${@logSheetView.statusLabel(s.status)}"></span>
                                 </div>
+                                <div class="small text-danger" th:if="${replacedReadingIds != null and replacedReadingIds.contains(r.id)}" data-reading-replaced>
+                                    <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>ثبت مبنای این درخواست رد یا عوض شده است
+                                </div>
                                 <div class="small text-muted" th:if="${!#strings.isEmpty(r.fieldKey)}">
                                     فیلد <code th:text="${r.fieldKey}"></code>
                                 </div>

@@ -15,6 +15,7 @@ import com.hnp.backendofflinefirst.entity.FormDefinition;
 import com.hnp.backendofflinefirst.entity.FormSubmission;
 import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
+import com.hnp.backendofflinefirst.service.RejectedReadings;
 import com.hnp.backendofflinefirst.printing.document.PrintDocument.AssetSheet;
 import com.hnp.backendofflinefirst.printing.document.PrintDocument.Fact;
 import com.hnp.backendofflinefirst.printing.document.PrintDocument.Item;
@@ -60,6 +61,7 @@ public class PrintDocumentAssembler {
     private final LogSheetFieldService sheetFields;
     private final LogSheetFieldDefinitionsService entryFields;
     private final LogSheetEntryRepository entryRepository;
+    private final RejectedReadings rejectedReadings;
     private final AssetEntryRepository assetRepository;
     private final AttachmentRepository attachmentRepository;
     private final AttachmentService attachmentService;
@@ -161,6 +163,7 @@ public class PrintDocumentAssembler {
         Map<Long, String> codes = assetRepository.findAllById(ids(entries, LogSheetEntry::getAssetId)).stream()
                 .filter(asset -> asset.getAssetCode() != null)
                 .collect(Collectors.toMap(AssetEntry::getId, AssetEntry::getAssetCode, (a, b) -> a));
+        java.util.Set<Long> rejected = rejectedReadings.of(sheet.getId(), entries).keySet();
         List<AssetSheet> sheets = new ArrayList<>(entries.size());
         for (LogSheetEntry entry : entries) {
             List<FieldDefinition> own = fields.getOrDefault(entry.getAssetId(), List.of());
@@ -171,7 +174,8 @@ public class PrintDocumentAssembler {
                     codes.getOrDefault(entry.getAssetId(), ""), Objects.toString(entry.getSubFunctionTag(), ""),
                     entry.getClassId(), entry.getClassId() == null ? "" : classes.getOrDefault(entry.getClassId(), ""),
                     read, AnswerAssembler.toneOfSeverity(entry.getMaxSeverity()),
-                    entry.getFilledByUserId() == null ? "" : people.getOrDefault(entry.getFilledByUserId(), ""), items));
+                    entry.getFilledByUserId() == null ? "" : people.getOrDefault(entry.getFilledByUserId(), ""), items,
+                    rejected.contains(entry.getId())));
         }
         return sheets;
     }

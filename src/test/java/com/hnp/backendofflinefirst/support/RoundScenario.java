@@ -295,7 +295,8 @@ public final class RoundScenario {
         return bean(AssetEntryRepository.class).saveAndFlush(asset);
     }
 
-    private void field(String key, String label, String dataType, int order, Map<String, Object> validation) {
+    /** One more parameter on every pump; before {@link #round} so the round reads it. */
+    public void field(String key, String label, String dataType, int order, Map<String, Object> validation) {
         long now = System.currentTimeMillis();
         FieldDefinition field = new FieldDefinition();
         field.setClassId(pumps.getId());

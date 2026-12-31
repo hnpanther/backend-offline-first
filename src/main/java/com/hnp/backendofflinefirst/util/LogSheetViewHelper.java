@@ -100,6 +100,7 @@ public class LogSheetViewHelper {
             case EXPIRE -> "انقضا";
             case SUPERSEDE -> "ابطال (تکمیل توسط دیگری)";
             case ACCEPT_SUBMISSION -> "پذیرش به‌عنوان ثبت اصلی";
+            case READING_DECISION -> "بررسی ثبت یک تجهیز";
             case EXCUSE_REQUEST -> "اعلام عذر";
             case EXCUSE_APPROVE -> "پذیرش عذر";
             case EXCUSE_REJECT -> "رد عذر";

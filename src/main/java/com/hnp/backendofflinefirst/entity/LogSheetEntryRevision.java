@@ -91,6 +91,10 @@ public class LogSheetEntryRevision {
     @Column(name = "recorded_at")
     private Long recordedAt;
 
+    /** V87: when the replaced reading was first recorded. Null on older rows; read {@link #firstRecordedAt()}. */
+    @Column(name = "reading_created_at")
+    private Long readingCreatedAt;
+
     @Column(name = "superseded_by_user_id")
     private Long supersededByUserId;
 
@@ -128,4 +132,9 @@ public class LogSheetEntryRevision {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "attachment_snapshot", columnDefinition = "jsonb")
     private Map<String, Map<String, Object>> attachmentSnapshot;
+
+    /** When the reading was first recorded, as well as this row knows it. */
+    public Long firstRecordedAt() {
+        return readingCreatedAt != null ? readingCreatedAt : recordedAt;
+    }
 }

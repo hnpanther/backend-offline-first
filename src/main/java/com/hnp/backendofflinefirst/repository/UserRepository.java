@@ -198,6 +198,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
                 OR EXISTS (SELECT 1 FROM log_sheet_excuse_events WHERE created_by_user_id        = :userId)
                 OR EXISTS (SELECT 1 FROM log_sheet_excuse_events WHERE cancelled_by_user_id      = :userId)
                 OR EXISTS (SELECT 1 FROM log_sheet_void_submissions WHERE accepted_by_user_id    = :userId)
+                OR EXISTS (SELECT 1 FROM log_sheet_reading_decisions WHERE decided_by_user_id    = :userId)
                 OR EXISTS (SELECT 1 FROM device_clock_reports  WHERE user_id                     = :userId)
                 OR EXISTS (SELECT 1 FROM otp_settings          WHERE updated_by_user_id          = :userId)
             """, nativeQuery = true)

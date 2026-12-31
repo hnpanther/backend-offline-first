@@ -72,4 +72,14 @@ public class LogSheetEntryDto {
      * names no asset.
      */
     private AssetCardDto assetCard;
+
+    /**
+     * V87: this asset is empty because a supervisor rejected its reading: when, who and why, so that the
+     * next operator knows what to look at. Server-authoritative and ignored on submit; an older tablet
+     * ignores it. Absent when nothing was rejected, and from the moment a new reading stands.
+     */
+    private Rejection rejection;
+
+    public record Rejection(Long at, String byName, String reason) {
+    }
 }

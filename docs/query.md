@@ -17,6 +17,7 @@ event type `ALARM_REPEATED` to §11's log, which prints whatever type a row hold
 for several people of a unit; no block reads that column. V85 adds the table §13b reads. V86 changes no block, but two things for whoever
 writes SQL by hand: **a `DELETE` on `log_sheets` or on a submitted filing is refused** unless the transaction says
 `SET LOCAL app.record_purge = 'on'` ([schema.md](schema.md#record-delete-guard)); void in the panel instead. And `otp_settings.enabled` is now `scope`.
+V87 adds the table §9b reads and one column no block uses. A rejected reading leaves `log_sheet_entries`, so every block here already counts it as not read.
 
 **A report that users should run themselves** belongs in «گزارش‌های سفارشی» ([sql-reports.md](sql-reports.md)), over views that
 already hold the unit limit, rather than here.
@@ -426,6 +427,32 @@ SELECT 'pending status requests' AS what, count(*) FROM asset_status_change_requ
 Approving a backlog of submitted log sheets is deliberately not here: an approval writes the
 sheet's action log and may be withdrawn only by an administrator (V8), and the panel's approval is
 the record a supervisor is accountable for. Use the list filtered to «تکمیل‌شده».
+
+## 9b. Readings a supervisor replaced, corrected or rejected (read only)
+
+Tested 2026-12-31 against V87. One row per decision, newest first. `old_values` is what stood before; it is empty when the
+asset had no reading. The reading that stands today is `log_sheet_entries.form_data`.
+
+```sql
+\set from_date ''
+\set to_date ''
+SELECT d.id, d.log_sheet_id, s.template_name, e.asset_name, d.kind,
+       to_timestamp(d.decided_at / 1000.0) AT TIME ZONE 'Asia/Tehran' AS decided_at,
+       by_user.full_name AS decided_by, d.reason,
+       was_by.full_name AS old_reading_by, r.form_data AS old_values, e.form_data AS values_now
+FROM log_sheet_reading_decisions d
+JOIN log_sheets s ON s.id = d.log_sheet_id
+JOIN log_sheet_entries e ON e.id = d.log_sheet_entry_id
+JOIN users by_user ON by_user.id = d.decided_by_user_id
+LEFT JOIN log_sheet_entry_revisions r ON r.id = d.removed_revision_id
+LEFT JOIN users was_by ON was_by.id = r.recorded_by_user_id
+WHERE (nullif(:'from_date','') IS NULL
+       OR d.decided_at >= (extract(epoch FROM (nullif(:'from_date','')::date)::timestamptz) * 1000)::bigint)
+  AND (nullif(:'to_date','') IS NULL
+       OR d.decided_at < (extract(epoch FROM (nullif(:'to_date','')::date + 1)::timestamptz) * 1000)::bigint)
+ORDER BY d.id DESC
+LIMIT 500;
+```
 
 ## 10. Rounds raised from alarms (read only)
 

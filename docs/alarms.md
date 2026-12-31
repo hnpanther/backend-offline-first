@@ -324,6 +324,15 @@ raise a new one — closing a `WARNING × 3` alarm means three *new* warnings, e
 has since moved under another rule. The exception is `EVIDENCE_WITHDRAWN`: those readings were
 taken back, not used, so restoring the voided round may raise an alarm again.
 
+### A supervisor's decision about one asset's reading (V87)
+
+Choosing, correcting, rejecting or putting back a reading ([log-sheets.md](log-sheets.md#reading-decisions)) asks for an
+evaluation of the round with the reason `REPLACED`. A rejected reading has left the row, so it is no sample at all; an
+alarm that stood on it alone closes with `EVIDENCE_WITHDRAWN` («قرائت‌های پشتوانه باطل یا رد شدند»), and putting it back may
+raise one again. On an asset with a decision an alarm may be raised even when the reading that stands is normal: the
+normal reading that was taken away may have been all that kept two breaches apart. What a void does not reach (next
+section) a decision does not reach either.
+
 ### Voiding a round, and the three things it does not reach
 
 A supervisor voids a round that recorded a warning or a danger. The readings leave the history

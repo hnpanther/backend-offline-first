@@ -32,6 +32,7 @@ classes:
 | `round_assets` | an asset of a completed round, read or not |
 | `readings` | one value of one parameter in a completed round, with its frozen unit and verdict |
 | `class_<id>` | a read asset, each parameter of the class a column |
+| `reading_decisions` | a supervisor's decision about one asset's reading (V87): kind, reason, who, when, and whose reading it set aside. The reading that stands is in `readings`; a rejected one is in no view |
 | `round_answers`, `template_<id>` | an answer to a round's own question; a round with a column per question |
 | `filings`, `form_<id>` | an accepted filing; the same with a column per question |
 | `form_<id>_<group>` | a line of a line group |

@@ -485,6 +485,11 @@ public class AttachmentService {
         List<Attachment> rows = attachmentsFor(owner, fieldKey).stream()
                 .filter(a -> a.getKind() == kind).toList();
         if (rows.size() < max) return;
+        // A reading a supervisor set aside (V87) keeps its photographs, and they take no slot: the
+        // next operator must be able to photograph the same equipment again.
+        Set<String> aside = setAsideIds(owner, fieldKey);
+        rows = rows.stream().filter(a -> !aside.contains(storedId(a.getId()))).toList();
+        if (rows.size() < max) return;
 
         Set<String> protectedIds = protectedAttachmentIds(owner, fieldKey);
         List<Attachment> active = new ArrayList<>();
@@ -687,9 +692,24 @@ public class AttachmentService {
         }
     }
 
-    /** Every attachment id the kept (refused) work on one sheet names, canonicalised. */
+    /** The files only a set-aside reading of this asset names (V87); one its row names again is not among them. */
+    private Set<String> setAsideIds(MediaOwner owner, String fieldKey) {
+        Set<String> out = new LinkedHashSet<>();
+        if (!owner.isSheetLevel()) {
+            revisionRepository.findSetAsideOfEntry(owner.entry().getId())
+                    .forEach(rev -> collectIds(rev.getFormData(), fieldKey, out));
+            out.removeAll(referencedIds(owner, fieldKey));
+        }
+        return out;
+    }
+
+    /**
+     * Every attachment id the kept work on one sheet names, canonicalised: refused submissions, and
+     * the readings a supervisor's decision took off their asset (V87).
+     */
     private Set<String> keptWorkIds(Long sheetId) {
         Set<String> out = new LinkedHashSet<>();
+        revisionRepository.findSetAsideOnSheet(sheetId).forEach(rev -> collectIds(rev.getFormData(), null, out));
         voidSubmissionRepository.findByLogSheetId(sheetId).forEach(sub -> {
             if (sub.getPayload() != null) {
                 sub.getPayload().forEach(row -> collectIds(row, null, out));

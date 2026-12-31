@@ -45,6 +45,9 @@ rules, bands), never today's definition, and words each answer with `AnswerText`
 questions on a portrait page, 11 on a landscape one); an asset with more, or with a signature or a table of its own,
 gets a block. Photographs follow the answers, each with its caption; signatures come last.
 
+**An asset whose reading a supervisor rejected (V87)** prints without values and with «ثبت رد شد» as its status, on the
+standard page and in a Word file. A replaced or corrected reading prints as the one that stands.
+
 ## Two kinds of format
 
 **Standard page** — one per owner. `GET /form-submissions/{id}/print/{formatId}` and

@@ -13,6 +13,7 @@ import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
 import com.hnp.backendofflinefirst.domain.ReadingBreachCause;
+import com.hnp.backendofflinefirst.domain.ReadingDecisionKind;
 import com.hnp.backendofflinefirst.reporting.schema.Definitions.Owner;
 import com.hnp.backendofflinefirst.reporting.schema.Definitions.Question;
 import com.hnp.backendofflinefirst.reporting.schema.ReportColumn.Type;
@@ -51,7 +52,7 @@ public class ReportViewFactory {
 
     public List<ReportView> build(Definitions definitions) {
         List<ReportView> views = new ArrayList<>(List.of(units(), people(), assets(), rounds(), roundAssets(), readings(),
-                roundAnswers(), filings(), formReadings(), alarms(), needs(), conditions()));
+                readingDecisions(), roundAnswers(), filings(), formReadings(), alarms(), needs(), conditions()));
         definitions.classes().forEach(owner -> views.add(classReadings(owner)));
         definitions.templates().forEach(owner -> views.add(templateAnswers(owner)));
         for (Owner form : definitions.forms()) {
@@ -193,6 +194,31 @@ public class ReportViewFactory {
                 READ_FROM + "CROSS JOIN LATERAL jsonb_each(e.form_data) k\n"
                         + "LEFT JOIN report._parameters p ON p.class_id = coalesce(e.class_id, a.class_id) AND p.field_key = k.key\n"
                         + "WHERE " + DONE + " AND e.max_severity IS NOT NULL AND report.answer_text(k.value) IS NOT NULL AND " + inScope("s.operational_unit_id"));
+    }
+
+    /** V87: what a supervisor decided about one asset's reading, and whose reading gave way. */
+    private static ReportView readingDecisions() {
+        List<ReportColumn> columns = new ArrayList<>(List.of(
+                number("decision_id", "شمارهٔ تصمیم", "d.id"), number("round_id", "شمارهٔ لاگ‌شیت", "s.id"),
+                number("entry_id", "شناسهٔ ردیف تجهیز در لاگ‌شیت", "e.id"),
+                time("decided_at", "زمان تصمیم", "report.at(d.decided_at)"),
+                text("kind", "نوع تصمیم", "d.kind"),
+                text("kind_label", "نوع تصمیم · فارسی", labels("d.kind", ReadingDecisionKind.values(), ReadingDecisionKind::label)),
+                text("reason", "دلیل", "d.reason"),
+                number("decided_by_id", "شناسهٔ تصمیم‌گیرنده", "d.decided_by_user_id"),
+                text("decided_by_name", "تصمیم‌گیرنده", person("d.decided_by_user_id")),
+                number("removed_from_id", "شناسهٔ کسی که ثبتش کنار رفت", "r.recorded_by_user_id"),
+                text("removed_from_name", "کسی که ثبتش کنار رفت · خالی اگر ثبتی نبود", person("r.recorded_by_user_id")),
+                number("template_id", "شناسهٔ قالب", "s.template_id"), text("template_name", "قالب", "s.template_name")));
+        columns.addAll(unit());
+        columns.addAll(List.of(number("asset_id", "شناسهٔ تجهیز", "e.asset_id"), text("asset_code", "کد تجهیز", "a.asset_code"),
+                text("asset_name", "نام تجهیز", "coalesce(a.asset_name, e.asset_name)")));
+        return new ReportView("reading_decisions", ROUNDS, "تصمیم‌های سرپرست دربارهٔ ثبت‌ها",
+                "هر ردیف یک تصمیم است: رد، اصلاح، بازگرداندن یا انتخاب ثبت دیگری برای یک تجهیز. یک تجهیز می‌تواند چند تصمیم داشته باشد؛ آخرین آن‌ها معتبر است.",
+                columns, "FROM public.log_sheet_reading_decisions d\nJOIN public.log_sheet_entries e ON e.id = d.log_sheet_entry_id\n"
+                + "JOIN public.log_sheets s ON s.id = d.log_sheet_id\nLEFT JOIN public.operational_units u ON u.id = s.operational_unit_id\n"
+                + "LEFT JOIN public.asset_entries a ON a.id = e.asset_id\n"
+                + "LEFT JOIN public.log_sheet_entry_revisions r ON r.id = d.removed_revision_id\nWHERE " + DONE + " AND " + inScope("s.operational_unit_id"));
     }
 
     /** The unit frozen with the round; the row's own definition when the round issued one per asset. */

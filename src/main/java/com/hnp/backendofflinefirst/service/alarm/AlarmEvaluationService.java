@@ -24,12 +24,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.hnp.backendofflinefirst.entity.LogSheetReadingDecision;
+import com.hnp.backendofflinefirst.repository.LogSheetReadingDecisionRepository;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Re-judges the alarms of every asset on one round.
@@ -96,6 +99,7 @@ public class AlarmEvaluationService {
     private final AlarmReadingHistory history;
     private final AlarmLifecycle lifecycle;
     private final AlarmWebhookOutbox webhookOutbox;
+    private final LogSheetReadingDecisionRepository decisionRepository;
 
     /** As {@link #evaluateSheet(Long, String)} for a completed round. */
     @Transactional
@@ -106,8 +110,8 @@ public class AlarmEvaluationService {
     /**
      * Re-judges what this round can have changed.
      *
-     * @param reason {@code COMPLETED}, {@code RESTORED} or {@code VOIDED} — decides which
-     *               readings of this round can still change an alarm (class comment)
+     * @param reason {@code COMPLETED}, {@code RESTORED}, {@code REPLACED} or {@code VOIDED} — decides
+     *               which readings of this round can still change an alarm (class comment)
      */
     @Transactional
     public void evaluateSheet(Long logSheetId, String reason) {
@@ -141,6 +145,10 @@ public class AlarmEvaluationService {
         Map<String, AlarmRuleAssetException> exceptions = exceptionsFor(assetIds);
         Set<String> done = new LinkedHashSet<>();
         long now = System.currentTimeMillis();
+        // A normal reading a supervisor replaced or rejected may have been all that kept two breaches
+        // apart, so on those assets the reading that stands now does not say whether an alarm is due.
+        Set<Long> decided = "REPLACED".equals(reason) ? decisionRepository.findByLogSheetIdOrderByIdDesc(logSheetId)
+                .stream().map(LogSheetReadingDecision::getLogSheetEntryId).collect(Collectors.toSet()) : Set.of();
 
         for (LogSheetEntry entry : entries) {
             if (entry.getAssetId() == null) {
@@ -166,9 +174,9 @@ public class AlarmEvaluationService {
                     continue;
                 }
                 FieldValidationSeverity reading = thisRoundsReading(entry, definition.getKey(), sheetCache);
-                boolean canRaise = voided
+                boolean canRaise = decided.contains(entry.getId()) || (voided
                         ? reading != null && !AlarmCondition.breaches(reading, rule.getTriggerSeverity())
-                        : AlarmCondition.breaches(reading, rule.getTriggerSeverity());
+                        : AlarmCondition.breaches(reading, rule.getTriggerSeverity()));
                 if (canRaise) {
                     raiseIfMet(rule, entry, definition, now, exceptions);
                 }

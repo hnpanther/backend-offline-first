@@ -106,8 +106,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V85 | `V85__form_removals_and_capture_quality.sql` | **Removed form drafts in the history feed, capture quality, and ids after a restore** (2026-12-31; issues R-66, R-67, R-72, roadmap §87). `form_submission_removals` and the trigger `trg_form_submission_removal`: a deleted filing takes the next position of its author's feed. Three `app_settings` rows, `capture.photo_quality`, `capture.video_quality` and `capture.audio_quality` (all `STANDARD`). Two functions: `database_life()`, a mark that changes when the database is restored, and `skip_ids_after_restore()`, which then moves every id counter 100,000 further. No existing row is changed. |
 
 | V86 | `V86__record_delete_guard_and_sign_in_channels.sql` | **Records nothing deletes by accident, and what a sign-in asks, per door** (2026-12-31; roadmap §70, §77, §80). `refuse_record_delete()` and four triggers refuse a `DELETE` or `TRUNCATE` on `log_sheets` and `form_submissions`, a draft filing excepted ([below](#record-delete-guard)). `otp_settings.enabled` becomes `scope` (`NONE` / `PANEL` / `TABLET` / `BOTH`); what was on stays on for both. One `app_settings` row, `login.captcha_scope` (`NONE`), and the ADMIN permission `POST:/otp-settings/captcha`. No existing record is changed. |
+| V87 | `V87__reading_decisions.sql` | **Which reading of an asset stands** (2026-12-31; roadmap §83). The table [`log_sheet_reading_decisions`](#reading-decisions-table), `log_sheet_entry_revisions.reading_created_at`, and the permission `POST:/log-sheets/{id}/entries/{entryId}/readings` for every role that may accept a kept submission. No existing row is changed. |
 
-**The next new change is `V87__*.sql`.** Which of V4–V86 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V88__*.sql`.** Which of V4–V87 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -2230,6 +2231,21 @@ No `entry_source` — nobody scans a tag to answer a round-level question. No `a
 — this release allows no attachment types at sheet level. Both are one nullable column if that
 changes.
 
+<a id="reading-decisions-table"></a>
+## `log_sheet_reading_decisions` (V87)
+
+A supervisor's decision about which reading of one asset stands ([log-sheets.md](log-sheets.md#reading-decisions)).
+Append-only, and it holds **no reading**: what stands is in `log_sheet_entries`, what gave way is the revision
+`removed_revision_id`, and what replaced it came from `source_revision_id` (`RESTORE`) or `source_submission_id` (`TAKE`).
+`ck_reading_decisions_kind` lets each kind name only the source it has; a reason is never blank.
+
+**There is no «rejected» column anywhere.** An asset is rejected while its row is empty and its newest decision is
+`REJECT`. A flag would have to be cleared by every path that writes a reading, and the one that forgot would hide
+a valid reading. For the same reason a rejected reading leaves the row instead of being marked in it.
+
+`idx_reading_decisions_entry` serves the asset's page, `idx_reading_decisions_sheet` the round's page, the bundle and
+the alarm evaluation. A round in which every asset was read and nothing decided asks only the second.
+
 ## `log_sheet_entry_revisions`
 
 ```sql
@@ -2250,6 +2266,7 @@ CREATE TABLE log_sheet_entry_revisions (
     superseded_source     VARCHAR(20),
     sheet_status          VARCHAR(30),
     attachment_snapshot   JSONB,
+    reading_created_at    BIGINT,          -- V87: created_at of the replaced reading; null on older rows
     CONSTRAINT ck_lser_max_severity      CHECK (max_severity IS NULL OR max_severity IN ('OK','WARNING','DANGER')),
     CONSTRAINT ck_lser_entry_source      CHECK (entry_source IS NULL OR entry_source IN ('WEB','PWA_NFC','PWA_MANUAL')),
     CONSTRAINT ck_lser_superseded_source CHECK (superseded_source IS NULL OR superseded_source IN ('WEB','MOBILE','SERVER'))
@@ -3545,7 +3562,8 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `log_sheet_action_log` | `id`, `log_sheet_id`, `action`, `actor_user_id`, `from_user_id`, `to_user_id`, `source`, `action_at`, `recorded_at`, `client_action_id`, `payload_hash`, `accepted_replay_key`, `comment` |
 | `log_sheet_categories` | `id`, `code`, `name`, `active`, `created_at`, `updated_at` |
 | `log_sheet_entries` | `id`, `log_sheet_id`, `asset_id`, `asset_name`, `nfc_tag_id`, `nfc_serial`, `sub_function_code`, `sub_function_tag`, `class_id`, `form_data`, `max_severity`, `breached_fields`, `breach_causes`, `entry_source`, `filled_by_user_id`, `created_at`, `updated_at` |
-| `log_sheet_entry_revisions` | `id`, `log_sheet_entry_id`, `log_sheet_id`, `asset_id`, `form_data`, `max_severity`, `breached_fields`, `breach_causes`, `entry_source`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `sheet_status`, `attachment_snapshot` |
+| `log_sheet_entry_revisions` | `id`, `log_sheet_entry_id`, `log_sheet_id`, `asset_id`, `form_data`, `max_severity`, `breached_fields`, `breach_causes`, `entry_source`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `sheet_status`, `attachment_snapshot`, `reading_created_at` |
+| `log_sheet_reading_decisions` | `id`, `log_sheet_id`, `log_sheet_entry_id`, `kind`, `removed_revision_id`, `source_revision_id`, `source_submission_id`, `reason`, `decided_by_user_id`, `decided_at` |
 | `log_sheet_fields` | `id`, `template_id`, `log_sheet_id`, `field_key`, `label`, `data_type`, `unit`, `required`, `validation`, `sort_order`, `version`, `deleted`, `created_at`, `updated_at` |
 | `log_sheet_revisions` | `id`, `log_sheet_id`, `form_data`, `recorded_by_user_id`, `recorded_at`, `superseded_by_user_id`, `superseded_at`, `superseded_source`, `sheet_status` |
 | `log_sheet_template_assets` | `template_id`, `asset_id` |
@@ -5415,6 +5433,7 @@ CREATE TABLE log_sheet_entry_revisions (
     sheet_status          character varying(30),
     attachment_snapshot   jsonb,
     breach_causes         jsonb,
+    reading_created_at    bigint,
     CONSTRAINT log_sheet_entry_revisions_pkey PRIMARY KEY (id),
     CONSTRAINT log_sheet_entry_revisions_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE RESTRICT,
     CONSTRAINT log_sheet_entry_revisions_log_sheet_entry_id_fkey FOREIGN KEY (log_sheet_entry_id) REFERENCES log_sheet_entries(id) ON DELETE CASCADE,
@@ -5429,6 +5448,7 @@ CREATE INDEX idx_lser_entry ON log_sheet_entry_revisions USING btree (log_sheet_
 CREATE INDEX idx_lser_sheet ON log_sheet_entry_revisions USING btree (log_sheet_id);
 COMMENT ON TABLE log_sheet_entry_revisions IS 'Append-only history of log-sheet entry values. One row per overwrite of a non-empty form_data, holding the value that was REPLACED; the current value lives in log_sheet_entries. Filling an empty entry writes no row.';
 COMMENT ON COLUMN log_sheet_entry_revisions.attachment_snapshot IS 'Metadata for each attachment the superseded value referenced, keyed by attachment id: kind, mimeType, sizeBytes, durationMs, width, height, uploadedAt, createdByUserId. Written at revision time because the rows it describes may be deleted afterwards. Null when the superseded value referenced no attachments.';
+COMMENT ON COLUMN log_sheet_entry_revisions.reading_created_at IS 'V87: created_at of the replaced reading; null on older rows, whose recorded_at is used instead';
 
 CREATE TABLE log_sheet_excuse_event_units (
     event_id bigint NOT NULL,
@@ -5542,6 +5562,33 @@ CREATE TABLE log_sheet_fields (
 );
 CREATE UNIQUE INDEX ux_log_sheet_fields_sheet_key_lower ON log_sheet_fields USING btree (log_sheet_id, lower((field_key)::text)) WHERE (log_sheet_id IS NOT NULL);
 CREATE UNIQUE INDEX ux_log_sheet_fields_template_key_lower ON log_sheet_fields USING btree (template_id, lower((field_key)::text)) WHERE (template_id IS NOT NULL);
+
+CREATE TABLE log_sheet_reading_decisions (
+    id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
+    log_sheet_id         bigint NOT NULL,
+    log_sheet_entry_id   bigint NOT NULL,
+    kind                 character varying(10) NOT NULL,
+    removed_revision_id  bigint,
+    source_revision_id   bigint,
+    source_submission_id bigint,
+    reason               character varying(1000) NOT NULL,
+    decided_by_user_id   bigint NOT NULL,
+    decided_at           bigint NOT NULL,
+    CONSTRAINT log_sheet_reading_decisions_pkey PRIMARY KEY (id),
+    CONSTRAINT log_sheet_reading_decisions_decided_by_user_id_fkey FOREIGN KEY (decided_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT log_sheet_reading_decisions_log_sheet_entry_id_fkey FOREIGN KEY (log_sheet_entry_id) REFERENCES log_sheet_entries(id) ON DELETE CASCADE,
+    CONSTRAINT log_sheet_reading_decisions_log_sheet_id_fkey FOREIGN KEY (log_sheet_id) REFERENCES log_sheets(id) ON DELETE CASCADE,
+    CONSTRAINT log_sheet_reading_decisions_removed_revision_id_fkey FOREIGN KEY (removed_revision_id) REFERENCES log_sheet_entry_revisions(id) ON DELETE CASCADE,
+    CONSTRAINT log_sheet_reading_decisions_source_revision_id_fkey FOREIGN KEY (source_revision_id) REFERENCES log_sheet_entry_revisions(id) ON DELETE CASCADE,
+    CONSTRAINT log_sheet_reading_decisions_source_submission_id_fkey FOREIGN KEY (source_submission_id) REFERENCES log_sheet_void_submissions(id) ON DELETE CASCADE,
+    CONSTRAINT ck_reading_decisions_kind CHECK (((((kind)::text = 'REJECT'::text) AND (removed_revision_id IS NOT NULL) AND (source_revision_id IS NULL) AND (source_submission_id IS NULL)) OR (((kind)::text = 'RESTORE'::text) AND (source_revision_id IS NOT NULL) AND (source_submission_id IS NULL)) OR (((kind)::text = 'TAKE'::text) AND (source_submission_id IS NOT NULL) AND (source_revision_id IS NULL)) OR (((kind)::text = 'CORRECT'::text) AND (source_revision_id IS NULL) AND (source_submission_id IS NULL)))),
+    CONSTRAINT ck_reading_decisions_reason CHECK ((length(btrim((reason)::text)) > 0))
+);
+CREATE INDEX idx_reading_decisions_entry ON log_sheet_reading_decisions USING btree (log_sheet_entry_id, id DESC);
+CREATE INDEX idx_reading_decisions_sheet ON log_sheet_reading_decisions USING btree (log_sheet_id);
+COMMENT ON TABLE log_sheet_reading_decisions IS 'V87: a supervisor''s decision about which reading of one asset stands. Append-only; the readings themselves are elsewhere';
+COMMENT ON COLUMN log_sheet_reading_decisions.kind IS 'REJECT = none stands; RESTORE = an earlier reading is put back; TAKE = the reading of a kept submission; CORRECT = a value written by the supervisor';
+COMMENT ON COLUMN log_sheet_reading_decisions.removed_revision_id IS 'The reading that stood before, as it was kept; null when none stood';
 
 CREATE TABLE log_sheet_revisions (
     id                    bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
