@@ -213,6 +213,11 @@ share one host.
 
 *Raised by a performance review. **A scaling ceiling, not a defect.***
 
+> **Partly built 2026-12-31 (issue R-68).** An unchanged round is no longer sent: the tablet names what it holds in `X-Held-Bundles` and gets the id back
+> ([log-sheets.md](log-sheets.md#held-bundles)). That is option 1 below for each round instead of the whole inbox, so one changed round does not resend the others. The server
+> still builds every round, because the version is a digest of its content; the arithmetic below about queries is therefore unchanged
+> ([performance.md](performance.md#inbox-r68)).
+
 > **Corrected 2026-11-16.** This section first said the PWA calls the inbox on **every** sync tick.
 > It does not, and `git log` shows it never did: the 30-second timer runs the *push* pass only. The
 > inbox is pulled on sign-in, when the connection returns, on the list page's refresh and
@@ -11877,7 +11882,7 @@ today, and the alarm queue shows the alarm as soon as it exists.
 ---
 
 <a id="requests-2026-12-30"></a>
-**Requested together on 2026-12-30: §79 to §86.** Checked against the code that day, none built. «New app» means the tablets must be updated first.
+**Requested together on 2026-12-30: §79 to §86.** Checked against the code that day. **§79, §81 and §82 were built on 2026-12-31**, the others are not. «New app» means the tablets must be updated first.
 
 | § | What | Size | New app | Migration | Suggested order |
 |---|---|---|---|---|---|
@@ -11893,7 +11898,10 @@ today, and the alarm queue shows the alarm as soon as it exists.
 §84 is last because it touches every place an answer is written or shown, on both sides. §86 may use its conditions later but does not wait for it.
 
 <a id="newest-first"></a>
-# 79. Every history newest first — **not built; planned 2026-12-30**
+# 79. Every history newest first — **built 2026-12-31**
+
+**Built** as `web/support/NewestFirst`, called by the web controllers; the repositories keep their order. The «مقادیر پیشین» of an asset, of the round's
+questions and of a form filing follow the rule, with «نسخه ۱» still the first recorded value. `HistoriesNewestFirstIntegrationTest`. The rest is the plan as it was.
 
 *Raised as: "the history of a maintenance need or of the alarms should be from the newest to the oldest."*
 
@@ -12022,7 +12030,11 @@ where it would be asked; the upgrade of an installation with the code on and off
 ---
 
 <a id="other-users-unsent"></a>
-# 81. A tablet warns a person only about their own unsent work — **not built; planned 2026-12-30**
+# 81. A tablet warns a person only about their own unsent work — **built 2026-12-31**
+
+**Built** as planned, in the PWA (`services/sync/unsentByOwner.ts`, `SignOutDialog`, the sign-in page, the dashboard and «کارهای ارسال‌نشدهٔ این تبلت» in the
+settings of a person with plant-wide access). The wipe report, the panel's count, the age ceiling and the purge still count the whole device. The live test found
+and fixed two false counts (PWA S-53, S-54). Behaviour: the PWA's `docs/sync.md`. The rest is the plan as it was.
 
 *Raised as: "an operator who signs out offline with unsent work is warned, which is right. Later another person signs in, finishes everything, and is warned
 too, because the first one's work is still there. They think it is theirs."*
@@ -12084,7 +12096,10 @@ behaviour as decided. **Size:** small, PWA only.
 ---
 
 <a id="searchable-class"></a>
-# 82. A search box on the class filter, and on every long class list — **not built; planned 2026-12-30**
+# 82. A search box on the class filter, and on every long class list — **built 2026-12-31**
+
+**Built** with `choice-search.js` and `data-choice-search`; `ui/AssetClassOptions` sorts by name and writes a sub-class under its parent. The asset list's Excel file
+now follows the page's filters too: it used to hold every asset. `AssetClassOptionsTest`. The rest is the plan as it was.
 
 *Raised as: "the class filter of the asset list should be searchable too, because there are many classes."*
 
@@ -12549,10 +12564,25 @@ filing with a personal list whose unticked fields appear nowhere in the stored b
 
 <a id="media-quality"></a>
 
-# 87. Can we raise or lower the quality of saved photos, videos and voice recordings?
+# 87. The quality of new photos, videos and voice recordings — **built 2026-12-31 (V85)**
 
-**Open question.** The tablet currently defines capture settings in `src/utils/mediaCapture.ts`. Photo processing uses a maximum dimension of 1,600 pixels and a quality setting of 0.8. The recorder requests 700 kbps for video and 24 kbps for audio, including standalone voice recordings. Actual bitrates can vary by device.
+*Raised as: "can we raise or lower the quality of saved photos, videos and voice recordings?"*
 
-- Could an administrator set a different quality level for each media type in the backend panel? Should operators be able to override it for a single capture?
-- Which settings keep gauge markings readable and speech clear while limiting offline storage use and sync time?
-- Could the tablet use the last settings it received while offline and apply changes only to new captures, leaving saved and queued files untouched?
+Three choices in «تنظیمات», one for each kind of media: «کم‌حجم», «استاندارد», «بالا». «استاندارد» is what every tablet did before, so nothing changes
+until somebody chooses.
+
+| | «کم‌حجم» | «استاندارد» | «بالا» |
+|---|---|---|---|
+| Photo | 1200 px, 0.7 | 1600 px, 0.8 | 2400 px, 0.85 |
+| Video | 360p, 400 kbps, about 6 MB for two minutes | 480p, 700 kbps, about 11 MB | 540p, 1 Mbps, about 15 MB |
+| Voice | 16 kbps | 24 kbps | 48 kbps |
+
+The three questions, answered:
+
+- **Who chooses?** The site, not the operator. A choice for a single capture would be forgotten at the moment it matters, and nobody could say why one picture is worse.
+- **How far may it go?** Not below what still shows a gauge and clear speech beside a machine. A «بالا» video stops at 540p: at 720p it would reach the 15 MB ceiling before the
+  two minutes are over, and a video cannot be re-encoded on the device afterwards. A «بالا» photo larger than 4 MB is taken again at «استاندارد», because the server refuses one above its limit.
+- **Offline?** The levels come with bootstrap (`captureQuality`) and are read when a capture starts. A saved or queued file is never touched.
+
+What a level means belongs to the app, so a better codec needs no server change. The upload of a photo in the panel is unchanged. An older server sends nothing and the tablet stays at «استاندارد».
+Tests: `CaptureQualitySettingsIntegrationTest`, PWA `captureQuality.test.ts`, `mediaCapture.test.ts`.

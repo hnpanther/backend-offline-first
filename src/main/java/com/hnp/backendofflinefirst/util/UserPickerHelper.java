@@ -1,33 +1,22 @@
 package com.hnp.backendofflinefirst.util;
 
-import com.hnp.backendofflinefirst.entity.User;
+import com.hnp.backendofflinefirst.repository.UserRepository.UserLabel;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 
+/** What {@code user-picker.js} reads, on the page and from its search. */
 public final class UserPickerHelper {
 
     private UserPickerHelper() {}
 
-    public static List<Map<String, String>> toPickerItems(List<User> users) {
-        List<Map<String, String>> items = new ArrayList<>();
-        for (User u : users) {
-            String username = u.getUsername();
-            String fullName = u.getFullName();
-            String label = (fullName != null && !fullName.isBlank()) ? fullName : username;
-            String search = username + " " + (fullName != null ? fullName : "");
+    public record Item(String id, String label, String username, boolean active) {}
 
-            Map<String, String> item = new LinkedHashMap<>();
-            item.put("id", String.valueOf(u.getId()));
-            item.put("label", label);
-            item.put("username", username);
-            item.put("search", search.trim());
-            items.add(item);
-        }
-        return items;
+    public static List<Item> toPickerItems(Collection<UserLabel> users) {
+        return users.stream()
+                .map(u -> new Item(String.valueOf(u.id()), u.label(), u.username(), u.active()))
+                .toList();
     }
 
     public static String toCsv(List<?> ids) {

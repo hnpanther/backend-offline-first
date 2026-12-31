@@ -82,7 +82,7 @@ public class FormSchemaService {
         while (true) {
             var versions = repository.findByFormDefinitionIdOrderByIdDesc(formId, page);
             for (var version : versions) {
-                if (version.getFields().equals(evidence)) return Optional.of(version);
+                if (FieldDefinitionSnapshot.sameAsCopy(version.getFields(), evidence)) return Optional.of(version);
             }
             if (!versions.hasNext()) return Optional.empty();
             page = page.next();

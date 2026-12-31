@@ -347,7 +347,7 @@
         <div class="card-body">
             <div th:each="rev, revStat : ${revisions}" class="entry-revision mb-4">
                 <div class="entry-revision-head">
-                    <span class="entry-revision-index" th:text="'نسخه ' + ${revStat.count}">نسخه ۱</span>
+                    <span class="entry-revision-index" th:text="'نسخه ' + (${revStat.size - revStat.index})">نسخه ۱</span>
                     <span class="entry-revision-meta">
                         ثبت‌کننده:
                         <strong th:text="${rev.recordedByUserId != null} ? ${@labels.userDisplayName(rev.recordedByUserId)} : '—'"></strong>

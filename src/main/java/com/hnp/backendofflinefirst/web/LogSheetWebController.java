@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.web.support.NewestFirst;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.AssetScanMode;
@@ -387,7 +388,7 @@ public class LogSheetWebController {
         model.addAttribute("assetMarks", assetCardService.marksFor(
                 entries.stream().map(LogSheetEntry::getAssetId).filter(Objects::nonNull).toList()));
         List<LogSheetActionLog> history = actionLogger.history(id);
-        model.addAttribute("history", history);
+        model.addAttribute("history", NewestFirst.of(history));
 
         Long userId = SecurityUtils.currentUserId();
         // "May act on this sheet as its supervisor" — either by actually supervising the unit,
@@ -427,7 +428,7 @@ public class LogSheetWebController {
         // almost none of them will have a correction. Entries with no history are absent from
         // the map, so the template reads it as a plain null check.
         Map<Long, List<LogSheetEntryRevision>> revisionsByEntryId = revisionService.findForSheetByEntryId(id);
-        model.addAttribute("revisionsByEntryId", revisionsByEntryId);
+        model.addAttribute("revisionsByEntryId", NewestFirst.ofEach(revisionsByEntryId));
         model.addAttribute("progress", progressViewService.summariseOne(id));
         // The round's own questions and the corrections to their answers. The questions come off
         // the sheet's frozen snapshot, so the first is free; the second is one query for the
@@ -436,7 +437,7 @@ public class LogSheetWebController {
         // the recorded values, and the fill page is where those texts are shown.
         model.addAttribute("sheetQuestions", sheetFieldService.resolveForSheet(sheet));
         List<LogSheetRevision> sheetRevisions = sheetRevisionService.findForSheet(id);
-        model.addAttribute("sheetRevisions", sheetRevisions);
+        model.addAttribute("sheetRevisions", NewestFirst.of(sheetRevisions));
         // Issue R-19: every person and class the page names, resolved in one query each. The
         // template used to call @labels per row, two queries per entry and per revision.
         model.addAttribute("userNames", referenceLabelService.userDisplayNamesFor(

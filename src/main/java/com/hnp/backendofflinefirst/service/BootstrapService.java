@@ -70,6 +70,7 @@ public class BootstrapService {
                 .supervisorScopeUnitIds(supervisorScopeUnitIds)
                 .primaryUnitId(unitScopeService.getPrimaryUnitId(userId))
                 .attachmentLimits(toDto(appSettingsService.getAttachmentLimits()))
+                .captureQuality(toDto(appSettingsService.getCaptureQuality()))
                 .mobilePolicy(BootstrapResponse.MobilePolicyDto.builder()
                         .imageAnnotationEnabled(appSettingsService.isImageAnnotationEnabled())
                         .nfcStrictSerialMatch(appSettingsService.isNfcStrictSerialMatch())
@@ -100,6 +101,10 @@ public class BootstrapService {
                 .endAtTokenExpiry(tokenLock.enabled())
                 .tokenGraceMinutes(tokenLock.graceMinutes())
                 .build();
+    }
+
+    private static BootstrapResponse.CaptureQualityDto toDto(AppSettingsService.CaptureQuality quality) {
+        return new BootstrapResponse.CaptureQualityDto(quality.photo(), quality.video(), quality.audio());
     }
 
     private static BootstrapResponse.DeviceRetentionDto toDto(AppSettingsService.DeviceRetention retention) {

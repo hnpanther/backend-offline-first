@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
+import com.hnp.backendofflinefirst.domain.BatchTooLargeException;
 import com.hnp.backendofflinefirst.domain.NfcFaultReportStatus;
 import com.hnp.backendofflinefirst.dto.NfcFaultReportDto;
 import com.hnp.backendofflinefirst.dto.NfcFaultReportSubmitResult;
@@ -78,10 +79,7 @@ public class NfcFaultReportService {
     public List<NfcFaultReportSubmitResult> submitBatch(List<NfcFaultReportDto> dtos) {
         List<NfcFaultReportSubmitResult> results = new ArrayList<>();
         if (dtos == null) return results;
-        if (dtos.size() > batchMaxItems) {
-            throw new IllegalArgumentException(
-                    "Batch has " + dtos.size() + " items; maximum allowed is " + batchMaxItems + ".");
-        }
+        BatchTooLargeException.check(dtos.size(), batchMaxItems);
         TransactionTemplate perItem = perItemTransaction();
         for (NfcFaultReportDto dto : dtos) {
             results.add(submitOneIsolated(perItem, dto));

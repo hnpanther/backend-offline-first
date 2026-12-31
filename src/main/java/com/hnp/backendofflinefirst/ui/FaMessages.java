@@ -32,6 +32,11 @@ public final class FaMessages {
         return "فضای ذخیره‌سازی فایل در دسترس نیست. چند دقیقه بعد دوباره تلاش کنید.";
     }
 
+    /** The tablet acts on the code and shows nothing; the text is for a person reading the log. */
+    public static String historyResync() {
+        return "پایگاه داده از نسخهٔ پشتیبان بازیابی شده است؛ سابقهٔ فرم‌ها از نو دریافت می‌شود.";
+    }
+
     public static String genericError() {
         return "خطای نامشخص.";
     }

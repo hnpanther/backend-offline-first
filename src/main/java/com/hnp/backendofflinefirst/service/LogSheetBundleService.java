@@ -139,7 +139,8 @@ public class LogSheetBundleService {
                     return dto;
                 })
                 .toList();
-        LogSheetContextDto context = buildContext(sheet, rawEntries);
+        List<FieldDefinition> questions = sheetFieldService.resolveForSheet(sheet);
+        LogSheetContextDto context = buildContext(sheet, rawEntries, questions);
         List<NfcFaultReportDto> nfcFaultReports = nfcFaultReportRepository
                 .findByLogSheetIdOrderByCreatedAtDesc(sheet.getId()).stream()
                 .map(NfcFaultReportMapper::toDto)
@@ -154,7 +155,7 @@ public class LogSheetBundleService {
 
         com.hnp.backendofflinefirst.domain.RoundLayout layout = instructionBlocks == null
                 ? null
-                : instructionBlocks.present(sheet, sheetFieldService.resolveForSheet(sheet));
+                : instructionBlocks.present(sheet, questions);
         return LogSheetBundleDto.builder()
                 .sheet(sheet)
                 .entries(entries)
@@ -235,7 +236,8 @@ public class LogSheetBundleService {
                 .build();
     }
 
-    private LogSheetContextDto buildContext(LogSheet sheet, List<LogSheetEntry> rawEntries) {
+    private LogSheetContextDto buildContext(LogSheet sheet, List<LogSheetEntry> rawEntries,
+                                            List<FieldDefinition> questions) {
         LogSheetTemplate template = sheet.getTemplateId() != null
                 ? templateRepository.findById(sheet.getTemplateId()).orElse(null)
                 : null;
@@ -313,7 +315,7 @@ public class LogSheetBundleService {
                 .scopeDisplayLabel(scopeDisplayLabel)
                 // A custom sheet's questions are live until the first answer freezes them; the
                 // column is null until then, so the tablet must be sent the resolved list.
-                .sheetFieldDefinitions(sheetFieldService.resolveForSheet(sheet))
+                .sheetFieldDefinitions(questions)
                 // Which reference lists the device must hold for this round (roadmap §31). Read
                 // from the round's frozen definitions, with the revision each list is at now.
                 .requiredLookups(lookupGrantService.requiredLists(sheet).stream()

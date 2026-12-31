@@ -878,7 +878,7 @@ without a version after reopen requires review on an updated client. A legacy ke
 attributable final actor stays reserved.
 
 `GET /api/form-submissions/changes` uses the existing own-history authority. It returns
-`ownerId`, `items`, `next`, `through` and `hasMore`. The default page size is 50 and the
+`ownerId`, `items`, `removed`, `next`, `through`, `hasMore` and `generation`. The default page size is 50 and the
 maximum is 100. The first page fixes the upper bound for the pass. Send `after=next` and
 the same `through` on subsequent pages. Once the pass ends, omit `through` on the next
 poll. Drafts pass every bootstrap age filter. A fresh tablet requests terminal rows only
@@ -888,6 +888,20 @@ A terminal row that aged out locally is skipped on import, including after a lat
 
 Each IndexedDB page merge and its per-user checkpoint commit together. Interruptions resume
 from the last committed page. A different signed-in user cannot apply an in-flight page.
+
+**A filing that was deleted (V85, issue R-67).** `removed` holds `{id, localId}` for each filing deleted since the position. It shares the author's
+counter and the page size with `items`. The tablet deletes a clean copy; one with unsent answers, a waiting file or typed text stays, and its author decides.
+Both values must match the tablet's row, because an id is used again after a restore.
+
+**A restored database (V85, issue R-66).** `generation` names the life of the database the positions belong to. The tablet sends it back with its
+position, empty when it saved none. From another life, or from beyond the end, the answer is **409 `HISTORY_RESYNC`** and the tablet reads the feed again from the
+start, over its retention window. A tablet that does not send the parameter gets the old refusal. `GET /api/form-submissions/held?ids=` (at most 100, under the
+same authority) then answers which of the caller's own filings still exist; the tablet asks it about the copies the feed did not name, and **keeps** what the
+server lost.
+
+**Evidence for an old definition is compared by value (issue R-71).** A copy that came through a tablet has `10` where the server has `10.0`, and may lack
+an order or a version. `FieldDefinitionSnapshot.sameAsCopy` accepts that and nothing else.
+
 **The full-history array is gone (2026-12-17).** `GET /api/form-submissions` used to stream
 every filing of the caller, newest first, for tablets older than the changes feed (PWA
 `dc03b07`). It had no ceiling and held one connection for its whole length — 136 s for an

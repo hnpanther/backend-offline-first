@@ -3,6 +3,7 @@ package com.hnp.backendofflinefirst.web;
 import com.hnp.backendofflinefirst.dto.AuditRetentionProgress;
 import com.hnp.backendofflinefirst.dto.AttachmentSweepProgress;
 import com.hnp.backendofflinefirst.dto.AuditRetentionStatusResponse;
+import com.hnp.backendofflinefirst.domain.CaptureQualityLevel;
 import com.hnp.backendofflinefirst.service.AppSettingsService;
 import com.hnp.backendofflinefirst.service.AttachmentSweepService;
 import com.hnp.backendofflinefirst.service.AuditRetentionService;
@@ -56,6 +57,8 @@ public class SettingsWebController {
         model.addAttribute("maxJwtExpiryMinutes", AppSettingsService.MAX_JWT_EXPIRY_MINUTES);
         AppSettingsService.AttachmentLimits limits = appSettingsService.getAttachmentLimits();
         model.addAttribute("attachmentLimits", limits);
+        model.addAttribute("captureQuality", appSettingsService.getCaptureQuality());
+        model.addAttribute("captureQualityLevels", CaptureQualityLevel.values());
         model.addAttribute("minAttachmentsPerField", AppSettingsService.MIN_ATTACHMENTS_PER_FIELD);
         model.addAttribute("maxAttachmentsPerField", AppSettingsService.MAX_ATTACHMENTS_PER_FIELD);
         model.addAttribute("minMediaSeconds", AppSettingsService.MIN_MEDIA_SECONDS);
@@ -199,8 +202,14 @@ public class SettingsWebController {
                        @RequestParam(required = false) Integer alarmWebhookMaxAttempts,
                        @RequestParam(value = "_alarmWebhookMaxAttempts", required = false)
                        String alarmWebhookMaxAttemptsSubmitted,
+                       // V85 — how finely tablets capture. Optional: a stale page keeps them.
+                       @RequestParam(required = false) String photoQuality,
+                       @RequestParam(required = false) String videoQuality,
+                       @RequestParam(required = false) String audioQuality,
                        RedirectAttributes ra) {
         try {
+            var captureQuality = new AppSettingsService.CaptureQuality(CaptureQualityLevel.submitted(photoQuality),
+                    CaptureQualityLevel.submitted(videoQuality), CaptureQualityLevel.submitted(audioQuality));
             // Checked before anything is written, so an out-of-range retention value cannot leave
             // the page half-saved with the other settings already changed.
             AppSettingsService.validateDeviceRetentionHours(
@@ -219,6 +228,7 @@ public class SettingsWebController {
             appSettingsService.saveAttachmentLimits(new AppSettingsService.AttachmentLimits(
                     maxImagesPerField, maxAudiosPerField, maxVideosPerField,
                     maxAudioSeconds, maxVideoSeconds));
+            appSettingsService.saveCaptureQuality(captureQuality);
             if (imageAnnotationSubmitted != null) {
                 appSettingsService.saveImageAnnotationEnabled(
                         Boolean.TRUE.equals(imageAnnotationEnabled));

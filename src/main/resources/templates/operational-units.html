@@ -135,13 +135,13 @@
                         </div>
                         <div class="row">
                             <div class="col-md-6 mb-3">
-                                <div th:replace="~{fragments/user-picker :: picker('primarySupervisorIds', '', 'سرپرستان اصلی')}"></div>
+                                <div th:replace="~{fragments/user-picker :: picker('primarySupervisorIds', '', 'سرپرستان اصلی', @{/operational-units/options/users})}"></div>
                                 <div class="form-text mb-3">هر آلارم این واحد برای همهٔ آن‌ها فرستاده می‌شود، در هر شیفتی که باشند.</div>
-                                <div th:replace="~{fragments/user-picker :: picker('supervisorIds', '', 'سرپرستان')}"></div>
+                                <div th:replace="~{fragments/user-picker :: picker('supervisorIds', '', 'سرپرستان', @{/operational-units/options/users})}"></div>
                                 <div class="form-text">آلارم فقط برای کسی فرستاده می‌شود که شیفتش با شیفت تکمیل‌کنندهٔ لاگ شیت یکی باشد.</div>
                             </div>
                             <div class="col-md-6 mb-3">
-                                <div th:replace="~{fragments/user-picker :: picker('operatorIds', '', 'اپراتورها')}"></div>
+                                <div th:replace="~{fragments/user-picker :: picker('operatorIds', '', 'اپراتورها', @{/operational-units/options/users})}"></div>
                             </div>
                         </div>
                     </div>
@@ -192,13 +192,13 @@
                             <div class="col-md-6 mb-3">
                                 <!--/* Tells an emptied picker from a page that never had it (the controller). */-->
                                 <input type="hidden" name="primarySupervisorsShown" value="true">
-                                <div th:replace="~{fragments/user-picker :: picker('primarySupervisorIds', ${editPrimarySupervisorCsv}, 'سرپرستان اصلی')}"></div>
+                                <div th:replace="~{fragments/user-picker :: picker('primarySupervisorIds', ${editPrimarySupervisorCsv}, 'سرپرستان اصلی', @{/operational-units/options/users})}"></div>
                                 <div class="form-text mb-3">هر آلارم این واحد برای همهٔ آن‌ها فرستاده می‌شود، در هر شیفتی که باشند. در درخواست به سامانهٔ دیگر هم «نخستین سرپرست» از میان آن‌هاست.</div>
-                                <div th:replace="~{fragments/user-picker :: picker('supervisorIds', ${editSupervisorCsv}, 'سرپرستان')}"></div>
+                                <div th:replace="~{fragments/user-picker :: picker('supervisorIds', ${editSupervisorCsv}, 'سرپرستان', @{/operational-units/options/users})}"></div>
                                 <div class="form-text">آلارم فقط برای کسی فرستاده می‌شود که شیفتش با شیفت تکمیل‌کنندهٔ لاگ شیت یکی باشد. کسی که در هیچ‌کدام از دو فهرست نباشد، سرپرست این واحد نیست.</div>
                             </div>
                             <div class="col-md-6 mb-3">
-                                <div th:replace="~{fragments/user-picker :: picker('operatorIds', ${editOperatorCsv}, 'اپراتورها')}"></div>
+                                <div th:replace="~{fragments/user-picker :: picker('operatorIds', ${editOperatorCsv}, 'اپراتورها', @{/operational-units/options/users})}"></div>
                             </div>
                         </div>
                     </div>

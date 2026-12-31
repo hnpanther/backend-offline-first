@@ -60,6 +60,8 @@ class UserDeleteReferenceIntegrityTest extends AbstractPostgresIntegrationTest {
             "api_sessions.user_id",
             // A read position only. Submissions, receipts and revisions retain their own restrictive foreign keys.
             "form_history_counters.reporter_id",
+            // Notices for that person's own tablets that a discarded draft is gone. The draft itself is gone already.
+            "form_submission_removals.reporter_id",
             "user_roles.user_id");
 
     /**

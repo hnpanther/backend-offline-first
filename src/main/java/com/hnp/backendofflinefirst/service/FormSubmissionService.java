@@ -595,12 +595,12 @@ public class FormSubmissionService {
             return;
         }
         if (frozen != null) {
-            if (evidence != null && !frozen.equals(evidence)) throw legacySchemaMismatch();
+            if (evidence != null && !FieldDefinitionSnapshot.sameAsCopy(frozen, evidence)) throw legacySchemaMismatch();
             return;
         }
         if (source == ActionSource.MOBILE && evidence == null) throw legacySchemaMismatch();
         var current = formFieldService.captureSnapshot(formId);
-        if (evidence == null || current.equals(evidence)) {
+        if (evidence == null || FieldDefinitionSnapshot.sameAsCopy(current, evidence)) {
             submission.setFieldDefinitionsSnapshot(current);
             submission.setLayoutSnapshot(instructionBlocks.layoutFor(formId, current));
         } else {

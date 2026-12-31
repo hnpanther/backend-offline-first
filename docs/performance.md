@@ -1556,3 +1556,22 @@ photograph and with six: the numbers are equal. Each photograph used to repeat t
 
 **An Excel file is converted while it is written.** `ListExportSupport.eachCell` gives the writer one changed row at a time;
 a second list of the rows existed before. The rows of a report are still in memory once, at most 30 million characters.
+
+<a id="inbox-r68"></a>
+## The inbox when nothing changed (issue R-68, 2026-12-31)
+
+`InboxCostIntegrationTest`, rounds of one operator, first pull and then the same pull with `X-Held-Bundles`:
+
+| Rounds | Queries | Sent before | Sent now |
+|---|---|---|---|
+| 1 | 30 | 50 KB | under 1 KB |
+| 5 | 118 | 250 KB | 1 KB |
+| 20 | 448 | 1,005 KB, about 2 s | 4 KB |
+
+**Queries and server time are the same**: a round is still built to know that it did not change. That is the price of a version that cannot miss a change. If the
+server's time becomes the limit, the queries of `buildFullBundle` are the next thing to look at ([roadmap.md §3](roadmap.md)).
+
+## The unit page and the size of the directory (issue R-69, 2026-12-31)
+
+`/operational-units` read every user to draw its pickers. It now reads the people it shows: 47 KB, 9 queries and 4 user rows, with a small directory and with 5,000
+more users in it (`OperationalUnitsPagePeopleIntegrationTest`). The picker asks the server for a page of names at a time.

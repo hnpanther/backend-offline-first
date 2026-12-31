@@ -88,7 +88,9 @@ function makeSelect(values, {multiple = false, allowCustom = false, withEmpty = 
     });
     select.querySelector = sel => sel === 'option[value=""]' ? (select.children.find(o => o.value === '') ?? null) : null;
     wrap.appendChild(select);
-    doc.querySelectorAll = sel => sel === 'select.fill-field-choice' ? [select] : [];
+    doc.querySelectorAll = sel => sel.split(', ').some(one => one === 'select.fill-field-choice'
+        ? select.classList.contains('fill-field-choice')
+        : one === 'select[data-choice-search]' && 'choiceSearch' in select.dataset) ? [select] : [];
     return {doc, wrap, select};
 }
 
@@ -223,4 +225,37 @@ test('a field without free entry offers no «افزودن», however long the li
     const {doc, wrap} = makeSelect(values);
     load(doc).enhance(doc);
     assert.equal(addOf(wrap), undefined);
+});
+
+/** The class lists of the asset pages and the template form (roadmap §82). */
+function makeClassFilter(labels) {
+    const made = makeSelect(labels, {withEmpty: true});
+    made.select.className = 'form-select';
+    made.select.name = 'classId';
+    made.select.dataset.choiceSearch = '';
+    return made;
+}
+
+test('a list marked data-choice-search is searched, by any part of the path and with an Arabic yeh', () => {
+    const labels = ['پمپ', 'پمپ › پمپ سانتریفیوژ', 'فن', 'شیر', 'کمپرسور', 'مبدل', 'مخزن', 'موتور', 'گیربکس'];
+    const {doc, wrap, select} = makeClassFilter(labels);
+    select.options.find(o => o.value === 'فن').selected = true;
+    load(doc).enhance(doc);
+    type(inputOf(wrap), 'سانتريفيوژ');
+    const shown = select.options.filter(o => !o.hidden).map(o => o.value);
+    // What was chosen before stays chosen and in sight, and «همه کلاس‌ها» is always there.
+    assert.deepEqual(shown, ['', 'پمپ › پمپ سانتریفیوژ', 'فن']);
+    assert.equal(select.value, 'فن');
+    type(inputOf(wrap), 'پمپ');
+    assert.equal(select.options.filter(o => !o.hidden).length, 4);
+});
+
+test('a marked list of eight or fewer has no box, and an unmarked list never has one', () => {
+    const few = makeClassFilter(['1', '2', '3', '4', '5', '6', '7', '8']);
+    load(few.doc).enhance(few.doc);
+    assert.equal(few.wrap.children.length, 1, "only the select");
+    const plain = makeClassFilter(Array.from({length: 20}, (_, i) => 'c' + i));
+    delete plain.select.dataset.choiceSearch;
+    load(plain.doc).enhance(plain.doc);
+    assert.equal(plain.wrap.children.length, 1);
 });

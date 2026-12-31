@@ -43,7 +43,7 @@
             <div th:each="rev, revStat : ${revisions}" class="entry-revision mb-3"
                  th:classappend="${!revStat.last} ? 'border-bottom pb-3' : ''">
                 <div class="entry-revision-head small text-muted mb-2">
-                    <span th:text="'نسخه ' + ${revStat.count}">نسخه ۱</span>
+                    <span th:text="'نسخه ' + (${revStat.size - revStat.index})">نسخه ۱</span>
                     &middot;
                     <span th:text="${@dateUtils.format(rev.supersededAt)}"></span>
                 </div>

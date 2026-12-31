@@ -7,7 +7,7 @@
     tab, or a browser without the dialog script), and
   - alone, by GET /asset-entries/{id}/edit-form, which panel-edit-dialog.js loads into the
     open dialog so the list behind it is not rendered again.
-  Needs editEntity, assetClasses and, when the asset has one, selectedSubFunction.
+  Needs editEntity, classOptions and, when the asset has one, selectedSubFunction.
   The save returns to the list through ListStateRedirectInterceptor (the Referer is the list
   page), so the form carries no return address of its own.
 */-->
@@ -37,9 +37,9 @@
                 <div class="form-text">سریال سخت‌افزاری خودِ تراشه NFC. اختیاری است، ولی اگر وارد شود باید یکتا باشد.</div>
             </div>
             <div class="col-md-6"><label class="form-label">کلاس دارایی *</label>
-                <select name="classId" class="form-select" required>
-                    <option th:each="ac : ${assetClasses}" th:value="${ac.id}" th:text="${ac.name}"
-                            th:selected="${ac.id == editEntity.classId}"></option>
+                <select name="classId" class="form-select" required data-choice-search>
+                    <option th:each="ac : ${classOptions}" th:value="${ac.id()}" th:text="${ac.label()}"
+                            th:selected="${ac.id() == editEntity.classId}"></option>
                 </select>
             </div>
             <div class="col-md-6"><label class="form-label">تابع فرعی *</label>

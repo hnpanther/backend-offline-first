@@ -1,16 +1,17 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.domain.PersianSearchNormalizer;
 import com.hnp.backendofflinefirst.dto.ImportResult;
 import com.hnp.backendofflinefirst.dto.SelectOptionDto;
 import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import com.hnp.backendofflinefirst.entity.UnitSupervisor;
-import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.repository.OperationalUnitRepository;
+import com.hnp.backendofflinefirst.repository.UserRepository;
+import com.hnp.backendofflinefirst.repository.UserRepository.UserLabel;
 import com.hnp.backendofflinefirst.service.ExcelExportService;
 import com.hnp.backendofflinefirst.service.ExcelImportService;
 import com.hnp.backendofflinefirst.service.MasterDataOptionsService;
 import com.hnp.backendofflinefirst.service.OperationalUnitService;
-import com.hnp.backendofflinefirst.service.UserService;
 import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import com.hnp.backendofflinefirst.ui.FaMessages;
 import com.hnp.backendofflinefirst.ui.ImportWebSupport;
@@ -21,6 +22,7 @@ import com.hnp.backendofflinefirst.util.UserPickerHelper;
 import com.hnp.backendofflinefirst.util.ReferenceLabelService;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
@@ -30,9 +32,12 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.io.IOException;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Controller
@@ -45,7 +50,7 @@ public class OperationalUnitWebController {
 
     private final OperationalUnitService operationalUnitService;
     private final OperationalUnitRepository operationalUnitRepository;
-    private final UserService userService;
+    private final UserRepository userRepository;
     private final MasterDataOptionsService masterDataOptionsService;
     private final ExcelImportService excelImportService;
     private final ExcelExportService excelExportService;
@@ -66,20 +71,22 @@ public class OperationalUnitWebController {
         model.addAttribute("activePage", "operational-units");
 
         List<OperationalUnit> units = result.getContent();
-        List<User> users = userService.findAll();
 
         Map<Long, String> unitNameById = units.stream()
                 .collect(Collectors.toMap(OperationalUnit::getId,
                         u -> u.getName() != null ? u.getName() : u.getCode()));
-        Map<Long, String> userNameById = users.stream()
-                .collect(Collectors.toMap(User::getId,
-                        u -> u.getFullName() != null && !u.getFullName().isBlank() ? u.getFullName() : u.getUsername()));
-
         // Two queries for the whole page rather than two per row. See
         // OperationalUnitService.supervisorIdsByUnit for what this replaced and why it mattered.
         List<Long> pageUnitIds = units.stream().map(OperationalUnit::getId).toList();
         Map<Long, List<UnitSupervisor>> supervisorsByUnit = operationalUnitService.supervisorsByUnit(pageUnitIds);
         Map<Long, List<Long>> operatorIdsByUnit = operationalUnitService.operatorIdsByUnit(pageUnitIds);
+
+        // Only the people this page names (issue R-69): the directory grows with the plant.
+        Set<Long> namedIds = new HashSet<>();
+        supervisorsByUnit.values().forEach(links -> links.forEach(link -> namedIds.add(link.getUserId())));
+        operatorIdsByUnit.values().forEach(namedIds::addAll);
+        Map<Long, String> userNameById = labels(namedIds).stream()
+                .collect(Collectors.toMap(UserLabel::id, UserLabel::label));
 
         Map<Long, List<SupervisorName>> supervisorNamesByUnit = new HashMap<>();
         Map<Long, List<String>> operatorNamesByUnit = new HashMap<>();
@@ -96,8 +103,7 @@ public class OperationalUnitWebController {
         // The parent column was the last per-row findById left on this page; supervisors and
         // operators were batched already, above.
         model.addAttribute("parentLabels", referenceLabelService.parentLabelsForOperationalUnits(units));
-        model.addAttribute("users", users);
-        model.addAttribute("userPickerItems", UserPickerHelper.toPickerItems(users));
+        model.addAttribute("userPickerItems", List.of());
         model.addAttribute("unitNameById", unitNameById);
         model.addAttribute("supervisorNamesByUnit", supervisorNamesByUnit);
         model.addAttribute("operatorNamesByUnit", operatorNamesByUnit);
@@ -111,6 +117,11 @@ public class OperationalUnitWebController {
                         .filter(userId -> !primaryIds.contains(userId)).toList();
                 List<Long> operatorIds = operationalUnitService.getOperatorIds(u.getId());
                 model.addAttribute("editEntity", u);
+                // The people already chosen, active or not: the search may never show them.
+                Set<Long> chosen = new HashSet<>(primaryIds);
+                chosen.addAll(supervisorIds);
+                chosen.addAll(operatorIds);
+                model.addAttribute("userPickerItems", UserPickerHelper.toPickerItems(labels(chosen)));
                 model.addAttribute("editSupervisorCsv", UserPickerHelper.toCsv(supervisorIds));
                 model.addAttribute("editOperatorCsv", UserPickerHelper.toCsv(operatorIds));
                 model.addAttribute("editPrimarySupervisorCsv", UserPickerHelper.toCsv(primaryIds));
@@ -121,6 +132,21 @@ public class OperationalUnitWebController {
             });
         }
         return "operational-units";
+    }
+
+    private List<UserLabel> labels(Collection<Long> ids) {
+        return ids.isEmpty() ? List.of() : userRepository.findLabelsByIdIn(ids);
+    }
+
+    /** The people the unit's pickers offer. The same directory the page itself used to carry whole. */
+    @GetMapping("/options/users")
+    @PreAuthorize("hasAuthority('GET:/operational-units')")
+    @ResponseBody
+    public List<UserPickerHelper.Item> userOptions(@RequestParam(required = false) String q,
+                                                   @RequestParam(defaultValue = "30") int limit) {
+        String like = "%" + PersianSearchNormalizer.normalize(q).replaceAll("([!%_])", "!$1") + "%";
+        return UserPickerHelper.toPickerItems(
+                userRepository.searchLabels(like, PageRequest.of(0, Math.clamp(limit, 1, 100))));
     }
 
     @GetMapping("/export")

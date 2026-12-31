@@ -663,6 +663,24 @@ Nothing here approves, voids or records anything: approval, revocation and a use
 the application, which applies the four-eyes rule, the reason and the row lock (forms.md
 «Approval policy»).
 
+## 13b. Drafts that were deleted, and the life of this database (read only)
+
+Since V85 a deleted filing leaves one row: whose it was, its number, the tablet's key and the time. Its answers are gone. Only a draft can be
+deleted, by its own author.
+
+```sql
+SELECT r.submission_id, u.username, coalesce(u.full_name, u.username) AS author, r.local_id,
+       to_char(to_timestamp(r.removed_at / 1000.0) AT TIME ZONE 'Asia/Tehran', 'YYYY-MM-DD HH24:MI') AS removed_at
+  FROM form_submission_removals r JOIN users u ON u.id = r.reporter_id
+ ORDER BY r.removed_at DESC LIMIT 200;
+
+-- Equal means the application has started since this database was restored, and has moved the ids.
+SELECT database_life() = (SELECT value FROM app_settings WHERE setting_key = 'sync.database_life') AS ids_are_safe;
+```
+
+Tested 2026-12-31 on a new database at V85, the manual mark of `backup.md` included. After a restore the second query must answer `t`. If it answers `f`, the application has not been started on this database yet
+([backup.md](backup.md#ids-after-restore)).
+
 ## 14. Reports the panel does not have (read only)
 
 Questions a plant asks that no page answers ([reports.md](reports.md) lists the ones that have a

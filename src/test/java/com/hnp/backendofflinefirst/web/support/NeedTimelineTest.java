@@ -26,20 +26,21 @@ class NeedTimelineTest {
                 event(MaintenanceNeedEventType.ACTION_COMPLETED, REQUEST + " — گزارش «cmms2» — شماره: WO-7 — Done — by test", null)
         ), "از آلارم #34", Map.of(7L, "مدیر"));
 
-        assertThat(timeline).extracting(NeedTimeline.Entry::event).containsExactly("RAISED", "REQUEST", "STARTED", "REQUEST");
-        assertThat(timeline.get(0).actor()).isEqualTo("مدیر");
-        assertThat(timeline.get(0).stateAfter()).isNull();
+        assertThat(timeline).extracting(NeedTimeline.Entry::event).containsExactly("REQUEST", "REQUEST", "STARTED", "RAISED");
+        assertThat(timeline.get(3).actor()).isEqualTo("مدیر");
+        assertThat(timeline.get(3).stateAfter()).isNull();
         assertThat(timeline.get(2)).extracting(NeedTimeline.Entry::stateBefore, NeedTimeline.Entry::stateAfter)
                 .containsExactly("باز", "در حال انجام");
 
-        NeedTimeline.Entry request = timeline.get(1);
+        // Asked first but answered last, so it stands on top, with its newest step as its state.
+        NeedTimeline.Entry request = timeline.get(0);
         assertThat(request).extracting(NeedTimeline.Entry::title, NeedTimeline.Entry::target, NeedTimeline.Entry::requestId)
                 .containsExactly("صدور درخواست کار", "CMMS", "f6ce7f0a");
         assertThat(request.steps()).hasSize(2);
-        assertThat(request.steps().getFirst().detail()).isEqualTo("سرپرست اصلی تعیین نشده");
+        assertThat(request.steps().getLast().detail()).isEqualTo("سرپرست اصلی تعیین نشده");
         assertThat(request.last()).extracting(NeedTimeline.Step::reporter, NeedTimeline.Step::externalId, NeedTimeline.Step::detail,
                 NeedTimeline.Step::actor).containsExactly("cmms2", "WO-7", "Done — by test", "سامانه");
-        assertThat(timeline.get(3).last().detail()).contains("برقرار نشد").contains("ConnectException");
+        assertThat(timeline.get(1).last().detail()).contains("برقرار نشد").contains("ConnectException");
     }
 
     @Test
@@ -48,7 +49,7 @@ class NeedTimelineTest {
                 event(MaintenanceNeedEventType.ACTION_SENT, null, null),
                 event(MaintenanceNeedEventType.CANCELLED, MaintenanceNeedState.OPEN, MaintenanceNeedState.CANCELLED,
                         REQUEST, 9L)), null, Map.of()))
-                .extracting(NeedTimeline.Entry::note).containsExactly("متن قدیمی", null, REQUEST);
+                .extracting(NeedTimeline.Entry::note).containsExactly(REQUEST, null, "متن قدیمی");
     }
 
     private AssetMaintenanceNeedEvent event(MaintenanceNeedEventType type, String note, Long actor) {

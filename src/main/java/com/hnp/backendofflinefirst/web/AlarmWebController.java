@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.web.support.NewestFirst;
 import com.hnp.backendofflinefirst.domain.AlarmListFilter;
 import com.hnp.backendofflinefirst.domain.AlarmState;
 import com.hnp.backendofflinefirst.entity.Alarm;
@@ -141,10 +142,10 @@ public class AlarmWebController {
         List<AlarmEvent> events = alarmService.timeline(id);
         model.addAttribute("activePage", "alarms");
         model.addAttribute("alarm", alarm);
-        model.addAttribute("events", events);
+        model.addAttribute("events", NewestFirst.of(events));
         // State and attempts only. The payload carries supervisors' phone numbers and is not
         // shown to everyone who can see the alarm.
-        model.addAttribute("deliveries", deliveryRepository.findByAlarmIdOrderByIdAsc(id));
+        model.addAttribute("deliveries", NewestFirst.of(deliveryRepository.findByAlarmIdOrderByIdAsc(id)));
         // V67: the needs raised from this alarm, and what the «ثبت نیاز نگهداری» form offers.
         model.addAttribute("alarmNeeds", needService.forAlarm(id));
         // V70: the custom rounds raised from this alarm that this viewer may open.

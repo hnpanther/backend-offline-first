@@ -103,8 +103,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V82 | `V82__sign_in_code.sql` | **A one-time code after the password** (2026-12-26, roadmap §73). `users.email` (unique without regard to case) and `users.otp_enabled`, which needs a phone number or an e-mail address; the one-row table [`otp_settings`](#otp-settings-v82); three permissions for **ADMIN only**. Off until it is switched on and a user is ticked. Codes are in no table. |
 | V83 | `V83__tablet_history_and_documents.sql` | **An asset's history and the reference documents, closed on the tablet** (2026-12-27). Rows only, no table changes: two `app_settings` rows, `tablet.asset_history_enabled` and `tablet.documents_enabled` (both `true`), and the capabilities `CAP:TABLET_ASSET_HISTORY` and `CAP:TABLET_DOCUMENTS`, granted to every role that already read a round's bundle or the form catalogue ([security.md](security.md#tablet-visibility)). |
 | V84 | `V84__repeated_alarm_event_and_main_supervisors.sql` | **A repeated breach is sent, and a unit has several main supervisors** (2026-12-29). `ck_alarm_webhook_endpoints_events` accepts `ALARM_REPEATED`; `ux_unit_supervisors_primary` is dropped, so `unit_supervisors.is_primary` may be true for several people of a unit. No row is changed ([alarms.md](alarms.md) §7). |
+| V85 | `V85__form_removals_and_capture_quality.sql` | **Removed form drafts in the history feed, capture quality, and ids after a restore** (2026-12-31; issues R-66, R-67, R-72, roadmap §87). `form_submission_removals` and the trigger `trg_form_submission_removal`: a deleted filing takes the next position of its author's feed. Three `app_settings` rows, `capture.photo_quality`, `capture.video_quality` and `capture.audio_quality` (all `STANDARD`). Two functions: `database_life()`, a mark that changes when the database is restored, and `skip_ids_after_restore()`, which then moves every id counter 100,000 further. No existing row is changed. |
 
-**The next new change is `V85__*.sql`.** Which of V4–V84 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V86__*.sql`.** Which of V4–V85 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -2540,6 +2541,10 @@ CREATE TABLE form_submission_action_log (   -- V30 review; REOPEN V31; SUBMIT V3
     client_action_id  -- V36 unique non-null SUBMIT receipt
 );
 CREATE TABLE form_history_counters (reporter_id PRIMARY KEY, position); -- V37
+CREATE TABLE form_submission_removals (     -- V85: a deleted filing, at its place in the author's feed
+    reporter_id, history_position,  -- PRIMARY KEY; the same counter as form_submissions.history_position
+    submission_id, local_id, removed_at
+);
 CREATE TABLE form_submission_revisions (    -- V31, twin of log_sheet_revisions; attachment_snapshot V33
     id, form_submission_id, form_data,
     recorded_by_user_id, recorded_at,
@@ -3118,6 +3123,9 @@ lives here; anything the *operator of the server* sets lives in `application.pro
 | `tablet.asset_history_enabled` | `true` | **V83** — whether tablets show an asset's past readings at all. Off closes it for everybody; on leaves it to `CAP:TABLET_ASSET_HISTORY`. A missing or unreadable row counts as on |
 | `tablet.documents_enabled` | `true` | **V83** — the same for reference documents and `CAP:TABLET_DOCUMENTS` |
 | `asset_card.history_max_rounds` | `10` | **V66** — how far back «سوابق بیشتر» («more history») may reach, online only, counted from the asset's newest accepted round with the card's own rounds included. Bounds 0–100; the Settings page refuses a value below `asset_card.recent_rounds`, and `getAssetCardHistoryMaxRounds` reads it as never below that count, whatever the two rows hold. Since V67, with filings in the history (`source` `ALL` or `FORM`), it counts rounds and filings together in their one order. |
+| `capture.photo_quality`, `capture.video_quality`, `capture.audio_quality` | `STANDARD` | **V85** — how finely tablets capture **new** media: `LOW`, `STANDARD` or `HIGH`. An unknown value reads as `STANDARD`; the Settings page refuses one. What a level means in pixels and bits is the app's ([roadmap.md §87](roadmap.md#media-quality)) |
+| `sync.database_life` | *(written at start-up)* | **V85** — the `database_life()` this database had when the application last started. Never edit or copy it: a restored database is recognised by the difference |
+| `sync.form_history_generation` | *(absent)* | **V85** — any text an administrator writes after a restore the database cannot see itself ([backup.md](backup.md#ids-after-restore)). Changing it makes every tablet read its form history again **and** moves the ids |
 | `alarm.webhook.max_attempts` | *(empty)* | **V70** — how many times an alarm webhook delivery is tried before it is left `FAILED` for a person to resend from «ارسال‌های وب‌هوک». Empty (the seed) means `app.alarm.webhook.max-attempts` (10); otherwise 1–50, refused outside that range by the Settings page. Read once per dispatcher pass (`AlarmWebhookDispatcher.maxAttempts`). Raising it never resends a row already failed. |
 | `maintenance.need_type_list` | `''` | **V67** — the code of the reference list (`lookup_lists.code`) a need raised from an alarm takes its type from: its active items, at most 500, by sort order then label. Blank means the type is free text (≤ 255 characters; its first 120 are the code). The Settings page refuses a code no list has; a list deactivated or deleted later reads as free text rather than as an error. |
 
@@ -3862,6 +3870,17 @@ SELECT btrim(regexp_replace(
            U&'[\0009\000A\000B\000C\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+', ' ', 'g'))
 $function$;
 
+CREATE OR REPLACE FUNCTION public.database_life()
+ RETURNS text
+ LANGUAGE sql
+ STABLE
+AS $function$
+    SELECT md5(concat_ws('/', (pg_control_system()).system_identifier, (pg_control_checkpoint()).timeline_id,
+                              cast(cast('public.form_history_counters' AS regclass) AS oid),
+                              (SELECT value FROM public.app_settings
+                                WHERE setting_key = 'sync.form_history_generation')))
+$function$;
+
 CREATE OR REPLACE FUNCTION public.invalidate_asset_directory()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -3940,6 +3959,25 @@ BEGIN
     RETURN NEW;
 END $function$;
 
+CREATE OR REPLACE FUNCTION public.record_form_submission_removal()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+DECLARE
+    next_position bigint;
+BEGIN
+    IF OLD.reported_by_user_id IS NOT NULL THEN
+        INSERT INTO form_history_counters (reporter_id, position) VALUES (OLD.reported_by_user_id, 1)
+        ON CONFLICT (reporter_id) DO UPDATE SET position = form_history_counters.position + 1
+        RETURNING position INTO next_position;
+        INSERT INTO form_submission_removals (reporter_id, history_position, submission_id, local_id, removed_at)
+        VALUES (OLD.reported_by_user_id, next_position, OLD.id, OLD.local_id,
+                (extract(epoch FROM clock_timestamp()) * 1000)::bigint);
+    END IF;
+    RETURN OLD;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.rotate_field_binding()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -3961,6 +3999,34 @@ BEGIN
       INTO NEW.accepted_at FROM log_sheets WHERE id = NEW.log_sheet_id FOR SHARE;
     RETURN NEW;
 END $function$;
+
+CREATE OR REPLACE FUNCTION public.skip_ids_after_restore()
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'pg_temp'
+AS $function$
+DECLARE
+    life text := public.database_life();
+    seen text;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('skip_ids_after_restore'));
+    SELECT value INTO seen FROM public.app_settings WHERE setting_key = 'sync.database_life';
+    IF seen = life THEN
+        RETURN false;
+    END IF;
+    INSERT INTO public.app_settings (setting_key, value, updated_at)
+    VALUES ('sync.database_life', life, (extract(epoch FROM clock_timestamp()) * 1000)::bigint)
+    ON CONFLICT (setting_key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
+    IF seen IS NULL THEN
+        RETURN false;
+    END IF;
+    PERFORM setval(format('%I.%I', schemaname, sequencename)::regclass, last_value + 100000)
+       FROM pg_sequences
+      WHERE schemaname = 'public' AND last_value IS NOT NULL AND max_value - last_value > 100000;
+    RETURN true;
+END;
+$function$;
 
 CREATE OR REPLACE FUNCTION public.stamp_form_history_position()
  RETURNS trigger
@@ -4995,6 +5061,17 @@ CREATE TABLE form_submission_action_log (
 CREATE INDEX idx_form_submission_action_log_submission ON form_submission_action_log USING btree (form_submission_id, recorded_at DESC);
 CREATE UNIQUE INDEX ux_form_submit_receipt ON form_submission_action_log USING btree (client_action_id) WHERE (client_action_id IS NOT NULL);
 
+CREATE TABLE form_submission_removals (
+    reporter_id      bigint NOT NULL,
+    history_position bigint NOT NULL,
+    submission_id    bigint NOT NULL,
+    local_id         character varying(255),
+    removed_at       bigint NOT NULL,
+    CONSTRAINT form_submission_removals_pkey PRIMARY KEY (reporter_id, history_position),
+    CONSTRAINT form_submission_removals_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES users(id) ON DELETE CASCADE
+);
+COMMENT ON TABLE form_submission_removals IS 'Deleted form filings, in the order of their author''s history feed, so every tablet drops its clean copy';
+
 CREATE TABLE form_submission_revisions (
     id                    bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
     form_submission_id    bigint NOT NULL,
@@ -5075,6 +5152,7 @@ CREATE UNIQUE INDEX ux_form_submissions_client_action_id ON form_submissions USI
 CREATE UNIQUE INDEX ux_form_submissions_local_id_user ON form_submissions USING btree (reported_by_user_id, local_id) WHERE ((local_id IS NOT NULL) AND (reported_by_user_id IS NOT NULL));
 CREATE UNIQUE INDEX ux_form_submissions_verification_key ON form_submissions USING btree (form_definition_id, verification_key) WHERE (verification_key IS NOT NULL);
 CREATE TRIGGER trg_form_history_position BEFORE INSERT OR UPDATE ON form_submissions FOR EACH ROW EXECUTE FUNCTION stamp_form_history_position();
+CREATE TRIGGER trg_form_submission_removal AFTER DELETE ON form_submissions FOR EACH ROW EXECUTE FUNCTION record_form_submission_removal();
 
 CREATE TABLE form_verification_checks (
     id                 bigint DEFAULT nextval('form_verification_checks_id_seq'::regclass) NOT NULL,

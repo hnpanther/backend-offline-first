@@ -18,6 +18,24 @@ public interface UserRepository extends JpaRepository<User, Long> {
             """)
     Page<User> search(@Param("q") String q, Pageable pageable);
 
+    /** A person as a list or a picker shows them, without the rest of the row. */
+    record UserLabel(Long id, String username, String fullName, boolean active) {
+        public String label() {
+            return fullName != null && !fullName.isBlank() ? fullName : username;
+        }
+    }
+
+    @Query("SELECT new com.hnp.backendofflinefirst.repository.UserRepository$UserLabel("
+            + "u.id, u.username, u.fullName, u.active) FROM User u WHERE u.id IN :ids")
+    java.util.List<UserLabel> findLabelsByIdIn(@Param("ids") java.util.Collection<Long> ids);
+
+    /** @param like written by {@code PersianSearchNormalizer} and wrapped in {@code %}; never null (AGENTS.md #13) */
+    @Query("SELECT new com.hnp.backendofflinefirst.repository.UserRepository$UserLabel("
+            + "u.id, u.username, u.fullName, u.active) FROM User u "
+            + "WHERE cast(function('asset_search_norm', concat(u.username, ' ', COALESCE(u.fullName, ''))) as string) LIKE :like ESCAPE '!' "
+            + "ORDER BY u.active DESC, u.fullName, u.username, u.id")
+    java.util.List<UserLabel> searchLabels(@Param("like") String like, Pageable pageable);
+
     /**
      * The people the log-sheet list's «مسئول» filter may offer: anyone who holds, or held, a
      * round in a unit the viewer can see.

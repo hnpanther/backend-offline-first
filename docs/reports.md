@@ -767,6 +767,9 @@ with «شمارهٔ آلارم» (the alarm a need was raised from) and, since V
 gave), and follows the list's «منبع» filter, and the
 asset-parameter and asset-history files follow the page's «منبع» (§7, §8).
 
+**The asset list's file follows the page (2026-12-31).** `/asset-entries/export` used to hold every asset whatever the filters were. It now takes the page's search, class,
+live-alarm and own-settings filters, like every other list, and stays the template an import reads.
+
 **The administration lists (roadmap §67, built 2026-12-13).** Every list that had no file now has
 one, at `GET <list>/export`, under the list's own authority and with the page's own filters and
 order, through `ui/ListExportSupport` (the ceiling, the cut note, a cell over Excel's 32,767

@@ -69,6 +69,7 @@
             return response.text();
         }).then(function (html) {
             content.innerHTML = html;
+            if (window.ChoiceSearch) window.ChoiceSearch.enhance(content);
             // remote-select.js initialises the searchable selects on shown.bs.modal.
             modal.getOrCreateInstance(dialog).show();
             return 'dialog';

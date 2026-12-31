@@ -1,6 +1,8 @@
 /*
  * Search, and free entry, on a choice field of the panel's fill page (roadmap §31, phase 1).
  *
+ * Any other long <select> of the panel takes the search alone with `data-choice-search` (roadmap §82).
+ *
  * A progressive enhancement over a plain <select class="fill-field-choice">: the <select> is
  * still the control that posts, so every rule the fill page's save path already relies on — one
  * value per selected option, nothing for an emptied multiselect, the `fd_present_` marker —
@@ -198,7 +200,7 @@
     function enhance(root) {
         var scope = root || document;
         if (!scope.querySelectorAll) return;
-        scope.querySelectorAll('select.fill-field-choice').forEach(enhanceSelect);
+        scope.querySelectorAll('select.fill-field-choice, select[data-choice-search]').forEach(enhanceSelect);
     }
 
     global.ChoiceSearch = {enhance: enhance, normalize: normalize, matches: matches, THRESHOLD: THRESHOLD};

@@ -185,8 +185,16 @@ public class FormApiController {
     public FormHistoryPage changes(@RequestParam(defaultValue = "0") long after,
                                    @RequestParam(required = false) Long through,
                                    @RequestParam(defaultValue = "0") long since,
-                                   @RequestParam(defaultValue = "50") int size) {
-        return history.historyPage(SecurityUtils.currentUserId(), after, through, since, size);
+                                   @RequestParam(defaultValue = "50") int size,
+                                   @RequestParam(required = false) String generation) {
+        return history.historyPage(SecurityUtils.currentUserId(), after, through, since, size, generation);
+    }
+
+    /** Which of the caller's own filings the server still holds; asked after a restored backup (issue R-66). */
+    @GetMapping("/form-submissions/held")
+    @PreAuthorize("hasAuthority('GET:/api/form-submissions')")
+    public java.util.List<FormHistoryPage.Filing> held(@RequestParam java.util.List<Long> ids) {
+        return history.held(SecurityUtils.currentUserId(), ids);
     }
 
     @GetMapping("/form-submissions/{id}")

@@ -15,6 +15,16 @@ import java.util.List;
 public class LogSheetBundleDto {
     public boolean isEvidenceOnlySupported() { return true; }
 
+    /** What the inbox sent, as a digest; absent from every other answer that carries a bundle. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String version;
+    /**
+     * Set instead of everything else when the tablet said it holds this round at this
+     * {@link #version} ({@code X-Held-Bundles}). An app that never says so never receives it.
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Long unchangedId;
+
     private LogSheet sheet;
     private List<LogSheetEntryDto> entries;
     private LogSheetContextDto context;

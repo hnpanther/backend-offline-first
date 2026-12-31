@@ -1,7 +1,7 @@
 /**
  * Searchable multi-select user picker (offline, no external deps).
- * Expects a <script type="application/json" id="userPickerData"> island
- * (or, failing that, window.USER_PICKER_DATA) of [{ id, label, search }].
+ * The people already chosen come from a <script type="application/json" id="userPickerData">
+ * island of [{ id, label, username, active }]; everyone else is searched at data-options-url.
  */
 (function () {
     'use strict';
@@ -16,23 +16,22 @@
                 return [];
             }
         }
-        return window.USER_PICKER_DATA || [];
-    }
-
-    function normalize(text) {
-        return (text || '').toString().trim().toLowerCase();
+        return [];
     }
 
     class UserPicker {
         constructor(root) {
             this.root = root;
             this.fieldName = root.dataset.name;
-            this.allUsers = readUserPickerData();
+            this.optionsUrl = root.dataset.optionsUrl;
+            this.known = new Map(readUserPickerData().map(user => [user.id, user]));
             this.selected = new Set(
                 (root.dataset.selected || '').split(',').map(s => s.trim()).filter(Boolean)
             );
             this.focusIndex = -1;
             this.filtered = [];
+            this.notice = 'در حال جستجو…';
+            this.request = 0;
 
             this.chipsEl = root.querySelector('.user-picker__chips');
             this.searchEl = root.querySelector('.user-picker__search');
@@ -47,10 +46,14 @@
         }
 
         bindEvents() {
-            this.searchEl.addEventListener('focus', () => this.open());
+            this.searchEl.addEventListener('focus', () => {
+                this.open();
+                this.search();
+            });
             this.searchEl.addEventListener('input', () => {
                 this.focusIndex = -1;
-                this.renderDropdown();
+                clearTimeout(this.timer);
+                this.timer = setTimeout(() => this.search(), 250);
                 this.open();
             });
             this.searchEl.addEventListener('keydown', (e) => this.onSearchKeydown(e));
@@ -104,23 +107,33 @@
             this.searchEl.focus();
         }
 
-        getFiltered() {
-            const q = normalize(this.searchEl.value);
-            if (!q) return this.allUsers;
-            return this.allUsers.filter(u => normalize(u.search).includes(q) || normalize(u.label).includes(q));
+        /** An answer to an older search is dropped, or a slow one would replace what was asked since. */
+        async search() {
+            const request = ++this.request;
+            const sep = this.optionsUrl.includes('?') ? '&' : '?';
+            let found = [];
+            let notice = 'نتیجه‌ای یافت نشد';
+            try {
+                const response = await fetch(this.optionsUrl + sep + 'limit=30&q=' + encodeURIComponent(this.searchEl.value.trim()),
+                    { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+                if (!response.ok) throw new Error(String(response.status));
+                found = await response.json();
+            } catch (e) {
+                notice = 'جستجو ممکن نشد. دوباره تلاش کنید.';
+            }
+            if (request !== this.request) return;
+            found.forEach(user => this.known.set(user.id, user));
+            this.filtered = found;
+            this.notice = notice;
+            this.focusIndex = Math.min(this.focusIndex, found.length - 1);
+            this.renderDropdown();
         }
 
         renderDropdown() {
-            this.filtered = this.getFiltered();
             this.dropdownEl.innerHTML = '';
 
-            if (this.allUsers.length === 0) {
-                this.dropdownEl.innerHTML = '<div class="user-picker__empty">ابتدا کاربر ایجاد کنید.</div>';
-                return;
-            }
-
             if (this.filtered.length === 0) {
-                this.dropdownEl.innerHTML = '<div class="user-picker__empty">نتیجه‌ای یافت نشد</div>';
+                this.dropdownEl.innerHTML = '<div class="user-picker__empty">' + escapeHtml(this.notice) + '</div>';
                 return;
             }
 
@@ -134,7 +147,7 @@
                 option.innerHTML =
                     '<div class="user-picker__option-label">' +
                     '  <div>' + escapeHtml(user.label) + '</div>' +
-                    (user.username ? '<div class="user-picker__option-sub">' + escapeHtml(user.username) + '</div>' : '') +
+                    '<div class="user-picker__option-sub">' + escapeHtml(user.username) + (user.active ? '' : ' — غیرفعال') + '</div>' +
                     '</div>' +
                     (isSelected ? '<i class="bi bi-check-circle-fill user-picker__option-check"></i>' : '<i class="bi bi-plus-circle user-picker__option-check" style="opacity:.35"></i>');
 
@@ -145,8 +158,8 @@
 
         renderChips() {
             this.chipsEl.innerHTML = '';
-            this.allUsers.forEach(user => {
-                if (!this.selected.has(user.id)) return;
+            this.selected.forEach(id => {
+                const user = this.known.get(id) || { id, label: id };
                 const chip = document.createElement('span');
                 chip.className = 'user-picker__chip';
                 chip.innerHTML =

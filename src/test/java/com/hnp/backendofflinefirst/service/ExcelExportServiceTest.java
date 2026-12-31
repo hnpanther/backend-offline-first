@@ -68,14 +68,14 @@ class ExcelExportServiceTest {
         // The export now goes through the unit-scope service, which for a plant-wide caller
         // runs the same unrestricted query — the assertion that matters is unchanged: it must
         // still fetch max+1 and no more, so the "there is another page" marker stays cheap.
-        when(assetAccessService.findVisibleFiltered(isNull(), isNull(), any(Pageable.class)))
+        when(assetAccessService.findVisibleFiltered(isNull(), isNull(), org.mockito.ArgumentMatchers.eq(false), isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(page));
 
         HttpServletResponse response = mockResponse();
-        excelExportService.exportAssetEntries(response);
+        excelExportService.exportAssetEntries(null, null, false, null, response);
 
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-        verify(assetAccessService).findVisibleFiltered(isNull(), isNull(), pageableCaptor.capture());
+        verify(assetAccessService).findVisibleFiltered(isNull(), isNull(), org.mockito.ArgumentMatchers.eq(false), isNull(), pageableCaptor.capture());
         assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(101);
         assertThat(pageableCaptor.getValue().getPageNumber()).isEqualTo(0);
     }

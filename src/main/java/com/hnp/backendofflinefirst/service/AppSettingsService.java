@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.CaptureQualityLevel;
 import com.hnp.backendofflinefirst.entity.AppSetting;
 import com.hnp.backendofflinefirst.repository.AppSettingRepository;
 import lombok.RequiredArgsConstructor;
@@ -45,6 +46,9 @@ public class AppSettingsService {
 
     public static final String KEY_MAX_AUDIO_SECONDS = "attachments.max_audio_seconds";
     public static final int DEFAULT_MAX_AUDIO_SECONDS = 120;
+    public static final String KEY_PHOTO_QUALITY = "capture.photo_quality";
+    public static final String KEY_VIDEO_QUALITY = "capture.video_quality";
+    public static final String KEY_AUDIO_QUALITY = "capture.audio_quality";
     public static final String KEY_MAX_VIDEO_SECONDS = "attachments.max_video_seconds";
     public static final int DEFAULT_MAX_VIDEO_SECONDS = 120;
     public static final int MIN_MEDIA_SECONDS = 5;
@@ -642,6 +646,26 @@ public class AppSettingsService {
         saveSetting(KEY_MAX_VIDEOS_PER_FIELD, String.valueOf(limits.maxVideosPerField()));
         saveSetting(KEY_MAX_AUDIO_SECONDS, String.valueOf(limits.maxAudioSeconds()));
         saveSetting(KEY_MAX_VIDEO_SECONDS, String.valueOf(limits.maxVideoSeconds()));
+    }
+
+    /** How finely tablets capture (V85): one level per kind of media. */
+    public record CaptureQuality(CaptureQualityLevel photo, CaptureQualityLevel video, CaptureQualityLevel audio) {
+    }
+
+    public CaptureQuality getCaptureQuality() {
+        return new CaptureQuality(readLevel(KEY_PHOTO_QUALITY), readLevel(KEY_VIDEO_QUALITY), readLevel(KEY_AUDIO_QUALITY));
+    }
+
+    private CaptureQualityLevel readLevel(String key) {
+        return CaptureQualityLevel.stored(appSettingRepository.findById(key).map(AppSetting::getValue).orElse(null));
+    }
+
+    /** Saves the levels the caller supplied; {@code null} leaves that one as it is. */
+    @Transactional
+    public void saveCaptureQuality(CaptureQuality quality) {
+        if (quality.photo() != null) saveSetting(KEY_PHOTO_QUALITY, quality.photo().name());
+        if (quality.video() != null) saveSetting(KEY_VIDEO_QUALITY, quality.video().name());
+        if (quality.audio() != null) saveSetting(KEY_AUDIO_QUALITY, quality.audio().name());
     }
 
     public boolean isImageAnnotationEnabled() {

@@ -577,6 +577,17 @@ and the tablet API refuses it a token. On a populated database it does nothing.
 > **Change this password before the system leaves your desk.** It is a first-boot convenience,
 > not a credential. The panel now insists at the first sign-in.
 
+## Restored database guard
+
+| | |
+|---|---|
+| **Code** | [`RestoredDatabaseGuard`](../src/main/java/com/hnp/backendofflinefirst/config/RestoredDatabaseGuard.java) |
+
+**Not an `ApplicationRunner`**: those run when the web server already answers, and this must be done before a tablet can be given an id. It is a
+`SmartInitializingSingleton`, after Flyway and before the port opens. It calls `skip_ids_after_restore()` (V85): in a life of the database it has seen before nothing
+happens; in a new one every id counter moves 100,000 further and a WARN is logged (issue R-72, [backup.md](backup.md#ids-after-restore)). An advisory lock makes two
+instances do it once. **If it fails the application does not start**, on purpose: running on would mix two records without anybody noticing.
+
 ## Alarm webhook — importing the old configured address
 
 | | |

@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.web.support.NewestFirst;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.FormApprovalPolicy;
@@ -248,7 +249,7 @@ public class FormSubmissionWebController {
         model.addAttribute("attachmentsById", attachmentsById);
         model.addAttribute("reporterUnitOptions", optionsService.operationalUnitOptionsByIds(reporterIds));
         model.addAttribute("attachmentLimits", appSettingsService.getAttachmentLimits());
-        model.addAttribute("revisions", revisionService.findForSubmission(submission.getId()));
+        model.addAttribute("revisions", NewestFirst.of(revisionService.findForSubmission(submission.getId())));
         model.addAttribute("referenceDocuments", referenceDocumentService.forForm(form.getId()));
         return "form-submission-fill";
     }
@@ -348,7 +349,7 @@ public class FormSubmissionWebController {
         model.addAttribute("approverLabel", submission.getApprovedByUserId() != null
                 ? labels.userDisplayName(submission.getApprovedByUserId()) : null);
         model.addAttribute("actionHistory", actionLogger.history(id));
-        model.addAttribute("revisions", revisionService.findForSubmission(id));
+        model.addAttribute("revisions", NewestFirst.of(revisionService.findForSubmission(id)));
         Long me = SecurityUtils.currentUserId();
         boolean draft = submission.getStatus() == FormSubmissionStatus.DRAFT;
         boolean mayEdit = false;

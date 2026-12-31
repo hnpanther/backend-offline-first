@@ -231,6 +231,14 @@ This project implements a periodic industrial inspection ("round") system where:
   date. The app warns on every page until the clock is set or the server is reached; the work is delivered as always, the round's page
   says the time is not certain, and «اختلاف ساعت تبلت‌ها» lists every such round and form for the administrator. See
   [docs/reports.md](docs/reports.md#clock-reports).
+- ✅ **Quality of new photos, videos and voice recordings (V85).** «تنظیمات» has three choices, «کم‌حجم», «استاندارد» and «بالا», for each kind of media. The
+  tablet uses them for new captures, offline too; nothing already saved is changed. «استاندارد» is what every tablet did before
+  ([docs/roadmap.md §87](docs/roadmap.md#media-quality)).
+- ✅ **Every history newest first (2026-12-31).** Alarms, webhook deliveries, maintenance needs, the actions of a round and «مقادیر پیشین» show the latest line on top.
+  «نسخه ۱» is still the first recorded value.
+- ✅ **A search box on long class lists (2026-12-31)**, sorted by name with a sub-class under its parent («پمپ › پمپ سانتریفیوژ»). The Excel file of the asset list follows the page's filters.
+- ✅ **A restored backup and the tablets (V85).** The first start on a restored database moves the ids forward, so that nothing a tablet still holds is delivered into another record, and each
+  tablet compares its forms with the server and keeps what the server lost ([docs/backup.md](docs/backup.md#ids-after-restore)).
 - ✅ **What a tablet shows (V83).** «تنظیمات» → «نمایش سابقه و مستندات در تبلت» has one switch for an asset's history and one for
   the reference documents. Off closes it on every tablet; on leaves it to the role, through two capabilities under
   «اختیارات ویژه». The panel is not affected ([docs/security.md](docs/security.md#tablet-visibility)).
@@ -2468,7 +2476,8 @@ All endpoints below require an authenticated session (Spring Security) and are p
 | `GET` | `/api/forms/{id}` | One fillable form, with its fields |
 | `POST` | `/api/forms/drafts` | Create or update a draft. The field snapshot freezes on the first save |
 | `POST` | `/api/forms/submit` | Final submit (`DRAFT` → `SUBMITTED`) |
-| `GET` | `/api/form-submissions/changes?after=&through=&since=&size=` | The caller's own filings, one page of their history at a time (what the tablet reads) |
+| `GET` | `/api/form-submissions/changes?after=&through=&since=&size=&generation=` | The caller's own filings, one page of their history at a time (what the tablet reads), and the ones deleted since. 409 `HISTORY_RESYNC` after a restored backup |
+| `GET` | `/api/form-submissions/held?ids=` | Which of the caller's own filings the server still has, at most 100 ids |
 | `GET` | `/api/form-submissions` | **Removed 2026-12-17** — answers 410 `CLIENT_UPGRADE_REQUIRED`; it was the unbounded array of tablets older than the changes feed |
 | `GET` | `/api/form-submissions/{id}` | One filing the caller may see |
 
@@ -2499,7 +2508,9 @@ It does **not** download the plant hierarchy, asset registry, or field definitio
 
 ### Batch size limit
 
-`POST /api/log-sheets/batch` processes the whole array **synchronously in one DB transaction per request** (unlike batch Excel import, which is async and queued) — an unbounded array could tie up a DB connection/thread for an unreasonable time. It is capped at `app.sync.batch-max-items` (default **500**, env `APP_SYNC_BATCH_MAX_ITEMS`); an over-limit request is rejected outright (`400`, before any DB work) with a Persian message telling the client to split into smaller batches and sync sequentially. 500 comfortably covers even a heavy offline backlog for a single device (tens to low hundreds of sheets), while keeping one request's transaction bounded.
+`POST /api/log-sheets/batch` is **synchronous**, and each item commits in **its own transaction**, so a request can partially succeed: a failure on one sheet leaves the sheets before and after it stored. Read the answer item by item. After a lost response, send the unanswered items again unchanged with their original `clientActionId`; a sheet that was already accepted answers `DUPLICATE`.
+
+A request above `app.sync.batch-max-items` (default **500**, env `APP_SYNC_BATCH_MAX_ITEMS`) is refused with `400` and the code `BATCH_TOO_LARGE` before any item is looked at. The tablet then sends the same items in smaller requests. The same limit and code apply to progress, NFC fault reports and round excuses. 500 comfortably covers a heavy offline backlog of one device (tens to low hundreds of sheets) and bounds how long one request holds a server thread.
 
 ### API Documentation (OpenAPI / Swagger — admin only)
 

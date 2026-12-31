@@ -21,6 +21,7 @@ import com.hnp.backendofflinefirst.service.AssetCardService;
 import com.hnp.backendofflinefirst.service.TabletVisibility;
 import com.hnp.backendofflinefirst.service.AssetFieldQueryService;
 import com.hnp.backendofflinefirst.service.LogSheetFieldService;
+import com.hnp.backendofflinefirst.service.InboxBundleVersions;
 import com.hnp.backendofflinefirst.service.LogSheetAccessService;
 import com.hnp.backendofflinefirst.service.LogSheetAssignmentService;
 import com.hnp.backendofflinefirst.service.LogSheetBundleService;
@@ -46,6 +47,7 @@ public class LogSheetController {
     private final LogSheetAccessService logSheetAccessService;
     private final LogSheetAssignmentService assignmentService;
     private final LogSheetBundleService bundleService;
+    private final InboxBundleVersions bundleVersions;
     private final LogSheetEntryRepository logSheetEntryRepository;
     private final AssetCardService assetCardService;
     private final TabletVisibility tabletVisibility;
@@ -55,11 +57,14 @@ public class LogSheetController {
 
     @GetMapping("/inbox")
     @PreAuthorize("hasAuthority('GET:/api/log-sheets/inbox')")
-    public LogSheetInboxResponse inbox(@RequestHeader(name = "X-Entry-Schema", required = false) String schemaVersion) {
+    public LogSheetInboxResponse inbox(@RequestHeader(name = "X-Entry-Schema", required = false) String schemaVersion,
+                                       @RequestHeader(name = InboxBundleVersions.HEADER, required = false) String heldBundles) {
         Long userId = SecurityUtils.currentUserId();
+        java.util.Map<Long, String> held = InboxBundleVersions.parse(heldBundles);
         List<LogSheetBundleDto> assigned = logSheetAccessService.findAssignedTo(userId).stream()
                 .filter(sheet -> compatible(sheet, schemaVersion))
                 .map(bundleService::buildFullBundle)
+                .map(bundle -> heldBundles == null ? bundle : bundleVersions.withoutWhatIsHeld(bundle, held))
                 .toList();
         return new LogSheetInboxResponse(
                 System.currentTimeMillis(),

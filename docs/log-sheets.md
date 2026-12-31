@@ -2171,6 +2171,19 @@ Supporting endpoints:
 | POST | `/api/auth/login` | Obtain a JWT. Since V28 the answer carries `serverTime`, so the tablet measures its clock from the first moment of a session |
 | GET | `/api/health` | Liveness |
 
+<a id="held-bundles"></a>
+**A round the tablet already holds is not sent again (issue R-68).** The tablet names the rounds it received: `X-Held-Bundles: <round id>:<version>,…`, at most 200
+read. Each assigned round then carries `version`; one that is held at exactly that version comes back as `{unchangedId, version}` and nothing else. The version is a
+SHA-256 of the round's whole JSON, without the moment the asset card was read, so documents, alarms, history, reference lists and what this user may see all change
+it. A header that cannot be read means the round is sent in full, and an app that does not send the header gets the answer it always got. An unchanged round is still
+in the list, so it still counts as assigned.
+
+**Capture quality (V85).** Bootstrap carries `captureQuality` (`{photo, video, audio}`, each `LOW`, `STANDARD` or `HIGH`), chosen in «تنظیمات». It applies to new
+captures only; without it the tablet keeps what it has ([roadmap.md §87](roadmap.md#media-quality)).
+
+**A batch above the limit.** The four batch endpoints (rounds, progress, excuses, fault reports) answer 400 with the code `BATCH_TOO_LARGE` before any item is
+looked at. The tablet sends the same items in smaller requests, with their original action ids.
+
 ### The attachment endpoints
 
 **An approved round's evidence cannot be removed.** `DELETE /api/attachments/{id}` answers `409`

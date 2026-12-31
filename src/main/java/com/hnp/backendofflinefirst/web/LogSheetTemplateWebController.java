@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.AssetClassOptions;
 import com.hnp.backendofflinefirst.domain.FieldCaptureSupport;
 import com.hnp.backendofflinefirst.domain.FieldDataTypes;
 import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
@@ -73,7 +74,7 @@ public class LogSheetTemplateWebController {
         WebListSupport.addPagination(model, result, q, page, pageSize);
         // Every class, parents and sub-classes alike — the label map below has to
         // resolve a sub-class's name too, and a sub-class is a legitimate choice here.
-        model.addAttribute("assetClasses", assetClassRepository.findAllByOrderByIdDesc());
+        model.addAttribute("classOptions", AssetClassOptions.of(assetClassRepository.findAll()));
         // For the form's «دسته لاگ‌شیت» select (V19). A small table: all of it, active first.
         model.addAttribute("categories", categoryService.findAllForPicker());
         if (editId != null && logSheetTemplateService.canEditOrDelete()) {

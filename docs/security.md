@@ -1263,6 +1263,8 @@ Five more from the 2026-12-07 work reuse in the same way:
 | `GET:/asset-entries/{id}/edit-form` — the asset edit dialog's form fragment | `POST:/asset-entries/{id}` | Only someone who may save the asset is offered its form; the save itself is unchanged and re-checks everything |
 | `GET:/api/log-sheets/{id}/assets/{assetId}/history` — «سوابق بیشتر» ("more history") on the asset card | `GET:/api/log-sheets/{id}/bundle` | **Since V83 also `CAP:TABLET_ASSET_HISTORY` and the site switch** ([what a tablet shows](#tablet-visibility)). More of the history the bundle already carries, for the same round. Refused unless the round is visible to the caller **and names this asset**, so it cannot page through any asset's history |
 | `GET:/api/log-sheets/{id}/fields/{key}/assets` — search for an asset question on the round | `GET:/api/log-sheets/{id}/bundle` | The same round the bundle already delivers. Refused unless the round is visible and the named question is type `asset`. A blank query returns nothing |
+| `GET:/api/form-submissions/held` (V85) | `GET:/api/form-submissions` | Whether the caller's **own** filings still exist: at most 100 ids, and an id of somebody else's is simply not in the answer |
+| `GET:/operational-units/options/users` (2026-12-31) | `GET:/operational-units` | The person picker of the unit dialog: id, name and username, a page at a time. The page used to carry the whole directory to the same reader |
 | `GET:/maintenance-needs/{id}` | `GET:/maintenance-needs` | One row of the list |
 | `GET:/asset-conditions/{assetId}` | `GET:/asset-conditions` | One row of the dashboard |
 | `POST:/forms/{id}/maintenance-need-mapping` | `POST:/forms/{id}` | Choosing which fields raise a need is editing the form |
@@ -1281,6 +1283,9 @@ Five more from the 2026-12-07 work reuse in the same way:
 | `POST:/log-sheets/{id}/fields/instructions` | `POST:/log-sheets/{id}/fields` | A read-only text on a custom sheet's own questions |
 | `POST:/log-sheets/{id}/fields/instructions/{blockId}` | `POST:/log-sheets/{id}/fields` | Changing that text, while the sheet's questions are still editable |
 | `POST:/log-sheets/{id}/fields/instructions/{blockId}/retire` | `POST:/log-sheets/{id}/fields` | Retiring it, on the same condition |
+
+**One function runs with its owner's rights.** `skip_ids_after_restore()` (V85) is `SECURITY DEFINER`, because the application's role may use a sequence but not move
+it. It takes no argument, its `search_path` is fixed, and in a life of the database it has already seen it does nothing, so calling it gains nobody anything.
 
 The requests to other systems (V71) seed four permissions (§7b) and reuse them for the rest:
 

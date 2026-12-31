@@ -33,6 +33,9 @@ class BootstrapServiceTest {
     void stubLimits() {
         when(appSettingsService.getAttachmentLimits())
                 .thenReturn(new AppSettingsService.AttachmentLimits(3, 1, 1, 120, 120));
+        var usual = com.hnp.backendofflinefirst.domain.CaptureQualityLevel.STANDARD;
+        when(appSettingsService.getCaptureQuality())
+                .thenReturn(new AppSettingsService.CaptureQuality(usual, usual, usual));
         when(appSettingsService.getDeviceRetention())
                 .thenReturn(new AppSettingsService.DeviceRetention(24, false, 168, false, 30));
         when(appSettingsService.getOfflineSessionLimit())

@@ -244,11 +244,13 @@ public class ExcelExportService {
                 new String[]{"id", "name", "parentClassName", "createdAt", "updatedAt"}, rows);
     }
 
-    public void exportAssetEntries(HttpServletResponse response) throws IOException {
+    public void exportAssetEntries(String q, Long classId, boolean liveAlarmOnly,
+                                   com.hnp.backendofflinefirst.domain.AssetOwnSettingFilter own,
+                                   HttpServletResponse response) throws IOException {
         // Scoped, like the list page it mirrors. An export that ignores the filter the screen
         // applies is the same leak with a file attached — and the easier one to miss, because
         // nobody looks at a spreadsheet and asks which rows were withheld.
-        List<AssetEntry> entries = assetAccessService.findVisibleFiltered(null, null, exportPage())
+        List<AssetEntry> entries = assetAccessService.findVisibleFiltered(q, classId, liveAlarmOnly, own, exportPage())
                 .getContent();
         Map<Long, String> sfCodes = loadSubFunctionCodes(entries.stream().map(AssetEntry::getSubFunctionId).collect(Collectors.toSet()));
         Set<Long> classIds = entries.stream().map(AssetEntry::getClassId).filter(Objects::nonNull).collect(Collectors.toSet());

@@ -606,6 +606,33 @@ restore with `pg_restore --exclude-schema=report`.
 
 **5. Return to service.** Tell the shift lead the backup time and what happened after it. Stop writers. Switch the database and all three directories together. Start one application, repeat the checks, then allow traffic. Keep the previous database and files until rollback is no longer needed. If you stop before anyone has written, put the old pair back. If anyone has written, keep those writes and reconcile them. Leave tablet queues in place. On the next connection, reconcile receipts and sheets created after the backup.
 
+<a id="ids-after-restore"></a>
+
+**What the tablets do afterwards, and the ids (V85).** A restored database would give out again the ids it gave after the backup, and a tablet still holding round
+4,512 of the lost day would deliver it into another round 4,512. So the first start on a restored database moves every id counter 100,000 further, before anybody is
+answered, and logs `This database was restored from a backup or moved`. The numbers of new rounds and forms jump; that is expected and is seen once for each restore,
+fail-over or move to another cluster. Then:
+
+- A finished round or a draft the restored server does not know stays on its tablet and is shown as unsent. Nothing deletes it.
+- Each tablet reads its form history again. A form that was filed after the backup is marked «روی سرور نیست», and its author can file it again from the tablet.
+- Readings already deleted from the tablet after delivery are lost with the database. The delivered-work window in «تنظیمات» decides how much a tablet still shows.
+
+Two restores are **not** recognised, and need one step by hand **before** the application starts:
+
+| Restore | Step |
+|---|---|
+| A copy of the data directory, or a virtual machine put back | Write a new mark; the start then does the rest |
+| Any backup taken before V85 | Start once (this installs V85), stop, write the mark, start again. Keep the tablets away until the second start |
+
+```sql
+INSERT INTO app_settings (setting_key, value, updated_at)
+VALUES ('sync.form_history_generation', 'restored-' || to_char(clock_timestamp(), 'YYYYMMDDHH24MISS'),
+        (extract(epoch FROM clock_timestamp()) * 1000)::bigint)
+ON CONFLICT (setting_key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
+```
+
+After the start, `query.md` §13b must answer `ids_are_safe = t`. Never copy or delete `sync.database_life`.
+
 With attachments in S3, the production prefix may survive an incident that took the database. Then restore only the dump. If the bucket was lost too, copy the unpacked `attachments.tar` back into `<prefix>attachments/` before the start. In both cases, set `APP_ATTACHMENTS_SWEEP_ENABLED=false` until reconciliation is done. Objects uploaded after the backup have no row in the restored database. The sweep would delete them after its grace period, and they may be the only copy of evidence that the tablets have already discarded.
 
 <a id="legacy"></a>

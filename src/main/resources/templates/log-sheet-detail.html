@@ -735,7 +735,7 @@
                                     <div class="entry-revision"
                                          th:each="rev, rst : ${revisionsByEntryId.get(entry.id)}">
                                         <div class="entry-revision-head">
-                                            <span class="entry-revision-index" th:text="'نسخه ' + ${rst.count}">نسخه ۱</span>
+                                            <span class="entry-revision-index" th:text="'نسخه ' + (${rst.size - rst.index})">نسخه ۱</span>
                                             <span class="entry-revision-meta">
                                                 ثبت‌کننده:
                                                 <strong th:text="${rev.recordedByUserId != null} ? ${@labels.userNameFrom(userNames, rev.recordedByUserId)} : '—'"></strong>

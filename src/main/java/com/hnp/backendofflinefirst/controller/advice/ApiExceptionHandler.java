@@ -1,6 +1,8 @@
 package com.hnp.backendofflinefirst.controller.advice;
 
+import com.hnp.backendofflinefirst.domain.BatchTooLargeException;
 import com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException;
+import com.hnp.backendofflinefirst.domain.HistoryResyncException;
 import com.hnp.backendofflinefirst.dto.ApiErrorResponse;
 import com.hnp.backendofflinefirst.service.AttachmentIdTakenException;
 import com.hnp.backendofflinefirst.storage.StorageUnavailableException;
@@ -59,6 +61,13 @@ public class ApiExceptionHandler {
         return ResponseEntity.badRequest().body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage())));
     }
 
+    /** More items than the site allows in one request; the tablet sends them in smaller ones (issue S-49). */
+    @ExceptionHandler(BatchTooLargeException.class)
+    public ResponseEntity<ApiErrorResponse> batchTooLarge(BatchTooLargeException e) {
+        return ResponseEntity.badRequest()
+                .body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage()), BatchTooLargeException.CODE));
+    }
+
     /**
      * A conflict the client resolves by itself rather than by retrying, so it carries a code
      * (issue B-10). More specific than {@link #conflict}, which Spring therefore never consults for it.
@@ -83,6 +92,13 @@ public class ApiExceptionHandler {
     public ResponseEntity<ApiErrorResponse> tooManyPurgeReports(DeviceDataPurgeService.TooManyReportsException e) {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .body(new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage()), DeviceDataPurgeService.TooManyReportsException.CODE));
+    }
+
+    /** A saved feed position from before a restored backup; the tablet reads the feed again (issue R-66). */
+    @ExceptionHandler(HistoryResyncException.class)
+    public ResponseEntity<ApiErrorResponse> historyResync(HistoryResyncException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiErrorResponse(FaMessages.historyResync(), HistoryResyncException.CODE));
     }
 
     @ExceptionHandler(ClientUpgradeRequiredException.class)

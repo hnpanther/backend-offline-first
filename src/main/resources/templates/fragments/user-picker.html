@@ -4,15 +4,15 @@
 
 <!--
   Searchable multi-select user picker.
-  Params: fieldName, selectedCsv (comma-separated user ids), label
+  Params: fieldName, selectedCsv (comma-separated user ids), label, optionsUrl (the search it asks)
 -->
-<div th:fragment="picker(fieldName, selectedCsv, label)" class="user-picker-wrap">
+<div th:fragment="picker(fieldName, selectedCsv, label, optionsUrl)" class="user-picker-wrap">
     <label class="form-label d-flex align-items-center justify-content-between" th:if="${label != null}">
         <span th:text="${label}">انتخاب کاربر</span>
         <span class="user-picker__label-count user-picker__count">۰ نفر انتخاب شده</span>
     </label>
     <div class="user-picker"
-         th:attr="data-name=${fieldName}, data-selected=${selectedCsv != null ? selectedCsv : ''}">
+         th:attr="data-name=${fieldName}, data-selected=${selectedCsv != null ? selectedCsv : ''}, data-options-url=${optionsUrl}">
         <div class="user-picker__chips"></div>
         <div class="user-picker__search-wrap">
             <i class="bi bi-search user-picker__search-icon"></i>

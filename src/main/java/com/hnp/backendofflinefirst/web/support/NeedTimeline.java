@@ -22,7 +22,10 @@ import java.util.regex.Pattern;
  */
 public final class NeedTimeline {
 
-    /** {@code stateBefore}/{@code stateAfter} only when the need moved; {@code steps} only for a request. */
+    /**
+     * {@code stateBefore}/{@code stateAfter} only when the need moved. {@code steps}, newest first, only
+     * for a request, whose present state is then its newest step.
+     */
     public record Entry(String event, String title, String target, String requestId, String icon, String tone, Long at,
                         String actor, String stateBefore, String stateAfter, String note, List<Step> steps) {
         public boolean request() {
@@ -30,7 +33,7 @@ public final class NeedTimeline {
         }
 
         public Step last() {
-            return steps.getLast();
+            return steps.getFirst();
         }
     }
 
@@ -45,9 +48,15 @@ public final class NeedTimeline {
 
     private NeedTimeline() {}
 
-    /** {@code source} is where the need came from, in words; it takes the place of the first event's own note. */
+    /**
+     * Newest first; a request stands where its latest step puts it.
+     *
+     * @param events oldest first, as they are stored
+     * @param source where the need came from, in words; it takes the place of the first event's own note
+     */
     public static List<Entry> of(List<AssetMaintenanceNeedEvent> events, String source, Map<Long, String> userNames) {
         Map<String, Entry> entries = new LinkedHashMap<>();
+        int plain = 0;
         for (AssetMaintenanceNeedEvent event : events) {
             MaintenanceNeedEventType type = event.getEventType();
             String actor = event.getActorUserId() == null ? SYSTEM : userNames.get(event.getActorUserId());
@@ -55,19 +64,21 @@ public final class NeedTimeline {
                     ? REQUEST_NOTE.matcher(event.getNote()) : null;
             if (request != null && request.matches()) {
                 String id = request.group(3);
-                entries.computeIfAbsent("request:" + id, key -> new Entry("REQUEST", request.group(1), request.group(2), id,
-                                "bi-send", "info", event.getOccurredAt(), actor, null, null, null, new ArrayList<>()))
-                        .steps().add(step(event, actor, request.group(4)));
+                Entry known = entries.remove("request:" + id);
+                Entry entry = known != null ? known : new Entry("REQUEST", request.group(1), request.group(2), id,
+                        "bi-send", "info", event.getOccurredAt(), actor, null, null, null, new ArrayList<>());
+                entry.steps().addFirst(step(event, actor, request.group(4)));
+                entries.put("request:" + id, entry);
                 continue;
             }
             boolean raised = type == MaintenanceNeedEventType.RAISED;
             boolean moved = event.getStateBefore() != null && event.getStateBefore() != event.getStateAfter();
-            entries.put("event:" + entries.size(), new Entry(type.name(), raised ? "ثبت نیاز" : type.labelFa(), null, null,
+            entries.put("event:" + plain++, new Entry(type.name(), raised ? "ثبت نیاز" : type.labelFa(), null, null,
                     icon(type), tone(type), event.getOccurredAt(), actor,
                     moved ? event.getStateBefore().labelFa() : null, moved ? event.getStateAfter().labelFa() : null,
                     raised && source != null ? source : event.getNote(), List.of()));
         }
-        return List.copyOf(entries.values());
+        return NewestFirst.of(new ArrayList<>(entries.values()));
     }
 
     private static Step step(AssetMaintenanceNeedEvent event, String actor, String rest) {

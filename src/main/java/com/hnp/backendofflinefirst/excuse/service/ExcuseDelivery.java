@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.excuse.service;
 
+import com.hnp.backendofflinefirst.domain.BatchTooLargeException;
 import com.hnp.backendofflinefirst.excuse.domain.ExcuseSource;
 import com.hnp.backendofflinefirst.excuse.domain.ExcuseText;
 import com.hnp.backendofflinefirst.excuse.dto.ExcuseDtos;
@@ -35,10 +36,7 @@ public class ExcuseDelivery {
         if (items == null) {
             return List.of();
         }
-        if (items.size() > batchMaxItems) {
-            throw new IllegalArgumentException(
-                    "Batch has " + items.size() + " items; maximum allowed is " + batchMaxItems + ".");
-        }
+        BatchTooLargeException.check(items.size(), batchMaxItems);
         return items.stream().map(item -> deliverOne(item, userId)).toList();
     }
 

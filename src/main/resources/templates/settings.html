@@ -184,13 +184,37 @@
                                th:min="${minMediaSeconds}" th:max="${maxMediaSeconds}" required>
                         <div class="form-text">پیش‌فرض ۱۲۰ ثانیه</div>
                     </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="photoQuality">کیفیت عکس تبلت</label>
+                        <select name="photoQuality" id="photoQuality" class="form-select">
+                            <option th:each="level : ${captureQualityLevels}" th:value="${level.name()}"
+                                    th:text="${level.label}" th:selected="${captureQuality.photo() == level}"></option>
+                        </select>
+                        <div class="form-text">ضلع بلند ۱۲۰۰، ۱۶۰۰ یا ۲۴۰۰ پیکسل</div>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="videoQuality">کیفیت ویدئوی تبلت</label>
+                        <select name="videoQuality" id="videoQuality" class="form-select">
+                            <option th:each="level : ${captureQualityLevels}" th:value="${level.name()}"
+                                    th:text="${level.label}" th:selected="${captureQuality.video() == level}"></option>
+                        </select>
+                        <div class="form-text">دو دقیقه: حدود ۶، ۱۱ یا ۱۵ مگابایت</div>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="audioQuality">کیفیت صوت تبلت</label>
+                        <select name="audioQuality" id="audioQuality" class="form-select">
+                            <option th:each="level : ${captureQualityLevels}" th:value="${level.name()}"
+                                    th:text="${level.label}" th:selected="${captureQuality.audio() == level}"></option>
+                        </select>
+                        <div class="form-text">دو دقیقه: حدود ۲۴۰، ۳۶۰ یا ۷۲۰ کیلوبایت</div>
+                    </div>
                 </div>
                 <div class="alert alert-secondary small mt-3 mb-0">
                     <i class="bi bi-hdd me-1" aria-hidden="true"></i>
-                    ویدئو با کیفیت 480p و نرخ بیت پایین ضبط می‌شود تا حجم آن کنترل بماند
-                    (حدود ۱۱ مگابایت برای ۱۲۰ ثانیه). افزایش مدت، حجم ذخیره‌سازی و ترافیک شبکه را
-                    به‌طور مستقیم بالا می‌برد؛ محدوده مجاز <span th:text="${minMediaSeconds}"></span> تا
-                    <span th:text="${maxMediaSeconds}"></span> ثانیه است.
+                    کیفیت فقط روی ضبط‌های بعدیِ اپلیکیشن اثر دارد و فایل‌های ذخیره‌شده تغییر نمی‌کنند؛ تبلت تا اتصال بعدی
+                    با آخرین مقدارِ دریافتی کار می‌کند. کیفیت بالاتر و مدت بیشتر، حافظهٔ تبلت و زمان ارسال را بیشتر می‌کند.
+                    ضبط ویدئو با رسیدن به ۱۵ مگابایت تمام می‌شود، هرچند مدتش مانده باشد. مدت مجاز
+                    <span th:text="${minMediaSeconds}"></span> تا <span th:text="${maxMediaSeconds}"></span> ثانیه است.
                 </div>
 
                 <hr class="my-4">

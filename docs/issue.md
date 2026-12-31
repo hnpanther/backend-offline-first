@@ -2726,6 +2726,9 @@ An observed local state alone does not establish a production incident. Line num
 the reviewed revisions. Tablet paths are relative to the PWA root. Backend Java paths start under
 `src/main/java/com/hnp/backendofflinefirst/`.
 
+**All sixteen were fixed on 2026-12-31**, the deferred ones included. Each entry below starts with what was done. The live test of that day
+found four more, which are fixed too: [S-53](../../offline-first-pwa/docs/issue.md#s-53), [S-54](../../offline-first-pwa/docs/issue.md#s-54), [R-71](#r-71) and [R-72](#r-72).
+
 | Priority | Review item | ID | Finding | Evidence or reason for deferral |
 |---|---:|---|---|---|
 | P0 | 1 | [S-42](../../offline-first-pwa/docs/issue.md#s-42) | An offline draft edit can silently overwrite another edit | Reproduced |
@@ -2747,7 +2750,9 @@ the reviewed revisions. Tablet paths are relative to the PWA root. Backend Java 
 
 ### Site workload test for S-52
 
-**Decision.** Keep [S-48](../../offline-first-pwa/docs/issue.md#s-48), [S-49](../../offline-first-pwa/docs/issue.md#s-49) and [S-52](../../offline-first-pwa/docs/issue.md#s-52) open at P3 and defer implementation.
+**Superseded 2026-12-31:** all three are fixed. The measurement below stands.
+
+**Decision at the time.** Keep [S-48](../../offline-first-pwa/docs/issue.md#s-48), [S-49](../../offline-first-pwa/docs/issue.md#s-49) and [S-52](../../offline-first-pwa/docs/issue.md#s-52) open at P3 and defer implementation.
 The site expects at most 10 log sheets with 50 assets each and 10 independent forms per tablet at reconnect.
 These are workload estimates. The batch comparison uses repository defaults, without verifying live settings.
 Revisit S-48 and S-49 if queue sizes or configured limits change, or if requests repeatedly exceed size or time limits.
@@ -2779,7 +2784,13 @@ representative attachments before drawing conclusions about Android responsivene
 
 **Restoring an older server backup can stall the form history cursor.**
 
-*Open • P1 • Review item 11 • medium, conditional code review.*
+*Fixed 2026-12-31 • P1 • Review item 11 • medium, conditional code review.*
+
+**Fixed.** A position belongs to one life of the database. `database_life()` (V85) changes when a dump is restored, on a point-in-time recovery
+and on another cluster. The page carries it as `generation`; a tablet with a position from another life gets 409 `HISTORY_RESYNC`, reads the feed again
+over its retention window and asks `GET /api/form-submissions/held` about the copies the feed did not name. A filing the server no longer
+has **stays on the tablet**, is not sent by itself, and its author may make a new draft of it. A failed refresh is said on the form list.
+Tests: `FormHistoryFeedIntegrationTest`, PWA `formHistoryResync.test.ts`; live, with a real `pg_dump` and restore.
 
 **Evidence.** Backend `service/FormHistoryService.java:17–28`, tablet `src/services/sync/formHistorySync.ts:22–63`.
 With a saved position of 120 and a restored head of 90, the server rejects the request. The client logs the failure
@@ -2801,7 +2812,11 @@ refresh failure separately from the success of other inbox work.
 
 **Deleting a mirrored draft leaves stale copies on other devices.**
 
-*Open • P2 • Review item 10 • medium, code review.*
+*Fixed 2026-12-31 • P2 • Review item 10 • medium, code review.*
+
+**Fixed.** V85 writes one row in `form_submission_removals` for every deleted filing, from a trigger, at the next position of its author's feed.
+The page returns them as `removed`. A tablet deletes a clean copy; a copy with unsent answers, a waiting file or typed text is kept as «روی سرور
+نیست». Both the server's id and the tablet's key must match, because ids are used again after a restore. Tests: `FormHistoryFeedIntegrationTest`, PWA `formHistoryResync.test.ts`; live.
 
 **Evidence.** Backend `service/FormSubmissionService.java:128–160`,
 `repository/FormSubmissionRepository.java:13–24`, `db/migration/V37__form_history_cursor.sql`. Tablet
@@ -2823,7 +2838,11 @@ paging and repeated delivery, and cannot delete a recreated filing with a differ
 
 **Inbox cost grows with every assigned bundle.**
 
-*Open • P3 • Review item 14 • known design cost, code review.*
+*Fixed 2026-12-31 • P3 • Review item 14 • known design cost, code review.*
+
+**Fixed.** **The transfer, not the work on the server.** The tablet says which rounds it holds (`X-Held-Bundles`) and an unchanged round comes back as
+its id. The version is a digest of the whole round, so a permission taken away is a change too. Measured: 20 rounds, 1,005 KB before and 4 KB after; the
+448 queries and about 2 seconds are the same ([performance.md](performance.md#inbox-r68)). Tests: `InboxCostIntegrationTest`, PWA `pullInbox.test.ts`.
 
 **Evidence.** Backend `controller/LogSheetController.java:55–68`,
 `service/LogSheetBundleService.java:119–132,270–316`, `docs/roadmap.md` section 3. Every pull builds full bundles
@@ -2844,7 +2863,11 @@ threshold.
 
 **A paginated operational-unit page reads the entire user directory.**
 
-*Open • P3 • Review item 15 • code review.*
+*Fixed 2026-12-31 • P3 • Review item 15 • code review.*
+
+**Fixed.** The page reads the names of the people it shows and nobody else. The dialog searches on the server
+(`GET /operational-units/options/users`), and people already chosen stay, active or not. The page is 47 KB and 9 queries before and after 5,000 more
+users. Tests: `OperationalUnitsPagePeopleIntegrationTest`, `user-picker.test.cjs`.
 
 **Evidence.** Backend `web/OperationalUnitWebController.java:61–100`, `service/UserService.java:92–94`,
 `templates/operational-units.html:256`. Unit records are paginated but the controller still loads all users and
@@ -2863,7 +2886,10 @@ labels for selected people even if they are outside the first search page.
 
 **The README describes a request-wide transaction for mobile batch submission.**
 
-*Open • Docs • Review item 16 • documentation mismatch, verified.*
+*Fixed 2026-12-31 • Docs • Review item 16 • documentation mismatch, verified.*
+
+**Fixed.** Both README passages and AGENTS.md now say one transaction per item. `SubmitBatchIsolationIntegrationTest` holds it: a failure in the middle
+item leaves its neighbours stored, and a replay with the same keys adds nothing.
 
 **Evidence.** Backend `README.md:2502` and the “Mobile sync batch cap” paragraph of `AGENTS.md:102` say the array
 is processed in one database transaction per request. The same README at line 2396 says one transaction per item.
@@ -2887,3 +2913,32 @@ reference. Keep synchronous processing distinct from atomicity. Verify an oversi
 middle-item storage failure preserves the two successful neighbors, and a replay with the same keys leaves one
 accepted result per successful action. Run the integration case without an enclosing test transaction so the commit
 boundaries are observable. This entry records the discrepancy only.
+
+### R-71
+
+**A draft from a second tablet was refused because 10.0 had become 10.**
+
+*Fixed 2026-12-31 • P1 • found by the live test.*
+
+A tablet that received a filing from the history feed sends the form's definition back as evidence, without the version's id. The server compared it with
+`equals`. JavaScript writes `10.0` as `10`, and an old definition has no order or version, so the save was refused with «تعریف اصلی فرم قدیمی قابل تأیید
+نیست» and could never be delivered. `FieldDefinitionSnapshot.sameAsCopy` compares numbers by value and ignores an order or version the server's own copy does
+not have. Everything else must still be equal. Tests: `FieldDefinitionSnapshotCopyTest`.
+
+### R-72
+
+**After a restored backup, a queued round could be delivered into a different round.**
+
+*Fixed 2026-12-31 • P1 • found while fixing R-66.*
+
+A restored database gives out again the ids it gave after the backup. A tablet still holding round 4,512 of the lost day would send its readings to the new
+round 4,512. The same holds for users and assets. The first start on a restored database now moves every id counter by 100,000
+(`skip_ids_after_restore()`, `RestoredDatabaseGuard`), before the server answers anybody, and says so in the log. **Limits:** a dump taken before V85 does not
+carry its own mark and is not recognised, and a copy of the data directory is not either; [backup.md](backup.md#ids-after-restore) has the manual step. Tests:
+`RestoredDatabaseIntegrationTest`; live, with a real restore.
+
+### Verification of 2026-12-31
+
+Backend: 4,264 tests, no failure, and the 18 files of `src/test/js`. PWA: 2,425 tests passed and 48 skipped, because they need a running server or its captures; of those, the 28 live
+scenarios were run on their own against a server and its PostgreSQL, and passed, on a new database and (27 of them, before the last one was added) after a real backup, restore and
+restart. **Not done:** the APK on a physical tablet, a real camera and microphone at the new quality levels, and an upgrade of a copy of the production database.

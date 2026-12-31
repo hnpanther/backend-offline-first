@@ -14,6 +14,26 @@ public interface FormSubmissionRepository extends JpaRepository<FormSubmission, 
     @Query(value = "SELECT coalesce(max(position), 0) FROM form_history_counters WHERE reporter_id = :userId", nativeQuery = true)
     long historyHead(Long userId);
 
+    /** Which life of the database the positions belong to (issue R-66); see {@code database_life()} in V85. */
+    @Query(value = "SELECT database_life()", nativeQuery = true)
+    String historyGeneration();
+
+    @Query(value = """
+            SELECT submission_id AS id, local_id AS "localId", history_position AS position
+              FROM form_submission_removals
+             WHERE reporter_id = :userId AND history_position > :after AND history_position <= :through
+             ORDER BY history_position
+            """, nativeQuery = true)
+    List<Removal> historyRemovals(Long userId, long after, long through, Pageable limit);
+
+    interface Removal {
+        Long getId();
+        String getLocalId();
+        Long getPosition();
+    }
+
+    List<FormSubmission> findByReportedByUserIdAndIdIn(Long userId, List<Long> ids);
+
     @Query("""
             SELECT s FROM FormSubmission s WHERE s.reportedByUserId = :userId
             AND s.historyPosition > :after AND s.historyPosition <= :through

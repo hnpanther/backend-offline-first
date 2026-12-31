@@ -214,20 +214,20 @@ class FormSubmissionConcurrencyIntegrationTest extends AbstractPostgresIntegrati
         var other = draft("second", 0L);
         other.setLocalId(UUID.randomUUID().toString());
         var second = service.upsertDraft(1L, other, ActionSource.WEB);
-        var page = history.historyPage(1L, start, null, 0, 1);
+        var page = history.historyPage(1L, start, null, 0, 1, null);
         assertThat(page.items()).extracting("id").containsExactly(first.getSubmissionId());
         assertThat(page.hasMore()).isTrue();
         save("edited", first.getUpdatedAt());
-        var last = history.historyPage(1L, page.next(), page.through(), 0, 1);
+        var last = history.historyPage(1L, page.next(), page.through(), 0, 1, null);
         assertThat(last.items()).extracting("id").containsExactly(second.getSubmissionId());
         assertThat(last.hasMore()).isFalse();
-        var delta = history.historyPage(1L, last.next(), null, 0, 1);
+        var delta = history.historyPage(1L, last.next(), null, 0, 1, null);
         assertThat(delta.items()).hasSize(1);
         assertThat(delta.items().getFirst().getFormData()).containsEntry("note", "edited");
-        assertThat(history.historyPage(1L, delta.next(), null, 0, 1).items()).isEmpty();
-        assertThat(history.historyPage(999999L, 0, null, 0, 1).items()).isEmpty();
+        assertThat(history.historyPage(1L, delta.next(), null, 0, 1, null).items()).isEmpty();
+        assertThat(history.historyPage(999999L, 0, null, 0, 1, null).items()).isEmpty();
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> history.historyPage(1L, 0, null, 0, 101));
+                .isThrownBy(() -> history.historyPage(1L, 0, null, 0, 101, null));
     }
 
     @Test

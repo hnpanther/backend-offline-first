@@ -12,12 +12,12 @@
 <th:block th:fragment="filters">
     <div class="col-md-3">
         <label class="form-label small mb-1" for="assetFilterClass"><i class="bi bi-diagram-3 me-1"></i>کلاس دارایی</label>
-        <select id="assetFilterClass" name="classId" class="form-select form-select-sm">
+        <select id="assetFilterClass" name="classId" class="form-select form-select-sm" data-choice-search>
             <option value="" th:selected="${filterClassId == null}">همه کلاس‌ها</option>
-            <option th:each="c : ${assetClasses}"
-                    th:value="${c.id}"
-                    th:text="${c.name}"
-                    th:selected="${filterClassId != null and filterClassId == c.id}"></option>
+            <option th:each="c : ${classOptions}"
+                    th:value="${c.id()}"
+                    th:text="${c.label()}"
+                    th:selected="${filterClassId != null and filterClassId == c.id()}"></option>
         </select>
     </div>
     <!--/* One choice, not a column: the badge beside the name already answers it per row. */-->

@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.dto;
 
+import com.hnp.backendofflinefirst.domain.CaptureQualityLevel;
 import com.hnp.backendofflinefirst.entity.OperationalUnit;
 import lombok.Builder;
 import lombok.Data;
@@ -30,6 +31,8 @@ public class BootstrapResponse {
      * changed in the panel should take effect on the device. The device never edits these.
      */
     private AttachmentLimitsDto attachmentLimits;
+    /** How finely the tablet captures new media (V85). Additive: without it a tablet keeps what it has. */
+    private CaptureQualityDto captureQuality;
     /**
      * Policies the tablet must follow but does not own, carried on the same call and for the
      * same reason as the ceilings above: bootstrap runs on every reconnect, so a rule changed
@@ -124,6 +127,9 @@ public class BootstrapResponse {
         private boolean maxDataAgeEnabled;
         /** Days since the work was last touched. 7–365; used only when the switch is on. */
         private int maxDataAgeDays;
+    }
+
+    public record CaptureQualityDto(CaptureQualityLevel photo, CaptureQualityLevel video, CaptureQualityLevel audio) {
     }
 
     @Data

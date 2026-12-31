@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.web;
 
+import com.hnp.backendofflinefirst.ui.AssetClassOptions;
 import com.hnp.backendofflinefirst.service.AssetAccessService;
 import com.hnp.backendofflinefirst.service.AssetFieldOverrideService;
 import com.hnp.backendofflinefirst.dto.AssetFieldOverrideForm;
@@ -106,7 +107,7 @@ public class AssetEntryWebController {
         // Every class, parents and sub-classes alike — the label map below has to
         // resolve a sub-class's name too, and a sub-class is a legitimate choice here.
         var assetClasses = assetClassRepository.findAllByOrderByIdDesc();
-        model.addAttribute("assetClasses", assetClasses);
+        model.addAttribute("classOptions", AssetClassOptions.of(assetClasses));
         // Reuse dropdown load for class labels; batch-load only distinct sub-functions on this page.
         model.addAttribute("assetClassLabelById", labels.assetClassLabelsFrom(assetClasses));
         model.addAttribute("subFunctionLabelById", labels.subFunctionLabelsFor(
@@ -137,7 +138,7 @@ public class AssetEntryWebController {
     public String editForm(@PathVariable Long id, Model model) {
         AssetEntry entity = assetAccessService.findVisible(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        model.addAttribute("assetClasses", assetClassRepository.findAllByOrderByIdDesc());
+        model.addAttribute("classOptions", AssetClassOptions.of(assetClassRepository.findAll()));
         addEditDialog(model, entity);
         return "fragments/asset-entry-edit-form :: modalContent";
     }
@@ -346,8 +347,13 @@ public class AssetEntryWebController {
 
     @GetMapping("/export")
     @PreAuthorize("hasAuthority('GET:/asset-entries')")
-    public void export(HttpServletResponse response) throws IOException {
-        excelExportService.exportAssetEntries(response);
+    public void export(@RequestParam(required = false) String q,
+                       @RequestParam(required = false) Long classId,
+                       @RequestParam(required = false) String alarm,
+                       @RequestParam(required = false) String own,
+                       HttpServletResponse response) throws IOException {
+        excelExportService.exportAssetEntries(WebListSupport.searchTerm(q), classId, "live".equals(alarm),
+                com.hnp.backendofflinefirst.domain.AssetOwnSettingFilter.parse(own), response);
     }
 
     @GetMapping("/import-template")

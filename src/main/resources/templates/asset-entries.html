@@ -18,7 +18,7 @@
             <button sec:authorize="hasAuthority('POST:/asset-entries/import')" class="btn btn-outline-success btn-sm" data-bs-toggle="modal" data-bs-target="#importModal">
                 <i class="bi bi-file-earmark-excel me-1"></i>ورود از اکسل
             </button>
-            <a sec:authorize="hasAuthority('GET:/asset-entries')" th:href="@{/asset-entries/export}" class="btn btn-outline-secondary btn-sm">
+            <a sec:authorize="hasAuthority('GET:/asset-entries')" th:href="@{/asset-entries/export} + (${filterQuery == null or #strings.isEmpty(filterQuery)} ? '' : '?' + ${#strings.substring(filterQuery, 1)})" class="btn btn-outline-secondary btn-sm">
                 <i class="bi bi-download me-1"></i>خروجی اکسل
             </a>
             <th:block sec:authorize="hasAuthority('POST:/asset-entries/{id}/delete')">
@@ -191,9 +191,9 @@
                                 <div class="form-text">سریال سخت‌افزاری خودِ تراشه NFC. اختیاری است، ولی اگر وارد شود باید یکتا باشد.</div>
                             </div>
                             <div class="col-md-6"><label class="form-label">کلاس دارایی *</label>
-                                <select name="classId" class="form-select" required>
+                                <select name="classId" class="form-select" required data-choice-search>
                                     <option value="">انتخاب کلاس</option>
-                                    <option th:each="ac : ${assetClasses}" th:value="${ac.id}" th:text="${ac.name}"></option>
+                                    <option th:each="ac : ${classOptions}" th:value="${ac.id()}" th:text="${ac.label()}"></option>
                                 </select>
                             </div>
                             <div class="col-md-6"><label class="form-label">تابع فرعی *</label>

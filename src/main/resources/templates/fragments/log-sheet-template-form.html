@@ -185,11 +185,11 @@
 
         <div class="col-6 mode-scope-field">
             <label class="form-label">کلاس دارایی *</label>
-            <select name="classId" class="form-select" required aria-required="true">
+            <select name="classId" class="form-select" required aria-required="true" data-choice-search>
                 <option value="" disabled hidden th:selected="${e == null or e.classId == null}">انتخاب کلاس…</option>
-                <option th:each="ac : ${assetClasses}" th:value="${ac.id}"
-                        th:selected="${e?.classId == ac.id}"
-                        th:text="${ac.name}"></option>
+                <option th:each="ac : ${classOptions}" th:value="${ac.id()}"
+                        th:selected="${e?.classId == ac.id()}"
+                        th:text="${ac.label()}"></option>
             </select>
             <div class="form-text">فقط دارایی‌های این کلاس که در محدوده بالا هستند در لاگ‌شیت می‌آیند.</div>
         </div>

@@ -2,6 +2,7 @@ package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.deviceclock.domain.ClockEvidence;
 import com.hnp.backendofflinefirst.deviceclock.service.DeviceClockReports;
+import com.hnp.backendofflinefirst.domain.BatchTooLargeException;
 import com.hnp.backendofflinefirst.domain.EntrySeverityEvaluator;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.LogSheetActionType;
@@ -174,10 +175,7 @@ public class LogSheetService {
     public List<LogSheetSubmitResult> submitBatch(List<LogSheetDto> dtos) {
         List<LogSheetSubmitResult> results = new ArrayList<>();
         if (dtos == null) return results;
-        if (dtos.size() > batchMaxItems) {
-            throw new IllegalArgumentException(
-                    "Batch has " + dtos.size() + " items; maximum allowed is " + batchMaxItems + ".");
-        }
+        BatchTooLargeException.check(dtos.size(), batchMaxItems);
         for (LogSheetDto dto : dtos) {
             results.add(submitOneIsolated(dto));
         }
@@ -684,10 +682,7 @@ public class LogSheetService {
     public List<LogSheetProgressResult> saveProgressBatch(List<LogSheetProgressItem> items) {
         List<LogSheetProgressResult> results = new ArrayList<>();
         if (items == null) return results;
-        if (items.size() > batchMaxItems) {
-            throw new IllegalArgumentException(
-                    "Batch has " + items.size() + " items; maximum allowed is " + batchMaxItems + ".");
-        }
+        BatchTooLargeException.check(items.size(), batchMaxItems);
         for (LogSheetProgressItem item : items) {
             results.add(saveProgressOneIsolated(item));
         }
