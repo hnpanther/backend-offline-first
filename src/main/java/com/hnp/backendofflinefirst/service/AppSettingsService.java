@@ -1,6 +1,7 @@
 package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.domain.CaptureQualityLevel;
+import com.hnp.backendofflinefirst.domain.SignInScope;
 import com.hnp.backendofflinefirst.entity.AppSetting;
 import com.hnp.backendofflinefirst.repository.AppSettingRepository;
 import lombok.RequiredArgsConstructor;
@@ -729,6 +730,19 @@ public class AppSettingsService {
 
     private boolean isOnUnlessTurnedOff(String key) {
         return appSettingRepository.findById(key).map(s -> parseBoolean(s.getValue(), true)).orElse(true);
+    }
+
+    /** Where a picture is asked before the password (V86); the property has to allow it first. */
+    public static final String KEY_LOGIN_CAPTCHA_SCOPE = "login.captcha_scope";
+
+    public SignInScope getLoginCaptchaScope() {
+        return SignInScope.ofStored(appSettingRepository.findById(KEY_LOGIN_CAPTCHA_SCOPE)
+                .map(AppSetting::getValue).orElse(null));
+    }
+
+    @Transactional
+    public void saveLoginCaptchaScope(SignInScope scope) {
+        saveSetting(KEY_LOGIN_CAPTCHA_SCOPE, scope.name());
     }
 
     public boolean isDeviceEnrollmentEnabled() {

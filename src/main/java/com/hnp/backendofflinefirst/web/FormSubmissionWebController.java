@@ -383,9 +383,24 @@ public class FormSubmissionWebController {
         // its alarms: the alarms whose newest evidence or history names this filing (V66), and the
         // maintenance needs raised from it (V58). Each row links to its page only for whoever may
         // open it; both are derived from this filing's own answers.
-        model.addAttribute("relatedAlarms", relatedAlarms.forFormSubmission(id));
-        model.addAttribute("relatedNeeds", maintenanceNeedService.forFiling(id));
+        addRelated(model, id);
         return "form-submission-detail";
+    }
+
+    private void addRelated(Model model, Long id) {
+        var answer = relatedAlarms.answerForFormSubmission(id);
+        model.addAttribute("relatedAlarms", answer.rows());
+        model.addAttribute("relatedPending", answer.pending());
+        model.addAttribute("relatedNeeds", maintenanceNeedService.forFiling(id));
+    }
+
+    /** The alarms and needs section alone, for a page opened before the filing was judged (roadmap §78). */
+    @GetMapping("/{id}/related-alarms")
+    @PreAuthorize("hasAuthority('GET:/form-submissions/{id}')")
+    public String relatedAlarms(@PathVariable Long id, Model model) {
+        model.addAttribute("submission", formAccessService.requireVisible(SecurityUtils.currentUserId(), id));
+        addRelated(model, id);
+        return "fragments/related-alarms :: filingSection";
     }
 
     @PostMapping("/{id}/reopen")

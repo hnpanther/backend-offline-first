@@ -34,9 +34,19 @@ import java.util.Set;
  *       («پایان کار» after «شروع کار»). Only an earlier one, so the rules cannot form a loop.</li>
  *   <li>{@code closes} — recording it closes the filing: every later lookup answers «بسته شده»,
  *       shows what was recorded and authorises nothing more. A closing stage is always once.</li>
+ *   <li>{@code blockedAfterDanger} — the label of an earlier stage that measures something: while a
+ *       number it recorded last is in its danger band, this stage waits («ادامهٔ کار» after a bad
+ *       «تست گاز مجدد»). The filing stays valid; a reading revokes nothing.</li>
  * </ul>
  * A stage is identified by its label: renaming one starts it afresh for {@code once} and
  * {@code requires}, which the editor says.
+ *
+ * <h2>Limits of a number field</h2>
+ * A number field may carry the entry range and the warning and danger bands of a form's number field,
+ * in the same shape and built by the same code ({@link FieldValidationSupport}). A value outside the
+ * entry range is refused, being impossible; one outside a band is recorded and marked, being the
+ * measurement that must not be lost. The severity is judged once, by the server, and kept beside the
+ * bands in the use's {@code stage_fields}: a band edited later never re-judges an old use.
  *
  * <h2>The field types (V75, widened 2026-12-20)</h2>
  * A stage field takes the form's own value shapes, so whatever reads a form's answers reads a
@@ -52,7 +62,7 @@ import java.util.Set;
  * and server time by being in the same row.
  */
 public record VerificationStage(String label, boolean once, String requires, boolean closes,
-                                List<StageField> fields) {
+                                String blockedAfterDanger, List<StageField> fields) {
 
     public static final int MAX_STAGES = 8;
     public static final int MAX_FIELDS = 8;
@@ -129,16 +139,27 @@ public record VerificationStage(String label, boolean once, String requires, boo
      * One field filled at a stage. {@code key} is stable across edits of the same row; {@code list}
      * is the reference list's code for a lookup field and null otherwise. {@code unitAssetsOnly}
      * narrows an asset field to the unit that issued the filing, with the units below it; without it
-     * the field finds every active asset of the plant.
+     * the field finds every active asset of the plant. {@code validation} holds a number field's
+     * entry range and bands, and is empty for every other field and for a number without limits.
      */
     public record StageField(String key, String label, String type, boolean required, List<String> options,
-                             String list, boolean unitAssetsOnly) {
+                             String list, boolean unitAssetsOnly, Map<String, Object> validation) {
         public StageField {
             options = options == null ? List.of() : List.copyOf(options);
+            validation = validation == null ? Map.of() : Map.copyOf(validation);
         }
 
-        public StageField(String key, String label, String type, boolean required, List<String> options) {
-            this(key, label, type, required, options, null, false);
+        /** Whether a value of this field can be a warning or a danger at all. */
+        public boolean isJudged() {
+            return hasDangerBand() || !FieldValidationSupport.warningRange(validation).isEmpty();
+        }
+
+        public boolean hasDangerBand() {
+            return !FieldValidationSupport.dangerRange(validation).isEmpty();
+        }
+
+        public FieldValidationSeverity severityOf(Object value) {
+            return FieldValidationSupport.evaluateNumericValue(value, validation);
         }
 
         public String typeLabel() {
@@ -154,6 +175,7 @@ public record VerificationStage(String label, boolean once, String requires, boo
             if (!options.isEmpty()) out.put("options", options);
             if (list != null) out.put("list", list);
             if (unitAssetsOnly) out.put("unitAssetsOnly", true);
+            if (!validation.isEmpty()) out.put("validation", validation);
             return out;
         }
 
@@ -172,7 +194,18 @@ public record VerificationStage(String label, boolean once, String requires, boo
             }
             return new StageField(key, label, type, Boolean.TRUE.equals(map.get("required")), options,
                 isLookupType(type) ? text(map.get("list")) : null,
-                ASSET.equals(type) && Boolean.TRUE.equals(map.get("unitAssetsOnly")));
+                ASSET.equals(type) && Boolean.TRUE.equals(map.get("unitAssetsOnly")),
+                NUMBER.equals(type) ? limits(map.get("validation")) : null);
+        }
+
+        /** The stored limits, without anything a hand edit left null. */
+        private static Map<String, Object> limits(Object raw) {
+            if (!(raw instanceof Map<?, ?> map)) return null;
+            Map<String, Object> out = new LinkedHashMap<>();
+            map.forEach((k, v) -> {
+                if (k != null && v != null) out.put(k.toString(), v);
+            });
+            return out;
         }
     }
 
@@ -197,6 +230,7 @@ public record VerificationStage(String label, boolean once, String requires, boo
         out.put("once", once);
         if (requires != null) out.put("requires", requires);
         out.put("closes", closes);
+        if (blockedAfterDanger != null) out.put("blockedAfterDanger", blockedAfterDanger);
         out.put("fields", fields.stream().map(StageField::toStored).toList());
         return out;
     }
@@ -215,12 +249,12 @@ public record VerificationStage(String label, boolean once, String requires, boo
         }
         boolean closes = Boolean.TRUE.equals(map.get("closes"));
         return new VerificationStage(label, closes || Boolean.TRUE.equals(map.get("once")),
-                text(map.get("requires")), closes, fields);
+                text(map.get("requires")), closes, text(map.get("blockedAfterDanger")), fields);
     }
 
     /** A stage with no fields and no rules — what V74's plain list of actions meant. */
     public static VerificationStage simple(String label) {
-        return new VerificationStage(label, false, null, false, List.of());
+        return new VerificationStage(label, false, null, false, null, List.of());
     }
 
     /** Stages from lines of labels, one per line — V74's editor and a convenience for tests. */
@@ -250,6 +284,7 @@ public record VerificationStage(String label, boolean once, String requires, boo
         private String once;
         private String requires;
         private String closes;
+        private String blockedAfterDanger;
         private List<FieldInput> fields = new ArrayList<>();
     }
 
@@ -265,6 +300,13 @@ public record VerificationStage(String label, boolean once, String requires, boo
         private String list;
         /** {@link #UNIT_ASSETS} for an asset field of the issuing unit only; anything else is the whole plant. */
         private String assetScope;
+        /** A number field's limits, as typed; blank is no limit. */
+        private String entryMin;
+        private String entryMax;
+        private String warningMin;
+        private String warningMax;
+        private String dangerMin;
+        private String dangerMax;
     }
 
     /**
@@ -294,12 +336,52 @@ public record VerificationStage(String label, boolean once, String requires, boo
                 throw new IllegalArgumentException("پیش‌نیاز مرحلهٔ «" + label + "» باید یکی از مرحله‌های پیش از آن باشد.");
             }
             boolean closes = on(input.getCloses());
-            out.add(new VerificationStage(label, closes || on(input.getOnce()), requires, closes, buildFields(label, rows)));
+            String measuredBy = text(input.getBlockedAfterDanger());
+            if (measuredBy != null) requireMeasuringStage(label, measuredBy, out);
+            out.add(new VerificationStage(label, closes || on(input.getOnce()), requires, closes, measuredBy,
+                    buildFields(label, rows)));
         }
         if (out.size() > MAX_STAGES) {
             throw new IllegalArgumentException("حداکثر " + MAX_STAGES + " مرحله تعریف می‌شود.");
         }
         return out;
+    }
+
+    /** Only an earlier stage, so no two can wait for each other, and one that can be recorded again. */
+    private static void requireMeasuringStage(String label, String measuredBy, List<VerificationStage> earlier) {
+        VerificationStage measuring = earlier.stream().filter(s -> s.label().equals(measuredBy)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("مرحله‌ای که مقدار خطرناک آن «" + label
+                        + "» را متوقف می‌کند باید یکی از مرحله‌های پیش از آن باشد."));
+        if (measuring.fields().stream().noneMatch(StageField::hasDangerBand)) {
+            throw new IllegalArgumentException("مرحلهٔ «" + measuredBy + "» فیلد عددی با محدودهٔ خطر ندارد، پس نمی‌تواند «"
+                    + label + "» را متوقف کند.");
+        }
+        if (measuring.once()) {
+            throw new IllegalArgumentException("مرحلهٔ «" + measuredBy + "» فقط یک بار ثبت می‌شود و پس از یک مقدار خطرناک، «"
+                    + label + "» دیگر هرگز آزاد نمی‌شود. «فقط یک بار» را از آن بردارید.");
+        }
+    }
+
+    private static Map<String, Object> buildLimits(String field, FieldInput row) {
+        return FieldValidationSupport.build(NUMBER, null,
+                bound(field, row.getWarningMin()), bound(field, row.getWarningMax()),
+                bound(field, row.getDangerMin()), bound(field, row.getDangerMax()), null, null, null, false, null,
+                FieldValidationSupport.FieldBehaviour.fromForm(null, null, null,
+                        new FieldValidationSupport.EntryLimit(bound(field, row.getEntryMin()), bound(field, row.getEntryMax()), false),
+                        null, null, null));
+    }
+
+    /** A number as a person types it, Persian digits and «٫» included; null when it is not one. */
+    private static BigDecimal decimal(Object raw) {
+        String typed = raw instanceof String s ? CalculationArithmetic.normaliseDigits(s) : raw.toString();
+        return typed.trim().length() > 30 ? null : DecimalText.parse(typed);
+    }
+
+    private static Double bound(String field, String raw) {
+        if (text(raw) == null) return null;
+        BigDecimal number = decimal(raw);
+        if (number == null) throw new IllegalArgumentException("حدود فیلد «" + field + "» باید عدد باشد.");
+        return number.doubleValue();
     }
 
     private static List<StageField> buildFields(String stage, List<FieldInput> rows) {
@@ -355,7 +437,8 @@ public record VerificationStage(String label, boolean once, String requires, boo
                 keys.add(key);
             }
             fields.add(new StageField(key, label, type, on(row.getRequired()), options, list,
-                    ASSET.equals(type) && UNIT_ASSETS.equals(text(row.getAssetScope()))));
+                    ASSET.equals(type) && UNIT_ASSETS.equals(text(row.getAssetScope())),
+                    NUMBER.equals(type) ? buildLimits(label, row) : null));
         }
         if (fields.size() > MAX_FIELDS) {
             throw new IllegalArgumentException("هر مرحله حداکثر " + MAX_FIELDS + " فیلد دارد: " + stage);
@@ -408,8 +491,12 @@ public record VerificationStage(String label, boolean once, String requires, boo
                 return epoch;
             }
             case NUMBER -> {
-                BigDecimal number = raw.toString().trim().length() > 30 ? null : DecimalText.parse(raw);
+                BigDecimal number = decimal(raw);
                 if (number == null) throw new IllegalArgumentException("عدد «" + label + "» معتبر نیست.");
+                if (FieldValidationSupport.entryLimitViolation(number.doubleValue(), field.validation()) != null) {
+                    throw new IllegalArgumentException("مقدار «" + label + "» بیرون از محدودهٔ ممکن است ("
+                            + FieldValidationSupport.entryLimitSummaryFa(field.validation()) + "). عدد را دوباره بررسی کنید.");
+                }
                 return number;
             }
             case CHECKBOX -> {

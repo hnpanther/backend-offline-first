@@ -210,7 +210,7 @@ class LogSheetApprovalIntegrationTest extends AbstractPostgresIntegrationTest {
         assignmentService.approve(f.sheetId(), f.supervisorId(), ActionSource.WEB, null);
         long future = System.currentTimeMillis() + 3_600_000L;
 
-        assertThatThrownBy(() -> assignmentService.voidSubmitted(f.sheetId(), f.supervisorId(), ActionSource.WEB))
+        assertThatThrownBy(() -> assignmentService.voidSubmitted(f.sheetId(), f.supervisorId(), ActionSource.WEB, "ثبت اشتباه"))
                 .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> assignmentService.reopenSubmittedWithExtend(
                 f.sheetId(), f.supervisorId(), future, ActionSource.WEB))

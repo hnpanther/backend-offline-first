@@ -1,7 +1,7 @@
 package com.hnp.backendofflinefirst.security;
 
 import com.hnp.backendofflinefirst.otp.domain.OtpChallenge;
-import com.hnp.backendofflinefirst.otp.domain.OtpChannel;
+import com.hnp.backendofflinefirst.domain.SignInChannel;
 import com.hnp.backendofflinefirst.otp.service.OtpSignIn;
 import com.hnp.backendofflinefirst.otp.service.OtpSignInException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -53,8 +53,8 @@ public class PanelSignInCode extends AbstractHttpConfigurer<PanelSignInCode, Htt
     public AuthenticationManager afterPassword(AuthenticationManager passwords) {
         return attempt -> {
             Authentication accepted = passwords.authenticate(attempt);
-            if (accepted.getPrincipal() instanceof AppUserDetails user && otpSignIn.isRequiredFor(user.getUser())) {
-                throw OtpSignInException.codeRequired(otpSignIn.start(user.getUser(), OtpChannel.PANEL, null));
+            if (accepted.getPrincipal() instanceof AppUserDetails user && otpSignIn.isRequiredFor(user.getUser(), SignInChannel.PANEL)) {
+                throw OtpSignInException.codeRequired(otpSignIn.start(user.getUser(), SignInChannel.PANEL, null));
             }
             return accepted;
         };
@@ -102,7 +102,7 @@ public class PanelSignInCode extends AbstractHttpConfigurer<PanelSignInCode, Htt
         public Authentication attemptAuthentication(HttpServletRequest request, HttpServletResponse response) {
             HttpSession session = request.getSession(false);
             Object id = session == null ? null : session.getAttribute(SESSION_ATTRIBUTE);
-            OtpChallenge done = otpSignIn.verify(id == null ? null : id.toString(), OtpChannel.PANEL,
+            OtpChallenge done = otpSignIn.verify(id == null ? null : id.toString(), SignInChannel.PANEL,
                     request.getParameter(PARAMETER));
             session.removeAttribute(SESSION_ATTRIBUTE);
             // Read again: the account may have been closed while its code was on the way.

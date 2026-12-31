@@ -525,31 +525,7 @@
             </div>
         </section>
 
-        <section class="card log-detail-section-card mb-3 enterprise-data-card">
-            <header class="log-detail-section-header">
-                <div>
-                    <span class="log-detail-section-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
-                    <div>
-                        <h2>آلارم‌های مرتبط با این لاگ شیت</h2>
-                        <p>آلارم‌هایی که قرائت این لاگ شیت آن‌ها را ایجاد یا تکرار کرده، یا به حالت عادی برگردانده است</p>
-                    </div>
-                </div>
-                <div class="d-flex flex-wrap gap-1"><th:block th:replace="~{fragments/related-alarms :: counts(${relatedAlarms})}"></th:block></div>
-            </header>
-            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
-            <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(relatedAlarms)}">
-                <table th:replace="~{fragments/related-alarms :: table(${relatedAlarms}, 'لاگ‌شیت', 'log-sheet-alarm-links')}"></table>
-                <p th:if="${#lists.size(relatedAlarms) == 50}" class="small text-muted px-3 py-2 mb-0">
-                    ۵۰ آلارم جدیدتر نشان داده می‌شود.
-                </p>
-            </div>
-            <!--/* The same empty note as the other tables on this page — a bare card-body inherited
-                 the section's large body text and read as a heading. */-->
-            <div th:if="${#lists.isEmpty(relatedAlarms)}" class="log-detail-table-empty">
-                <i class="bi bi-bell-slash" aria-hidden="true"></i>
-                <strong>آلارمی برای این لاگ شیت ثبت نشده است.</strong>
-            </div>
-        </section>
+        <section th:replace="~{fragments/related-alarms :: sheetSection}"></section>
 
         <!--/* The round's own answers, above the per-asset table because they are about the
              round rather than about any row in it. Renders nothing when the sheet asks no
@@ -823,6 +799,10 @@
                                 <i class="bi bi-chat-left-quote" aria-hidden="true"></i>
                                 <p th:text="${h.comment}">—</p>
                             </div>
+                            <div class="log-detail-timeline-comment text-muted" th:if="${h.comment == null and h.action.name() == 'VOID'}">
+                                <i class="bi bi-chat-left-quote" aria-hidden="true"></i>
+                                <p>بدون دلیل ثبت‌شده</p>
+                            </div>
                         </div>
                     </article>
                 </div>
@@ -1054,13 +1034,13 @@
                         </div>
 
                         <label for="voidComment" class="form-label fw-semibold">
-                            دلیل ابطال <span class="text-muted fw-normal">(اختیاری)</span>
+                            دلیل ابطال <span class="text-danger" aria-hidden="true">*</span>
                         </label>
                         <textarea id="voidComment" name="comment" class="form-control log-action-comment"
-                                  rows="3" maxlength="1000"
+                                  rows="3" maxlength="1000" required aria-describedby="voidCommentHelp"
                                   placeholder="مثلاً: مقادیر ثبت‌شده اشتباه بوده و باید دوباره اندازه‌گیری شود."></textarea>
-                        <div class="form-text d-flex justify-content-between gap-2">
-                            <span>در تاریخچه ثبت می‌شود. خالی بگذارید هم اشکالی ندارد.</span>
+                        <div class="form-text d-flex justify-content-between gap-2" id="voidCommentHelp">
+                            <span>نوشتن دلیل الزامی است و در تاریخچه و گزارش «دلایل اقدامات» دیده می‌شود.</span>
                             <span class="log-action-comment-counter text-nowrap">۰ / ۱۰۰۰</span>
                         </div>
                     </div>
@@ -1161,6 +1141,7 @@
     <th:block th:if="${excuse != null}"><th:block th:insert="~{fragments/log-sheet-excuse :: dialogs}"></th:block></th:block>
     <script th:src="@{/js/excuse-form.js}"></script>
     <script th:src="@{/js/log-sheet-detail.js}"></script>
+    <script th:if="${relatedPending}" th:src="@{/js/related-alarms.js}"></script>
     <th:block th:if="${roundDocuments != null and !#lists.isEmpty(roundDocuments)}">
         <div th:replace="~{fragments/reference-documents :: viewer}"></div>
     </th:block>

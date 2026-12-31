@@ -128,7 +128,7 @@ class IntegrationFormApiIntegrationTest extends AbstractPostgresIntegrationTest 
         for (Long id : filingIds) {
             jdbc.update("DELETE FROM attachments WHERE form_submission_id = ?", id);
             jdbc.update("DELETE FROM form_submission_action_log WHERE form_submission_id = ?", id);
-            jdbc.update("DELETE FROM form_submissions WHERE id = ?", id);
+            purge(jdbc, "DELETE FROM form_submissions WHERE id = ?", id);
         }
         jdbc.update("DELETE FROM form_definitions WHERE id IN (?, ?)", formOne, formTwo);
         jdbc.update("DELETE FROM users WHERE id = ?", reporter.getId());

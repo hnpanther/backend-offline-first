@@ -562,6 +562,9 @@ textarea,
 .enterprise-login-field > i { position: absolute; z-index: 2; top: 50%; inset-inline-start: .85rem; transform: translateY(-50%); color: #8a99ab; }
 .enterprise-login-field .form-control { min-height: 46px; padding-inline-start: 2.5rem; }
 .enterprise-login-field .form-control::placeholder { color: #a5afbb; }
+.login-captcha { display: flex; align-items: center; justify-content: center; gap: .6rem; }
+.login-captcha img { max-width: 100%; height: auto; border: 1px solid #d8dee6; border-radius: .5rem; background: #f4f4f4; }
+.login-captcha-answer { min-height: 46px; text-align: center; letter-spacing: .35em; }
 .enterprise-login-submit { min-height: 46px; display: flex; align-items: center; justify-content: space-between; padding-inline: 1rem; font-weight: 700; }
 @media (max-width: 575.98px) {
     .dashboard-welcome-body { min-height: 112px; padding: 1.05rem !important; }

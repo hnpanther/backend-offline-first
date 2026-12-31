@@ -160,13 +160,13 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
             jdbc.update("DELETE FROM log_sheet_action_log WHERE log_sheet_id = ?", sheetId);
             jdbc.update("DELETE FROM log_sheet_entry_revisions WHERE log_sheet_id = ?", sheetId);
             jdbc.update("DELETE FROM log_sheet_entries WHERE log_sheet_id = ?", sheetId);
-            jdbc.update("DELETE FROM log_sheets WHERE id = ?", sheetId);
+            purge(jdbc, "DELETE FROM log_sheets WHERE id = ?", sheetId);
         }
         jdbc.update("DELETE FROM asset_entries WHERE id IN (?, ?)", f.pumpA(), f.pumpB());
         if (formSubmissionId != null) {
             jdbc.update("DELETE FROM alarm_evaluation_requests WHERE form_submission_id = ?", formSubmissionId);
             jdbc.update("DELETE FROM form_parameter_readings WHERE form_submission_id = ?", formSubmissionId);
-            jdbc.update("DELETE FROM form_submissions WHERE id = ?", formSubmissionId);
+            purge(jdbc, "DELETE FROM form_submissions WHERE id = ?", formSubmissionId);
         }
         if (formDefinitionId != null) {
             jdbc.update("DELETE FROM form_definitions WHERE id = ?", formDefinitionId);
@@ -298,7 +298,7 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         formReviews.approve(filing, actor, ActionSource.WEB, null);
         formReviews.unapprove(filing, actor, ActionSource.WEB, null);
         assertThat(formParameterReadingRepository.findById(sampleId)).isPresent();
-        formReviews.voidSubmitted(filing, actor, ActionSource.WEB, null);
+        formReviews.voidSubmitted(filing, actor, ActionSource.WEB, "ثبت اشتباه");
         assertThat(formParameterReadingRepository.findById(sampleId).orElseThrow().isActive()).isFalse();
         formReviews.restoreVoided(filing, actor, ActionSource.WEB, null);
         var restored = formParameterReadingRepository.findById(sampleId).orElseThrow();
@@ -425,6 +425,64 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         String normalPage = relatedCard(mvc.perform(get("/log-sheets/" + normal)).andReturn().getResponse().getContentAsString());
         assertThat(normalPage).contains("0 تخطی", "1 عادی‌شده", "بازگشت به حالت عادی", ">50</bdi>", "عادی شده، منتظر تأیید")
                 .doesNotContain(">85</bdi>", "تعیین تکلیف نشده");
+    }
+
+    /** Roadmap §78: the page drawn before the evaluation says so, and the section alone answers after it. */
+    @Test
+    @WithAppUser(roles = "ADMIN", authorities = {"GET:/alarms", "GET:/log-sheets/{id}", "GET:/form-submissions/{id}",
+            com.hnp.backendofflinefirst.security.Capabilities.SCOPE_PLANT_WIDE})
+    @org.junit.jupiter.api.DisplayName("a page opened before its readings were judged says so, and its section is complete once they are")
+    void theRelatedAlarmsSectionWaitsForTheEvaluation() throws Exception {
+        defaultRule("DANGER", 1);
+        Long sheet = round(f.pumpA(), 1, 120);
+        long at = day(2);
+        Long filing = acceptedForm(at);
+        formParameterReadingRepository.save(sample(filing, at, true));
+        var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        String code = assetRepository.findById(f.pumpA()).orElseThrow().getAssetCode();
+
+        for (String page : List.of("/log-sheets/" + sheet, "/form-submissions/" + filing)) {
+            assertThat(html(mvc, page)).as(page).doesNotContain("data-related-waiting", "related-alarms.js");
+        }
+        alarmQueue.request(sheet, "COMPLETED");
+        alarmQueue.requestForm(filing, "COMPLETED");
+        for (String page : List.of("/log-sheets/" + sheet, "/form-submissions/" + filing)) {
+            assertThat(html(mvc, page)).as(page).contains("data-related-waiting", "related-alarms.js",
+                    "data-related-url=\"" + page + "/related-alarms\"", "data-related-pending=\"true\"");
+            assertThat(html(mvc, page + "/related-alarms")).as(page).contains("data-related-pending=\"true\"");
+        }
+        assertThat(html(mvc, "/form-submissions/" + filing + "/related-alarms"))
+                .as("nothing is said to be missing before it is judged").doesNotContain("ثبت نکرده است");
+
+        processor.drain();
+        String judgedSheet = html(mvc, "/log-sheets/" + sheet + "/related-alarms");
+        assertThat(judgedSheet).doesNotContain("data-related-waiting", "<html", "log-detail-section-nav")
+                .contains("data-related-alarms", ">" + code + "</code>", ">120</bdi>");
+        String judgedFiling = html(mvc, "/form-submissions/" + filing + "/related-alarms");
+        assertThat(judgedFiling).doesNotContain("data-related-waiting", "<html")
+                .contains("data-related-alarms", "data-related-total=\"1\"");
+    }
+
+    private static String html(org.springframework.test.web.servlet.MockMvc mvc, String path) throws Exception {
+        return mvc.perform(get(path)).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    @WithAppUser(username = "elsewhere", roles = "OPERATOR", authorities = {"GET:/log-sheets/{id}", "GET:/form-submissions/{id}"})
+    @org.junit.jupiter.api.DisplayName("the section alone refuses whoever the page refuses")
+    void theRelatedAlarmsSectionIsNoWayAroundThePage() throws Exception {
+        defaultRule("DANGER", 1);
+        Long sheet = round(f.pumpA(), 1, 120);
+        Long filing = acceptedForm(day(2));
+        var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        for (String page : List.of("/log-sheets/" + sheet, "/form-submissions/" + filing)) {
+            var refused = mvc.perform(get(page)).andReturn().getResponse();
+            assertThat(refused.getStatus()).as(page).isNotEqualTo(200);
+            var section = mvc.perform(get(page + "/related-alarms")).andReturn().getResponse();
+            assertThat(section.getStatus()).as(page).isEqualTo(refused.getStatus());
+            assertThat(section.getContentAsString()).doesNotContain("data-related-alarms");
+        }
     }
 
     /** The counts and the table of «آلارم‌های مرتبط». */
@@ -813,7 +871,7 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         Long sheet = round(f.pumpA(), 1, 120);
         Long first = live(rule, f.pumpA()).getId();
 
-        assignmentService.voidSubmitted(sheet, f.supervisor().getId(), ActionSource.WEB);
+        assignmentService.voidSubmitted(sheet, f.supervisor().getId(), ActionSource.WEB, "ثبت اشتباه");
         processor.drain();
 
         Alarm withdrawn = alarmRepository.findById(first).orElseThrow();
@@ -1268,7 +1326,7 @@ class AlarmIntegrationTest extends AbstractPostgresIntegrationTest {
         round(f.pumpA(), 4, 85);
         assertThat(live(rule, f.pumpA())).as("runs of two and one").isNull();
 
-        assignmentService.voidSubmitted(normal, f.supervisor().getId(), ActionSource.WEB);
+        assignmentService.voidSubmitted(normal, f.supervisor().getId(), ActionSource.WEB, "ثبت اشتباه");
         processor.drain();
 
         Alarm alarm = live(rule, f.pumpA());

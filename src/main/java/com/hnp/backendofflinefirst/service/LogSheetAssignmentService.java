@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.ActionReason;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.AssignmentType;
 import com.hnp.backendofflinefirst.domain.LogSheetActionType;
@@ -228,7 +229,7 @@ public class LogSheetAssignmentService {
     /** @param comment optional reason recorded in the action history; the action succeeds without it. */
     @Transactional
     public LogSheet extend(Long sheetId, Long actorUserId, long newDueAt, ActionSource source, String comment) {
-        String reason = normalizeComment(comment);
+        String reason = ActionReason.optional(comment, LogSheetActionLog.MAX_COMMENT_LENGTH);
         LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         // `isCompleted()` covers APPROVED as well. Extending a finished round has never been the
@@ -265,10 +266,8 @@ public class LogSheetAssignmentService {
      */
     @Transactional
     public LogSheet cancel(Long sheetId, Long actorUserId, ActionSource source, String comment) {
-        String reason = normalizeComment(comment);
-        if (reason == null) {
-            throw new IllegalArgumentException("A reason is required to cancel a log sheet.");
-        }
+        String reason = ActionReason.required(comment, LogSheetActionLog.MAX_COMMENT_LENGTH,
+                "A reason is required to cancel a log sheet.");
         LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() == null || !OPEN_FOR_OWNERSHIP_CHANGE.contains(sheet.getStatus())) {
@@ -288,16 +287,13 @@ public class LogSheetAssignmentService {
      * Soft-void a submitted sheet so its readings are excluded from parameter reports.
      * Entry data and completion timestamps are preserved; only status changes to {@link LogSheetStatus#VOIDED}.
      * Allowed for system admin or the supervisor of the sheet's operational unit.
+     *
+     * @param comment why; required, because the round leaves every report
      */
     @Transactional
-    public LogSheet voidSubmitted(Long sheetId, Long actorUserId, ActionSource source) {
-        return voidSubmitted(sheetId, actorUserId, source, null);
-    }
-
-    /** @param comment optional reason recorded in the action history; the action succeeds without it. */
-    @Transactional
     public LogSheet voidSubmitted(Long sheetId, Long actorUserId, ActionSource source, String comment) {
-        String reason = normalizeComment(comment);
+        String reason = ActionReason.required(comment, LogSheetActionLog.MAX_COMMENT_LENGTH,
+                "A reason is required to void a log sheet.");
         LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() != LogSheetStatus.SUBMITTED) {
@@ -333,7 +329,7 @@ public class LogSheetAssignmentService {
     /** @param comment optional reason recorded in the action history; the action succeeds without it. */
     @Transactional
     public LogSheet restoreVoided(Long sheetId, Long actorUserId, ActionSource source, String comment) {
-        String reason = normalizeComment(comment);
+        String reason = ActionReason.optional(comment, LogSheetActionLog.MAX_COMMENT_LENGTH);
         LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() != LogSheetStatus.VOIDED) {
@@ -374,7 +370,7 @@ public class LogSheetAssignmentService {
      */
     @Transactional
     public LogSheet approve(Long sheetId, Long actorUserId, ActionSource source, String comment) {
-        String reason = normalizeComment(comment);
+        String reason = ActionReason.optional(comment, LogSheetActionLog.MAX_COMMENT_LENGTH);
         LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() != LogSheetStatus.SUBMITTED) {
@@ -407,7 +403,7 @@ public class LogSheetAssignmentService {
      */
     @Transactional
     public LogSheet unapprove(Long sheetId, Long actorUserId, ActionSource source, String comment) {
-        String reason = normalizeComment(comment);
+        String reason = ActionReason.optional(comment, LogSheetActionLog.MAX_COMMENT_LENGTH);
         LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() != LogSheetStatus.APPROVED) {
@@ -439,7 +435,7 @@ public class LogSheetAssignmentService {
     @Transactional
     public LogSheet reopenSubmittedWithExtend(Long sheetId, Long actorUserId, long newDueAt,
                                               ActionSource source, String comment) {
-        String reason = normalizeComment(comment);
+        String reason = ActionReason.optional(comment, LogSheetActionLog.MAX_COMMENT_LENGTH);
         LogSheet sheet = requireLocked(sheetId);
         requireSupervisorOrAdmin(actorUserId, sheet);
         if (sheet.getStatus() != LogSheetStatus.SUBMITTED) {
@@ -520,17 +516,6 @@ public class LogSheetAssignmentService {
             combined = combined.substring(0, LogSheetActionLog.MAX_COMMENT_LENGTH - 1) + "…";
         }
         return combined;
-    }
-
-    private static String normalizeComment(String comment) {
-        if (comment == null || comment.isBlank()) {
-            return null;
-        }
-        String trimmed = comment.trim();
-        if (trimmed.length() > LogSheetActionLog.MAX_COMMENT_LENGTH) {
-            throw new IllegalArgumentException("Action comment is too long.");
-        }
-        return trimmed;
     }
 
     private void requireSupervisorOrAdmin(Long actorUserId, LogSheet sheet) {

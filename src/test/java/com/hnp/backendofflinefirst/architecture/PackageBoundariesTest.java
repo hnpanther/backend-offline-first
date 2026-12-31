@@ -123,10 +123,17 @@ class PackageBoundariesTest {
         assertUsers(partOf("otp/"), in("otp/repository/"), Set.of(JPA_CONFIG));
     }
 
+    /** What asks for a picture goes through the gate; the store and the painter are nobody else's. */
+    @Test
+    void theCaptchaIsUsedThroughItsGate() {
+        assertUsers(partOf("captcha/"), name -> in("captcha/image/").test(name) || name.equals("captcha/service/CaptchaStore"),
+                Set.of());
+    }
+
     @Test
     void rulesAndTablesKnowNothingOfServicesAndPages() {
         assertUsers(in("service/", "web/", "controller/", "ui/", "config/", "security/", "aspect/",
-                        "printing/", "reporting/", "excuse/", "deviceclock/", "otp/", "util/", "audit/", "dto/", "logging/", "storage/",
+                        "printing/", "reporting/", "excuse/", "deviceclock/", "otp/", "captcha/", "util/", "audit/", "dto/", "logging/", "storage/",
                         "mapper/", "BackendOfflineFirstApplication"),
                 name -> in("service/", "web/", "controller/").test(name)
                         // Pure functions on an answer; they stand in `service` for historical reasons.

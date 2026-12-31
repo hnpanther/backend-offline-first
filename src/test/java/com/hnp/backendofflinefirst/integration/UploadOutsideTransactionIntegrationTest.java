@@ -86,7 +86,7 @@ class UploadOutsideTransactionIntegrationTest extends AbstractPostgresIntegratio
         store.close();
         attachments.findAll().stream().filter(a -> filingId.equals(a.getFormSubmissionId()))
                 .forEach(a -> storageService.delete(a.getStorageKey()));
-        jdbc.update("DELETE FROM form_submissions WHERE id = ?", filingId);
+        purge(jdbc, "DELETE FROM form_submissions WHERE id = ?", filingId);
         jdbc.update("DELETE FROM form_definitions WHERE id = ?", formId);
         units.deleteById(unitId);
     }

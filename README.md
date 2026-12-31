@@ -243,8 +243,16 @@ This project implements a periodic industrial inspection ("round") system where:
   the reference documents. Off closes it on every tablet; on leaves it to the role, through two capabilities under
   «اختیارات ویژه». The panel is not affected ([docs/security.md](docs/security.md#tablet-visibility)).
 - ✅ **A one-time code after the password, for the users chosen (V82).** The panel holds the address of a message service, its
-  credential and the text; the person types the six digits on the panel or the tablet. Off by default. See
-  [docs/sign-in-code.md](docs/sign-in-code.md).
+  credential and the text; the person types the six digits on the panel or the tablet. Off by default. Since V86 it is asked
+  on the panel only, on tablets only, or on both. See [docs/sign-in-code.md](docs/sign-in-code.md).
+- ✅ **A captcha at sign-in, without the internet (V86).** A picture of five digits the server draws itself. Off by default: a
+  property allows it, and «امنیت ورود» then says panel, tablet, both or neither ([docs/sign-in-code.md](docs/sign-in-code.md#captcha)).
+- ✅ **A round or a submitted filing is never deleted, and voiding says why (V86).** «ابطال» needs a reason, and the database refuses a
+  `DELETE` typed by hand ([docs/schema.md](docs/schema.md#record-delete-guard)).
+- ✅ **The alarms of a record just submitted appear by themselves.** The page of a round or a filing waits a few seconds for the check
+  and shows the result without a refresh ([docs/alarms.md](docs/alarms.md#related-alarms-wait)).
+- ✅ **Limits on what a stage measures.** The repeated gas test of a permit refuses an impossible value, records and marks a dangerous
+  one, and may hold a later stage back until a clean test ([docs/forms.md](docs/forms.md#stage-limits)).
 - ✅ **Asset search does not care how a name was typed (V80).** «ی/ي», «ک/ك», half spaces and Persian or Latin digits are
   the same in every page that searches for an asset.
 - ✅ **A log sheet can ask questions of its own.** Beside the readings taken per asset, a round
@@ -379,8 +387,8 @@ This project implements a periodic industrial inspection ("round") system where:
   ([docs/deployment.md](docs/deployment.md#print-formats-and-sql-reports-upgrade-v78)).
 - ✅ **A calculated field** «محاسباتی (فرمول)» (roadmap §64, 2026-12-17, no migration) on a class
   parameter, a round question and a form field: one operation (جمع، تفریق، ضرب، تقسیم، کمینه،
-  بیشینه) over number fields of the same owner **and constants** — `p_out − p_in`, `A × 0.38 ×
-  1.73`. The **server** computes and stores it on every write (`{type:"calculated", value, state}`,
+  بیشینه، میانگین) over number fields of the same owner **and constants** — `p_out − p_in`, `A × 0.38 ×
+  1.73` — and since 2026-12-31 a group inside it: `میانگین(A، B، C) × D`. The **server** computes and stores it on every write (`{type:"calculated", value, state}`,
   `BigDecimal`, a missing input never read as zero); the tablet shows a live preview by the same
   arithmetic, offline. Its warning and danger bands judge the result. Never required, never a line
   column, not an asset's own parameter. Alarm rules cover it like a number; a value that could not
@@ -804,7 +812,7 @@ Bulk/async cascade is **not** implemented yet; prefer operational discipline ove
   - `asset_selection_mode` (`SCOPE` | `EXPLICIT`, default `SCOPE`) decides **where the assets come from** — see [Asset selection modes](#asset-selection-modes-dynamic-vs-frozen) below. In `EXPLICIT` mode `scope_type`, `scope_id`, and `class_id` are all **null** and the assets live in `log_sheet_template_assets` instead.
 - `log_sheet_template_assets` — the **frozen asset list** of an `EXPLICIT` template. Composite PK `(template_id, asset_id)`; `template_id` cascades on template delete, `asset_id` is `RESTRICT` so an asset that is part of a frozen list cannot be hard-deleted (guarded with a readable message in `MasterDataDeleteService.assertDeletableAssetEntry`). Empty for `SCOPE` templates.
 - `log_sheets` + `log_sheet_entries` — generated log sheets and their entries. Sheets may come from a template (`template_id` set) or be **custom** (`template_id` null, hand-picked multi-class assets via `CustomLogSheetService`).
-- `log_sheet_action_log` — immutable audit trail of lifecycle actions with an idempotency key (`client_action_id`) and an **optional** `comment` (`VARCHAR(1000)`) holding the actor's own explanation — see [Why an action was taken](#why-an-action-was-taken-optional-comments).
+- `log_sheet_action_log` — immutable audit trail of lifecycle actions with an idempotency key (`client_action_id`) and an **optional** `comment` (`VARCHAR(1000)`) holding the actor's own explanation, required for a cancellation and a void — see [Why an action was taken](#why-an-action-was-taken-comments).
 - `log_sheet_void_submissions` — late offline submissions that arrived after the sheet moved on without them (completed by someone else, taken over, reassigned, released or cancelled) — voided but retained for the record: the per-asset readings and, since V14, the round's own answers («پرسش‌های این کار»), both shown on the void review page. Since V79 also the copy of a submission that a supervisor replaced by accepting another (`origin = DISPLACED`).
 - `log_sheet_excuses`, `log_sheet_excuse_events`, `log_sheet_excuse_event_units`, `log_sheet_excuse_skipped_runs` (V79) — why rounds were not done or were finished in part, the supervisor's decision, events that stopped whole units, and the scheduled rounds they held back.
 
@@ -1371,14 +1379,14 @@ carry several retired assets that all sat on the same slot over time
 The action history has always recorded *what* happened and *who* did it. The five supervisor-driven
 lifecycle actions can now also record *why*, because "cancelled" alone doesn't tell a later reader
 whether the unit was down for maintenance or someone mis-clicked. The comment is optional except
-for «لغو کار», where a reason is **required**: a cancelled round does not count as a failure in
-«نرخ تحقق», so it must say why it was called off:
+for «لغو کار» and, since 2026-12-31, «ابطال», where a reason is **required**: a cancelled round does not count as a failure in
+«نرخ تحقق», so it must say why it was called off, and a voided one is finished work thrown away:
 
 | Action | Endpoint | Modal |
 |---|---|---|
 | تمدید مهلت / باز کردن مجدد (منقضی یا لغو‌شده) | `POST /log-sheets/{id}/extend` | `#extendModal` (new deadline **required** + comment optional) |
 | لغو کار | `POST /log-sheets/{id}/cancel` | `#cancelModal` (reason **required**) |
-| ابطال | `POST /log-sheets/{id}/void` | `#voidModal` |
+| ابطال | `POST /log-sheets/{id}/void` | `#voidModal` (reason **required**) |
 | لغو ابطال | `POST /log-sheets/{id}/unvoid` | `#unvoidModal` |
 | باز کردن مجدد (تکمیل‌شده) | `POST /log-sheets/{id}/reopen` | `#reopenModal` (new deadline **required** + comment optional) |
 | تأیید | `POST /log-sheets/{id}/approve` | `#approveModal` |
@@ -2263,7 +2271,9 @@ the keys on Windows and Linux.
 | `app.sync.late-delivery-notice-hours` | `APP_SYNC_LATE_DELIVERY_NOTICE_HOURS` | `72` — V28: a round reaching the server this long after its completion says so on its page; display only |
 | `app.http.max-json-body-bytes` | `APP_HTTP_MAX_JSON_BODY_BYTES` | `67108864` (64 MB) — deliberately loose, because the PWA pushes every pending sheet in one unchunked batch and a 413 would wedge a long-offline tablet forever; the ceiling on a JSON request body. **Does not apply to attachments**: uploads are `multipart/form-data` and the filter keys on content type |
 | `app.http.max-anonymous-json-body-bytes` | `APP_HTTP_MAX_ANONYMOUS_JSON_BODY_BYTES` | `65536` (64 KB) — the ceiling for paths reachable before authenticating |
-| `app.http.anonymous-json-paths` | `APP_HTTP_ANONYMOUS_JSON_PATHS` | `/api/auth/login,/api/auth/challenge,/api/auth/otp,/api/auth/otp/resend,/api/devices/enrollment-requests,/api/devices/enrollment-requests/confirm,/api/devices/enrollment-requests/wipe-confirm` (the last since V28) — comma-separated, matched exactly; keep in step with the `permitAll` JSON endpoints (`AnonymousJsonPathsIntegrationTest` checks). **If you override it, keep the device-enrolment paths in it**, or those endpoints parse up to 64 MB before authentication |
+| `app.http.anonymous-json-paths` | `APP_HTTP_ANONYMOUS_JSON_PATHS` | `/api/auth/login,/api/auth/challenge,/api/auth/otp,/api/auth/otp/resend,/api/auth/captcha,/api/devices/enrollment-requests,/api/devices/enrollment-requests/confirm,/api/devices/enrollment-requests/wipe-confirm` (the last since V28) — comma-separated, matched exactly; keep in step with the `permitAll` JSON endpoints (`AnonymousJsonPathsIntegrationTest` checks). **If you override it, keep the device-enrolment paths in it**, or those endpoints parse up to 64 MB before authentication |
+| `app.login.captcha.enabled` | `APP_LOGIN_CAPTCHA_ENABLED` | `false` — whether a sign-in may ask for a picture of digits at all; the panel then says where (V86) |
+| `app.login.otp.enabled` | `APP_LOGIN_OTP_ENABLED` | `true` — `false` asks nobody for the one-time code, whatever the panel says: the way back in when messages stop arriving (V86) |
 | `app.audit.retention.scheduled.enabled` | `APP_AUDIT_RETENTION_SCHEDULED_ENABLED` | `true` — the nightly `audit_log` purge; `false` leaves only the button on the settings page |
 | `app.audit.retention.scheduled.cron` | `APP_AUDIT_RETENTION_SCHEDULED_CRON` | `0 0 4 * * *` |
 | `app.audit.retention.scheduled.zone` | `APP_AUDIT_RETENTION_SCHEDULED_ZONE` | `Asia/Tehran` |
@@ -2459,6 +2469,7 @@ All endpoints below require an authenticated session (Spring Security) and are p
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/api/auth/login` | Log in and receive the user's roles/permissions. Optional `deviceLabel` in the body names the device in the admin session list; the login **supersedes** any other active session of that user |
+| `POST` | `/api/auth/captcha` | The picture a sign-in needs, or `{"required": false}` (V86) |
 | `POST` | `/api/auth/otp`, `/api/auth/otp/resend` | The one-time code, when the login answered `202 OTP_REQUIRED` (V82) |
 | `GET`  | `/api/health` | Service health check (no auth required) |
 | `GET`  | `/api/bootstrap` | **Preferred** — lightweight session context (see [Mobile bootstrap](#mobile-bootstrap-not-a-full-catalog)) |

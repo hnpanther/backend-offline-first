@@ -23,13 +23,13 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, [§77](#login-captcha) — a captcha at sign-in, [§78](#alarms-without-refresh) — the alarms of a record just submitted, shown without a refresh, and [§79 to §86](#requests-2026-12-30), planned 2026-12-30 with a suggested order: every history newest first, captcha and one-time code chosen per channel, a tablet's warning about the person's own unsent work only, a searchable class filter, choosing or rejecting one asset's reading, a field that depends on another answer, an average and one group in a formula, a button on a form filing) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, and of [§79 to §86](#requests-2026-12-30), planned 2026-12-30, the three that are left: [§83](#reading-decisions) — choosing or rejecting one asset's reading, [§84](#field-dependencies) — a field that depends on another answer, [§86](#filing-buttons) — a button on a form filing) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
   what is unbuilt is the *change*. They are here so that somebody meeting the behaviour in the
   field can tell "known and decided against for now" from "nobody has noticed this yet".
-- **Built since** (§6, §11, §26, §27, §28, §32, §34, §35, §40, §41, §44 and §47 (V79), §60 — a form's approval policy and looking an approved filing up by number (V74), and §31's first phase) — kept only as a pointer to where the answer now lives, and deleted
+- **Built since** ([§77](#login-captcha), [§78](#alarms-without-refresh), §79, [§80](#sign-in-per-channel), §81, §82, [§85](#two-step-formula) and §87 — all on 2026-12-31; §6, §11, §26, §27, §28, §32, §34, §35, §40, §41, §44 and §47 (V79), §60 — a form's approval policy and looking an approved filing up by number (V74), and §31's first phase) — kept only as a pointer to where the answer now lives, and deleted
   the next time this file is tidied.
 
 Each section records the **facts about the current system** that the decision depends on. Those
@@ -7904,7 +7904,7 @@ Do not add an index, a rollup or a projection because of this rate. The bars tha
 
 # 55. A calculated field on a form — **built 2026-12-17, as §64 phases 3–5 (with constants)**
 
-An average, and one group inside the formula, are planned in [§85](#two-step-formula).
+An average, and one group inside the formula, were built on 2026-12-31 ([§85](#two-step-formula)).
 
 The [implementation plan](#calculated-field-delivery) specifies publication, arithmetic, offline preview and server stamping.
 
@@ -8289,8 +8289,8 @@ earlier stage), and `closes`, which ends the permit with the verdict `CLOSED`. T
 - **Uses in the integration API and the Excel export**: the uses and their values are in
   `form_verification_uses`; `query.md` §13 reads them. Publish them when an integrator asks, as
   `/integration/v1/form-submissions/{id}/uses` with the key's form grant.
-- **A rule on a stage's value** («LEL above 10 % is a danger»): today a value is recorded, not
-  judged. Planned in two phases below.
+- **An alarm from a stage's value** («LEL above 10 % is a danger»): since 2026-12-31 the value is judged and
+  marked, and may hold a later stage back; it raises no alarm. Phase 2 below.
 - **A stage that reopens or extends the permit** (a renewal at shift change): a new window is an
   approval decision; today it is a new permit.
 - **A per-stage list of who may record it** (only HSE may record «تست گاز»): every stage has the
@@ -8302,7 +8302,9 @@ server refuses a new tablet filing of a panel-only form, never a draft it alread
 میکنه هم بتونه تایید کنه»). A lookup form allowed on tablets is online-only there: started and
 finally submitted only while the server answers. [forms.md](forms.md#where-a-form-is-filed-and-who-approves-it-v76).
 
-### A rule on a stage's value — **not built, planned 2026-12-19**
+### A rule on a stage's value — **phase 1 built 2026-12-31, phase 2 (an alarm) not**
+
+*Phase 1 is in [forms.md](forms.md#stage-limits). `blockedAfterDanger` names one earlier stage, not a list: two measuring stages for one held stage is a case nobody has.*
 
 *Asked on 2026-12-19: what a rule on a stage's value would be.* The scenario: «تست گاز مجدد» records
 LEL %. Today 2.5 and 25 are stored alike; nothing says that 25 means the atmosphere is dangerous and
@@ -10448,7 +10450,7 @@ backup, and a container runtime — which the single Windows host with WinSW doe
 
 ---
 
-# 70. Soft delete for log sheets and form filings — **declined (2026-12-19), checked again 2026-12-29 with the same answer; three small gaps to close, not built; the first one planned in code**
+# 70. Soft delete for log sheets and form filings — **declined (2026-12-19), checked again 2026-12-29 with the same answer; of three small gaps the first two are built (2026-12-31, V86)**
 
 *Asked 2026-12-18: «we have two important entities, forms and log sheets. For deleting them, is a
 soft delete right, or is voiding enough?»*
@@ -10530,7 +10532,9 @@ form; an already voided record still opens, prints and restores; `DELETE` in `ps
 with a clear sentence; a draft's discard and the full suite still pass. `log-sheets.md`, `forms.md`, `schema.md` and
 `query.md` change with it.
 
-### Gap 1 in code — proposed 2026-12-29, not built
+### Gap 1 in code — **built 2026-12-31**, gap 2 with it (V86)
+
+*Built as written below. Gap 2 is `refuse_record_delete()` ([schema.md](schema.md#record-delete-guard)). Gaps 3 and 4 wait until somebody asks.*
 
 Cancelling a round («لغو کار») has asked for its reason since 2026-12-22. This is the same rule for voiding («ابطال»), written once
 instead of a fourth time: today `cancel`, `LogSheetVoidAcceptanceService.requireReason` and `FormSubmissionService.review` each have
@@ -11675,7 +11679,10 @@ the wrong type; each case of «What can go wrong» names the test that covers it
 ---
 
 <a id="login-captcha"></a>
-# 77. A captcha at sign-in, on the panel and the tablet, without the internet — **not built; planned 2026-12-29**
+# 77. A captcha at sign-in, on the panel and the tablet, without the internet — **built 2026-12-31 (V86)**
+
+*The behaviour is in [sign-in-code.md](sign-in-code.md#captcha) and [security.md](security.md#login-captcha). What differs from the plan: the choice is on
+«امنیت ورود» (`/otp-settings`) and not in «تنظیمات», with its own permission. Not checked: reading the pictures on a real tablet in daylight.*
 
 **Built together with the one-time code's own choice of panel or tablet: [§80](#sign-in-per-channel)**, whose `SignInChannel` and `SignInScope`
 replace this section's `CaptchaChannel` and `CaptchaScope`.
@@ -11825,7 +11832,7 @@ now; it does not wait for a picture. `captchaAnswer` joins `otpCode` in `LogSani
 ---
 
 <a id="alarms-without-refresh"></a>
-# 78. The alarms of a record just submitted, shown without a refresh — **not built; proposed 2026-12-29**
+# 78. The alarms of a record just submitted, shown without a refresh — **built 2026-12-31, as planned**
 
 *Raised as: "after submitting a form or a log sheet on the web we must always refresh before its alarm is shown. Why?"*
 
@@ -11882,15 +11889,15 @@ today, and the alarm queue shows the alarm as soon as it exists.
 ---
 
 <a id="requests-2026-12-30"></a>
-**Requested together on 2026-12-30: §79 to §86.** Checked against the code that day. **§79, §81 and §82 were built on 2026-12-31**, the others are not. «New app» means the tablets must be updated first.
+**Requested together on 2026-12-30: §79 to §86.** Checked against the code that day. **§79, §80, §81, §82 and §85 were built on 2026-12-31**; §83, §84 and §86 are not. «New app» means the tablets must be updated first.
 
 | § | What | Size | New app | Migration | Suggested order |
 |---|---|---|---|---|---|
 | [79](#newest-first) | every history newest first | small | no | no | 1 |
 | [81](#other-users-unsent) | a tablet warns only about the person's own unsent work | small | yes | no | 1 |
 | [82](#searchable-class) | a search box on the class filter | small | no | no | 1 |
-| [80](#sign-in-per-channel) | captcha and one-time code, chosen per channel | medium | for the tablet's captcha only | yes | 2 |
-| [85](#two-step-formula) | average, and one group inside a formula | medium | for the preview only | no | 3 |
+| [80](#sign-in-per-channel) | **built 2026-12-31** — captcha and one-time code, chosen per channel | medium | for the tablet's captcha only | yes | 2 |
+| [85](#two-step-formula) | **built 2026-12-31** — average, and one group inside a formula | medium | for the preview only | no | 3 |
 | [83](#reading-decisions) | choosing, rejecting and restoring one asset's reading | medium to large | no | yes | 4 |
 | [86](#filing-buttons) | a button on a form filing that sends it to another system | medium | no (phase 1) | yes | 5 |
 | [84](#field-dependencies) | a field shown, enabled or required by another answer | large | yes | no | 6 |
@@ -11938,7 +11945,7 @@ one evaluation shows the return on top; the existing tests of the repositories a
 ---
 
 <a id="sign-in-per-channel"></a>
-# 80. Captcha and one-time code, each chosen for the panel, the tablet or both — **not built; planned 2026-12-30**
+# 80. Captcha and one-time code, each chosen for the panel, the tablet or both — **built 2026-12-31 (V86)**
 
 *Raised as: "several modes for the captcha: fully offline, `application.properties` decides whether it exists at all, and the settings then say panel,
 tablet, both or neither. The one-time code should be selectable the same way: web only, tablet only, or both. Lay out the best scenario."*
@@ -12407,7 +12414,10 @@ added, unchanged; a correction that hides a field; an alarm on a parameter that 
 ---
 
 <a id="two-step-formula"></a>
-# 85. A calculated field with an average, and one group inside the formula — **not built; planned 2026-12-30**
+# 85. A calculated field with an average, and one group inside the formula — **built 2026-12-31**
+
+*The behaviour is in [forms.md](forms.md#formula-groups). One limit was added to the plan: at most three groups in a formula, because a longer one is no
+longer read in one sentence. A calculated field as an operand of another is still not built.*
 
 *Asked: "can a calculated field be the average of several fields times another field, or things like that?"*
 

@@ -104,21 +104,55 @@ public final class CalculatedValues {
      * the operation. The fixture {@code calculation-vectors.json} is run through this.
      */
     public static CalculationArithmetic.Result compute(CalculationSpec.Op op, int scale, List<Object> rawOperands) {
-        boolean missing = false;
-        boolean invalid = false;
-        List<BigDecimal> values = new ArrayList<>();
-        for (Object raw : rawOperands) {
-            if (!FormDataValidationSupport.isAnswered(raw)) {
-                missing = true;
-                continue;
-            }
-            BigDecimal v = CalculationArithmetic.parseOperand(raw);
-            if (v == null) invalid = true;
-            else values.add(v);
+        return combine(op, null, rawOperands.stream().map(CalculatedValues::read).toList()).rounded(scale);
+    }
+
+    /**
+     * What one operand, or a whole expression, came to before any rounding: a number, or the reason
+     * there is none. {@code answers} is 1 for something the operator answered, 0 for a constant.
+     */
+    private record Part(BigDecimal value, CalculationSpec.Reason reason, int answers) {
+        static Part unavailable(CalculationSpec.Reason reason) {
+            return new Part(null, reason, 0);
         }
-        if (missing) return CalculationArithmetic.Result.unavailable(CalculationSpec.Reason.MISSING_OPERAND);
-        if (invalid) return CalculationArithmetic.Result.unavailable(CalculationSpec.Reason.INVALID_OPERAND);
-        return CalculationArithmetic.apply(op, values, scale);
+
+        CalculationArithmetic.Result rounded(int scale) {
+            return reason != null ? CalculationArithmetic.Result.unavailable(reason)
+                    : CalculationArithmetic.round(value, scale);
+        }
+    }
+
+    private static Part read(Object answer) {
+        if (!FormDataValidationSupport.isAnswered(answer)) return Part.unavailable(CalculationSpec.Reason.MISSING_OPERAND);
+        BigDecimal value = CalculationArithmetic.parseOperand(answer);
+        return value == null ? Part.unavailable(CalculationSpec.Reason.INVALID_OPERAND) : new Part(value, null, 1);
+    }
+
+    /** Missing wins over invalid, and both over what went wrong inside a group. */
+    private static Part combine(CalculationSpec.Op op, Integer minAnswered, List<Part> parts) {
+        CalculationSpec.Reason worst = null;
+        int answers = 0;
+        List<BigDecimal> values = new ArrayList<>();
+        for (Part part : parts) {
+            answers += part.answers();
+            if (part.reason() == null) {
+                values.add(part.value());
+            } else if (minAnswered == null || part.reason() != CalculationSpec.Reason.MISSING_OPERAND) {
+                // The reasons are declared in the order they win.
+                if (worst == null || part.reason().compareTo(worst) < 0) worst = part.reason();
+            }
+        }
+        if (minAnswered != null && answers < minAnswered && worst == null) worst = CalculationSpec.Reason.MISSING_OPERAND;
+        if (worst != null) return Part.unavailable(worst);
+        if (CalculationArithmetic.dividesByZero(op, values)) return Part.unavailable(CalculationSpec.Reason.DIVIDE_BY_ZERO);
+        return new Part(CalculationArithmetic.combine(op, values), null, 1);
+    }
+
+    private static Part evaluate(CalculationSpec.Expr expr, Map<String, Object> answers) {
+        return combine(expr.op(), expr.minAnswered(), expr.operands().stream().map(o ->
+                o.isGroup() ? evaluate(o.group(), answers)
+                        : o.isField() ? read(answers.get(o.field()))
+                        : new Part(o.constant(), null, 0)).toList());
     }
 
     private static void stampKey(Map<String, Object> data, String key, CalculationSpec spec,
@@ -127,28 +161,21 @@ public final class CalculatedValues {
         if (spec == null) return;
         boolean anyAnswered = false;
         boolean wrongType = false;
-        List<Object> raw = new ArrayList<>();
-        for (CalculationSpec.Operand operand : spec.operands()) {
-            if (!operand.isField()) {
-                raw.add(operand.constant());
-                continue;
-            }
-            Object answer = data.get(operand.field());
-            if (FormDataValidationSupport.isAnswered(answer)) {
+        for (String field : spec.fieldKeys()) {
+            if (FormDataValidationSupport.isAnswered(data.get(field))) {
                 anyAnswered = true;
                 // A frozen formula whose operand is no longer a number field (an editor refuses
                 // this; a hand-edited snapshot might not) reads nothing from it.
-                if (!"number".equalsIgnoreCase(String.valueOf(typeByKey.get(operand.field())).trim())) {
+                if (!"number".equalsIgnoreCase(String.valueOf(typeByKey.get(field)).trim())) {
                     wrongType = true;
                 }
             }
-            raw.add(answer);
         }
         // Nothing to compute from yet: an untouched asset stays {}.
         if (!anyAnswered) return;
         CalculationArithmetic.Result result = wrongType
                 ? CalculationArithmetic.Result.unavailable(CalculationSpec.Reason.INVALID_OPERAND)
-                : compute(spec.op(), spec.scale(), raw);
+                : evaluate(spec.expr(), data).rounded(spec.scale());
         Map<String, Object> value = new LinkedHashMap<>();
         value.put("type", CalculationSpec.TYPE_VALUE);
         if (result.ok()) {

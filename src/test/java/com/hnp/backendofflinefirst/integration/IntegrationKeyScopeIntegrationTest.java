@@ -100,7 +100,7 @@ class IntegrationKeyScopeIntegrationTest extends AbstractPostgresIntegrationTest
             deleteKey(id);
         }
         for (Long id : sheetIds) {
-            jdbc.update("DELETE FROM log_sheets WHERE id = ?", id);
+            purge(jdbc, "DELETE FROM log_sheets WHERE id = ?", id);
         }
         jdbc.update("DELETE FROM log_sheet_categories WHERE id IN (?, ?)", categoryA.getId(), categoryB.getId());
         jdbc.update("DELETE FROM operational_units WHERE id = ?", unit.getId());

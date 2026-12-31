@@ -2,6 +2,7 @@ package com.hnp.backendofflinefirst.service;
 
 import com.hnp.backendofflinefirst.deviceclock.domain.ClockEvidence;
 import com.hnp.backendofflinefirst.deviceclock.service.DeviceClockReports;
+import com.hnp.backendofflinefirst.domain.ActionReason;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.ClientFeatures;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
@@ -264,15 +265,16 @@ public class FormSubmissionService {
     @Transactional
     public FormSubmission review(Long id, Long actor, ActionSource source, FormSubmissionActionType action,
                                  String comment, Long expectedUpdatedAt) {
-        String reason = normalizeComment(comment);
+        String reason = action == FormSubmissionActionType.VOID
+                ? ActionReason.required(comment, MAX_COMMENT_LENGTH, "A reason is required to void a form filing.")
+                : ActionReason.optional(comment, MAX_COMMENT_LENGTH);
         FormSubmission submission = formAccessService.requireVisibleForUpdate(actor, id);
         formAccessService.assertCanReview(actor, submission);
         checkBase(submission, expectedUpdatedAt);
         boolean required = FormApprovalPolicy.ofSubmission(submission) == FormApprovalPolicy.REQUIRED;
-        if (required && reason == null
-                && (action == FormSubmissionActionType.VOID || action == FormSubmissionActionType.REOPEN)) {
-            // Rejecting or returning a filing that waits for approval says why: its filer has to act on it.
-            throw new IllegalArgumentException("A reason is required to void or return a filing that requires approval.");
+        if (required && reason == null && action == FormSubmissionActionType.REOPEN) {
+            // Returning a filing that waits for approval says why: its filer has to act on it.
+            throw new IllegalArgumentException("A reason is required to return a filing that requires approval.");
         }
         long now = nextUpdate(submission);
         switch (action) {
@@ -700,16 +702,5 @@ public class FormSubmissionService {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
-    }
-
-    private static String normalizeComment(String comment) {
-        if (comment == null || comment.isBlank()) {
-            return null;
-        }
-        String trimmed = comment.trim();
-        if (trimmed.length() > MAX_COMMENT_LENGTH) {
-            throw new IllegalArgumentException("Action comment is too long.");
-        }
-        return trimmed;
     }
 }

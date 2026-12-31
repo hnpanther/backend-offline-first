@@ -20,4 +20,9 @@ public class LoginRequest {
     private String nonce;
     /** ECDSA P-256 signature (P1363, base64) over {@code DeviceKeys.loginMessage(nonce, username)}. */
     private String signature;
+
+    // ---- the picture of /api/auth/captcha, read only while tablets are asked for it (V86) ----
+
+    private String captchaId;
+    private String captchaAnswer;
 }

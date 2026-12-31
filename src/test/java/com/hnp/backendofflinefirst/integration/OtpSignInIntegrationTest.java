@@ -9,7 +9,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hnp.backendofflinefirst.domain.ClientFeatures;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.entity.UserAuthType;
-import com.hnp.backendofflinefirst.otp.domain.OtpChannel;
+import com.hnp.backendofflinefirst.domain.SignInChannel;
+import com.hnp.backendofflinefirst.domain.SignInScope;
 import com.hnp.backendofflinefirst.otp.service.OtpSettingsService;
 import com.hnp.backendofflinefirst.otp.service.OtpSignIn;
 import com.hnp.backendofflinefirst.repository.RoleRepository;
@@ -121,7 +122,7 @@ class OtpSignInIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @AfterEach
     void cleanUp() {
-        jdbc.update("UPDATE otp_settings SET enabled = false, url = null, header_name = null, header_value_enc = null, "
+        jdbc.update("UPDATE otp_settings SET scope = 'NONE', url = null, header_name = null, header_value_enc = null, "
                 + "message = null, updated_by_user_id = null");
         for (Long id : created) {
             jdbc.update("DELETE FROM api_sessions WHERE user_id = ?", id);
@@ -139,7 +140,11 @@ class OtpSignInIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     private void switchCode(boolean on) {
-        settings.save(new OtpSettingsService.Form(on, url(), "Authorization", CREDENTIAL,
+        askCodeAt(on ? SignInScope.BOTH : SignInScope.NONE);
+    }
+
+    private void askCodeAt(SignInScope scope) {
+        settings.save(new OtpSettingsService.Form(scope, url(), "Authorization", CREDENTIAL,
                 "{name}\r\nکد: {code} تا {minutes} دقیقه"), null, System.currentTimeMillis());
     }
 
@@ -342,7 +347,7 @@ class OtpSignInIntegrationTest extends AbstractPostgresIntegrationTest {
         Long deviceId = jdbc.queryForObject("INSERT INTO devices (public_key, key_fingerprint, status, requested_at, "
                 + "request_expires_at, approved_at) VALUES ('k', ?, 'APPROVED', 1, 2, 1) RETURNING id", Long.class, suffix);
         try {
-            String id = otpSignIn.start(user, OtpChannel.TABLET, deviceId).id();
+            String id = otpSignIn.start(user, SignInChannel.TABLET, deviceId).id();
             resend(id).andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("OTP_TOO_SOON"));
 
             jdbc.update("UPDATE devices SET status = 'REVOKED', revoked_at = 2, revoke_reason = 'ADMIN' WHERE id = ?", deviceId);
@@ -357,7 +362,7 @@ class OtpSignInIntegrationTest extends AbstractPostgresIntegrationTest {
     @Test
     void aSignInWithoutADeviceGetsNoOtherCodeOnceDevicesAreRequired() throws Exception {
         User user = person("OPERATOR", true);
-        String id = otpSignIn.start(user, OtpChannel.TABLET, null).id();
+        String id = otpSignIn.start(user, SignInChannel.TABLET, null).id();
         appSettings.saveDeviceEnrollmentEnabled(true);
         try {
             resend(id).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("OTP_ENDED"));
@@ -406,24 +411,24 @@ class OtpSignInIntegrationTest extends AbstractPostgresIntegrationTest {
         long now = System.currentTimeMillis();
         String text = "{code}";
         for (OtpSettingsService.Form incomplete : List.of(
-                new OtpSettingsService.Form(true, "", "X-API-Key", "v", text),
-                new OtpSettingsService.Form(true, url(), "", "v", text),
-                new OtpSettingsService.Form(true, url(), "X-API-Key", "v", " "),
-                new OtpSettingsService.Form(true, url(), "X-API-Key", "v", "بدون کد"),
-                new OtpSettingsService.Form(true, "ftp://x/", "X-API-Key", "v", text),
-                new OtpSettingsService.Form(true, "http://169.254.169.254/", "X-API-Key", "v", text),
-                new OtpSettingsService.Form(true, url(), "Content-Type", "v", text),
-                new OtpSettingsService.Form(true, url(), "X-API-Key", "v\r\nX-Evil: 1", text))) {
+                new OtpSettingsService.Form(SignInScope.BOTH, "", "X-API-Key", "v", text),
+                new OtpSettingsService.Form(SignInScope.BOTH, url(), "", "v", text),
+                new OtpSettingsService.Form(SignInScope.BOTH, url(), "X-API-Key", "v", " "),
+                new OtpSettingsService.Form(SignInScope.BOTH, url(), "X-API-Key", "v", "بدون کد"),
+                new OtpSettingsService.Form(SignInScope.BOTH, "ftp://x/", "X-API-Key", "v", text),
+                new OtpSettingsService.Form(SignInScope.BOTH, "http://169.254.169.254/", "X-API-Key", "v", text),
+                new OtpSettingsService.Form(SignInScope.BOTH, url(), "Content-Type", "v", text),
+                new OtpSettingsService.Form(SignInScope.BOTH, url(), "X-API-Key", "v\r\nX-Evil: 1", text))) {
             assertThatThrownBy(() -> settings.save(incomplete, null, now)).isInstanceOf(IllegalArgumentException.class);
         }
         assertThat(settings.current().getUrl()).isEqualTo(url());
 
         // A blank value keeps the stored credential; dropping the header while off drops the value.
-        settings.save(new OtpSettingsService.Form(true, url(), "X-API-Key", "", text), null, now);
+        settings.save(new OtpSettingsService.Form(SignInScope.BOTH, url(), "X-API-Key", "", text), null, now);
         assertThat(settings.current().getHeaderValueEnc()).startsWith("v1:");
-        settings.save(new OtpSettingsService.Form(false, "", "", "", ""), null, now);
+        settings.save(new OtpSettingsService.Form(SignInScope.NONE, "", "", "", ""), null, now);
         assertThat(settings.current().getHeaderValueEnc()).isNull();
-        assertThatThrownBy(() -> settings.save(new OtpSettingsService.Form(true, url(), "X-API-Key", "", text), null, now))
+        assertThatThrownBy(() -> settings.save(new OtpSettingsService.Form(SignInScope.BOTH, url(), "X-API-Key", "", text), null, now))
                 .hasMessageContaining("both header fields");
     }
 
@@ -439,7 +444,7 @@ class OtpSignInIntegrationTest extends AbstractPostgresIntegrationTest {
         mvc.perform(post("/otp-settings/test").with(asAdmin).with(csrf())).andExpect(redirectedUrl("/otp-settings"));
         assertThat(BODIES).singleElement().asString().contains("123456").contains(admin.getPersonnelCode());
 
-        mvc.perform(post("/otp-settings").with(asAdmin).with(csrf()).param("enabled", "true").param("url", url())
+        mvc.perform(post("/otp-settings").with(asAdmin).with(csrf()).param("scope", "BOTH").param("url", url())
                 .param("headerName", "X-API-Key").param("headerSecret", "typed-now-99").param("message", "بدون نشانه"))
                 .andExpect(redirectedUrl("/otp-settings"))
                 .andExpect(result -> assertThat(result.getFlashMap().get("errorMessage").toString()).contains("{code}"))
@@ -603,7 +608,7 @@ class OtpSignInIntegrationTest extends AbstractPostgresIntegrationTest {
             User user = person("OPERATOR", true);
             var asAdmin = as(admin, "POST:/otp-settings",
                     "POST:/users/{id}/change-password", "POST:/users");
-            mvc.perform(post("/otp-settings").with(asAdmin).with(csrf()).param("enabled", "true").param("url", url())
+            mvc.perform(post("/otp-settings").with(asAdmin).with(csrf()).param("scope", "BOTH").param("url", url())
                     .param("headerName", "X-API-Key").param("headerSecret", "typed-now-99").param("message", "کد: {code}"));
             mvc.perform(post("/users/" + user.getId() + "/change-password").with(asAdmin).with(csrf())
                     .param("newPassword", PASSWORD).param("confirmPassword", PASSWORD));

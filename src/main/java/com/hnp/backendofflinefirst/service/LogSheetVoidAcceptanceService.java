@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.ActionReason;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.EntrySeverityEvaluator;
 import com.hnp.backendofflinefirst.domain.LogSheetActionType;
@@ -93,7 +94,8 @@ public class LogSheetVoidAcceptanceService {
 
     @Transactional
     public void accept(Long sheetId, Long submissionId, Decision decision, Long actorUserId) {
-        String reason = requireReason(decision.reason());
+        String reason = ActionReason.required(decision.reason(), LogSheetActionLog.MAX_COMMENT_LENGTH,
+                "A reason is required to accept a submission.");
         LogSheet sheet = logSheetRepository.lockById(sheetId)
                 .orElseThrow(() -> new IllegalArgumentException("Log sheet not found."));
         supervisorGuard.require(actorUserId, sheet);
@@ -155,17 +157,6 @@ public class LogSheetVoidAcceptanceService {
                 previousCompleter, submission.getSubmittedByUserId(), now, null, history);
         assetStatusRequestService.raiseFromCompletedSheet(sheet, submission.getSubmittedByUserId());
         alarmQueue.request(sheetId, "REPLACED");
-    }
-
-    private static String requireReason(String reason) {
-        String trimmed = reason == null ? "" : reason.trim();
-        if (trimmed.isEmpty()) {
-            throw new IllegalArgumentException("A reason is required to accept a submission.");
-        }
-        if (trimmed.length() > LogSheetActionLog.MAX_COMMENT_LENGTH) {
-            throw new IllegalArgumentException("Action comment is too long.");
-        }
-        return trimmed;
     }
 
     /** A value the round's own schema refuses cannot be stored; the supervisor may leave that asset out. */

@@ -44,7 +44,7 @@ public final class LogSanitizer {
                     // every other code this application records.
                     + "|enrollmentCode"
                     // V82: the one-time sign-in code, for the same reason.
-                    + "|otpCode";
+                    + "|otpCode|captchaAnswer";
 
     private static final Pattern SECRET_NAME = Pattern.compile(SECRET_FIELD_NAME, Pattern.CASE_INSENSITIVE);
 

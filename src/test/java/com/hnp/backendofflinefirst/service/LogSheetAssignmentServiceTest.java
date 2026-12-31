@@ -655,7 +655,7 @@ class LogSheetAssignmentServiceTest {
         s.setNotes("kept");
         stubSheet(s);
 
-        service.voidSubmitted(1L, 1L, ActionSource.WEB);
+        service.voidSubmitted(1L, 1L, ActionSource.WEB, "ثبت اشتباه");
 
         assertThat(s.getStatus()).isEqualTo(LogSheetStatus.VOIDED);
         assertThat(s.getCompletedAt()).isEqualTo(2_000L);
@@ -663,7 +663,7 @@ class LogSheetAssignmentServiceTest {
         assertThat(s.getCompletedByUserId()).isEqualTo(100L);
         assertThat(s.getNotes()).isEqualTo("kept");
         verify(actionLogger).record(eq(1L), eq(LogSheetActionType.VOID),
-                eq(ActionSource.WEB), eq(1L), isNull(), isNull(), anyLong(), isNull(), isNull());
+                eq(ActionSource.WEB), eq(1L), isNull(), isNull(), anyLong(), isNull(), eq("ثبت اشتباه"));
     }
 
     @Test
@@ -672,7 +672,7 @@ class LogSheetAssignmentServiceTest {
         stubSheet(s);
         when(scopeService.isSupervisorOf(300L, 10L)).thenReturn(true);
 
-        service.voidSubmitted(1L, 300L, ActionSource.WEB);
+        service.voidSubmitted(1L, 300L, ActionSource.WEB, "ثبت اشتباه");
         assertThat(s.getStatus()).isEqualTo(LogSheetStatus.VOIDED);
     }
 
@@ -682,7 +682,7 @@ class LogSheetAssignmentServiceTest {
         LogSheet s = sheet(LogSheetStatus.IN_PROGRESS);
         stubSheet(s);
 
-        assertThatThrownBy(() -> service.voidSubmitted(1L, 1L, ActionSource.WEB))
+        assertThatThrownBy(() -> service.voidSubmitted(1L, 1L, ActionSource.WEB, "ثبت اشتباه"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Only submitted");
     }
@@ -693,7 +693,7 @@ class LogSheetAssignmentServiceTest {
         stubSheet(s);
         when(scopeService.isSupervisorOf(99L, 10L)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.voidSubmitted(1L, 99L, ActionSource.WEB))
+        assertThatThrownBy(() -> service.voidSubmitted(1L, 99L, ActionSource.WEB, "ثبت اشتباه"))
                 .isInstanceOf(AccessDeniedException.class);
     }
 
@@ -899,17 +899,34 @@ class LogSheetAssignmentServiceTest {
                         && c.endsWith(System.lineSeparator() + "به دلیل توقف واحد")));
     }
 
+    /** Withdrawing a void needs no reason; it only puts the record back. */
     @Test
     void aBlankCommentIsStoredAsNullAndStillPerformsTheAction() {
-        LogSheet s = sheet(LogSheetStatus.SUBMITTED);
+        LogSheet s = sheet(LogSheetStatus.VOIDED);
         stubSheet(s);
         when(scopeService.isSupervisorOf(300L, 10L)).thenReturn(true);
 
-        service.voidSubmitted(1L, 300L, ActionSource.WEB, "   ");
+        service.restoreVoided(1L, 300L, ActionSource.WEB, "   ");
 
-        assertThat(s.getStatus()).as("the action must not depend on a comment").isEqualTo(LogSheetStatus.VOIDED);
-        verify(actionLogger).record(eq(1L), eq(LogSheetActionType.VOID), eq(ActionSource.WEB),
+        assertThat(s.getStatus()).isEqualTo(LogSheetStatus.SUBMITTED);
+        verify(actionLogger).record(eq(1L), eq(LogSheetActionType.UNVOID), eq(ActionSource.WEB),
                 eq(300L), isNull(), isNull(), anyLong(), isNull(), isNull());
+    }
+
+    /** A voided round leaves every report: the first question about it is why. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullSource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "   ", "\n\t", "\u200C\u00A0"})
+    void voidingWithoutAReasonIsRefusedAndChangesNothing(String blank) {
+        LogSheet s = sheet(LogSheetStatus.SUBMITTED);
+
+        assertThatThrownBy(() -> service.voidSubmitted(1L, 300L, ActionSource.WEB, blank))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A reason is required to void a log sheet.");
+
+        assertThat(s.getStatus()).isEqualTo(LogSheetStatus.SUBMITTED);
+        verify(actionLogger, never()).record(anyLong(), any(), any(), any(), any(), any(),
+                anyLong(), any(), any());
     }
 
     /** A cancelled round leaves the compliance rate, so it may not leave it without a reason. */

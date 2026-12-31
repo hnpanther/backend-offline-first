@@ -523,8 +523,14 @@ and retries writes the action once. It is what makes a flaky link safe.
 **comment** — these are supervisor overrides of the normal flow, and an override with no stated
 reason is unauditable. **For `CANCEL` the comment is required** (2026-12-22): the dialog will not
 submit without it and the service refuses a blank one («برای لغو کار، نوشتن دلیل لازم است.»),
-because a cancelled round leaves the compliance rate ([reports.md](reports.md) §2). For the others
-it is optional.
+because a cancelled round leaves the compliance rate ([reports.md](reports.md) §2). **`VOID` has the
+same rule since 2026-12-31** («برای ابطال لاگ‌شیت، نوشتن دلیل لازم است.»): why a finished round was
+thrown away is the first question about it. Spaces, new lines and invisible characters alone are no
+reason (`domain/ActionReason`, one rule for rounds and form filings). A round voided before that may
+have none, and its history reads «بدون دلیل ثبت‌شده». For the other actions the comment is optional.
+
+**Nothing deletes a round (V86).** The application never did, and the database now refuses a `DELETE`
+or `TRUNCATE` on `log_sheets` too ([schema.md](schema.md#record-delete-guard)). Voiding is the way out.
 
 ### A deadline change says what it changed
 
@@ -2168,6 +2174,7 @@ Supporting endpoints:
 | POST | `/api/nfc-fault-reports/batch` | Sync fault reports |
 | GET | `/api/lookups/{code}/items` | One page of a reference list a lookup field draws from — only for an open round assigned to the caller; offline columns only; logged. See *A field that draws from a reference list* below |
 | POST | `/api/auth/otp`, `/api/auth/otp/resend` | The one-time code of a person who has one, after `202 OTP_REQUIRED` (V82, [sign-in-code.md](sign-in-code.md)) |
+| POST | `/api/auth/captcha` | The picture a sign-in needs, or `{"required": false}` (V86, [sign-in-code.md](sign-in-code.md#captcha)) |
 | POST | `/api/auth/login` | Obtain a JWT. Since V28 the answer carries `serverTime`, so the tablet measures its clock from the first moment of a session |
 | GET | `/api/health` | Liveness |
 

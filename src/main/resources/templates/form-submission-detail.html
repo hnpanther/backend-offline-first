@@ -74,8 +74,8 @@
         <a th:if="${referenceDocuments != null and !#lists.isEmpty(referenceDocuments)}" href="#documents"><i class="bi bi-journal-text" aria-hidden="true"></i>مستندات</a>
         <a href="#answers"><i class="bi bi-list-check" aria-hidden="true"></i>پاسخ‌ها</a>
         <a href="#related"><i class="bi bi-bell" aria-hidden="true"></i>آلارم و نیاز نگهداری
-            <span class="badge rounded-pill text-bg-light border ms-1" th:if="${#lists.size(relatedAlarms) + #lists.size(relatedNeeds) > 0}"
-                  th:text="${#lists.size(relatedAlarms) + #lists.size(relatedNeeds)}">0</span></a>
+            <span class="badge rounded-pill text-bg-light border ms-1" data-related-badge th:with="total=${#lists.size(relatedAlarms) + #lists.size(relatedNeeds)}"
+                  th:classappend="${total == 0} ? 'd-none'" th:text="${total}">0</span></a>
         <a href="#actions"><i class="bi bi-lightning-charge" aria-hidden="true"></i>عملیات</a>
         <a th:if="${revisions != null and !#lists.isEmpty(revisions)}" href="#answer-history">
             <i class="bi bi-journal-text" aria-hidden="true"></i>پاسخ‌های پیشین
@@ -170,7 +170,10 @@
                             <span th:if="${#lists.isEmpty(u.values())}">—</span>
                             <div class="small" th:each="v : ${u.values()}">
                                 <span class="text-muted" th:text="${v.label()} + ':'">فیلد</span>
-                                <span th:text="${v.value()}">مقدار</span>
+                                <span th:text="${v.value()}" th:classappend="${v.severity() == 'DANGER'} ? 'text-danger fw-bold' : (${v.severity() == 'WARNING'} ? 'text-warning-emphasis fw-bold' : '')">مقدار</span>
+                                <span class="badge" th:if="${v.severity() != null}" th:attr="data-stage-severity=${v.severity()}"
+                                      th:classappend="${v.severity() == 'DANGER'} ? 'bg-danger' : 'bg-warning text-dark'"
+                                      th:text="${v.severity() == 'DANGER'} ? 'خارج از حد مجاز' : 'هشدار'"></span>
                             </div>
                             <div class="d-flex flex-wrap gap-1 mt-1 align-items-center" th:if="${!#lists.isEmpty(u.files())}">
                                 <th:block th:each="file : ${u.files()}">
@@ -241,50 +244,7 @@
 
     <!--/* Alarms and maintenance needs this filing raised (2026-12-12) — the form's twin of a log
          sheet's «آلارم‌های مرتبط». A row links only for whoever may open it. */-->
-    <section id="related" class="card log-detail-section-card mb-3 enterprise-data-card" data-form-related>
-        <header class="log-detail-section-header">
-            <div>
-                <span class="log-detail-section-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
-                <div>
-                    <h2>آلارم‌ها و نیازهای نگهداری این ارسال</h2>
-                    <p>آلارم‌هایی که قرائت این ارسال آن‌ها را ایجاد یا تکرار کرده، یا به حالت عادی برگردانده است، و نیازهایی که از پاسخ‌های آن ثبت شده</p>
-                </div>
-            </div>
-            <span class="log-detail-count" th:text="${#lists.size(relatedAlarms) + #lists.size(relatedNeeds)}">0</span>
-        </header>
-        <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(relatedAlarms)}">
-            <div class="px-3 py-2 small text-muted d-flex flex-wrap align-items-center gap-1" data-form-related-alarms>
-                <span class="me-1">آلارم‌ها</span>
-                <th:block th:replace="~{fragments/related-alarms :: counts(${relatedAlarms})}"></th:block>
-            </div>
-            <table th:replace="~{fragments/related-alarms :: table(${relatedAlarms}, 'ارسال', 'form-submission-alarm-links')}"></table>
-        </div>
-        <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(relatedNeeds)}">
-            <table class="table log-detail-table mb-0 enterprise-data-table"
-                   data-enterprise-table-key="form-submission-related-needs" data-form-related-needs>
-                <caption class="px-3 small text-muted">نیازهای نگهداری</caption>
-                <thead><tr><th>شناسه</th><th>دارایی</th><th>نوع نیاز</th><th>اولویت</th><th>وضعیت</th><th>ثبت</th></tr></thead>
-                <tbody>
-                <tr th:each="n : ${relatedNeeds}">
-                    <td class="text-nowrap">
-                        <a sec:authorize="hasAuthority('GET:/maintenance-needs')" th:href="@{/maintenance-needs/{id}(id=${n.id})}" th:text="'#' + ${n.id}"></a>
-                        <span sec:authorize="!hasAuthority('GET:/maintenance-needs')" th:text="'#' + ${n.id}"></span>
-                    </td>
-                    <td><code th:if="${n.assetCode != null}" th:text="${n.assetCode}"></code>
-                        <span th:text="${n.assetName} ?: ('#' + ${n.assetId})"></span></td>
-                    <td th:text="${n.needTypeLabel}"></td>
-                    <td th:text="${n.priority.labelFa()}"></td>
-                    <td th:text="${n.state.labelFa()}"></td>
-                    <td th:text="${@dateUtils.format(n.raisedAt)}"></td>
-                </tr>
-                </tbody>
-            </table>
-        </div>
-        <div th:if="${#lists.isEmpty(relatedAlarms) and #lists.isEmpty(relatedNeeds)}" class="log-detail-table-empty">
-            <i class="bi bi-bell-slash" aria-hidden="true"></i>
-            <strong>این ارسال آلارم یا نیاز نگهداری ثبت نکرده است.</strong>
-        </div>
-    </section>
+    <section th:replace="~{fragments/related-alarms :: filingSection}"></section>
 
     <section id="actions" class="card log-detail-section-card mb-3">
         <header class="log-detail-section-header">
@@ -398,7 +358,7 @@
                             <td th:text="${@formSubmissionView.actionLabel(h.action)}">—</td>
                             <td th:text="${@dateUtils.format(h.recordedAt)}">—</td>
                             <td th:text="${@labels.userDisplayName(h.actorUserId)}">—</td>
-                            <td th:text="${h.comment} ?: '—'">—</td>
+                            <td th:text="${h.comment} ?: (${h.action.name() == 'VOID'} ? 'بدون دلیل ثبت‌شده' : '—')">—</td>
                         </tr>
                     </tbody>
                 </table>
@@ -466,9 +426,10 @@
                 <div class="modal-body">
                     <p class="text-muted small" th:if="${!approvalRequired}">ارسال تأییدشده را نمی‌توان ابطال کرد؛ ابتدا تأیید را لغو کنید.</p>
                     <p class="small" th:if="${revokesApproved}">ابطال، این ثبت تأییدشده را فوراً بی‌اعتبار می‌کند؛ استعلام شماره «ابطال شده» پاسخ می‌دهد.</p>
-                    <label for="voidComment" class="form-label" th:text="${approvalRequired} ? 'دلیل ابطال (اجباری)' : 'توضیح (اختیاری)'">توضیح (اختیاری)</label>
+                    <label for="voidComment" class="form-label">دلیل ابطال <span class="text-danger" aria-hidden="true">*</span></label>
                     <textarea id="voidComment" name="comment" class="form-control" rows="3" maxlength="2000"
-                              th:required="${approvalRequired}"></textarea>
+                              required aria-describedby="voidCommentHelp"></textarea>
+                    <div class="form-text" id="voidCommentHelp">نوشتن دلیل الزامی است و در تاریخچهٔ این ارسال دیده می‌شود.</div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">انصراف</button>
@@ -530,6 +491,7 @@
     <th:block th:if="${referenceDocuments != null and !#lists.isEmpty(referenceDocuments)}">
         <div th:replace="~{fragments/reference-documents :: viewer}"></div>
     </th:block>
+    <script th:if="${relatedPending}" th:src="@{/js/related-alarms.js}"></script>
 </div>
 </body>
 </html>

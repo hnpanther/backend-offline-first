@@ -553,7 +553,7 @@ marks a tablet as not operational or operational again, which only stops or rest
 administrator may grant either from the Roles page; a role duplicated from ADMIN carries them.
 
 **V81: `GET:/clock-reports`, and V82: `GET:/otp-settings`, `POST:/otp-settings` and `POST:/otp-settings/test`, are ADMIN's alone
-too.** The first names people and tablets across the plant. The others decide how everybody signs in and hold a credential.
+too.** V86 adds `POST:/otp-settings/captcha`, where the sign-in picture is asked, to the same role. The first names people and tablets across the plant. The others decide how everybody signs in and hold a credential.
 
 Worth reusing when a new permission is "whoever already has X should have this too". It does not
 replace §2b — the `permissions` row itself is still an explicit `INSERT`, and V1's blanket
@@ -1265,6 +1265,7 @@ Five more from the 2026-12-07 work reuse in the same way:
 | `GET:/api/log-sheets/{id}/fields/{key}/assets` — search for an asset question on the round | `GET:/api/log-sheets/{id}/bundle` | The same round the bundle already delivers. Refused unless the round is visible and the named question is type `asset`. A blank query returns nothing |
 | `GET:/api/form-submissions/held` (V85) | `GET:/api/form-submissions` | Whether the caller's **own** filings still exist: at most 100 ids, and an id of somebody else's is simply not in the answer |
 | `GET:/operational-units/options/users` (2026-12-31) | `GET:/operational-units` | The person picker of the unit dialog: id, name and username, a page at a time. The page used to carry the whole directory to the same reader |
+| `GET:/log-sheets/{id}/related-alarms`, `GET:/form-submissions/{id}/related-alarms` (2026-12-31) | `GET:/log-sheets/{id}`, `GET:/form-submissions/{id}` | One section of the page the person has open, with the page's own visibility check |
 | `GET:/maintenance-needs/{id}` | `GET:/maintenance-needs` | One row of the list |
 | `GET:/asset-conditions/{assetId}` | `GET:/asset-conditions` | One row of the dashboard |
 | `POST:/forms/{id}/maintenance-need-mapping` | `POST:/forms/{id}` | Choosing which fields raise a need is editing the form |
@@ -1806,7 +1807,7 @@ runtime string building, and no `createNativeQuery` with an interpolated argumen
 
 Four checks. All of them are cheap and should be repeated after touching permissions.
 
-**Every handler is guarded** — should list only `/login`, `/login/otp`, `/login/otp/resend`, `/api/auth/login`, `/api/auth/otp`, `/api/auth/otp/resend`, `/api/health`, and the four device-enrolment endpoints (`/api/auth/challenge`, `/api/devices/enrollment-requests`, `/api/devices/enrollment-requests/confirm`, `/api/devices/enrollment-requests/wipe-confirm` — §3c):
+**Every handler is guarded** — should list only `/login`, `/login/captcha`, `/login/otp`, `/login/otp/resend`, `/api/auth/login`, `/api/auth/captcha`, `/api/auth/otp`, `/api/auth/otp/resend`, `/api/health`, and the four device-enrolment endpoints (`/api/auth/challenge`, `/api/devices/enrollment-requests`, `/api/devices/enrollment-requests/confirm`, `/api/devices/enrollment-requests/wipe-confirm` — §3c):
 
 ```bash
 grep -rn "@PreAuthorize" -L src/main/java/com/hnp/backendofflinefirst/web src/main/java/com/hnp/backendofflinefirst/controller
@@ -2440,6 +2441,25 @@ What it does, its limits and the receiver's contract are in [sign-in-code.md](si
 - **There is no way round it but the setting.** A receiver that is down refuses the sign-in. That is why at least one active
   administrator must stay without the tick, and why switching the setting is written to the log and the audit trail.
 - The two anonymous calls are held to the small JSON body limit, and the app's nginx limits them per address with the other sign-in calls.
+- **Per door since V86.** Asked on the panel only, a ticked person signs in on a tablet with the password alone, and the other way
+  round. The one administrator without the tick is still required, whatever the scope is.
+
+<a id="login-captcha"></a>
+## A picture of digits at sign-in (V86)
+
+Off by default; how to switch it on is in [sign-in-code.md](sign-in-code.md#captcha). **What it is for:** wrong passwords are limited per
+name and per name and address, and nothing limits one address that tries one common password on a thousand names. The picture makes that
+slow. It is no more than that: a program that reads digits gets past it, and it replaces none of the limits.
+
+- **Checked before the password**, so a wrong answer neither says anything about the name nor counts as a failed password. On the panel
+  the check runs after the CSRF check, on the tablet after the device and the app version.
+- **One answer opens one sign-in.** The picture is taken out of the store before anything is compared, whatever the answer. It lives five
+  minutes and belongs to one door: a picture of the panel is worth nothing on `/api/auth/login`.
+- **A flood locks nobody out.** An address over 200 waiting pictures loses its own oldest, and the store over 10,000 loses the oldest.
+  Refusing instead would lock out a plant whose tablets all come from one address.
+- **Drawn here, from lines and arcs**, without a font, a library or the internet. The digits are in no log (`captchaAnswer` is a name
+  `LogSanitizer` hides), no table and no audit row.
+- `/login/captcha` and `/api/auth/captcha` are open to everybody and answer `no-store`. The app's nginx limits the second per address.
 
 **Passwords in the panel's log (found and closed 2026-12-26).** `LoggingAspect` writes the arguments of the panel's handlers, and
 `LogSanitizer` masks by field name. A handler that takes a password as a bare `String` has no field, so creating a user or

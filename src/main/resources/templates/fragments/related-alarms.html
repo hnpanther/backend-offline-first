@@ -9,8 +9,10 @@
   stands beside the id so that a narrow window does not scroll it out of sight.
   A log sheet's page names the asset by its code (`assetCodeById`), the name in the tooltip; a page
   without that map shows the name.
+  Named alarmTable, not table: a selector also matches the tag of that name, and the sections below
+  hold <table> elements that include this one, so «:: table» included itself without end.
 -->
-<table th:fragment="table(rows, here, tableKey)" class="table log-detail-table mb-0 enterprise-data-table"
+<table th:fragment="alarmTable(rows, here, tableKey)" class="table log-detail-table mb-0 enterprise-data-table"
        th:attr="data-enterprise-table-key=${tableKey}" data-related-alarms>
     <thead>
     <tr>
@@ -70,6 +72,92 @@
     <span class="log-detail-count" data-alarm-returns th:if="${returned > 0}"
           th:text="${returned} + ' عادی‌شده'">0 عادی‌شده</span>
 </th:block>
+
+<!--/* Roadmap §78 — the readings are judged a moment after the submit, outside its transaction. The page
+     says so and related-alarms.js puts the finished section in place of this one. */-->
+<div th:fragment="waiting" th:if="${relatedPending}" class="px-3 py-2 small text-muted d-flex flex-wrap align-items-center gap-2"
+     role="status" data-related-waiting>
+    <span class="spinner-border spinner-border-sm" aria-hidden="true" data-related-spinner></span>
+    <span data-related-text>در حال بررسی آلارم‌ها…</span>
+    <button type="button" class="btn btn-sm btn-outline-secondary d-none" data-related-retry>به‌روزرسانی</button>
+</div>
+
+<!--/* The two sections below are drawn by their page and, alone, by GET …/{id}/related-alarms. */-->
+<section th:fragment="sheetSection" class="card log-detail-section-card mb-3 enterprise-data-card"
+         th:attr="data-related-url=@{/log-sheets/{id}/related-alarms(id=${logSheet.id})},data-related-pending=${relatedPending}">
+    <header class="log-detail-section-header">
+        <div>
+            <span class="log-detail-section-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
+            <div>
+                <h2>آلارم‌های مرتبط با این لاگ شیت</h2>
+                <p>آلارم‌هایی که قرائت این لاگ شیت آن‌ها را ایجاد یا تکرار کرده، یا به حالت عادی برگردانده است</p>
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-1"><th:block th:replace="~{fragments/related-alarms :: counts(${relatedAlarms})}"></th:block></div>
+    </header>
+    <div th:replace="~{fragments/related-alarms :: waiting}"></div>
+    <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+    <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(relatedAlarms)}">
+        <table th:replace="~{fragments/related-alarms :: alarmTable(${relatedAlarms}, 'لاگ‌شیت', 'log-sheet-alarm-links')}"></table>
+        <p th:if="${#lists.size(relatedAlarms) == 50}" class="small text-muted px-3 py-2 mb-0">
+            ۵۰ آلارم جدیدتر نشان داده می‌شود.
+        </p>
+    </div>
+    <!--/* The same empty note as the other tables on this page — a bare card-body inherited
+         the section's large body text and read as a heading. */-->
+    <div th:if="${#lists.isEmpty(relatedAlarms) and !relatedPending}" class="log-detail-table-empty">
+        <i class="bi bi-bell-slash" aria-hidden="true"></i>
+        <strong>آلارمی برای این لاگ شیت ثبت نشده است.</strong>
+    </div>
+</section>
+
+<!--/* A filing's section also lists the maintenance needs raised from it. */-->
+<section th:fragment="filingSection" id="related" class="card log-detail-section-card mb-3 enterprise-data-card" data-form-related
+         th:attr="data-related-url=@{/form-submissions/{id}/related-alarms(id=${submission.id})},data-related-pending=${relatedPending},data-related-total=${#lists.size(relatedAlarms) + #lists.size(relatedNeeds)}">
+    <header class="log-detail-section-header">
+        <div>
+            <span class="log-detail-section-icon"><i class="bi bi-bell" aria-hidden="true"></i></span>
+            <div>
+                <h2>آلارم‌ها و نیازهای نگهداری این ارسال</h2>
+                <p>آلارم‌هایی که قرائت این ارسال آن‌ها را ایجاد یا تکرار کرده، یا به حالت عادی برگردانده است، و نیازهایی که از پاسخ‌های آن ثبت شده</p>
+            </div>
+        </div>
+        <span class="log-detail-count" th:text="${#lists.size(relatedAlarms) + #lists.size(relatedNeeds)}">0</span>
+    </header>
+    <div th:replace="~{fragments/related-alarms :: waiting}"></div>
+    <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(relatedAlarms)}">
+        <div class="px-3 py-2 small text-muted d-flex flex-wrap align-items-center gap-1" data-form-related-alarms>
+            <span class="me-1">آلارم‌ها</span>
+            <th:block th:replace="~{fragments/related-alarms :: counts(${relatedAlarms})}"></th:block>
+        </div>
+        <table th:replace="~{fragments/related-alarms :: alarmTable(${relatedAlarms}, 'ارسال', 'form-submission-alarm-links')}"></table>
+    </div>
+    <div class="table-responsive log-detail-table-wrap enterprise-table-viewport" th:if="${!#lists.isEmpty(relatedNeeds)}">
+        <table class="table log-detail-table mb-0 enterprise-data-table"
+               data-enterprise-table-key="form-submission-related-needs" data-form-related-needs>
+            <caption class="px-3 small text-muted">نیازهای نگهداری</caption>
+            <thead><tr><th>شناسه</th><th>دارایی</th><th>نوع نیاز</th><th>اولویت</th><th>وضعیت</th><th>ثبت</th></tr></thead>
+            <tbody>
+            <tr th:each="n : ${relatedNeeds}">
+                <td class="text-nowrap">
+                    <a sec:authorize="hasAuthority('GET:/maintenance-needs')" th:href="@{/maintenance-needs/{id}(id=${n.id})}" th:text="'#' + ${n.id}"></a>
+                    <span sec:authorize="!hasAuthority('GET:/maintenance-needs')" th:text="'#' + ${n.id}"></span>
+                </td>
+                <td><code th:if="${n.assetCode != null}" th:text="${n.assetCode}"></code>
+                    <span th:text="${n.assetName} ?: ('#' + ${n.assetId})"></span></td>
+                <td th:text="${n.needTypeLabel}"></td>
+                <td th:text="${n.priority.labelFa()}"></td>
+                <td th:text="${n.state.labelFa()}"></td>
+                <td th:text="${@dateUtils.format(n.raisedAt)}"></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+    <div th:if="${#lists.isEmpty(relatedAlarms) and #lists.isEmpty(relatedNeeds) and !relatedPending}" class="log-detail-table-empty">
+        <i class="bi bi-bell-slash" aria-hidden="true"></i>
+        <strong>این ارسال آلارم یا نیاز نگهداری ثبت نکرده است.</strong>
+    </div>
+</section>
 
 </body>
 </html>

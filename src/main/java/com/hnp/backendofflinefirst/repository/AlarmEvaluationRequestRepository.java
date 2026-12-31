@@ -35,4 +35,9 @@ public interface AlarmEvaluationRequestRepository extends JpaRepository<AlarmEva
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE AlarmEvaluationRequest r SET r.nextAttemptAt = :leaseUntil WHERE r.id IN :ids")
     int lease(@Param("ids") Collection<Long> ids, @Param("leaseUntil") long leaseUntil);
+
+    /** Whether a round still waits to be judged. No index: the table is empty but for a second after a submit. */
+    boolean existsByLogSheetId(Long logSheetId);
+
+    boolean existsByFormSubmissionId(Long formSubmissionId);
 }

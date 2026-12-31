@@ -420,7 +420,7 @@ class AssetStatusIntegrationTest extends AbstractPostgresIntegrationTest {
         Long id = latestRequest().getId();
         requestService.decide(id, AssetStatusRequestStatus.APPROVED, null);
 
-        assignmentService.voidSubmitted(sheet.getId(), null, ActionSource.WEB);
+        assignmentService.voidSubmitted(sheet.getId(), null, ActionSource.WEB, "ثبت اشتباه");
 
         // Two mechanisms for one column would let the sheet lifecycle break the only-latest
         // rule from behind. Undoing is the supervisor's explicit act, not a side effect.
@@ -434,7 +434,7 @@ class AssetStatusIntegrationTest extends AbstractPostgresIntegrationTest {
         setStatusDirectly("IN_SERVICE");
         LogSheet sheet = completeWith("OUT_OF_SERVICE");
 
-        assignmentService.voidSubmitted(sheet.getId(), null, ActionSource.WEB);
+        assignmentService.voidSubmitted(sheet.getId(), null, ActionSource.WEB, "ثبت اشتباه");
 
         // The queue shows the request with its sheet marked voided; the decision stays human.
         assertThat(latestRequest().getStatus()).isEqualTo(AssetStatusRequestStatus.PENDING);

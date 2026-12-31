@@ -2,21 +2,57 @@
 <html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
       xmlns:th="http://www.thymeleaf.org"
       xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
-<head><title>ورود با کد یک‌بارمصرف</title></head>
+<head><title>امنیت ورود</title></head>
 <body>
-<!--/* V82 — where a sign-in code is posted. The credential is never shown after it is saved. */-->
+<!--/* V82, V86 — what a sign-in asks for beside the password, and at which door. A credential is never shown after it is saved. */-->
 <div id="pageContent">
     <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
         <ol>
             <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
-            <li class="active" aria-current="page">ورود با کد یک‌بارمصرف</li>
+            <li class="active" aria-current="page">امنیت ورود</li>
         </ol>
     </nav>
 
     <div class="d-flex justify-content-between align-items-center mb-3 page-header enterprise-page-header">
-        <h4 class="page-title mb-0"><i class="bi bi-chat-square-dots me-2" aria-hidden="true"></i>ورود با کد یک‌بارمصرف</h4>
-        <span class="badge" th:classappend="${switchedOn} ? 'bg-success' : 'bg-secondary'" th:text="${switchedOn} ? 'فعال' : 'غیرفعال'"></span>
+        <h4 class="page-title mb-0"><i class="bi bi-shield-lock me-2" aria-hidden="true"></i>امنیت ورود</h4>
     </div>
+
+    <form th:action="@{/otp-settings/captcha}" method="post" class="card mb-4" data-captcha-settings>
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0 h6"><i class="bi bi-image me-2" aria-hidden="true"></i>کپچا</h5>
+            <span class="badge" th:with="on=${captchaAllowed and captchaScope.name() != 'NONE'}"
+                  th:classappend="${on} ? 'bg-success' : 'bg-secondary'" th:text="${on} ? ${captchaScope.label} : 'غیرفعال'"></span>
+        </div>
+        <div class="card-body">
+            <p class="small text-muted">پیش از بررسی رمز عبور، پنج رقمِ داخل یک تصویر پرسیده می‌شود. تصویر را همین سرور می‌سازد و به اینترنت نیازی نیست.
+                این کار آزمودن یک رمز رایج روی نام‌های زیاد را کند می‌کند و جای قفل شدن حساب پس از رمز اشتباه را نمی‌گیرد.</p>
+            <div th:unless="${captchaAllowed}" class="alert alert-secondary small" data-captcha-not-allowed>
+                در پیکربندی سرور مجاز نشده است و جایی پرسیده نمی‌شود. برای فعال شدن، <bdi><code>APP_LOGIN_CAPTCHA_ENABLED=true</code></bdi> را
+                روی سرور تنظیم و برنامه را دوباره اجرا کنید.</div>
+            <div class="row g-3">
+                <div class="col-md-5">
+                    <label class="form-label" for="captchaScope">کجا پرسیده شود</label>
+                    <select class="form-select" id="captchaScope" name="scope" th:disabled="${!captchaAllowed}">
+                        <option th:each="s : ${scopes}" th:value="${s.name()}" th:text="${s.label}" th:selected="${s == captchaScope}"></option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-text">پیش از انتخاب تبلت، برنامهٔ همهٔ تبلت‌ها را به‌روز کنید؛ برنامهٔ قدیمی اجازهٔ ورود نمی‌گیرد. اگر «ثبت دستگاه»
+                روشن است، تبلت ناشناس پیش از رمز رد می‌شود و کپچا روی تبلت لازم نیست. کار آفلاین و ارسال آن به کپچا ربطی ندارد.</div>
+        </div>
+        <div class="card-footer bg-transparent" sec:authorize="hasAuthority('POST:/otp-settings/captcha')">
+            <button type="submit" class="btn btn-primary" th:disabled="${!captchaAllowed}">ذخیره</button>
+        </div>
+    </form>
+
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h5 class="mb-0 h6"><i class="bi bi-chat-square-dots me-2" aria-hidden="true"></i>کد یک‌بارمصرف</h5>
+        <span class="badge" th:with="on=${otpAllowed and savedScope.name() != 'NONE'}"
+              th:classappend="${on} ? 'bg-success' : 'bg-secondary'" th:text="${on} ? ${savedScope.label} : 'غیرفعال'"></span>
+    </div>
+    <div th:unless="${otpAllowed}" class="alert alert-secondary small" data-otp-not-allowed>
+        در پیکربندی سرور غیرفعال شده است و از کسی پرسیده نمی‌شود. برای برگشتن، <bdi><code>APP_LOGIN_OTP_ENABLED=true</code></bdi> را
+        روی سرور تنظیم و برنامه را دوباره اجرا کنید.</div>
 
     <div class="alert alert-light border small">
         <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
@@ -30,14 +66,17 @@
     </div>
 
     <form th:action="@{/otp-settings}" method="post" class="card mb-4" data-otp-settings
-          th:data-switched-on="${switchedOn}" th:data-users="${usersWithCode}">
+          th:data-saved-scope="${savedScope.name()}" th:data-users="${usersWithCode}">
         <div class="card-body">
-            <div class="form-check form-switch mb-3">
-                <input type="checkbox" class="form-check-input" id="otpEnabled" name="enabled" value="true" th:checked="${form.enabled()}">
-                <label class="form-check-label" for="otpEnabled">ورود با کد یک‌بارمصرف فعال باشد</label>
+            <div class="mb-3">
+                <label class="form-label" for="otpScope">کجا پرسیده شود</label>
+                <select class="form-select" style="max-width: 22rem" id="otpScope" name="scope" th:disabled="${!otpAllowed}">
+                    <option th:each="s : ${scopes}" th:value="${s.name()}" th:text="${s.label}" th:selected="${s == form.scope()}"></option>
+                </select>
                 <div class="form-text">
-                    فقط وقتی فعال می‌شود که نشانی، هر دو بخش هدر و متن پیام کامل باشند. اگر غیرفعال شود، کاربران انتخاب‌شده فقط با رمز عبور
-                    وارد می‌شوند و انتخابشان برای بعد باقی می‌ماند. اگر فعال باشد و پیام فرستاده نشود، آن کاربران وارد نمی‌شوند.
+                    فقط وقتی فعال می‌شود که نشانی، هر دو بخش هدر و متن پیام کامل باشند. جایی که انتخاب نشود، کاربران انتخاب‌شده فقط با رمز
+                    عبور وارد می‌شوند. جایی که انتخاب شود و پیام فرستاده نشود، آن کاربران وارد نمی‌شوند؛ پس انتخاب تبلت یعنی قطعی سامانهٔ
+                    پیام‌رسان می‌تواند شروع شیفت را متوقف کند.
                 </div>
             </div>
             <div class="row g-3">
@@ -75,7 +114,7 @@
             </div>
         </div>
         <div class="card-footer bg-transparent" sec:authorize="hasAuthority('POST:/otp-settings')">
-            <button type="submit" class="btn btn-primary">ذخیره</button>
+            <button type="submit" class="btn btn-primary" th:disabled="${!otpAllowed}">ذخیره</button>
         </div>
     </form>
 

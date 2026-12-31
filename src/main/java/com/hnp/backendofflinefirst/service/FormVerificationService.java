@@ -8,6 +8,7 @@ import com.hnp.backendofflinefirst.domain.LookupValues;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.FormApprovalPolicy;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
+import com.hnp.backendofflinefirst.domain.FieldValidationSeverity;
 import com.hnp.backendofflinefirst.domain.FormVerificationProfile;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping;
 import com.hnp.backendofflinefirst.domain.VerificationMethod;
@@ -384,7 +385,7 @@ public class FormVerificationService {
         long usesTotal = useRepository.countByFormSubmissionId(filing.getId());
         boolean mayRecord = verdict.authorises() && profile.recordsUse();
         List<FormVerificationDtos.StageView> stages = mayRecord
-                ? stageViews(profile, new HashSet<>(useRepository.recordedStages(filing.getId()))) : null;
+                ? stageViews(profile, progressOf(filing.getId(), profile)) : null;
         List<String> available = stages == null ? null
                 : stages.stream().filter(FormVerificationDtos.StageView::available)
                         .map(FormVerificationDtos.StageView::label).toList();
@@ -397,26 +398,60 @@ public class FormVerificationService {
     }
 
     /** Every stage of the profile, each with whether it may be recorded on this filing now. */
-    static List<FormVerificationDtos.StageView> stageViews(FormVerificationProfile profile, Set<String> recorded) {
+    static List<FormVerificationDtos.StageView> stageViews(FormVerificationProfile profile, Progress progress) {
         List<FormVerificationDtos.StageView> out = new ArrayList<>();
         for (VerificationStage stage : profile.stages()) {
-            String reason = unavailableReason(stage, recorded);
+            String reason = unavailableReason(stage, progress);
             out.add(new FormVerificationDtos.StageView(stage.label(), reason == null, reason, stage.once(),
                     stage.requires(), stage.closes(), stage.fields().stream()
                             .map(f -> new FormVerificationDtos.StageFieldView(f.key(), f.label(), f.type(),
-                                    f.required(), f.options(), f.list(), f.unitAssetsOnly() ? Boolean.TRUE : null))
+                                    f.required(), f.options(), f.list(), f.unitAssetsOnly() ? Boolean.TRUE : null, f.validation()))
                             .toList()));
         }
         return out;
     }
 
+    /**
+     * What was recorded on one filing so far, as far as the stages' rules ask.
+     *
+     * @param recorded the stages recorded at least once
+     * @param inDanger the stages with a number whose last recorded value was in its danger band
+     */
+    record Progress(Set<String> recorded, Set<String> inDanger) {
+    }
+
+    private Progress progressOf(Long filingId, FormVerificationProfile profile) {
+        Set<String> measuring = new HashSet<>();
+        profile.stages().forEach(s -> {
+            if (s.blockedAfterDanger() != null) measuring.add(s.blockedAfterDanger());
+        });
+        Set<String> inDanger = new HashSet<>();
+        if (!measuring.isEmpty()) {
+            for (FormVerificationUseRepository.LastSeverity last : useRepository.lastSeverities(filingId, measuring)) {
+                VerificationStage stage = profile.stage(last.getStage());
+                VerificationStage.StageField field = stage == null ? null : stage.field(last.getFieldKey());
+                // A field the stage no longer asks for could never be recorded clean again.
+                if (field != null && field.hasDangerBand()
+                        && FieldValidationSeverity.DANGER.name().equals(last.getSeverity())) {
+                    inDanger.add(last.getStage());
+                }
+            }
+        }
+        return new Progress(new HashSet<>(useRepository.recordedStages(filingId)), inDanger);
+    }
+
     /** Why a stage cannot be recorded now, as the tablet says it; null when it can. */
-    static String unavailableReason(VerificationStage stage, Set<String> recorded) {
+    static String unavailableReason(VerificationStage stage, Progress progress) {
+        Set<String> recorded = progress.recorded();
         if (stage.once() && recorded.contains(stage.label())) {
             return "«" + stage.label() + "» قبلاً ثبت شده است.";
         }
         if (stage.requires() != null && !recorded.contains(stage.requires())) {
             return "پیش از «" + stage.label() + "» باید «" + stage.requires() + "» ثبت شود.";
+        }
+        if (stage.blockedAfterDanger() != null && progress.inDanger().contains(stage.blockedAfterDanger())) {
+            return "آخرین مقدار «" + stage.blockedAfterDanger() + "» در محدودهٔ خطر است؛ تا یک مقدار سالم ثبت نشود، «"
+                    + stage.label() + "» ثبت نمی‌شود.";
         }
         return null;
     }
@@ -541,7 +576,7 @@ public class FormVerificationService {
         }
         // Under the filing's lock: a second «شروع کار» pressed at the same moment waits here and
         // then sees the first one.
-        String unavailable = unavailableReason(stage, new HashSet<>(useRepository.recordedStages(filing.getId())));
+        String unavailable = unavailableReason(stage, progressOf(filing.getId(), profile));
         if (unavailable != null) {
             throw new IllegalStateException(unavailable);
         }
@@ -575,6 +610,9 @@ public class FormVerificationService {
                 copy.put("label", f.label());
                 copy.put("type", f.type());
                 if (f.list() != null) copy.put("list", f.list());
+                if (!f.validation().isEmpty()) copy.put("validation", f.validation());
+                Object value = values.get(f.key());
+                if (value != null && f.isJudged()) copy.put("severity", f.severityOf(value).name());
                 return copy;
             }).toList());
         }
@@ -591,7 +629,7 @@ public class FormVerificationService {
         }
         VerificationVerdict after = verdictOf(filing, now);
         List<FormVerificationDtos.StageView> next = after.authorises()
-                ? stageViews(profile, new HashSet<>(useRepository.recordedStages(filing.getId()))) : null;
+                ? stageViews(profile, progressOf(filing.getId(), profile)) : null;
         return new FormVerificationDtos.UseResult(true, false, after.name(), after.labelFa(),
                 toDtos(List.of(saved)).get(0), recentUses(filing.getId()),
                 useRepository.countByFormSubmissionId(filing.getId()), next);
@@ -880,7 +918,9 @@ public class FormVerificationService {
                 String type = String.valueOf(field.get("type"));
                 Object value = VerificationStage.isFileType(type) ? own.get(key) : stored.get(key);
                 if (value == null) continue;
-                values.add(new FormVerificationDtos.Answer(key, String.valueOf(field.get("label")), stageValueText(type, value)));
+                Object severity = field.get("severity");
+                values.add(new FormVerificationDtos.Answer(key, String.valueOf(field.get("label")), stageValueText(type, value),
+                        severity == null || FieldValidationSeverity.OK.name().equals(severity) ? null : severity.toString()));
             }
             List<String> photoIds = own.values().stream().flatMap(Collection::stream).filter(pictures::contains).toList();
             out.add(new FormVerificationDtos.Use(use.getId(), use.getActionLabel(), use.getUsedAt(), use.getUsedByName(),

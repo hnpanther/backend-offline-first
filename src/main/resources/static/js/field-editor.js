@@ -288,3 +288,30 @@ document.querySelectorAll('.calc-operand-row').forEach(row => {
     operand.addEventListener('change', sync);
     sync();
 });
+
+/*
+ * Groups and «leave out empty inputs» (roadmap §85). A group's block shows while a row of the formula
+ * names it, or while it still holds inputs: the server refuses a filled group nobody uses, so it must
+ * stay in sight. The tick shows for an average, a minimum and a maximum only.
+ */
+document.querySelectorAll('.calculation-block').forEach(block => {
+    const groups = [...block.querySelectorAll('.calc-group-block')];
+    const operands = [...block.querySelectorAll('.calc-operand')];
+    const inGroup = node => node.closest('.calc-group-block');
+    const syncGroups = () => groups.forEach(group => {
+        const marker = group.getAttribute('data-calc-group');
+        const named = operands.some(o => !inGroup(o) && o.value === marker);
+        const filled = operands.some(o => inGroup(o) === group && o.value !== '');
+        group.classList.toggle('d-none', !named && !filled);
+    });
+    operands.forEach(o => o.addEventListener('change', syncGroups));
+    syncGroups();
+    block.querySelectorAll('.calc-op').forEach(op => {
+        const owner = inGroup(op) || block;
+        const skip = [...owner.querySelectorAll('.calc-skip-block')].find(s => (inGroup(s) || block) === owner);
+        if (!skip) return;
+        const syncSkip = () => skip.classList.toggle('d-none', !['average', 'min', 'max'].includes(op.value));
+        op.addEventListener('change', syncSkip);
+        syncSkip();
+    });
+});

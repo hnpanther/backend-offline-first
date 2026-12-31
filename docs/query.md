@@ -14,7 +14,9 @@ columns, wider CHECKs and an index none of them uses differently, V71 only widen
 V81 adds a table no block reads. V82 adds `users.email` and `users.otp_enabled`: do not switch the tick on in SQL, where
 nothing keeps one administrator without a code. V83 adds only settings and permission rows; no block reads them. V84 adds the
 event type `ALARM_REPEATED` to §11's log, which prints whatever type a row holds, and lets `unit_supervisors.is_primary` be true
-for several people of a unit; no block reads that column.
+for several people of a unit; no block reads that column. V85 adds the table §13b reads. V86 changes no block, but two things for whoever
+writes SQL by hand: **a `DELETE` on `log_sheets` or on a submitted filing is refused** unless the transaction says
+`SET LOCAL app.record_purge = 'on'` ([schema.md](schema.md#record-delete-guard)); void in the panel instead. And `otp_settings.enabled` is now `scope`.
 
 **A report that users should run themselves** belongs in «گزارش‌های سفارشی» ([sql-reports.md](sql-reports.md)), over views that
 already hold the unit limit, rather than here.
@@ -628,6 +630,9 @@ SELECT u.used_at, to_timestamp(u.used_at / 1000.0) AS used_at_time, u.used_by_na
        (SELECT string_agg(fl->>'label' || ': ' || coalesce(u.stage_values->>(fl->>'key'), '—'), ' | ' ORDER BY ord)
           FROM jsonb_array_elements(u.stage_fields) WITH ORDINALITY AS t(fl, ord)
          WHERE fl->>'type' <> 'image') AS stage_values,
+       (SELECT string_agg(fl->>'label' || ': ' || (fl->>'severity'), ' | ' ORDER BY ord)
+          FROM jsonb_array_elements(u.stage_fields) WITH ORDINALITY AS t(fl, ord)
+         WHERE fl->>'severity' IN ('WARNING', 'DANGER')) AS out_of_limits,
        (SELECT count(*) FROM attachments a WHERE a.verification_use_id = u.id) AS photos
   FROM form_verification_uses u
   JOIN form_submissions s ON s.id = u.form_submission_id
@@ -638,6 +643,9 @@ SELECT u.used_at, to_timestamp(u.used_at / 1000.0) AS used_at_time, u.used_by_na
  LIMIT 50;
 ROLLBACK;
 ```
+
+Tested 2026-12-31 against V86 with the column `out_of_limits`: a gas test recorded in its danger band reads «LEL: DANGER», and a use
+recorded before the limits existed reads empty.
 
 Tested again 2026-12-20 against V76 (which adds two `form_definitions` booleans §13 does not read):
 the same answers as below for filing 147108. A stage value of the types added that day — a

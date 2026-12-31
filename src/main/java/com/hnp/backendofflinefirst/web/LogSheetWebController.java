@@ -369,6 +369,24 @@ public class LogSheetWebController {
         return filterOptionsService.assignees(q, limit);
     }
 
+    private boolean addRelatedAlarms(Model model, Long id) {
+        LogSheetRelatedAlarms.Answer answer = logSheetRelatedAlarms.answerForSheet(id);
+        model.addAttribute("relatedAlarms", answer.rows());
+        model.addAttribute("relatedPending", answer.pending());
+        return answer.pending();
+    }
+
+    /** The alarms section alone, for a page opened before the round was judged (roadmap §78, related-alarms.js). */
+    @GetMapping("/{id}/related-alarms")
+    @PreAuthorize("hasAuthority('GET:/log-sheets/{id}')")
+    public String relatedAlarms(@PathVariable Long id, Model model) {
+        model.addAttribute("logSheet", logSheetAccessService.requireVisibleLogSheet(id));
+        if (!addRelatedAlarms(model, id)) {
+            addAssetCodes(model, logSheetEntryRepository.findByLogSheetId(id));
+        }
+        return "fragments/related-alarms :: sheetSection";
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('GET:/log-sheets/{id}')")
     public String detail(@PathVariable Long id, Model model) {
@@ -408,7 +426,7 @@ public class LogSheetWebController {
         List<LogSheetVoidSubmission> voidSubmissions = voidSubmissionRepository.findByLogSheetId(id);
         model.addAttribute("voidSubmissions", voidSubmissions);
         model.addAttribute("nfcFaultReports", nfcFaultReportService.findByLogSheet(id));
-        model.addAttribute("relatedAlarms", logSheetRelatedAlarms.forSheet(id));
+        addRelatedAlarms(model, id);
         // V70: only a round raised from an alarm names one. Its details only for a viewer who
         // sees that alarm; anyone else reads the number alone.
         if (sheet.getSourceAlarmId() != null) {
@@ -864,10 +882,7 @@ public class LogSheetWebController {
                                    @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
                                    @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
                                    // Roadmap §64: a calculated question's formula — see CalculatedFieldForm.
-                                   @RequestParam(required = false) String calcOp,
-                                   @RequestParam(required = false) String calcScale,
-                                   @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
-                                   @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
+                                   CalculationInput calculation,
                                    RedirectAttributes ra) {
         customLogSheetService.assertCanEditOwnQuestions(
                 logSheetAccessService.requireVisibleLogSheet(id), SecurityUtils.currentUserId());
@@ -901,7 +916,7 @@ public class LogSheetWebController {
                 form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
                 includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked));
         field.setValidation(CalculatedFieldForm.apply(field.getValidation(), form.getDataType(), form.isRequired(),
-                calcOp, calcScale, calcOperands, calcConstants, key,
+                calculation, key,
                 CalculatedFieldGuard.ofQuestions(sheetFieldService.editorRowsForSheet(id))));
         try {
             field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText()));
@@ -967,10 +982,7 @@ public class LogSheetWebController {
                                       @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
                                       @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
                                       // Roadmap §64: a calculated question's formula — see CalculatedFieldForm.
-                                      @RequestParam(required = false) String calcOp,
-                                      @RequestParam(required = false) String calcScale,
-                                      @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
-                                      @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
+                                      CalculationInput calculation,
                                       RedirectAttributes ra) {
         customLogSheetService.assertCanEditOwnQuestions(
                 logSheetAccessService.requireVisibleLogSheet(id), SecurityUtils.currentUserId());
@@ -1005,7 +1017,7 @@ public class LogSheetWebController {
                 includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked);
         List<CalculatedFieldGuard.Field> siblingQuestions = CalculatedFieldGuard.ofQuestions(sheetFieldService.editorRowsForSheet(id));
         validation = CalculatedFieldForm.apply(validation, form.getDataType(), form.isRequired(),
-                calcOp, calcScale, calcOperands, calcConstants, key, siblingQuestions);
+                calculation, key, siblingQuestions);
         CalculatedFieldGuard.assertNotAnOperand(CalculatedFieldGuard.Field.of(field), key, form.getDataType(),
                 siblingQuestions);
         final String helpText;

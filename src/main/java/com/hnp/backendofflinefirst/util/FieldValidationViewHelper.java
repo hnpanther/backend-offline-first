@@ -25,6 +25,13 @@ public class FieldValidationViewHelper {
     public int calcScale(Map<String, Object> validation) {
         return com.hnp.backendofflinefirst.web.CalculatedFieldForm.scale(validation);
     }
+    /** Roadmap §85: the three group blocks, the stored groups first. */
+    public List<com.hnp.backendofflinefirst.web.CalculatedFieldForm.GroupView> calcGroups(Map<String, Object> validation) {
+        return com.hnp.backendofflinefirst.web.CalculatedFieldForm.groups(validation);
+    }
+    public Integer calcMinAnswered(Map<String, Object> validation) {
+        return com.hnp.backendofflinefirst.web.CalculatedFieldForm.minAnswered(validation);
+    }
     public com.hnp.backendofflinefirst.domain.CalculationSpec.Op[] calcOps() {
         return com.hnp.backendofflinefirst.domain.CalculationSpec.Op.values();
     }

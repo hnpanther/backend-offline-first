@@ -197,8 +197,8 @@
                             <input type="checkbox" name="otpEnabled" value="true" class="form-check-input" id="addOtp"
                                    th:disabled="${!otpSwitchedOn}">
                             <label class="form-check-label" for="addOtp">ورود با کد یک‌بارمصرف</label>
-                            <div class="form-text" th:if="${otpSwitchedOn}">بعد از رمز عبور، کد فرستاده‌شده را هم وارد می‌کند. شمارهٔ تماس یا ایمیل لازم است.</div>
-                            <div class="form-text" th:unless="${otpSwitchedOn}">این قابلیت در تنظیمات «ورود با کد یک‌بارمصرف» غیرفعال است و تا فعال نشود، کد پرسیده نمی‌شود.</div>
+                            <div class="form-text" th:if="${otpSwitchedOn}">بعد از رمز عبور، کد فرستاده‌شده را هم وارد می‌کند. شمارهٔ تماس یا ایمیل لازم است. اکنون پرسیده می‌شود: <span th:text="${otpScopeLabel}"></span>.</div>
+                            <div class="form-text" th:unless="${otpSwitchedOn}">این قابلیت در صفحهٔ «امنیت ورود» خاموش است و تا فعال نشود، کد پرسیده نمی‌شود.</div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label">تگ NFC</label>
@@ -304,8 +304,8 @@
                             <input type="checkbox" name="otpEnabled" value="true" class="form-check-input" id="editOtp"
                                    th:checked="${editEntity.otpEnabled}" th:disabled="${!otpSwitchedOn and !editEntity.otpEnabled}">
                             <label class="form-check-label" for="editOtp">ورود با کد یک‌بارمصرف</label>
-                            <div class="form-text" th:if="${otpSwitchedOn}">بعد از رمز عبور، کد فرستاده‌شده را هم وارد می‌کند. شمارهٔ تماس یا ایمیل لازم است.</div>
-                            <div class="form-text" th:unless="${otpSwitchedOn}">این قابلیت در تنظیمات «ورود با کد یک‌بارمصرف» غیرفعال است و تا فعال نشود، کد پرسیده نمی‌شود.</div>
+                            <div class="form-text" th:if="${otpSwitchedOn}">بعد از رمز عبور، کد فرستاده‌شده را هم وارد می‌کند. شمارهٔ تماس یا ایمیل لازم است. اکنون پرسیده می‌شود: <span th:text="${otpScopeLabel}"></span>.</div>
+                            <div class="form-text" th:unless="${otpSwitchedOn}">این قابلیت در صفحهٔ «امنیت ورود» خاموش است و تا فعال نشود، کد پرسیده نمی‌شود.</div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label">تگ NFC</label>

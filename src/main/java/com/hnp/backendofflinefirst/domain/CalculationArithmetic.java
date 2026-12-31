@@ -15,7 +15,8 @@ import java.util.List;
  *   <li>An operand is at most 15 significant digits with at most 6 decimals. Persian and Arabic
  *       digits, the Arabic decimal separator «٫» and a leading «−» are read as their ASCII forms.</li>
  *   <li>{@code sum}, {@code subtract} and {@code multiply} are exact. {@code divide} is computed to
- *       12 decimals, {@code HALF_UP}. {@code min} and {@code max} compare exactly.</li>
+ *       12 decimals, {@code HALF_UP}, and so is the division in {@code average}. {@code min} and
+ *       {@code max} compare exactly.</li>
  *   <li>The result is rounded <b>once</b> to the field's scale, {@code HALF_UP}, and written as a
  *       plain decimal string with exactly that many decimals; {@code -0} is written {@code 0}.</li>
  *   <li>More than 15 digits before the point is {@code OVERFLOW}; a zero divisor is
@@ -102,23 +103,30 @@ public final class CalculationArithmetic {
         return out.toString();
     }
 
-    /** Applies {@code op} to operands already read, and rounds once to {@code scale}. */
-    public static Result apply(CalculationSpec.Op op, List<BigDecimal> operands, int scale) {
+    /** Whether {@code op} cannot be worked out: a zero divisor. */
+    static boolean dividesByZero(CalculationSpec.Op op, List<BigDecimal> operands) {
+        return op == CalculationSpec.Op.DIVIDE && operands.get(1).signum() == 0;
+    }
+
+    /** {@code op} over operands already read, not rounded to a scale: a group's value (roadmap §85). */
+    static BigDecimal combine(CalculationSpec.Op op, List<BigDecimal> operands) {
         BigDecimal result;
         switch (op) {
             case SUM -> result = operands.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
             case SUBTRACT -> result = operands.get(0).subtract(operands.get(1));
             case MULTIPLY -> result = operands.stream().reduce(BigDecimal.ONE, BigDecimal::multiply);
-            case DIVIDE -> {
-                if (operands.get(1).signum() == 0) {
-                    return Result.unavailable(CalculationSpec.Reason.DIVIDE_BY_ZERO);
-                }
-                result = operands.get(0).divide(operands.get(1), DIVISION_SCALE, RoundingMode.HALF_UP);
-            }
+            case DIVIDE -> result = operands.get(0).divide(operands.get(1), DIVISION_SCALE, RoundingMode.HALF_UP);
+            case AVERAGE -> result = operands.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .divide(BigDecimal.valueOf(operands.size()), DIVISION_SCALE, RoundingMode.HALF_UP);
             case MIN -> result = operands.stream().reduce(BigDecimal::min).orElseThrow();
             case MAX -> result = operands.stream().reduce(BigDecimal::max).orElseThrow();
             default -> throw new IllegalStateException("Unknown operation " + op);
         }
+        return result;
+    }
+
+    /** The one rounding: to the field's own decimals, at the very end. */
+    static Result round(BigDecimal result, int scale) {
         BigDecimal rounded = result.setScale(scale, RoundingMode.HALF_UP);
         if (rounded.precision() - rounded.scale() > MAX_INTEGER_DIGITS) {
             return Result.unavailable(CalculationSpec.Reason.OVERFLOW);

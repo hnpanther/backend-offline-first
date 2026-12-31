@@ -307,6 +307,36 @@ test('retyping a calculated field to number brings the entry limit back', () => 
     assert.equal(f.numberOnly.hidden(), false);
 });
 
+test('a group shows while the formula names it or while it still holds inputs', () => {
+    const top = el('calc-operand', {tag: 'select', value: ''});
+    const inner = el('calc-operand', {tag: 'select', value: ''});
+    const topOp = el('calc-op', {tag: 'select', value: 'multiply'});
+    const groupOp = el('calc-op', {tag: 'select', value: 'average'});
+    const topSkip = el('calc-skip-block');
+    const groupSkip = el('calc-skip-block');
+    const group = el('calc-group-block', {attrs: {'data-calc-group': '#g1'}}).append(groupOp, inner, groupSkip);
+    const root = el(null, {tag: 'form'}).append(el('calculation-block').append(topOp, top, topSkip, group));
+    vm.runInNewContext(source, {document: {querySelectorAll: s => root.querySelectorAll(s)}, window: {}});
+    assert.equal(group.hidden(), true);
+    top.value = '#g1';
+    top.fire('change');
+    assert.equal(group.hidden(), false);
+    inner.value = 't1';
+    inner.fire('change');
+    top.value = '';
+    top.fire('change');
+    assert.equal(group.hidden(), false, 'a filled group nobody names is refused by the server, so it stays in sight');
+    inner.value = '';
+    inner.fire('change');
+    assert.equal(group.hidden(), true);
+
+    assert.equal(topSkip.hidden(), true, 'a product cannot leave an input out');
+    assert.equal(groupSkip.hidden(), false);
+    topOp.value = 'min';
+    topOp.fire('change');
+    assert.equal(topSkip.hidden(), false);
+});
+
 test('the constant box shows only beside «عدد ثابت»', () => {
     const f = calculatedForm('calculated', ['', '#const']);
     assert.equal(f.rows[0].constant.hidden(), true);

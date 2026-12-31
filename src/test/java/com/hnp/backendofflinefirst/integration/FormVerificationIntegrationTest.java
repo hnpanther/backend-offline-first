@@ -691,7 +691,7 @@ class FormVerificationIntegrationTest extends AbstractPostgresIntegrationTest {
                     .forEach(attachmentStorage::delete);
             jdbc.update("DELETE FROM attachments WHERE verification_check_id = ?", check);
             jdbc.update("DELETE FROM form_verification_checks WHERE form_submission_id = ?", id);
-            jdbc.update("DELETE FROM form_submissions WHERE id = ?", id);
+            purge(jdbc, "DELETE FROM form_submissions WHERE id = ?", id);
             jdbc.update("DELETE FROM form_definitions WHERE id = ?", permit.getId());
             jdbc.update("DELETE FROM unit_operators WHERE unit_id IN (SELECT id FROM operational_units WHERE code LIKE ?)", "FV-%" + stamp);
             jdbc.update("DELETE FROM unit_supervisors WHERE unit_id IN (SELECT id FROM operational_units WHERE code LIKE ?)", "FV-%" + stamp);
@@ -846,6 +846,115 @@ class FormVerificationIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(read.stages()).hasSize(1);
         assertThat(read.stage("استفاده شد").fields()).isEmpty();
         assertThat(read.stage("استفاده شد").once()).isFalse();
+    }
+
+    /** Roadmap §60: gas tests with limits, and work that waits after a dangerous one. */
+    private void configureGasTests(String dangerMax) {
+        VerificationStage.StageInput gas = stageInput("تست گاز مجدد", null);
+        VerificationStage.FieldInput lel = fieldInput("f1", "LEL %", "number", null);
+        lel.setEntryMin("0");
+        lel.setEntryMax("۱۰۰");
+        lel.setWarningMax("5");
+        lel.setDangerMax(dangerMax);
+        gas.getFields().add(lel);
+        gas.getFields().add(fieldInput("f2", "توضیح", "text", null));
+        VerificationStage.StageInput work = stageInput("ادامهٔ کار", null);
+        work.setBlockedAfterDanger("تست گاز مجدد");
+        asAdmin();
+        formDefinitionService.saveReviewSettings(permit.getId(), "REQUIRED", true, "FIELD", "permit_no", "starts", "ends",
+                List.of("TYPED"), List.of("work"), VerificationStage.build(List.of(gas, work)), "SHOW",
+                List.of(unitHse.getId()), formFieldService.activeDefinitions(permit.getId()));
+        entityManager.flush();
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("a gas test: impossible refused, dangerous recorded and marked, work waits until a clean one")
+    void aDangerousReadingIsKeptAndHoldsTheWorkBack() throws Exception {
+        configureGasTests("10");
+        Long id = submitPermit("HW-6100", -HOUR, 6 * HOUR);
+        approve(id);
+        asScoped(hseOperator, VERIFIER);
+        FormVerificationDtos.LookupResult looked = verificationService.lookup(hseOperator.getId(), "HW-6100", "TYPED", null);
+        Long check = looked.checkId();
+        assertThat(looked.useActions()).containsExactly("تست گاز مجدد", "ادامهٔ کار");
+        assertThat(looked.stages().get(0).fields().get(0).validation()).containsKeys("entryRange", "warning", "danger");
+
+        for (String impossible : List.of("-1", "100.5", "۱۰۱")) {
+            assertThatThrownBy(() -> use(id, check, "تست گاز مجدد", Map.of("f1", impossible)))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("LEL").hasMessageContaining("0–100");
+        }
+        assertThat(useRepository.countByFormSubmissionId(id)).as("nothing written").isZero();
+
+        FormVerificationDtos.UseResult warned = use(id, check, "تست گاز مجدد", Map.of("f1", "7"));
+        assertThat(warned.use().values().get(0).severity()).isEqualTo("WARNING");
+        assertThat(warned.stages()).as("a warning holds nothing back")
+                .extracting(FormVerificationDtos.StageView::available).containsExactly(true, true);
+
+        FormVerificationDtos.UseResult danger = use(id, check, "تست گاز مجدد", Map.of("f1", "25"));
+        assertThat(danger.recorded()).isTrue();
+        assertThat(danger.verdict()).as("a reading revokes nothing").isEqualTo("VALID");
+        assertThat(danger.use().values().get(0).severity()).isEqualTo("DANGER");
+        assertThat(danger.stages()).extracting(FormVerificationDtos.StageView::available).containsExactly(true, false);
+        assertThat(danger.stages().get(1).reason()).contains("محدودهٔ خطر");
+        assertThatThrownBy(() -> use(id, check, "ادامهٔ کار", Map.of()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("مقدار سالم");
+
+        // A test recorded without its number says nothing about the gas.
+        use(id, check, "تست گاز مجدد", Map.of("f2", "باتری تمام شد"));
+        assertThat(verificationService.lookup(hseOperator.getId(), "HW-6100", "TYPED", null).useActions())
+                .containsExactly("تست گاز مجدد");
+
+        // The administrator widens the band: what was judged stays judged.
+        SecurityContextHolder.clearContext();
+        configureGasTests("30");
+        asScoped(hseOperator, VERIFIER);
+        FormVerificationDtos.LookupResult later = verificationService.lookup(hseOperator.getId(), "HW-6100", "TYPED", null);
+        assertThat(later.uses()).flatExtracting(FormVerificationDtos.Use::values)
+                .filteredOn(v -> v.key().equals("f1")).extracting(FormVerificationDtos.Answer::severity)
+                .containsExactly("DANGER", "WARNING");
+        assertThat(later.useActions()).containsExactly("تست گاز مجدد");
+
+        FormVerificationDtos.UseResult clean = use(id, check, "تست گاز مجدد", Map.of("f1", "0"));
+        assertThat(clean.use().values().get(0).severity()).isNull();
+        assertThat(clean.stages()).extracting(FormVerificationDtos.StageView::available).containsExactly(true, true);
+        assertThat(use(id, check, "ادامهٔ کار", Map.of()).recorded()).isTrue();
+
+        asAdmin();
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        mvc.perform(get("/form-submissions/" + id)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-stage-severity=\"DANGER\"")))
+                .andExpect(content().string(containsString("خارج از حد مجاز")));
+        mvc.perform(get("/forms/" + permit.getId() + "/fields")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.matchesPattern(java.util.regex.Pattern.compile(
+                        ".*name=\"stages\\[0]\\.fields\\[0]\\.dangerMax\"\\s+value=\"30\".*", java.util.regex.Pattern.DOTALL))))
+                .andExpect(content().string(containsString("stages[1].blockedAfterDanger")));
+    }
+
+    @Test
+    @DisplayName("limits that contradict each other or could hold a stage back for ever are refused in the editor")
+    void stageLimitsThatCannotWorkAreRefused() {
+        VerificationStage.StageInput gas = stageInput("تست گاز", null);
+        VerificationStage.FieldInput lel = fieldInput(null, "LEL", "number", null);
+        gas.getFields().add(lel);
+        VerificationStage.StageInput work = stageInput("ادامهٔ کار", null);
+        work.setBlockedAfterDanger("تست گاز");
+        assertThatThrownBy(() -> VerificationStage.build(List.of(gas, work))).hasMessageContaining("محدودهٔ خطر ندارد");
+        assertThatThrownBy(() -> VerificationStage.build(List.of(work, gas))).hasMessageContaining("پیش از آن");
+        lel.setDangerMax("ده");
+        assertThatThrownBy(() -> VerificationStage.build(List.of(gas))).hasMessageContaining("باید عدد باشد");
+        lel.setDangerMax("10");
+        lel.setDangerMin("20");
+        assertThatThrownBy(() -> VerificationStage.build(List.of(gas))).hasMessageContaining("must not be greater");
+        lel.setDangerMin("");
+        gas.setOnce("on");
+        assertThatThrownBy(() -> VerificationStage.build(List.of(gas, work))).hasMessageContaining("فقط یک بار");
+        gas.setOnce(null);
+        List<VerificationStage> built = VerificationStage.build(List.of(gas, work));
+        assertThat(built.get(1).blockedAfterDanger()).isEqualTo("تست گاز");
+        // A type changed away from «عدد» leaves its hidden limits behind in the row: they are dropped.
+        lel.setType("text");
+        assertThat(VerificationStage.build(List.of(gas)).get(0).fields().get(0).validation()).isEmpty();
     }
 
     private void configureStages() {

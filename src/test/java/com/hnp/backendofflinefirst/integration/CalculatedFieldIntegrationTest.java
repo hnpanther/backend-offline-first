@@ -53,6 +53,9 @@ import com.hnp.backendofflinefirst.service.IntegrationLogSheetService;
 import com.hnp.backendofflinefirst.service.LogSheetGenerationService;
 import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
 import com.hnp.backendofflinefirst.support.WithAppUser;
+import com.hnp.backendofflinefirst.web.CalculatedFieldForm;
+import com.hnp.backendofflinefirst.web.CalculatedFieldGuard;
+import com.hnp.backendofflinefirst.web.CalculationInput;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -405,6 +408,43 @@ class CalculatedFieldIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     // ── helpers ────────────────────────────────────────────────────────────────────────────
+
+    /** Roadmap §85: average(p1, 2) of group 1, two answers enough, times a constant — posted, stored, shown again. */
+    @Test
+    void theEditorStoresAGroupAndRefusesOneNobodyUses() {
+        CalculationInput input = new CalculationInput();
+        input.setCalcOp("multiply");
+        input.setCalcScale("1");
+        input.setCalcOperand(List.of("#g2", "#const", ""));
+        input.setCalcConstant(List.of("", "1.5", ""));
+        input.setCalcGroupOp(List.of("sum", "average", "sum"));
+        List<String> inner = new java.util.ArrayList<>(java.util.Collections.nCopies(24, ""));
+        inner.set(8, "t1");
+        inner.set(10, "t2");
+        input.setCalcGroupOperand(inner);
+        input.setCalcGroupConstant(java.util.Collections.nCopies(24, ""));
+        input.setCalcSkipEmpty(List.of("top", "g2"));
+        input.setCalcMinAnswered(List.of("", "", "1", ""));
+        List<CalculatedFieldGuard.Field> siblings = List.of(
+                new CalculatedFieldGuard.Field(1L, "t1", "دما ۱", "number", false, null),
+                new CalculatedFieldGuard.Field(2L, "t2", "دما ۲", "number", false, null));
+
+        Map<String, Object> stored = CalculatedFieldForm.apply(null, "calculated", false, input, "load", siblings);
+        assertThat(CalculatedFieldForm.op(stored)).isEqualTo("multiply");
+        assertThat(CalculatedFieldForm.rows(stored).get(0)).containsEntry("operand", "#g1");
+        assertThat(CalculatedFieldForm.minAnswered(stored)).as("a product leaves nothing out; the hidden tick is dropped").isNull();
+        CalculatedFieldForm.GroupView group = CalculatedFieldForm.groups(stored).get(0);
+        assertThat(group.op()).isEqualTo("average");
+        assertThat(group.minAnswered()).isEqualTo(1);
+        assertThat(group.rows()).hasSize(8).extracting(r -> r.get("operand")).startsWith("t1", "t2", "");
+        CalculatedFieldGuard.Field owner = new CalculatedFieldGuard.Field(3L, "load", "بار", "calculated", false, stored);
+        assertThatThrownBy(() -> CalculatedFieldGuard.assertUnused(siblings.get(1), List.of(owner)))
+                .as("a field inside a group is an operand too").hasMessageContaining("بار");
+
+        inner.set(0, "t1");
+        assertThatThrownBy(() -> CalculatedFieldForm.apply(null, "calculated", false, input, "load", siblings))
+                .hasMessageContaining("not used");
+    }
 
     private void assertRefused(MockHttpServletRequestBuilder request, String message) throws Exception {
         mockMvc.perform(request)

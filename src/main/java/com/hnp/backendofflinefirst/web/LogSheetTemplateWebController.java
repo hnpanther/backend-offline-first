@@ -372,10 +372,7 @@ public class LogSheetTemplateWebController {
                            @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
                            @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
                            // Roadmap §64: a calculated question's formula — see CalculatedFieldForm.
-                           @RequestParam(required = false) String calcOp,
-                           @RequestParam(required = false) String calcScale,
-                           @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
-                           @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
+                           CalculationInput calculation,
                            RedirectAttributes ra) {
         LogSheetTemplate template = logSheetTemplateService.requireVisible(id);
         logSheetTemplateService.assertCanManageUnit(template.getOperationalUnitId());
@@ -413,7 +410,7 @@ public class LogSheetTemplateWebController {
                 form.getDataType(), lookupCapture, assetCapture, assetCoverage, includeDefinitionsMarker,
                 includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked));
         field.setValidation(CalculatedFieldForm.apply(field.getValidation(), form.getDataType(), form.isRequired(),
-                calcOp, calcScale, calcOperands, calcConstants, key,
+                calculation, key,
                 CalculatedFieldGuard.ofQuestions(logSheetFieldService.editorRowsForTemplate(id))));
         try {
             field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(form.getHelpText()));
@@ -478,10 +475,7 @@ public class LogSheetTemplateWebController {
                               @RequestParam(name = "_assetIncludeDefinitions", required = false) String includeDefinitionsMarker,
                               @RequestParam(name = "onlineAssetSearchAll", required = false) Boolean onlineSearchAllChecked,
                               @RequestParam(name = "_onlineAssetSearchAll", required = false) String onlineSearchAllMarker,
-                              @RequestParam(required = false) String calcOp,
-                              @RequestParam(required = false) String calcScale,
-                              @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
-                              @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
+                              CalculationInput calculation,
                               RedirectAttributes ra) {
         LogSheetTemplate template = logSheetTemplateService.requireVisible(id);
         logSheetTemplateService.assertCanManageUnit(template.getOperationalUnitId());
@@ -517,7 +511,7 @@ public class LogSheetTemplateWebController {
                 includeDefinitionsChecked, onlineSearchAllMarker, onlineSearchAllChecked);
         List<CalculatedFieldGuard.Field> siblingQuestions = CalculatedFieldGuard.ofQuestions(logSheetFieldService.editorRowsForTemplate(id));
         validation = CalculatedFieldForm.apply(validation, form.getDataType(), form.isRequired(),
-                calcOp, calcScale, calcOperands, calcConstants, key, siblingQuestions);
+                calculation, key, siblingQuestions);
         CalculatedFieldGuard.assertNotAnOperand(CalculatedFieldGuard.Field.of(field), key, form.getDataType(),
                 siblingQuestions);
         final String helpText;

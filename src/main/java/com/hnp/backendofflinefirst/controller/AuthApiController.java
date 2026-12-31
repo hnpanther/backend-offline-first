@@ -1,15 +1,18 @@
 package com.hnp.backendofflinefirst.controller;
 
+import com.hnp.backendofflinefirst.captcha.service.CaptchaException;
+import com.hnp.backendofflinefirst.captcha.service.CaptchaGate;
 import com.hnp.backendofflinefirst.domain.ClientFeatures;
 import com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException;
 import com.hnp.backendofflinefirst.dto.ApiErrorResponse;
+import com.hnp.backendofflinefirst.dto.CaptchaResponse;
 import com.hnp.backendofflinefirst.dto.LoginRequest;
 import com.hnp.backendofflinefirst.dto.LoginResponse;
 import com.hnp.backendofflinefirst.dto.OtpRequest;
 import com.hnp.backendofflinefirst.dto.OtpRequiredResponse;
 import com.hnp.backendofflinefirst.dto.device.DeviceDtos;
 import com.hnp.backendofflinefirst.otp.domain.OtpChallenge;
-import com.hnp.backendofflinefirst.otp.domain.OtpChannel;
+import com.hnp.backendofflinefirst.domain.SignInChannel;
 import com.hnp.backendofflinefirst.otp.service.OtpSignIn;
 import com.hnp.backendofflinefirst.otp.service.OtpSignInException;
 import com.hnp.backendofflinefirst.security.AppUserDetails;
@@ -50,6 +53,7 @@ public class AuthApiController {
     private final ClientAddressResolver clientAddressResolver;
     private final OtpSignIn otpSignIn;
     private final AppUserDetailsService userDetailsService;
+    private final CaptchaGate captchaGate;
 
     /**
      * Logs a user in on a tablet.
@@ -62,6 +66,12 @@ public class AuthApiController {
      * no lockout strike either, because the password is never evaluated.
      *
      * <p>With it off, none of the device fields is read and this is the login it always was.
+     *
+     * <h2>With the captcha asked on tablets (V86)</h2>
+     *
+     * <p>Device, then the app's age, then the picture, then the password. The device comes first
+     * because its refusal is what the app's one silent retry answers, and a picture already used up
+     * would make that retry fail. A wrong picture costs the account no lockout strike.
      */
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest request, HttpServletRequest httpRequest) {
@@ -75,7 +85,12 @@ public class AuthApiController {
                 return deviceError(e);
             }
         }
+        String features = httpRequest.getHeader(ClientFeatures.HEADER);
+        if (captchaGate.isAsked(SignInChannel.TABLET) && !ClientFeatures.supportsCaptcha(features)) {
+            throw new ClientUpgradeRequiredException("Signing in with a captcha needs a newer app.");
+        }
         try {
+            captchaGate.check(SignInChannel.TABLET, request.getCaptchaId(), request.getCaptchaAnswer());
             Authentication auth = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
             if (mustChangePassword(auth)) {
@@ -87,15 +102,19 @@ public class AuthApiController {
             if (!(auth.getPrincipal() instanceof AppUserDetails user)) {
                 return ResponseEntity.ok().build();
             }
-            if (otpSignIn.isRequiredFor(user.getUser())) {
-                if (!ClientFeatures.supportsSignInCode(httpRequest.getHeader(ClientFeatures.HEADER))) {
+            if (otpSignIn.isRequiredFor(user.getUser(), SignInChannel.TABLET)) {
+                if (!ClientFeatures.supportsSignInCode(features)) {
                     // Before a message is sent: this app has no place to type its code.
                     throw new ClientUpgradeRequiredException("Signing in with a one-time code needs a newer app.");
                 }
                 return ResponseEntity.accepted().body(OtpRequiredResponse.of(
-                        otpSignIn.start(user.getUser(), OtpChannel.TABLET, deviceId), System.currentTimeMillis()));
+                        otpSignIn.start(user.getUser(), SignInChannel.TABLET, deviceId), System.currentTimeMillis()));
             }
             return ResponseEntity.ok(openSession(user, request.getDeviceLabel(), httpRequest, deviceId));
+        } catch (CaptchaException e) {
+            // 400 and not 401, which an app reads as a wrong password.
+            return ResponseEntity.badRequest().body(
+                    new ApiErrorResponse(ErrorTranslator.toFa(e.getMessage()), "CAPTCHA_" + e.reason().name()));
         } catch (OtpSignInException e) {
             return otpError(e);
         } catch (AuthenticationException e) {
@@ -108,6 +127,17 @@ public class AuthApiController {
     }
 
     /**
+     * Whether this server asks for a picture before a password, and the picture. Asked by the login page
+     * of the app; an open session, offline work and its delivery know nothing of it.
+     */
+    @PostMapping("/captcha")
+    public CaptchaResponse captcha(HttpServletRequest httpRequest) {
+        return captchaGate.isAsked(SignInChannel.TABLET)
+                ? CaptchaResponse.of(captchaGate.issue(SignInChannel.TABLET, clientAddressResolver.resolve(httpRequest)))
+                : CaptchaResponse.NOT_REQUIRED;
+    }
+
+    /**
      * The second step for a person with a one-time code (V82): the answer is the sign-in's own.
      *
      * <p>The device proved itself with the password, and the sign-in carries its id;
@@ -116,7 +146,7 @@ public class AuthApiController {
     @PostMapping("/otp")
     public ResponseEntity<?> signInWithCode(@RequestBody OtpRequest request, HttpServletRequest httpRequest) {
         try {
-            OtpChallenge done = otpSignIn.verify(request.challengeId(), OtpChannel.TABLET, request.otpCode());
+            OtpChallenge done = otpSignIn.verify(request.challengeId(), SignInChannel.TABLET, request.otpCode());
             if (done.deviceId() == null && deviceEnrollmentService.isEnabled()) {
                 throw OtpSignInException.ended();
             }
@@ -135,12 +165,12 @@ public class AuthApiController {
     @PostMapping("/otp/resend")
     public ResponseEntity<?> resendCode(@RequestBody OtpRequest request) {
         try {
-            OtpChallenge waiting = otpSignIn.find(request.challengeId(), OtpChannel.TABLET);
+            OtpChallenge waiting = otpSignIn.find(request.challengeId(), SignInChannel.TABLET);
             if (!deviceEnrollmentService.mayStillSignIn(waiting.deviceId())) {
                 throw OtpSignInException.ended();
             }
             return ResponseEntity.accepted().body(OtpRequiredResponse.of(otpSignIn.resend(request.challengeId(),
-                    OtpChannel.TABLET, activeUser(waiting).getUser()), System.currentTimeMillis()));
+                    SignInChannel.TABLET, activeUser(waiting).getUser()), System.currentTimeMillis()));
         } catch (OtpSignInException e) {
             return otpError(e);
         }

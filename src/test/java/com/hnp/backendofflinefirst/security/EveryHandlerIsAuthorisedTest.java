@@ -28,6 +28,8 @@ class EveryHandlerIsAuthorisedTest extends AbstractPostgresIntegrationTest {
             "/api/auth/login", "/api/auth/challenge",
             // V82: the code after a right password; the awaited sign-in is what authorises them.
             "/api/auth/otp", "/api/auth/otp/resend", "/login/otp", "/login/otp/resend",
+            // V86: the picture of digits, which is typed together with the password.
+            "/api/auth/captcha", "/login/captcha",
             "/api/devices/enrollment-requests", "/api/devices/enrollment-requests/confirm",
             // A revoked tablet has no session; it proves itself with its own key (V28).
             "/api/devices/enrollment-requests/wipe-confirm",

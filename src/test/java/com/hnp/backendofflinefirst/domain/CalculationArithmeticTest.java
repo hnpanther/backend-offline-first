@@ -1,7 +1,9 @@
 package com.hnp.backendofflinefirst.domain;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
@@ -11,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,7 +52,27 @@ class CalculationArithmeticTest {
                 }
             }));
         }
-        assertThat(tests).as("the fixture must not be empty").hasSizeGreaterThan(20);
+        for (JsonNode c : root.get("formulas")) {
+            tests.add(DynamicTest.dynamicTest(c.get("name").asText(), () -> {
+                Map<String, Object> answers = JSON.convertValue(c.get("answers"), new TypeReference<>() { });
+                CalculationSpec spec = CalculationSpec.parse(JSON.convertValue(c.get("formula"), Object.class));
+                assertThat(CalculationSpec.parse(spec.toMap()).toMap()).isEqualTo(spec.toMap());
+                List<FieldDefinition> defs = new ArrayList<>(spec.fieldKeys().stream().distinct()
+                        .map(key -> CalculationSpecTest.def(key, "number")).toList());
+                FieldDefinition result = CalculationSpecTest.def("result", "calculated");
+                result.setValidation(Map.of(CalculationSpec.VALIDATION_KEY, spec.toMap()));
+                defs.add(result);
+                Map<?, ?> stamp = (Map<?, ?>) CalculatedValues.stamp(answers, defs).get("result");
+                if (c.has("reason")) {
+                    assertThat(stamp.get("reason")).isEqualTo(c.get("reason").asText());
+                } else if (c.get("expect").isNull()) {
+                    assertThat(stamp).isNull();
+                } else {
+                    assertThat(stamp.get("value")).isEqualTo(c.get("expect").asText());
+                }
+            }));
+        }
+        assertThat(tests).as("the fixture must not be empty").hasSizeGreaterThan(40);
         return tests.stream();
     }
 

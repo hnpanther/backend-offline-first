@@ -234,7 +234,7 @@ and constants. It is offered on a class parameter, a template's or a custom shee
 form field. Nobody types it.
 
 **What it computes.** One operation — جمع `sum`, تفریق `subtract`, ضرب `multiply`, تقسیم
-`divide`, کمینه `min`, بیشینه `max` — over two to eight operands (`subtract` and `divide` exactly
+`divide`, کمینه `min`, بیشینه `max`, and since 2026-12-31 میانگین `average` — over two to eight operands (`subtract` and `divide` exactly
 two), each either a **number field of the same owner** or **a constant** («عدد ثابت», e.g. `1.5`,
 `0.998`). At least one operand is a field. The result has 0–6 decimals («تعداد اعشار», default 2).
 Examples: a differential pressure `p_out − p_in`; power `A × 0.38 × 1.73`; the sum of three
@@ -244,6 +244,27 @@ questions plus a fixed 10. It is stored in `validation.calculation`:
 {"calculation": {"v": 1, "op": "multiply", "scale": 1,
                  "operands": [{"field": "p_out"}, {"const": "1.5"}]}}
 ```
+
+<a id="formula-groups"></a>
+**A group inside the formula (2026-12-31, roadmap §85, no migration).** An operand may be a group: one operation over two to eight
+fields and constants, one level deep, at most three groups in a formula. «میانگین(دما ۱، دما ۲، دما ۳) × ضریب» and
+«(A − B) ÷ C × 100» are written this way. A group is not rounded; only the end result is, to the field's own decimals.
+
+```json
+{"calculation": {"v": 2, "op": "grouped", "scale": 2,
+                 "expr": {"op": "multiply", "operands": [
+                   {"group": {"op": "average", "operands": [{"field": "t1"}, {"field": "t2"}, {"field": "t3"}],
+                              "skipEmpty": true, "minAnswered": 2}},
+                   {"field": "factor"}]}}}
+```
+
+**Leaving out empty inputs** is a tick for `average`, `min` and `max`, with the least number of answers needed. It is **off by
+default**: the average of two thermometers called the average of three is a wrong number that looks right. Without it, or with too few
+answers, the value is `MISSING_OPERAND`.
+
+A formula that needs neither a group nor the tick is stored exactly as before, with `v: 1` and the same `formulaHash`, so an old record
+saved again gets no revision. An app that does not know the new shape shows no preview and still delivers its work: the server computes.
+The six editors share one block; a field inside a group is guarded like any other operand.
 
 **What is stored.** On every write path — the tablet's sync and progress push, the panel's asset
 dialog, the round's questions and a form filing — the server discards whatever the client sent
@@ -552,7 +573,8 @@ them, and «لغو تأیید» or a void withdraws them in the same transaction
   eyes, V74's only behaviour) the approver may be neither the person who filed it nor its last
   editor, even when that person supervises the unit, and the page hides «تأیید» and says why.
 - **A reason is required** to void it («ابطال») or return it for correction («بازگرداندن برای
-  اصلاح»). It is the only thing the filer is told.
+  اصلاح»). It is the only thing the filer is told. Since 2026-12-31 voiding asks for it **under every policy**
+  («برای ابطال ارسال فرم، نوشتن دلیل لازم است.»); returning still asks only here.
 - **An approved filing may be voided directly** («ابطال مجوز»): revoking a permit in force must
   not need an administrator's «لغو تأیید» first. The void clears the approval. Restoring a voided
   filing («بازگردانی») returns it to «در انتظار تأیید», never to approved.
@@ -691,6 +713,7 @@ needed; the last scan records «پایان کار» with the end time and «مح
 | «فقط یک بار» (`once`) | Refused once the filing has a use of this stage — by label, so a use recorded before V75 counts. |
 | «پس از» (`requires`) | Offered only after a use of that stage. **Only an earlier stage** may be named, so the rules can never form a loop. |
 | «بستن فرم» (`closes`) | Implies `once`. Its use sets `form_submissions.verification_closed_at` / `_by_use_id`; every lookup after it answers `CLOSED` and nothing more is recorded. Voiding still works; a closed permit is not reopened by a stage. |
+| «پس از مقدار خطرناک» (`blockedAfterDanger`) | Names one earlier stage that measures something. While the last use of that stage holds a value in its danger band, this stage is not offered and is refused, with the reason; a clean reading releases it. Judged under the filing's lock, like `requires`. The verdict stays `VALID`: a reading revokes nothing, a supervisor does. |
 | fields | Up to 8, from a closed set: «تاریخ و ساعت» (`datetime`), «متن کوتاه» (500 characters), «متن بلند» (2,000), «عدد», «بله / خیر», «انتخاب از فهرست» (up to 30 options), «انتخاب از فهرست مرجع» (`lookup`) and «چند انتخاب از فهرست مرجع» (`lookupmulti`, up to 20 — «پرسنل انجام‌دهنده»), «تجهیز» (`asset`), «عکس» (up to 3 per field), «ویدئو», «صدا» and «امضا» (one each). A reference-list field names its list in the card's «فهرست مرجع» column; the save refuses a list that does not exist. Each may be required. A field's key (`f1`, `f2`, …) is kept when the card is saved again, so a use recorded earlier still names its field. |
 
 `POST /api/form-verifications/uses` takes `{submissionId, checkId, action, note, clientActionId,
@@ -701,6 +724,19 @@ files, a reference-list field as the chosen codes, an asset as `{assetId}`. A re
 empty, an option not listed, a number that does not parse, a key the stage does not have
 («فیلدهای این مرحله تغییر کرده است؛ دوباره استعلام کنید» — the card changed since the lookup) are
 refused with the field's label. The note stays, at most 1,000 characters.
+
+<a id="stage-limits"></a>
+**Limits on a stage's number (2026-12-31, roadmap §60, no migration).** A «عدد» field of a stage may carry the entry range and the
+warning and danger bands of a form's number field, in the same shape and built by the same code (`FieldValidationSupport`).
+
+| The value | What happens |
+|---|---|
+| outside the entry range (LEL of −2 or 250) | refused with the field's name and the range; nothing is written |
+| in the warning or danger band (LEL of 25) | **recorded** and marked in red on the tablet and on the filing's page. A dangerous measurement is the one that must not be lost |
+
+The server judges once and keeps `severity` beside the bands in the use's `stage_fields`, so a band edited later never judges an old use
+again. The tablet shows the limits under the box while typing, as a hint only. No alarm is raised: a stage names no asset
+([roadmap §60](roadmap.md)).
 
 **The richer types take the form's own value shapes** (2026-12-20, no migration), resolved by the
 server and never by the tablet (`FormVerificationService.resolveChoices`): a reference-list code is

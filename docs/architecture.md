@@ -440,6 +440,7 @@ Production code starts at `src/main/java/com/hnp/backendofflinefirst`. The table
 | `service` (silent tablets) | `SilentTabletService` says which tablets are out of touch with work waiting on them, and keeps the mark that sets one aside (V80). `SilentTabletQuery` is the one statement behind the list, its file and the dashboard count; nothing is scheduled and nothing about silence is stored. |
 | `deviceclock` | Work recorded while a tablet's clock was wrong (V81). `ClockEvidence` decides what was wrong, `DeviceClockReports` records and lists it. The round and form services tell it; it changes no time and refuses nothing. |
 | `otp` | The one-time code after the password (V82). `OtpSignIn` holds the awaited codes in memory, `OtpSender` posts the message, `OtpSettingsService` keeps the one row. `security.PanelSignInCode` is the panel's step and `AuthApiController` the tablet's. |
+| `captcha` | The picture of digits at a sign-in (V86). `CaptchaGate` is the only class used from outside; `CaptchaStore` holds the waiting pictures in memory, `CaptchaPainter` draws them without a font, `CaptchaSettings` says where they are asked. `security.PanelLoginCaptcha` is the panel's step. `domain.SignInChannel` and `SignInScope` say panel, tablet, both or neither, for this and for `otp`. |
 | `repository` (asset search) | `AssetSearchTerm` is the only way a typed term becomes an asset search pattern; the statements compare it with `asset_entries.search_text` (V80). |
 | `service.outbound` | Requests to other systems (V71). `NeedActionRequestService` takes a press, `NeedActionBodies` builds the body from `NeedActionFacts` and the closed `OutboundCatalogue`, `NeedActionDelivery` delivers the outbox on its own thread and reads the answer (the form's trial of a sample answer calls the same reader), `OutboundSecretCipher` seals credentials, `NeedRequestStatusService` takes a target's later report. |
 | `service.importjob` | `ImportJobRunner`, `ImportFileStorageService` and `ImportJobWatchdog` manage asynchronous imports, input files and abandoned jobs. |
@@ -472,7 +473,7 @@ Each exception is named in the test with its reason, and one that is no longer n
 shorter. A failure is answered by moving the new code, not by adding a line to a list. A new module gets a package of
 its own like `excuse`, and its line in this test.
 
-`deviceclock` and `otp` follow the same rules: their stores and repositories are used inside the module only.
+`deviceclock`, `otp` and `captcha` follow the same rules: their stores and repositories are used inside the module only.
 
 **A rule the tablet applies too has one set of cases.** `field-rule-vectors.json` (numbers, severity and state gates,
 entry limits, date windows, file ids), `calculation-vectors.json` and `persian-search-cases.json` are run by both

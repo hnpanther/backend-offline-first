@@ -27,6 +27,7 @@ class LogSheetRelatedAlarmsTest {
 
     @Mock AlarmRepository alarms;
     @Mock AlarmEventRepository events;
+    @Mock com.hnp.backendofflinefirst.repository.AlarmEvaluationRequestRepository requests;
     @InjectMocks LogSheetRelatedAlarms related;
 
     @Test

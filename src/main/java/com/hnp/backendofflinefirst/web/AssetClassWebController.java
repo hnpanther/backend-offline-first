@@ -433,10 +433,7 @@ public class AssetClassWebController {
                            @RequestParam(name = "lookupAcceptsUnlistedCode", required = false) Boolean lookupAcceptsCodeChecked,
                            @RequestParam(name = "_lookupAcceptsUnlistedCode", required = false) String lookupAcceptsCodeMarker,
                            // Roadmap §64: a calculated field's formula — see CalculatedFieldForm.
-                           @RequestParam(required = false) String calcOp,
-                           @RequestParam(required = false) String calcScale,
-                           @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
-                           @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
+                           CalculationInput calculation,
                            RedirectAttributes ra) {
         long now = System.currentTimeMillis();
         form.setClassId(classId);
@@ -473,7 +470,7 @@ public class AssetClassWebController {
                 warningOptions, dangerOptions, scanSources,
                 FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
                 new FieldValidationSupport.GateSpec(conditionField, conditionOp, conditionOperand),
-                behaviour), form.getDataType(), form.isRequired(), calcOp, calcScale, calcOperands, calcConstants,
+                behaviour), form.getDataType(), form.isRequired(), calculation,
                 key, CalculatedFieldGuard.ofDefinitions(gateCandidates(classId))));
         fieldDefinitionRepository.save(form);
         ra.addFlashAttribute("successMessage", FaMessages.fieldDefinitionCreated());
@@ -524,10 +521,7 @@ public class AssetClassWebController {
                               // the marker has its own name (#171), and absent means off.
                               @RequestParam(name = "lookupAcceptsUnlistedCode", required = false) Boolean lookupAcceptsCodeChecked,
                               @RequestParam(name = "_lookupAcceptsUnlistedCode", required = false) String lookupAcceptsCodeMarker,
-                              @RequestParam(required = false) String calcOp,
-                              @RequestParam(required = false) String calcScale,
-                              @RequestParam(name = "calcOperand", required = false) java.util.List<String> calcOperands,
-                              @RequestParam(name = "calcConstant", required = false) java.util.List<String> calcConstants,
+                              CalculationInput calculation,
                               RedirectAttributes ra) {
         var field = fieldDefinitionRepository.findByIdAndClassId(fieldId, classId);
         if (field.isEmpty()) {
@@ -563,7 +557,7 @@ public class AssetClassWebController {
                 warningOptions, dangerOptions, scanSources,
                 FieldValidationSupport.scanManualFromForm(scanManualMarker, scanManualChecked),
                 new FieldValidationSupport.GateSpec(conditionField, conditionOp, conditionOperand),
-                behaviour), form.getDataType(), form.isRequired(), calcOp, calcScale, calcOperands, calcConstants,
+                behaviour), form.getDataType(), form.isRequired(), calculation,
                 key, CalculatedFieldGuard.ofDefinitions(gateCandidates(classId)));
         // An operand cannot change type or name under a formula that reads it (roadmap §64).
         CalculatedFieldGuard.assertNotAnOperand(CalculatedFieldGuard.Field.of(e), key, form.getDataType(), formulaOwners(classId));

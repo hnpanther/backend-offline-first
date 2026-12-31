@@ -30,6 +30,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
+import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -206,7 +207,7 @@ class CustomReportIntegrationTest {
                         || status == com.hnp.backendofflinefirst.domain.FormSubmissionStatus.APPROVED;
                 assertThat(shown).as(status + " under " + policy)
                         .isEqualTo(isData ? List.of(labels.statusLabelOf(status, policy)) : List.of());
-                jdbc.update("DELETE FROM form_submissions WHERE id = ?", id);
+                AbstractPostgresIntegrationTest.purge(jdbc, "DELETE FROM form_submissions WHERE id = ?", id);
             }
         }
     }

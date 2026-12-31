@@ -1,8 +1,8 @@
-# A one-time code after the password (V82)
+# A one-time code after the password (V82), and a picture before it (V86)
 
 «ورود با کد یک‌بارمصرف»: for the people an administrator ticks, a right password is followed by a six-digit code. This
 application makes the code and posts the finished text of the message to **one** address; what carries it to the person, SMS or
-e-mail, is the receiver's work. The first half is for whoever runs the panel, [the second](#receiver) for whoever writes the receiver.
+e-mail, is the receiver's work. [The picture of digits](#captcha) stands on the same page of the panel. The first half is for whoever runs the panel, [the second](#receiver) for whoever writes the receiver.
 
 ## Switching it on
 
@@ -10,7 +10,20 @@ e-mail, is the receiver's work. The first half is for whoever runs the panel, [t
 2. Update the tablets. An older app is refused with a message to update, before anything is sent.
 3. Open `/otp-settings` and fill the address, the header name, the header value and the text. «ارسال آزمایشی» posts a sample
    code to your own phone number and e-mail address.
-4. Switch it on, then tick «ورود با کد» on **one** user and sign in as that person before ticking others.
+4. Choose where it is asked, then tick «ورود با کد» on **one** user and sign in as that person before ticking others.
+
+<a id="scope"></a>
+**Where it is asked (V86).** «امنیت ورود» (`/otp-settings`) has one choice for the code and one for the picture, each of them
+«هیچ‌کدام», «فقط پنل», «فقط تبلت» or «پنل و تبلت». An installation where the code was on keeps it on for both. The tick stays on the
+person: with «فقط پنل» a ticked person signs in on a tablet with the password alone. Below, «switched off» means «هیچ‌کدام».
+
+| Property | Default | |
+|---|---|---|
+| `APP_LOGIN_OTP_ENABLED` | `true` | `false` asks nobody for a code, whatever the page says |
+| `APP_LOGIN_CAPTCHA_ENABLED` | `false` | `true` allows the picture; the page then says where |
+
+**Both are also the way back in.** When messages stop arriving and no administrator can sign in, set the first to `false` and restart.
+The page then shows the choice disabled and names the property.
 
 | Rule | |
 |---|---|
@@ -58,6 +71,31 @@ Refusals carry `code`: `OTP_WRONG_CODE` and `OTP_ENDED` (401), `OTP_TOO_SOON` an
 503, which a tablet reads as «no server»). With device enrolment on, the proof given with the password is what the code finishes;
 a code asked for without one opens nothing after enrolment is switched on. A device revoked at the code step gets no other message:
 `/otp/resend` answers `OTP_ENDED`, the app returns to the password, and that sign-in says what is wrong with the device.
+
+<a id="captcha"></a>
+## The picture of digits (V86)
+
+«کپچا»: five digits in a picture, typed together with the password. Off until both the property and the page say otherwise.
+
+| | |
+|---|---|
+| Made by | this server, from lines and arcs: no font, no library, no internet |
+| Lives | 5 minutes, for one try; every failed sign-in shows a new one |
+| Digits | from a Persian, Arabic or Latin keyboard |
+| A wrong answer | says so and asks again. It is not a wrong password and does not count towards the lock |
+| With the one-time code | the picture first, with the password; then the code |
+| A tablet without a connection | cannot sign in anyway; open sessions and offline work never ask |
+
+**Order for tablets: update the app everywhere, then choose «فقط تبلت» or «پنل و تبلت».** An older app is refused with a message to
+update. For a start «فقط پنل» is enough: with device enrolment on, an unknown tablet is refused before its password is looked at.
+Somebody with poor sight cannot pass the picture alone; that is the cost to weigh before switching it on.
+
+| Call | Answer |
+|---|---|
+| `POST /api/auth/captcha` (no body) | `{"required": true, "captchaId", "image", "validSeconds"}`, `image` a PNG in Base64; or `{"required": false}`. A server before V86 answers 404, and the app then asks for nothing |
+| `POST /api/auth/login` with `captchaId` and `captchaAnswer` as well | the ordinary answer. `400` with `CAPTCHA_REQUIRED`, `CAPTCHA_WRONG` or `CAPTCHA_ENDED`: ask for a new picture. The app sends `captcha-v1` in `X-Client-Features`, else `409` |
+
+What it protects against, and what not: [security.md](security.md#login-captcha).
 
 <a id="receiver"></a>
 ## For the receiver

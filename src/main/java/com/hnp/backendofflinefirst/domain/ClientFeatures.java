@@ -14,6 +14,9 @@ public final class ClientFeatures {
     /** The app asks for the one-time code after the password (V82). */
     public static final String OTP_V1 = "otp-v1";
 
+    /** The app shows the picture before the password (V86). */
+    public static final String CAPTCHA_V1 = "captcha-v1";
+
     private ClientFeatures() {
     }
 
@@ -23,6 +26,10 @@ public final class ClientFeatures {
 
     public static boolean supportsSignInCode(String header) {
         return names(header, OTP_V1);
+    }
+
+    public static boolean supportsCaptcha(String header) {
+        return names(header, CAPTCHA_V1);
     }
 
     private static boolean names(String header, String feature) {

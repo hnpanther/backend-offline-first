@@ -242,7 +242,7 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
         for (Long sheetId : sheetIds) {
             jdbc.update("DELETE FROM alarm_evaluation_requests WHERE log_sheet_id = ?", sheetId);
             jdbc.update("DELETE FROM log_sheet_entries WHERE log_sheet_id = ?", sheetId);
-            jdbc.update("DELETE FROM log_sheets WHERE id = ?", sheetId);
+            purge(jdbc, "DELETE FROM log_sheets WHERE id = ?", sheetId);
         }
         jdbc.update("DELETE FROM asset_entries WHERE id = ?", asset);
         jdbc.update("DELETE FROM field_definitions WHERE class_id = ?", classId);

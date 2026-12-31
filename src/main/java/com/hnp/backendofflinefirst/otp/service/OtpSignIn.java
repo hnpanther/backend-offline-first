@@ -1,21 +1,21 @@
 package com.hnp.backendofflinefirst.otp.service;
 
+import com.hnp.backendofflinefirst.domain.SignInChannel;
+import com.hnp.backendofflinefirst.domain.TypedDigits;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.otp.domain.OtpChallenge;
-import com.hnp.backendofflinefirst.otp.domain.OtpChannel;
 import com.hnp.backendofflinefirst.otp.domain.OtpContact;
 import com.hnp.backendofflinefirst.otp.service.OtpSignInException.Reason;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.LongSupplier;
 
@@ -69,13 +69,13 @@ public class OtpSignIn {
         private int tries;
     }
 
-    /** Whether this person's password is not the last step now. */
-    public boolean isRequiredFor(User user) {
-        return user.isOtpEnabled() && settings.isEnabled();
+    /** Whether this person's password is not the last step at this door. */
+    public boolean isRequiredFor(User user, SignInChannel channel) {
+        return user.isOtpEnabled() && settings.isAskedAt(channel);
     }
 
     /** After a right password: sends a code and answers what to ask for it with. */
-    public OtpChallenge start(User user, OtpChannel channel, Long deviceId) {
+    public OtpChallenge start(User user, SignInChannel channel, Long deviceId) {
         long slot = reserve(user.getId());
         String otpCode = newCode();
         sendOrGiveBack(user, otpCode, slot);
@@ -92,7 +92,7 @@ public class OtpSignIn {
     }
 
     /** Another code for the same sign-in; the one before it stops working. */
-    public OtpChallenge resend(String id, OtpChannel channel, User user) {
+    public OtpChallenge resend(String id, SignInChannel channel, User user) {
         OtpChallenge before;
         long slot;
         synchronized (this) {
@@ -131,14 +131,14 @@ public class OtpSignIn {
     }
 
     /** The awaited sign-in, for the page that asks for its code. */
-    public synchronized OtpChallenge find(String id, OtpChannel channel) {
+    public synchronized OtpChallenge find(String id, SignInChannel channel) {
         return require(id, channel).challenge;
     }
 
     /** Ends the sign-in and answers whose it was, when the code is right. */
-    public synchronized OtpChallenge verify(String id, OtpChannel channel, String typed) {
+    public synchronized OtpChallenge verify(String id, SignInChannel channel, String typed) {
         Awaited waiting = require(id, channel);
-        if (!sameCode(waiting.otpCode, typed)) {
+        if (!TypedDigits.match(waiting.otpCode, typed)) {
             waiting.tries++;
             log.warn("Wrong one-time code for user {} ({}), try {} of {}", waiting.challenge.userId(), channel, waiting.tries, MAX_TRIES);
             if (waiting.tries >= MAX_TRIES) {
@@ -151,7 +151,7 @@ public class OtpSignIn {
         return waiting.challenge;
     }
 
-    private Awaited require(String id, OtpChannel channel) {
+    private Awaited require(String id, SignInChannel channel) {
         long now = clock.getAsLong();
         awaited.values().removeIf(other -> now >= other.challenge.expiresAt());
         Awaited waiting = id == null ? null : awaited.get(id);
@@ -201,25 +201,13 @@ public class OtpSignIn {
     }
 
     private static String newCode() {
-        return "%06d".formatted(RANDOM.nextInt(1_000_000));
+        // The root locale: a server set to Persian would format Persian digits.
+        return String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
     }
 
     private static String newId() {
         byte[] bytes = new byte[24];
         RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    /** Digits of any script count as typed; spaces around or between them do not. */
-    private static boolean sameCode(String expected, String typed) {
-        StringBuilder digits = new StringBuilder();
-        if (typed != null && typed.length() <= 32) {
-            typed.codePoints().filter(c -> !Character.isWhitespace(c)).forEach(c -> {
-                int digit = Character.digit(c, 10);
-                digits.append(digit < 0 ? "x" : Integer.toString(digit));
-            });
-        }
-        return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
-                digits.toString().getBytes(StandardCharsets.UTF_8));
     }
 }

@@ -1,9 +1,10 @@
-/** «ورود با کد یک‌بارمصرف»: the message as it will arrive, and a question before the code is switched off. */
+/** «امنیت ورود»: the message as it will arrive, and a question before a door stops asking for the code. */
 (function () {
     'use strict';
 
     var form = document.querySelector('[data-otp-settings]');
     if (!form) return;
+    var DOORS = { PANEL: ['پنل'], TABLET: ['تبلت'], BOTH: ['پنل', 'تبلت'] };
     var message = document.getElementById('otpMessage');
     var preview = form.querySelector('[data-otp-preview]');
     var parts = form.querySelector('[data-otp-parts]');
@@ -29,9 +30,10 @@
 
     form.addEventListener('submit', function (event) {
         var users = Number(form.getAttribute('data-users'));
-        var switchedOff = form.getAttribute('data-switched-on') === 'true' && !document.getElementById('otpEnabled').checked;
-        if (switchedOff && users > 0
-                && !window.confirm('این کار ورود دومرحله‌ای ' + users + ' کاربر را برمی‌دارد و آن‌ها فقط با رمز عبور وارد می‌شوند. ادامه می‌دهید؟')) {
+        var chosen = DOORS[document.getElementById('otpScope').value] || [];
+        var lost = (DOORS[form.getAttribute('data-saved-scope')] || []).filter(function (door) { return chosen.indexOf(door) < 0; });
+        if (lost.length && users > 0
+                && !window.confirm('از این پس ' + users + ' کاربر در ورود به ' + lost.join(' و ') + ' فقط رمز عبور وارد می‌کنند. ادامه می‌دهید؟')) {
             event.preventDefault();
         }
     });

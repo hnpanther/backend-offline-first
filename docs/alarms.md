@@ -616,6 +616,18 @@ those ids, then the rows, then this sheet's own events of those alarms; it does 
 tables. The link to `/alarms/{id}` needs that page's own authority. A form filing's page shows the
 same table (`fragments/related-alarms.html`).
 
+<a id="related-alarms-wait"></a>
+**The page of a record just submitted waits for its alarms (2026-12-31, roadmap §78).** The evaluation runs after the submit, on
+its own thread, so the page used to open with «هشداری ثبت نشده» and stay wrong until a refresh. While a row of
+`alarm_evaluation_requests` names the record, the section says that the check is running and asks the server again after 0.5, 1, 2, 4
+and 8 seconds (`GET /log-sheets/{id}/related-alarms`, `GET /form-submissions/{id}/related-alarms`; the authority and the visibility
+check of the page itself). Only this section and its counters are replaced. After the fifth question it stops and offers
+«به‌روزرسانی». A page with nothing waiting loads no script and asks nothing.
+
+`LogSheetRelatedAlarms.answerForSheet` reads the request **first** and the rows second. The request is deleted in the transaction that
+writes the alarm, so «no request» means the rows are complete; in the other order a table read too early would be marked finished.
+«وضعیت جاری» beside each asset still changes with the next refresh.
+
 An alarm brought back to normal by a round is about that round too, so it stays in the list — and
 since 2026-12-29 each row says what **this record** did (`RelatedAlarm`), because the alarm's own
 «آخرین مقدار» is its newest *breaching* reading and may be another round's:

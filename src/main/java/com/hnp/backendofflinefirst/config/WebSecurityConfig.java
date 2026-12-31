@@ -3,9 +3,11 @@ package com.hnp.backendofflinefirst.config;
 import com.hnp.backendofflinefirst.security.ApiAccessDeniedHandler;
 import com.hnp.backendofflinefirst.security.ApiAuthenticationEntryPoint;
 import com.hnp.backendofflinefirst.security.AppAuthenticationProvider;
+import com.hnp.backendofflinefirst.captcha.service.CaptchaGate;
 import com.hnp.backendofflinefirst.otp.service.OtpSignIn;
 import com.hnp.backendofflinefirst.security.AppUserDetails;
 import com.hnp.backendofflinefirst.security.AppUserDetailsService;
+import com.hnp.backendofflinefirst.security.PanelLoginCaptcha;
 import com.hnp.backendofflinefirst.security.PanelSignInCode;
 import com.hnp.backendofflinefirst.web.support.PasswordChangeRequiredInterceptor;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
@@ -201,6 +203,8 @@ public class WebSecurityConfig {
                                 // V82: the code after a right password. The sign-in's id is random
                                 // and known only to the tablet that typed it.
                                 "/api/auth/otp",
+                                // V86: the picture a sign-in is asked for, before anybody is known.
+                                "/api/auth/captcha",
                                 "/api/auth/otp/resend",
                                 "/api/devices/enrollment-requests",
                                 "/api/devices/enrollment-requests/confirm",
@@ -225,7 +229,8 @@ public class WebSecurityConfig {
     public SecurityFilterChain webSecurityFilterChain(HttpSecurity http, SessionRegistry sessionRegistry,
                                                       AuthenticationSuccessHandler loginSuccessHandler,
                                                       AuthenticationManager authenticationManager,
-                                                      OtpSignIn otpSignIn, AppUserDetailsService users) throws Exception {
+                                                      OtpSignIn otpSignIn, AppUserDetailsService users,
+                                                      CaptchaGate captchaGate) throws Exception {
         PanelSignInCode signInCode = new PanelSignInCode(otpSignIn, users, loginSuccessHandler);
         http
                 // Explicit manager (same single-provider, no-parent instance the API chain uses)
@@ -236,6 +241,8 @@ public class WebSecurityConfig {
                 // twice: once against the local provider, once again via parent fallback.
                 .authenticationManager(signInCode.afterPassword(authenticationManager))
                 .with(signInCode, Customizer.withDefaults())
+                // After the CSRF check and before any password is looked at.
+                .addFilterBefore(new PanelLoginCaptcha(captchaGate), UsernamePasswordAuthenticationFilter.class)
                 // Immediately after the security context is restored, and therefore *around*
                 // CsrfFilter and AuthorizationFilter. Those two produce the denials worth
                 // logging, and both are handled inside this chain — an ordinary servlet filter
@@ -251,7 +258,7 @@ public class WebSecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         // favicon.png must be public or the browser requests it on the login
                         // page, gets redirected to /login, and shows no icon at all.
-                        .requestMatchers("/login", PanelSignInCode.PAGE, PanelSignInCode.PAGE + "/resend", "/favicon.png", "/css/**", "/js/**", "/fonts/**", "/vendor/**", "/webjars/**").permitAll()
+                        .requestMatchers("/login", PanelLoginCaptcha.IMAGE_PATH, PanelSignInCode.PAGE, PanelSignInCode.PAGE + "/resend", "/favicon.png", "/css/**", "/js/**", "/fonts/**", "/vendor/**", "/webjars/**").permitAll()
                         // Public probes for load balancers / watchdogs — status only, no component detail.
                         .requestMatchers("/actuator/health/liveness", "/actuator/health/readiness").permitAll()
                         // Everything else under /actuator/** (full health, metrics) is admin-only.

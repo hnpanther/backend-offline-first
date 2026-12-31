@@ -105,7 +105,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V84 | `V84__repeated_alarm_event_and_main_supervisors.sql` | **A repeated breach is sent, and a unit has several main supervisors** (2026-12-29). `ck_alarm_webhook_endpoints_events` accepts `ALARM_REPEATED`; `ux_unit_supervisors_primary` is dropped, so `unit_supervisors.is_primary` may be true for several people of a unit. No row is changed ([alarms.md](alarms.md) §7). |
 | V85 | `V85__form_removals_and_capture_quality.sql` | **Removed form drafts in the history feed, capture quality, and ids after a restore** (2026-12-31; issues R-66, R-67, R-72, roadmap §87). `form_submission_removals` and the trigger `trg_form_submission_removal`: a deleted filing takes the next position of its author's feed. Three `app_settings` rows, `capture.photo_quality`, `capture.video_quality` and `capture.audio_quality` (all `STANDARD`). Two functions: `database_life()`, a mark that changes when the database is restored, and `skip_ids_after_restore()`, which then moves every id counter 100,000 further. No existing row is changed. |
 
-**The next new change is `V86__*.sql`.** Which of V4–V85 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+| V86 | `V86__record_delete_guard_and_sign_in_channels.sql` | **Records nothing deletes by accident, and what a sign-in asks, per door** (2026-12-31; roadmap §70, §77, §80). `refuse_record_delete()` and four triggers refuse a `DELETE` or `TRUNCATE` on `log_sheets` and `form_submissions`, a draft filing excepted ([below](#record-delete-guard)). `otp_settings.enabled` becomes `scope` (`NONE` / `PANEL` / `TABLET` / `BOTH`); what was on stays on for both. One `app_settings` row, `login.captcha_scope` (`NONE`), and the ADMIN permission `POST:/otp-settings/captcha`. No existing record is changed. |
+
+**The next new change is `V87__*.sql`.** Which of V4–V86 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -567,8 +569,8 @@ no device, and `BEHIND_SERVER` is unknown for them. Read at [`/clock-reports`](r
 <a id="otp-settings-v82"></a>
 ## `otp_settings` (V82)
 
-One row (`id = 1`): whether the code is on, the address, the header name, the header value encrypted with
-`APP_OUTBOUND_SECRETS_KEY` (`header_value_enc`) and the text of the message. A CHECK refuses `enabled` while any of them is
+One row (`id = 1`): where the code is asked (`scope`: `NONE`, `PANEL`, `TABLET` or `BOTH`; a yes/no `enabled` before V86), the address, the header name, the header value encrypted with
+`APP_OUTBOUND_SECRETS_KEY` (`header_value_enc`) and the text of the message. A CHECK refuses any scope but `NONE` while one of them is
 missing. What it does is in [sign-in-code.md](sign-in-code.md). **The codes themselves are in memory and in no table.**
 
 ## `device_auth_challenges` (V13)
@@ -1076,7 +1078,7 @@ verdict — `VALID`, `STALE` («امضا پیش از تغییر … گرفته �
 `signatureStates`. Deleting the drawing removes the signature; the attachment sweep and the
 reference scans recognise the value, so the drawing is never collected as an orphan.
 
-### `calculation` and the calculated value (roadmap §64, 2026-12-17, no migration)
+### `calculation` and the calculated value (roadmap §64 and §85, no migration)
 
 A field of `data_type` `calculated` keeps its formula in `validation.calculation` — beside the
 `warning` / `danger` bands, which judge the result:
@@ -1087,9 +1089,12 @@ A field of `data_type` `calculated` keeps its formula in `validation.calculation
  "warning": {"max": 1}, "danger": {"max": 2}}
 ```
 
-`op` ∈ `sum` `subtract` `multiply` `divide` `min` `max`; `scale` 0–6; `operands` 2–8 (exactly 2
+`op` ∈ `sum` `subtract` `multiply` `divide` `min` `max` `average`; `scale` 0–6; `operands` 2–8 (exactly 2
 for `subtract` and `divide`), each `{"field": key}`, `{"const": "1.5"}` or a bare key, at least
-one a field. The same shape is used by `field_definitions`, `log_sheet_fields` and
+one a field. With a group, or with empty inputs left out, the shape is
+`{"v": 2, "op": "grouped", "scale", "expr": {"op", "operands", "skipEmpty"?, "minAnswered"?}}`, where an operand may also be
+`{"group": {…the same as expr, without groups}}`, at most three ([forms.md](forms.md#formula-groups)). Every other formula keeps `v: 1`.
+The same shapes are used by `field_definitions`, `log_sheet_fields` and
 `form_fields`, and is frozen with the rest of the definition into every snapshot. Its answer in
 `form_data` / `sheet_form_data` is stamped by the server only (`CalculatedValues.stamp`):
 
@@ -1784,6 +1789,24 @@ V64; V60 allowed PDF only). It is what the file's signature proved — `%PDF-` i
 bytes, `FF D8 FF`, or the eight-byte PNG signature at offset 0 — never the declared type or the
 file name, so a PNG named `nameplate.pdf` is stored and served as `image/png`. GIF, WebP and SVG
 are refused (an SVG can carry script). The server never parses, renders or thumbnails a file.
+
+<a id="record-delete-guard"></a>
+## Field records are not deleted (V86)
+
+Most foreign keys into `log_sheets` and `form_submissions` are `ON DELETE CASCADE`, so one `DELETE` took a round's readings, revisions,
+history and attachment rows with it, without a word. The application never deletes a round or a submitted filing; since V86 the
+database refuses it too, from anybody, the owner of the tables included (SQLSTATE `23001`):
+
+| Statement | Answer |
+|---|---|
+| `DELETE` on `log_sheets` | refused for every row (`trg_log_sheets_keep`) |
+| `DELETE` on `form_submissions` | refused unless the row is a `DRAFT`, which its author may discard (`trg_form_submissions_keep`) |
+| `TRUNCATE` on either, also by `CASCADE` from another table | refused (`…_keep_all`) |
+| any of them after `SET LOCAL app.record_purge = 'on'` in the same transaction | done |
+
+It stops an accident, not somebody who means it. A delete that reaches the two tables by cascade is refused as well. A restore with
+`pg_restore` is not affected: triggers are created after the data, and `--clean` drops tables instead of emptying them. `UPDATE` is not
+touched. Tests and seeds that clean up set the flag (AGENTS.md #381).
 
 ## `log_sheets`
 
@@ -2578,7 +2601,9 @@ recording), an asset as `AssetValues.resolved` (`assetId`, `code`, `label`, `tag
 `positionId`, `captureMethod`, `resolution`), and a file field (photograph, video, sound, signature)
 as the claimed attachment ids — the rows themselves carry `kind` (`IMAGE` for a photograph and a
 drawn signature, `VIDEO`, `AUDIO`) and `field_key`. `stage_fields` keeps `{key, label, type, list}`
-as the stage was then. A stored profile that no longer
+as the stage was then, and for a number with limits also `validation` (its entry range and bands) and `severity` (`OK`, `WARNING`,
+`DANGER`), judged once at recording ([forms.md](forms.md#stage-limits)). In the profile a stage may carry `blockedAfterDanger`, the
+label of an earlier stage. A stored profile that no longer
 makes sense (no number field, no method) parses as no profile, so the lookup answers «یافت نشد»
 rather than guessing.
 
@@ -3124,6 +3149,7 @@ lives here; anything the *operator of the server* sets lives in `application.pro
 | `tablet.documents_enabled` | `true` | **V83** — the same for reference documents and `CAP:TABLET_DOCUMENTS` |
 | `asset_card.history_max_rounds` | `10` | **V66** — how far back «سوابق بیشتر» («more history») may reach, online only, counted from the asset's newest accepted round with the card's own rounds included. Bounds 0–100; the Settings page refuses a value below `asset_card.recent_rounds`, and `getAssetCardHistoryMaxRounds` reads it as never below that count, whatever the two rows hold. Since V67, with filings in the history (`source` `ALL` or `FORM`), it counts rounds and filings together in their one order. |
 | `capture.photo_quality`, `capture.video_quality`, `capture.audio_quality` | `STANDARD` | **V85** — how finely tablets capture **new** media: `LOW`, `STANDARD` or `HIGH`. An unknown value reads as `STANDARD`; the Settings page refuses one. What a level means in pixels and bits is the app's ([roadmap.md §87](roadmap.md#media-quality)) |
+| `login.captcha_scope` | `NONE` | **V86** — where the sign-in picture is asked: `NONE`, `PANEL`, `TABLET` or `BOTH`. Without `APP_LOGIN_CAPTCHA_ENABLED=true` it is asked nowhere. A missing or unknown value reads as `NONE` |
 | `sync.database_life` | *(written at start-up)* | **V85** — the `database_life()` this database had when the application last started. Never edit or copy it: a restored database is recognised by the difference |
 | `sync.form_history_generation` | *(absent)* | **V85** — any text an administrator writes after a restore the database cannot see itself ([backup.md](backup.md#ids-after-restore)). Changing it makes every tablet read its form history again **and** moves the ids |
 | `alarm.webhook.max_attempts` | *(empty)* | **V70** — how many times an alarm webhook delivery is tried before it is left `FAILED` for a person to resend from «ارسال‌های وب‌هوک». Empty (the seed) means `app.alarm.webhook.max-attempts` (10); otherwise 1–50, refused outside that range by the Settings page. Read once per dispatcher pass (`AlarmWebhookDispatcher.maxAttempts`). Raising it never resends a row already failed. |
@@ -3975,6 +4001,28 @@ BEGIN
                 (extract(epoch FROM clock_timestamp()) * 1000)::bigint);
     END IF;
     RETURN OLD;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.refuse_record_delete()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    IF coalesce(current_setting('app.record_purge', true), '') = 'on' THEN
+        IF TG_OP = 'DELETE' THEN
+            RETURN OLD;
+        END IF;
+        RETURN NULL;
+    END IF;
+    IF TG_OP = 'TRUNCATE' THEN
+        RAISE EXCEPTION 'Field records in % are not truncated.', TG_TABLE_NAME
+            USING ERRCODE = 'restrict_violation',
+                  HINT = 'Set app.record_purge to on with SET LOCAL in the same transaction if this is meant.';
+    END IF;
+    RAISE EXCEPTION 'Row % of % is a field record and is not deleted. Void it instead.', OLD.id, TG_TABLE_NAME
+        USING ERRCODE = 'restrict_violation',
+              HINT = 'Set app.record_purge to on with SET LOCAL in the same transaction if this is meant.';
 END;
 $function$;
 
@@ -5153,6 +5201,8 @@ CREATE UNIQUE INDEX ux_form_submissions_local_id_user ON form_submissions USING 
 CREATE UNIQUE INDEX ux_form_submissions_verification_key ON form_submissions USING btree (form_definition_id, verification_key) WHERE (verification_key IS NOT NULL);
 CREATE TRIGGER trg_form_history_position BEFORE INSERT OR UPDATE ON form_submissions FOR EACH ROW EXECUTE FUNCTION stamp_form_history_position();
 CREATE TRIGGER trg_form_submission_removal AFTER DELETE ON form_submissions FOR EACH ROW EXECUTE FUNCTION record_form_submission_removal();
+CREATE TRIGGER trg_form_submissions_keep BEFORE DELETE ON form_submissions FOR EACH ROW WHEN (((old.status)::text <> 'DRAFT'::text)) EXECUTE FUNCTION refuse_record_delete();
+CREATE TRIGGER trg_form_submissions_keep_all BEFORE TRUNCATE ON form_submissions FOR EACH STATEMENT EXECUTE FUNCTION refuse_record_delete();
 
 CREATE TABLE form_verification_checks (
     id                 bigint DEFAULT nextval('form_verification_checks_id_seq'::regclass) NOT NULL,
@@ -5675,6 +5725,8 @@ CREATE INDEX idx_log_sheets_source_alarm ON log_sheets USING btree (source_alarm
 CREATE INDEX idx_log_sheets_status ON log_sheets USING btree (status);
 CREATE INDEX idx_log_sheets_status_finalized_at ON log_sheets USING btree (status, COALESCE(completed_at, expired_at, cancelled_at));
 CREATE INDEX idx_log_sheets_unit_status ON log_sheets USING btree (operational_unit_id, status);
+CREATE TRIGGER trg_log_sheets_keep BEFORE DELETE ON log_sheets FOR EACH ROW EXECUTE FUNCTION refuse_record_delete();
+CREATE TRIGGER trg_log_sheets_keep_all BEFORE TRUNCATE ON log_sheets FOR EACH STATEMENT EXECUTE FUNCTION refuse_record_delete();
 CREATE TRIGGER update_sheet_accepted_entries AFTER UPDATE OF status, completed_at ON log_sheets FOR EACH ROW WHEN ((
         CASE
             WHEN ((old.status)::text = ANY ((ARRAY['SUBMITTED'::character varying, 'APPROVED'::character varying])::text[])) THEN old.completed_at
@@ -5984,19 +6036,21 @@ CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON operational_units REF
 
 CREATE TABLE otp_settings (
     id                 smallint NOT NULL,
-    enabled            boolean DEFAULT false NOT NULL,
     url                character varying(2000),
     header_name        character varying(64),
     header_value_enc   text,
     message            character varying(500),
     updated_at         bigint,
     updated_by_user_id bigint,
+    scope              character varying(10) DEFAULT 'NONE'::character varying NOT NULL,
     CONSTRAINT otp_settings_pkey PRIMARY KEY (id),
     CONSTRAINT otp_settings_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
-    CONSTRAINT ck_otp_settings_complete CHECK (((NOT enabled) OR ((url IS NOT NULL) AND (header_name IS NOT NULL) AND (header_value_enc IS NOT NULL) AND (message IS NOT NULL)))),
-    CONSTRAINT ck_otp_settings_one_row CHECK ((id = 1))
+    CONSTRAINT ck_otp_settings_complete CHECK ((((scope)::text = 'NONE'::text) OR ((url IS NOT NULL) AND (header_name IS NOT NULL) AND (header_value_enc IS NOT NULL) AND (message IS NOT NULL)))),
+    CONSTRAINT ck_otp_settings_one_row CHECK ((id = 1)),
+    CONSTRAINT ck_otp_settings_scope CHECK (((scope)::text = ANY ((ARRAY['NONE'::character varying, 'PANEL'::character varying, 'TABLET'::character varying, 'BOTH'::character varying])::text[])))
 );
 COMMENT ON TABLE otp_settings IS 'V82: where a one-time sign-in code is posted, its credential (encrypted) and the text of the message. One row.';
+COMMENT ON COLUMN otp_settings.scope IS 'V86: where the code is asked: NONE, PANEL, TABLET or BOTH.';
 
 CREATE TABLE outbound_actions (
     id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -6343,6 +6397,6 @@ CREATE UNIQUE INDEX ux_users_nfc_tag_id_lower ON users USING btree (lower((nfc_t
 CREATE UNIQUE INDEX ux_users_personnel_code_lower ON users USING btree (lower((personnel_code)::text));
 CREATE UNIQUE INDEX ux_users_phone_number ON users USING btree (phone_number);
 COMMENT ON COLUMN users.email IS 'V82: optional; blank or unique, case-insensitively.';
-COMMENT ON COLUMN users.otp_enabled IS 'V82: a one-time code follows the password, while otp_settings.enabled.';
+COMMENT ON COLUMN users.otp_enabled IS 'V82: a one-time code follows the password, where otp_settings.scope asks for one.';
 ```
 <!-- schema-ddl:end -->

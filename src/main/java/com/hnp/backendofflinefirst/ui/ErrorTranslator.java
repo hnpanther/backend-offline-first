@@ -37,6 +37,17 @@ public final class ErrorTranslator {
             Map.entry("Void submission not found.", "این ثبت پیدا نشد یا به این لاگ شیت تعلق ندارد."),
             Map.entry("This log sheet changed after the page was opened. Compare again.", "این لاگ شیت بعد از باز شدن صفحه تغییر کرده است. صفحه را تازه کنید و دوباره مقایسه کنید."),
             Map.entry("Choose at least one asset or the round's answers to accept.", "دست‌کم یک دارایی یا «پرسش‌های این کار» را برای پذیرش انتخاب کنید."),
+            Map.entry("Type the digits shown in the picture.", "رقم‌های داخل تصویر را وارد کنید."),
+            Map.entry("The digits typed are not the ones in the picture. A new picture is shown.",
+                    "رقم‌های واردشده با تصویر یکی نیست. رقم‌های تصویر جدید را وارد کنید."),
+            Map.entry("The picture has expired. Type the digits of the new one.",
+                    "مهلت تصویر تمام شده است. رقم‌های تصویر جدید را وارد کنید."),
+            Map.entry("The captcha is not allowed by the server's configuration.",
+                    "کپچا در پیکربندی سرور مجاز نشده است (app.login.captcha.enabled)."),
+            Map.entry("The one-time code is not allowed by the server's configuration.",
+                    "کد یک‌بارمصرف در پیکربندی سرور غیرفعال شده است (app.login.otp.enabled)."),
+            Map.entry("A reason is required to void a log sheet.", "برای ابطال لاگ‌شیت، نوشتن دلیل لازم است."),
+            Map.entry("A reason is required to void a form filing.", "برای ابطال ارسال فرم، نوشتن دلیل لازم است."),
             Map.entry("A reason is required to accept a submission.", "برای پذیرش این ثبت، نوشتن دلیل لازم است."),
             Map.entry("Report not found.", "این گزارش پیدا نشد یا به شما داده نشده است."),
             Map.entry("You may not change the print formats of this owner.", "اجازهٔ تغییر فرمت‌های چاپ این مورد را ندارید."),
@@ -195,8 +206,16 @@ public final class ErrorTranslator {
                 // Roadmap §64: a calculated field's formula, refused at the editor.
                 .replace("A calculated field needs a formula.", "فیلد محاسباتی فرمول لازم دارد.")
                 .replace("Unknown formula version.", "نسخهٔ فرمول ناشناخته است.")
-                .replace("A calculated field needs one of: sum, subtract, multiply, divide, min, max.",
-                        "عملیات فرمول را انتخاب کنید: جمع، تفریق، ضرب، تقسیم، کمینه یا بیشینه.")
+                .replace("A calculated field needs one of: sum, subtract, multiply, divide, min, max, average.",
+                        "عملیات فرمول را انتخاب کنید: جمع، تفریق، ضرب، تقسیم، کمینه، بیشینه یا میانگین.")
+                .replace("A group cannot hold another group.", "داخل یک گروه نمی‌توان گروه دیگری گذاشت.")
+                .replace("A formula takes at most three groups.", "فرمول حداکثر سه گروه می‌پذیرد.")
+                .replace("A filled group is not used in the formula.",
+                        "یکی از گروه‌ها پر شده ولی در ورودی‌های فرمول انتخاب نشده است؛ آن را انتخاب یا خالی کنید.")
+                .replace("Only an average, a minimum or a maximum can leave out empty inputs.",
+                        "فقط میانگین، کمینه و بیشینه می‌توانند ورودی خالی را نادیده بگیرند.")
+                .replace("Say how many answers are enough: at least one and at most the number of inputs.",
+                        "بنویسید دست‌کم چند ورودی باید پاسخ داشته باشد: از یک تا تعداد ورودی‌ها.")
                 .replace("Decimals must be between 0 and 6.", "تعداد رقم اعشار باید بین ۰ و ۶ باشد.")
                 .replace("A calculated field needs its operands.", "فیلد محاسباتی ورودی لازم دارد.")
                 .replace("Subtract and divide take exactly two operands.", "تفریق و تقسیم دقیقاً دو ورودی می‌گیرند.")
@@ -515,8 +534,8 @@ public final class ErrorTranslator {
             case "A filing that requires approval cannot be approved by the person who filed or last edited it." -> {
                 return "فرمی را که نیازمند تأیید است، ثبت‌کننده یا آخرین ویرایش‌کنندهٔ آن نمی‌تواند تأیید کند.";
             }
-            case "A reason is required to void or return a filing that requires approval." -> {
-                return "برای ابطال یا بازگرداندن فرمی که نیازمند تأیید است، دلیل را بنویسید.";
+            case "A reason is required to return a filing that requires approval." -> {
+                return "برای بازگرداندن فرمی که نیازمند تأیید است، دلیل را بنویسید.";
             }
             case "Unknown verification method." -> {
                 return "روش استعلام نامعتبر است.";

@@ -56,6 +56,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class DashboardIntegrationTest extends AbstractPostgresIntegrationTest {
 
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired DashboardService dashboardService;
     @Autowired LogSheetRepository logSheetRepository;
     @Autowired LogSheetEntryRepository logSheetEntryRepository;
@@ -107,7 +108,7 @@ class DashboardIntegrationTest extends AbstractPostgresIntegrationTest {
         SecurityContextHolder.clearContext();
         for (LogSheet sheet : raised) {
             logSheetEntryRepository.deleteAll(logSheetEntryRepository.findByLogSheetId(sheet.getId()));
-            logSheetRepository.deleteById(sheet.getId());
+            purge(jdbc, "DELETE FROM log_sheets WHERE id = ?", sheet.getId());
         }
         raised.clear();
     }

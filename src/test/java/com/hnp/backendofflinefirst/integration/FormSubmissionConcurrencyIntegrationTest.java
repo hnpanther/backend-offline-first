@@ -58,7 +58,7 @@ class FormSubmissionConcurrencyIntegrationTest extends AbstractPostgresIntegrati
     @AfterEach
     void removeCommittedFixtures() {
         transactions.executeWithoutResult(status -> {
-            jdbc.update("DELETE FROM form_submissions WHERE form_definition_id IN (SELECT id FROM form_definitions WHERE code ILIKE ?)", localId + "%");
+            purge(jdbc, "DELETE FROM form_submissions WHERE form_definition_id IN (SELECT id FROM form_definitions WHERE code ILIKE ?)", localId + "%");
             jdbc.update("DELETE FROM form_definitions WHERE code ILIKE ?", localId + "%");
             if (unitId != null) units.deleteById(unitId);
         });

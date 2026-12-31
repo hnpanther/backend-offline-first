@@ -173,6 +173,8 @@
                     با اتصال به سرور، پر می‌شود؛ زمان هر ثبت را سرور تعیین می‌کند. مقادیر کنار ثبت ذخیره می‌شوند و پاسخ‌های تأییدشدهٔ
                     فرم تغییر نمی‌کنند. برای حذف مرحله یا فیلد، عنوانش را خالی کنید؛ تغییر عنوان یک مرحله، آن را مرحلهٔ تازه‌ای حساب
                     می‌کند. حداکثر ۸ مرحله و ۸ فیلد در هر مرحله؛ عکس حداکثر ۳ تا برای هر فیلد.
+                    برای فیلد «عدد» می‌توان حد گذاشت: مقدارِ ناممکن پذیرفته نمی‌شود، اما مقدارِ خطرناک ثبت و قرمز نشان داده می‌شود
+                    تا اندازه‌گیری از دست نرود. تغییر حدود، ثبت‌های پیشین را دوباره نمی‌سنجد.
                 </div>
                 <details class="border rounded p-2 mb-2" th:each="slot : ${verificationStageSlots}" th:open="${slot.filled()}"
                          th:attr="data-stage-slot=${slot.index}">
@@ -194,7 +196,17 @@
                                         th:selected="${slot.filled() and prev.stage().label() == slot.stage().requires()}"></option>
                             </select>
                         </div>
-                        <div class="col-md-5 d-flex align-items-end gap-3 flex-wrap">
+                        <div class="col-md-5">
+                            <label class="form-label small text-muted" th:for="${'stageBlocked' + slot.index}">ثبت نشود وقتی آخرین مقدارِ این مرحله خطرناک است</label>
+                            <select class="form-select form-select-sm" th:id="${'stageBlocked' + slot.index}"
+                                    th:name="${'stages[' + slot.index + '].blockedAfterDanger'}">
+                                <option value="">— هیچ‌کدام —</option>
+                                <option th:each="prev : ${verificationStageSlots}" th:if="${prev.filled() and prev.index < slot.index}"
+                                        th:value="${prev.stage().label()}" th:text="${prev.stage().label()}"
+                                        th:selected="${slot.filled() and prev.stage().label() == slot.stage().blockedAfterDanger()}"></option>
+                            </select>
+                        </div>
+                        <div class="col-12 d-flex align-items-end gap-3 flex-wrap">
                             <div class="form-check">
                                 <input class="form-check-input" type="checkbox" value="on" th:id="${'stageOnce' + slot.index}"
                                        th:name="${'stages[' + slot.index + '].once'}" th:checked="${slot.filled() and slot.stage().once()}">
@@ -217,6 +229,7 @@
                                 <th scope="col">گزینه‌ها (برای «انتخاب از فهرست»، هر سطر یکی)</th>
                                 <th scope="col">فهرست مرجع (برای «انتخاب از فهرست مرجع»)</th>
                                 <th scope="col">محدودهٔ جستجو (برای «تجهیز»)</th>
+                                <th scope="col">حدود مجاز (برای «عدد»)</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -268,6 +281,44 @@
                                         <option value="PLANT">همهٔ تجهیزات فعال کارخانه</option>
                                         <option value="UNIT" th:selected="${row.field() != null and row.field().unitAssetsOnly()}">فقط تجهیزات واحد صادرکنندهٔ فرم و زیرواحدهایش</option>
                                     </select>
+                                </td>
+                                <td>
+                                    <details th:open="${row.limited()}" data-stage-limits>
+                                        <summary class="small" th:text="${row.limited()} ? 'حدود تعیین شده' : 'بدون حد'">بدون حد</summary>
+                                        <div class="small text-muted mt-1">مقدار ممکن (بیرون از آن ثبت نمی‌شود)</div>
+                                        <div class="d-flex gap-1">
+                                            <input type="text" inputmode="decimal" dir="ltr" maxlength="30" class="form-control form-control-sm" aria-label="مقدار ممکن (بیرون از آن ثبت نمی‌شود)، از"
+                                                   placeholder="از" th:id="${'fben' + slot.index + '_' + row.index}"
+                                                   th:name="${'stages[' + slot.index + '].fields[' + row.index + '].entryMin'}"
+                                                   th:value="${row.bound('entryRange', false)}">
+                                            <input type="text" inputmode="decimal" dir="ltr" maxlength="30" class="form-control form-control-sm" aria-label="مقدار ممکن (بیرون از آن ثبت نمی‌شود)، تا"
+                                                   placeholder="تا" th:id="${'fbex' + slot.index + '_' + row.index}"
+                                                   th:name="${'stages[' + slot.index + '].fields[' + row.index + '].entryMax'}"
+                                                   th:value="${row.bound('entryRange', true)}">
+                                        </div>
+                                        <div class="small text-muted mt-1">بدون هشدار</div>
+                                        <div class="d-flex gap-1">
+                                            <input type="text" inputmode="decimal" dir="ltr" maxlength="30" class="form-control form-control-sm" aria-label="بدون هشدار، از"
+                                                   placeholder="از" th:id="${'fbwn' + slot.index + '_' + row.index}"
+                                                   th:name="${'stages[' + slot.index + '].fields[' + row.index + '].warningMin'}"
+                                                   th:value="${row.bound('warning', false)}">
+                                            <input type="text" inputmode="decimal" dir="ltr" maxlength="30" class="form-control form-control-sm" aria-label="بدون هشدار، تا"
+                                                   placeholder="تا" th:id="${'fbwx' + slot.index + '_' + row.index}"
+                                                   th:name="${'stages[' + slot.index + '].fields[' + row.index + '].warningMax'}"
+                                                   th:value="${row.bound('warning', true)}">
+                                        </div>
+                                        <div class="small text-muted mt-1">بدون خطر</div>
+                                        <div class="d-flex gap-1">
+                                            <input type="text" inputmode="decimal" dir="ltr" maxlength="30" class="form-control form-control-sm" aria-label="بدون خطر، از"
+                                                   placeholder="از" th:id="${'fbdn' + slot.index + '_' + row.index}"
+                                                   th:name="${'stages[' + slot.index + '].fields[' + row.index + '].dangerMin'}"
+                                                   th:value="${row.bound('danger', false)}">
+                                            <input type="text" inputmode="decimal" dir="ltr" maxlength="30" class="form-control form-control-sm" aria-label="بدون خطر، تا"
+                                                   placeholder="تا" th:id="${'fbdx' + slot.index + '_' + row.index}"
+                                                   th:name="${'stages[' + slot.index + '].fields[' + row.index + '].dangerMax'}"
+                                                   th:value="${row.bound('danger', true)}">
+                                        </div>
+                                    </details>
                                 </td>
                             </tr>
                             </tbody>

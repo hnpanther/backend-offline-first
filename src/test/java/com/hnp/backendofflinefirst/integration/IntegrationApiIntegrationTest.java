@@ -81,6 +81,7 @@ class IntegrationApiIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired ApiKeyRepository apiKeyRepository;
     @Autowired ApiKeyUsageRepository apiKeyUsageRepository;
     @Autowired LogSheetRepository logSheetRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired LogSheetEntryRepository logSheetEntryRepository;
     @Autowired AttachmentRepository attachmentRepository;
     @Autowired OperationalUnitRepository operationalUnitRepository;
@@ -1088,7 +1089,7 @@ class IntegrationApiIntegrationTest extends AbstractPostgresIntegrationTest {
             attachmentRepository.deleteById(attachmentId);
             sheetIds.forEach(id ->
                     logSheetEntryRepository.deleteAll(logSheetEntryRepository.findByLogSheetId(id)));
-            sheetIds.forEach(logSheetRepository::deleteById);
+            sheetIds.forEach(id -> purge(jdbc, "DELETE FROM log_sheets WHERE id = ?", id));
             assetEntryRepository.deleteById(assetId);
             definitions.forEach(fieldDefinitionRepository::delete);
             assetClassRepository.deleteById(classId);

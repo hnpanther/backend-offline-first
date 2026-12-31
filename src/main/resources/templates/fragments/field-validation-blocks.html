@@ -135,6 +135,8 @@
                         th:attr="aria-label=${'ورودی ' + st.count}">
                     <option value="" th:selected="${row.operand == ''}">—</option>
                     <option value="#const" th:selected="${row.operand == '#const'}">عدد ثابت</option>
+                    <option th:each="g : ${#numbers.sequence(1, 3)}" th:value="${'#g' + g}" th:text="${'گروه ' + g}"
+                            th:selected="${row.operand == '#g' + g}"></option>
                     <option th:each="f : ${candidates}"
                             th:if="${f.dataType == 'number'}"
                             th:value="${f.key}" th:text="${f.label + ' (' + f.key + ')'}"
@@ -146,6 +148,56 @@
                        class="form-control form-control-sm calc-constant" placeholder="مثلاً 1.5"
                        th:value="${row.constant}" th:attr="aria-label=${'عدد ثابت ' + st.count}">
             </div>
+        </div>
+        <!--/* Roadmap §85 — «leave out empty inputs» and the groups. Every box posts, shown or not; the
+             server reads a tick only for an operation that can leave inputs out. */-->
+        <div class="d-flex align-items-center flex-wrap gap-2 mb-2 calc-skip-block">
+            <label class="form-check-label small">
+                <input class="form-check-input" type="checkbox" name="calcSkipEmpty" value="top" th:checked="${@fieldValidation.calcMinAnswered(validation) != null}">
+                ورودی‌های خالی نادیده گرفته شوند، اگر دست‌کم</label>
+            <input type="number" name="calcMinAnswered" min="1" max="8" step="1" class="form-control form-control-sm"
+                   style="width: 5rem" aria-label="حداقل تعداد پاسخ" th:value="${@fieldValidation.calcMinAnswered(validation)}">
+            <span class="small">ورودی پاسخ داشته باشد</span>
+        </div>
+        <div class="form-text mb-2">
+            برای فرمول دومرحله‌ای، در یکی از ردیف‌ها «گروه» را انتخاب کنید و عملیات و ورودی‌هایش را در زیر بنویسید؛ مثلاً
+            «میانگین(دما ۱، دما ۲، دما ۳) × ضریب». نتیجهٔ گروه گرد نمی‌شود و فقط عدد پایانی گرد می‌شود.
+        </div>
+        <div class="border rounded p-2 mb-2 bg-white calc-group-block" th:each="group : ${@fieldValidation.calcGroups(validation)}"
+             th:attr="data-calc-group=${'#g' + group.number()}">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <span class="small fw-semibold" th:text="${'گروه ' + group.number()}">گروه</span>
+                <select name="calcGroupOp" class="form-select form-select-sm calc-op" style="max-width: 14rem" aria-label="عملیات گروه">
+                    <option th:each="op : ${@fieldValidation.calcOps()}" th:value="${op.code()}"
+                            th:text="${op.labelFa()}" th:selected="${op.code() == group.op()}"></option>
+                </select>
+            </div>
+        <div class="row g-2 mb-1 calc-operand-row" th:each="row, st : ${group.rows()}">
+            <div class="col-7">
+                <select name="calcGroupOperand" class="form-select form-select-sm calc-operand"
+                        th:attr="aria-label=${'ورودی ' + st.count}">
+                    <option value="" th:selected="${row.operand == ''}">—</option>
+                    <option value="#const" th:selected="${row.operand == '#const'}">عدد ثابت</option>
+                    <option th:each="f : ${candidates}"
+                            th:if="${f.dataType == 'number'}"
+                            th:value="${f.key}" th:text="${f.label + ' (' + f.key + ')'}"
+                            th:selected="${row.operand == f.key}"></option>
+                </select>
+            </div>
+            <div class="col-5">
+                <input type="text" name="calcGroupConstant" inputmode="decimal" dir="ltr"
+                       class="form-control form-control-sm calc-constant" placeholder="مثلاً 1.5"
+                       th:value="${row.constant}" th:attr="aria-label=${'عدد ثابت ' + st.count}">
+            </div>
+        </div>
+        <div class="d-flex align-items-center flex-wrap gap-2 mb-2 calc-skip-block">
+            <label class="form-check-label small">
+                <input class="form-check-input" type="checkbox" name="calcSkipEmpty" th:value="${'g' + group.number()}" th:checked="${group.minAnswered() != null}">
+                ورودی‌های خالی نادیده گرفته شوند، اگر دست‌کم</label>
+            <input type="number" name="calcMinAnswered" min="1" max="8" step="1" class="form-control form-control-sm"
+                   style="width: 5rem" aria-label="حداقل تعداد پاسخ" th:value="${group.minAnswered()}">
+            <span class="small">ورودی پاسخ داشته باشد</span>
+        </div>
         </div>
     </div>
 </div>

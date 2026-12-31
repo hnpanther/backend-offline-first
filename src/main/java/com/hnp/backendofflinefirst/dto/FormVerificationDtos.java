@@ -22,8 +22,16 @@ public final class FormVerificationDtos {
     public record LookupRequest(String number, String method, Long formId) {
     }
 
-    /** One answer the profile shows a verifier: its label and its text. */
-    public record Answer(String key, String label, String value) {
+    /**
+     * One answer the profile shows a verifier, or one value of a recorded use: its label and its
+     * text. {@code severity} is {@code WARNING} or {@code DANGER} for a stage's number that was
+     * outside its band when it was recorded, and absent otherwise.
+     */
+    public record Answer(String key, String label, String value,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) String severity) {
+        public Answer(String key, String label, String value) {
+            this(key, label, value, null);
+        }
     }
 
     /**
@@ -49,11 +57,12 @@ public final class FormVerificationDtos {
      * One field a stage asks for (V75). {@code options} only for {@code select}; {@code list} the
      * reference list's code, only for {@code lookup} and {@code lookupmulti}. {@code unitAssetsOnly} is
      * true for an {@code asset} field limited to the issuing unit and absent otherwise; it only words
-     * the hint on the tablet, the search and the save apply the limit themselves.
+     * the hint on the tablet, the search and the save apply the limit themselves. {@code validation}
+     * is a number's entry range and bands, for the hint while typing; the server judges the value.
      */
     @JsonInclude(JsonInclude.Include.NON_EMPTY)
     public record StageFieldView(String key, String label, String type, boolean required, List<String> options,
-                                 String list, Boolean unitAssetsOnly) {
+                                 String list, Boolean unitAssetsOnly, Map<String, Object> validation) {
     }
 
     /** A reference-list item a stage field may choose, from the server's search (2026-12-20). */

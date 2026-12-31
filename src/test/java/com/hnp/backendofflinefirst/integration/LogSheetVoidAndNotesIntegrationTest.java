@@ -75,7 +75,7 @@ class LogSheetVoidAndNotesIntegrationTest extends AbstractPostgresIntegrationTes
         assertThat(reportService.countSubmittedReadings(fx.asset.getId(), null, null, ReadingSource.ALL)).isEqualTo(1);
 
         authenticateAdmin(fx.admin);
-        assignmentService.voidSubmitted(fx.sheet.getId(), fx.admin.getId(), ActionSource.WEB);
+        assignmentService.voidSubmitted(fx.sheet.getId(), fx.admin.getId(), ActionSource.WEB, "ثبت اشتباه");
 
         LogSheet voided = logSheetRepository.findById(fx.sheet.getId()).orElseThrow();
         assertThat(voided.getStatus()).isEqualTo(LogSheetStatus.VOIDED);
@@ -131,7 +131,7 @@ class LogSheetVoidAndNotesIntegrationTest extends AbstractPostgresIntegrationTes
         unitSupervisorRepository.save(link);
 
         authenticateUser(fx.supervisor, Set.of("SUPERVISOR"));
-        assignmentService.voidSubmitted(fx.sheet.getId(), fx.supervisor.getId(), ActionSource.WEB);
+        assignmentService.voidSubmitted(fx.sheet.getId(), fx.supervisor.getId(), ActionSource.WEB, "ثبت اشتباه");
         assertThat(logSheetRepository.findById(fx.sheet.getId()).orElseThrow().getStatus())
                 .isEqualTo(LogSheetStatus.VOIDED);
 
@@ -160,21 +160,22 @@ class LogSheetVoidAndNotesIntegrationTest extends AbstractPostgresIntegrationTes
                 .isEqualTo("مقادیر ثبت‌شده اشتباه بود و باید دوباره اندازه‌گیری شود");
     }
 
-    /** Omitting the comment must leave the action fully working and the column null, not "". */
+    /** Without a reason nothing moves: not the round, not its history, not its readings in the reports. */
     @Test
-    void voidWithoutAnExplanationStillSucceedsAndLeavesTheCommentNull() {
+    void voidWithoutAReasonIsRefusedAndChangesNothing() {
         Fixture fx = seedSubmittedSheetWithReading();
         authenticateAdmin(fx.admin);
+        int historyBefore = actionLogger.history(fx.sheet.getId()).size();
 
-        assignmentService.voidSubmitted(fx.sheet.getId(), fx.admin.getId(), ActionSource.WEB, "  ");
+        assertThatThrownBy(() -> assignmentService.voidSubmitted(
+                fx.sheet.getId(), fx.admin.getId(), ActionSource.WEB, "  "))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A reason is required to void a log sheet.");
 
         assertThat(logSheetRepository.findById(fx.sheet.getId()).orElseThrow().getStatus())
-                .isEqualTo(LogSheetStatus.VOIDED);
-        assertThat(actionLogger.history(fx.sheet.getId()))
-                .filteredOn(h -> h.getAction() == com.hnp.backendofflinefirst.domain.LogSheetActionType.VOID)
-                .singleElement()
-                .extracting(com.hnp.backendofflinefirst.entity.LogSheetActionLog::getComment)
-                .isNull();
+                .isEqualTo(LogSheetStatus.SUBMITTED);
+        assertThat(actionLogger.history(fx.sheet.getId())).hasSize(historyBefore);
+        assertThat(reportService.countSubmittedReadings(fx.asset.getId(), null, null, ReadingSource.ALL)).isEqualTo(1);
     }
 
     /**
@@ -217,10 +218,11 @@ class LogSheetVoidAndNotesIntegrationTest extends AbstractPostgresIntegrationTes
         Fixture fx = seedSubmittedSheetWithReading();
         authenticateAdmin(fx.admin);
 
-        assignmentService.voidSubmitted(fx.sheet.getId(), fx.admin.getId(), ActionSource.WEB);
+        assignmentService.voidSubmitted(fx.sheet.getId(), fx.admin.getId(), ActionSource.WEB, "ثبت اشتباه");
         assignmentService.restoreVoided(fx.sheet.getId(), fx.admin.getId(), ActionSource.WEB);
 
         assertThat(actionLogger.history(fx.sheet.getId()))
+                .filteredOn(h -> h.getAction() == com.hnp.backendofflinefirst.domain.LogSheetActionType.UNVOID)
                 .extracting(com.hnp.backendofflinefirst.entity.LogSheetActionLog::getComment)
                 .containsOnlyNulls();
     }

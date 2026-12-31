@@ -230,6 +230,9 @@
         });
     }
 
+    /** For a script that puts a table on the page after it has loaded (related-alarms.js). */
+    window.enhanceEnterpriseTables = enhanceTables;
+
     function isActionContainer(element) {
         if (!element || element.nodeType !== 1) return false;
         if (element.matches('.enterprise-page-actions, .btn, .btn-group, form, nav, p, .text-muted, small')) return false;

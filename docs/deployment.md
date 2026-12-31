@@ -1269,6 +1269,18 @@ pages appear for the roles that could already reopen or extend a round.
   that round is next refreshed; the new app removes all of its own copies when it next reads its settings from
   the server: at a sign-in, or within an hour of being online.
 
+<a id="v86-upgrade"></a>
+## Record guard, captcha and the code per door (V86)
+
+- The migration is quick and changes no record. A one-time code that was on stays on, for the panel and the tablet.
+- **Scripts of your own that delete rounds or submitted filings stop working**: they need `SET LOCAL app.record_purge = 'on'` in the same
+  transaction ([schema.md](schema.md#record-delete-guard)). A backup and a restore are not affected.
+- The captcha starts off. To use it: `APP_LOGIN_CAPTCHA_ENABLED=true` in `app.env`, restart, then «امنیت ورود» in the panel
+  ([sign-in-code.md](sign-in-code.md#captcha)). **Choose tablets only after every tablet has the new app.** It needs no internet and no font.
+- `APP_LOGIN_OTP_ENABLED` is `true` by default. `false` is the way back in when messages stop arriving.
+- An installation that sets `APP_HTTP_ANONYMOUS_JSON_PATHS` itself adds `/api/auth/captcha` to it, and one with its own nginx
+  configuration adds the path to its sign-in `location` ([the PWA's `docs/deployment.md`](../../offline-first-pwa/docs/deployment.md)).
+
 ## Related
 
 - [PWA deployment — nginx, certificates, tablets](../../offline-first-pwa/docs/deployment.md)

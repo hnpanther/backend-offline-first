@@ -89,6 +89,7 @@ class IntegrationApiShapeFilterIntegrationTest extends AbstractPostgresIntegrati
     @Autowired ApiKeyRepository apiKeyRepository;
     @Autowired ApiKeyUsageRepository apiKeyUsageRepository;
     @Autowired LogSheetRepository logSheetRepository;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired LogSheetEntryRepository logSheetEntryRepository;
     @Autowired LogSheetTemplateRepository templateRepository;
     @Autowired OperationalUnitRepository operationalUnitRepository;
@@ -560,7 +561,7 @@ class IntegrationApiShapeFilterIntegrationTest extends AbstractPostgresIntegrati
         cleanups.add(() -> {
             sheetIds.forEach(id ->
                     logSheetEntryRepository.deleteAll(logSheetEntryRepository.findByLogSheetId(id)));
-            sheetIds.forEach(logSheetRepository::deleteById);
+            sheetIds.forEach(id -> purge(jdbc, "DELETE FROM log_sheets WHERE id = ?", id));
             templateRepository.deleteById(pumpTemplateId);
             templateRepository.deleteById(questionTemplateId);
             assetEntryRepository.deleteById(pumpAssetId);

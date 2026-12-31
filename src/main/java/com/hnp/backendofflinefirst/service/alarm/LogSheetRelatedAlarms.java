@@ -2,6 +2,7 @@ package com.hnp.backendofflinefirst.service.alarm;
 
 import com.hnp.backendofflinefirst.entity.Alarm;
 import com.hnp.backendofflinefirst.entity.AlarmEvent;
+import com.hnp.backendofflinefirst.repository.AlarmEvaluationRequestRepository;
 import com.hnp.backendofflinefirst.repository.AlarmEventRepository;
 import com.hnp.backendofflinefirst.repository.AlarmRepository;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,28 @@ public class LogSheetRelatedAlarms {
 
     private final AlarmRepository alarms;
     private final AlarmEventRepository events;
+    private final AlarmEvaluationRequestRepository requests;
+
+    /**
+     * The related alarms, and whether the readings still wait to be judged (roadmap §78).
+     *
+     * <p>The evaluation deletes its request in the transaction that writes the alarm, so once
+     * {@code pending} is false the rows are complete. That holds only because the request is looked
+     * for <b>before</b> the rows are read: the other way round, an evaluation that ended between the
+     * two would give yesterday's rows marked as finished.
+     */
+    public record Answer(List<RelatedAlarm> rows, boolean pending) {
+    }
+
+    public Answer answerForSheet(long sheetId) {
+        boolean pending = requests.existsByLogSheetId(sheetId);
+        return new Answer(forSheet(sheetId), pending);
+    }
+
+    public Answer answerForFormSubmission(long submissionId) {
+        boolean pending = requests.existsByFormSubmissionId(submissionId);
+        return new Answer(forFormSubmission(submissionId), pending);
+    }
 
     /** Breaches first, then the alarms this round only brought back to normal; newest first in each. */
     @Transactional(readOnly = true)

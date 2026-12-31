@@ -186,19 +186,39 @@ class FormReviewIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(approved.getFormData()).containsEntry("note", "happy");
 
         assertThatThrownBy(() -> formSubmissionService.voidSubmitted(
-                submissionId, adminUserId, ActionSource.WEB, null))
+                submissionId, adminUserId, ActionSource.WEB, "ثبت اشتباه"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Only submitted");
 
         formSubmissionService.unapprove(submissionId, adminUserId, ActionSource.WEB, null);
         FormSubmission voided = formSubmissionService.voidSubmitted(
-                submissionId, adminUserId, ActionSource.WEB, "wrong");
+                submissionId, adminUserId, ActionSource.WEB, "ثبت اشتباه");
         assertThat(voided.getStatus()).isEqualTo(FormSubmissionStatus.VOIDED);
         assertThat(voided.getFormData()).containsEntry("note", "happy");
 
         FormSubmission restored = formSubmissionService.restoreVoided(
                 submissionId, adminUserId, ActionSource.WEB, null);
         assertThat(restored.getStatus()).isEqualTo(FormSubmissionStatus.SUBMITTED);
+    }
+
+    /** Whatever the form asks about approval, a filing leaves the reports only with a reason. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(com.hnp.backendofflinefirst.domain.FormApprovalPolicy.class)
+    void aFilingIsNotVoidedWithoutAReason(com.hnp.backendofflinefirst.domain.FormApprovalPolicy policy) {
+        Long submissionId = submitForUnit(adminUserId, unitA.getId(), "reason-" + policy);
+        FormSubmission filed = submissionRepository.findById(submissionId).orElseThrow();
+        filed.setApprovalPolicy(policy.name());
+        submissionRepository.saveAndFlush(filed);
+
+        assertThatThrownBy(() -> formSubmissionService.voidSubmitted(submissionId, adminUserId, ActionSource.WEB, " \u200C"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("A reason is required to void a form filing.");
+        assertThat(submissionRepository.findById(submissionId).orElseThrow().getStatus())
+                .isEqualTo(FormSubmissionStatus.SUBMITTED);
+
+        formSubmissionService.voidSubmitted(submissionId, adminUserId, ActionSource.WEB, "واحد اشتباه بود");
+        assertThat(formSubmissionService.restoreVoided(submissionId, adminUserId, ActionSource.WEB, null).getStatus())
+                .isEqualTo(FormSubmissionStatus.SUBMITTED);
     }
 
     @Test

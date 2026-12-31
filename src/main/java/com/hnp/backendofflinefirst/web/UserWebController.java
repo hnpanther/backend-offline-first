@@ -60,6 +60,7 @@ public class UserWebController {
         WebListSupport.addPagination(model, result, q, page, pageSize);
         model.addAttribute("roles", roleService.findAllRoles());
         model.addAttribute("otpSwitchedOn", otpSettings.isEnabled());
+        model.addAttribute("otpScopeLabel", otpSettings.current().getScope().getLabel());
         model.addAttribute("authTypes", UserAuthType.values());
         model.addAttribute("userRoleLabels", buildUserRoleLabels(result.getContent()));
         // Which operational units each person belongs to, and as what. Three queries for

@@ -44,20 +44,31 @@
             <label for="username" class="form-label">نام کاربری</label>
             <div class="enterprise-login-field">
                 <i class="bi bi-person"></i>
-                <input id="username" type="text" name="username" class="form-control" required autofocus autocomplete="username" placeholder="نام کاربری سازمانی">
+                <input id="username" type="text" name="username" class="form-control" required th:autofocus="${typedName == null}" th:value="${typedName}" autocomplete="username" placeholder="نام کاربری سازمانی">
             </div>
         </div>
         <div class="mb-4">
             <label for="password" class="form-label">رمز عبور</label>
             <div class="enterprise-login-field">
                 <i class="bi bi-key"></i>
-                <input id="password" type="password" name="password" class="form-control" required autocomplete="current-password" placeholder="رمز عبور">
+                <input id="password" type="password" name="password" class="form-control" required th:autofocus="${typedName != null}" autocomplete="current-password" placeholder="رمز عبور">
             </div>
+        </div>
+        <div class="mb-4" th:if="${captchaAsked}" data-login-captcha>
+            <label for="captchaAnswer" class="form-label">رقم‌های داخل تصویر</label>
+            <div class="login-captcha">
+                <img th:src="@{/login/captcha}" width="240" height="84" alt="تصویر پنج رقم" data-captcha-image>
+                <a th:href="@{/login}" class="btn btn-outline-secondary" data-captcha-new title="تصویر جدید" aria-label="تصویر جدید">
+                    <i class="bi bi-arrow-clockwise" aria-hidden="true"></i></a>
+            </div>
+            <input id="captchaAnswer" type="text" name="captchaAnswer" class="form-control login-captcha-answer mt-2" dir="ltr"
+                   required maxlength="12" inputmode="numeric" autocomplete="off" placeholder="پنج رقم">
         </div>
         <button type="submit" class="btn btn-primary enterprise-login-submit w-100 py-2">
             <span>ورود به سامانه</span><i class="bi bi-arrow-left"></i>
         </button>
     </form>
 </div>
+<script th:if="${captchaAsked}" th:src="@{/js/login-captcha.js}"></script>
 </body>
 </html>

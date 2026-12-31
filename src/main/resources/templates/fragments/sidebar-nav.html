@@ -80,7 +80,7 @@
     </li>
     <li sec:authorize="hasAuthority('GET:/otp-settings')">
         <a th:classappend="${activePage == 'otp-settings'} ? ' active'" class="nav-link d-flex align-items-center gap-2" href="/otp-settings">
-            <i class="bi bi-chat-square-dots"></i><span>ورود با کد یک‌بارمصرف</span>
+            <i class="bi bi-shield-lock"></i><span>امنیت ورود</span>
         </a>
     </li>
     <li sec:authorize="hasAuthority('GET:/outbound-actions')">
