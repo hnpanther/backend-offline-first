@@ -290,6 +290,9 @@ public class ReportViewFactory {
         columns.addAll(unit());
         columns.addAll(List.of(
                 text("reporter_unit_name", "واحد گزارش‌دهنده", "(SELECT r.name FROM public.operational_units r WHERE r.id = s.reporter_unit_id)"),
+                number("follow_up_unit_id", "شناسهٔ واحد پیگیری", "s.follow_up_unit_id"),
+                text("follow_up_unit_name", "واحد پیگیری", "(SELECT f.name FROM public.operational_units f WHERE f.id = s.follow_up_unit_id)"),
+                bool("is_awaiting_asset", "منتظر شناسایی تجهیز", "s.awaiting_asset"),
                 number("reported_by_id", "شناسهٔ گزارش‌دهنده", "s.reported_by_user_id"),
                 text("reported_by_name", "گزارش‌دهنده", "coalesce(" + person("s.reported_by_user_id") + ", s.reported_by_name)"),
                 time("submitted_at", "زمان ثبت", "report.at(s.submitted_at)"), time("approved_at", "زمان تأیید", "report.at(s.approved_at)"),
@@ -355,7 +358,8 @@ public class ReportViewFactory {
     }
 
     private static String filed() {
-        return "s.status IN ('SUBMITTED', 'APPROVED') AND " + inScope("s.subject_unit_id");
+        // As the panel's list: the filing unit, and the unit the filing was referred to (V92).
+        return "s.status IN ('SUBMITTED', 'APPROVED') AND (" + inScope("s.subject_unit_id") + " OR " + inScope("s.follow_up_unit_id") + ")";
     }
 
     // ------------------------------------------------------------------ follow-up
@@ -396,9 +400,16 @@ public class ReportViewFactory {
                 text("raised_by_name", "ثبت‌کننده", person("x.raised_by_user_id")), time("started_at", "زمان شروع کار", "report.at(x.started_at)"),
                 time("closed_at", "زمان بسته‌شدن", "report.at(x.closed_at)"), text("closed_by_name", "بسته‌شده توسط", person("x.closed_by_user_id")),
                 text("close_note", "توضیح بسته‌شدن", "x.close_note"),
+                text("owner_units", "واحدهای مسئول", needUnits("OWNER")), text("reporter_unit", "واحد گزارش‌دهنده", needUnits("REPORTER")),
                 number("filing_id", "شمارهٔ فرم ثبت‌شده", "x.form_submission_id"), number("alarm_id", "شمارهٔ آلارم", "x.alarm_id")));
         return new ReportView("maintenance_needs", FOLLOW_UP, "نیازهای نگهداری", "هر ردیف یک نیاز نگهداری است، باز یا بسته.", columns,
-                followUpFrom("public.asset_maintenance_needs x") + "WHERE " + inScope("x.operational_unit_id"));
+                followUpFrom("public.asset_maintenance_needs x") + "WHERE ((SELECT report.scope_all()) OR EXISTS (SELECT 1 FROM public.maintenance_need_units nu"
+                        + " WHERE nu.need_id = x.id AND nu.unit_id = ANY ((SELECT report.scope_units())::bigint[])))");
+    }
+
+    private static String needUnits(String role) {
+        return "(SELECT string_agg(coalesce(mu.name, mu.code), '، ' ORDER BY mu.id) FROM public.maintenance_need_units nu"
+                + " JOIN public.operational_units mu ON mu.id = nu.unit_id WHERE nu.need_id = x.id AND nu.role = '" + role + "')";
     }
 
     private static ReportView conditions() {
@@ -452,6 +463,11 @@ public class ReportViewFactory {
                     columns.add(text(name, label, "report.answer_text(" + answer + ")"));
                     columns.add(text(names.companion(name, "_code"), label + " · کد", "nullif(" + answer + " ->> 'code', '')"));
                     columns.add(number(names.companion(name, "_id"), label + " · شناسهٔ تجهیز", "report.answer_number(" + answer + " -> 'assetId')::bigint"));
+                }
+                case "unit" -> {
+                    columns.add(text(name, label, "report.answer_text(" + answer + ")"));
+                    columns.add(text(names.companion(name, "_code"), label + " · کد", "nullif(" + answer + " ->> 'code', '')"));
+                    columns.add(number(names.companion(name, "_id"), label + " · شناسهٔ واحد", "report.answer_number(" + answer + " -> 'unitId')::bigint"));
                 }
                 case "signature" -> {
                     columns.add(text(name, label + " · امضاکننده", person("report.answer_number(" + answer + " -> 'signedByUserId')::bigint")));

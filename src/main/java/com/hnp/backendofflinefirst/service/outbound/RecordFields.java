@@ -7,6 +7,7 @@ import com.hnp.backendofflinefirst.domain.DateTimeValues;
 import com.hnp.backendofflinefirst.domain.LineGroups;
 import com.hnp.backendofflinefirst.domain.LocationValues;
 import com.hnp.backendofflinefirst.domain.LookupValues;
+import com.hnp.backendofflinefirst.domain.UnitValues;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.service.AnswerText;
 import com.hnp.backendofflinefirst.service.AttachmentReferences;
@@ -20,11 +21,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * The answers a record carries, with the definitions they were given under, and each answer in the
  * shape another system can use: a reference-list answer as its code, an asset as its code, a
- * calculated field as its number, a date as a time, a line group as rows. A photograph, a voice
+ * calculated field as its number, a unit as its code, a date as a time, a line group as rows. A photograph, a voice
  * recording or a signature is named by its file ids only — never its bytes, never who signed.
  *
  * <p>Read by the standard envelope and by a mapped row alike, so the two cannot say one answer in
@@ -99,6 +101,9 @@ public record RecordFields(List<FieldDefinition> definitions, Map<String, Object
         }
         if (raw instanceof Map<?, ?> map) {
             Object type = map.get("type");
+            if (UnitValues.TYPE.equals(type)) {
+                return Objects.toString(map.get(UnitValues.KEY_CODE), null);
+            }
             if (AssetValues.TYPE.equals(type)) {
                 Object code = map.get(AssetValues.KEY_CODE) != null ? map.get(AssetValues.KEY_CODE) : map.get(AssetValues.KEY_RAW_CODE);
                 return code == null ? null : String.valueOf(code);

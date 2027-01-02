@@ -235,7 +235,8 @@ public class OperationalUnitService {
      *
      * <p>The refusals are all about something that would be left pointing at nothing: a
      * child unit, a location owned by this unit, a template scoped to it, a log sheet raised
-     * against it, or a tablet whose custody is this unit. Each is history or configuration
+     * against it, a tablet whose custody is this unit, a form field that lists it, or a filing
+     * that was referred to it (V92; an answer alone keeps its own copy of the name). Each is history or configuration
      * that a person would have to reconstruct.
      *
      * <p><b>Supervisors and operators are not a reason to refuse.</b> They are assignments *to*
@@ -259,6 +260,9 @@ public class OperationalUnitService {
         }
         if (mobileInventoryItemRepository.existsByOperationalUnitId(id)) {
             throw new IllegalStateException("This unit has tablets and cannot be deleted.");
+        }
+        if (operationalUnitRepository.isNamedByForms(id)) {
+            throw new IllegalStateException("This unit is named by a form, a filing or a maintenance need and cannot be deleted.");
         }
         unitSupervisorRepository.deleteByUnitId(id);
         unitOperatorRepository.deleteByUnitId(id);

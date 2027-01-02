@@ -511,6 +511,32 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("an answer belongs to its own attempt: a resend does not show the refusal beside the acceptance (R-89)")
+    void aResendLeavesTheEarlierAnswerBehind() {
+        OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.STANDARD, true, Filters.none(), List.of(), null,
+                AnswerMapping.defaults());
+        OutboundRequest request = press(need.getId(), action.getId(), Map.of(), requester.getId());
+        ANSWERS.add(new Answer(422, "{\"message\":\"کد تجهیز نیست\"}", Map.of()));
+        delivery.drain();
+        assertThat(requestRepository.findById(request.getId()).orElseThrow().getExternalMessage()).isEqualTo("کد تجهیز نیست");
+
+        jdbc.update("UPDATE outbound_requests SET external_id = 'OLD-1', external_url = 'https://cmms.local/old' WHERE id = ?", request.getId());
+        requestService.resend(request.getId(), requester.getId());
+        OutboundRequest queued = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(queued).extracting(OutboundRequest::getExternalId, OutboundRequest::getExternalUrl, OutboundRequest::getExternalMessage,
+                OutboundRequest::getLastStatusCode, OutboundRequest::getLastError).containsOnlyNulls();
+
+        ANSWERS.add(new Answer(200, "", Map.of()));
+        delivery.drain();
+        OutboundRequest sent = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(sent.getState()).isEqualTo(OutboundRequestState.SENT);
+        assertThat(sent.getExternalMessage()).isNull();
+        assertThat(eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(need.getId()))
+                .extracting(AssetMaintenanceNeedEvent::getNote).anyMatch(note -> note.contains("کد تجهیز نیست"))
+                .anyMatch(note -> note.contains("https://cmms.local/old"));
+    }
+
+    @Test
     @DisplayName("a failed request of a need closed since is not resent — neither from its page nor by «resend every failed»")
     void aClosedNeedSendsNothingOnAResend() {
         OutboundAction action = action("صدور درخواست کار", OutboundBodyShape.STANDARD, true, Filters.none(), List.of(), null,
@@ -1463,7 +1489,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         row.setPriority(MaintenanceNeedPriority.MEDIUM);
         row.setState(MaintenanceNeedState.OPEN);
         row.setDescription("صدای غیرعادی یاتاقان");
-        row.setOperationalUnitId(unitId);
+        row.assignUnits(List.of(unitId), null);
         row.setAlarmId(alarmId);
         row.setRaisedByUserId(requester.getId());
         row.setRaisedAt(now);

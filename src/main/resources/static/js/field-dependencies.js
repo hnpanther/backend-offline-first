@@ -32,9 +32,10 @@
         return Number.isFinite(parsed) ? parsed : null;
     }
 
-    /** A reference-list answer is asked about by its codes; every other answer as it is. */
+    /** A reference-list answer is asked about by its codes, a unit by its id; every other answer as it is. */
     function readable(value) {
         if (!value || typeof value !== 'object') return value;
+        if (value.type === 'unit') return String(value.unitId);
         var items = Array.isArray(value) ? value : [value];
         var codes = items.map(function (i) { return i && typeof i === 'object' ? i.code : undefined; }).filter(Boolean);
         return codes.length ? codes : value;

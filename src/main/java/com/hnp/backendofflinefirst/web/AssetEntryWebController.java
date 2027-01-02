@@ -54,6 +54,7 @@ public class AssetEntryWebController {
     private final MasterDataScopeService masterDataScopeService;
     private final AssetClassRepository assetClassRepository;
     private final AssetEntryService assetEntryService;
+    private final com.hnp.backendofflinefirst.service.TemplateCoverageService templateCoverageService;
     private final ExcelImportService excelImportService;
     private final ExcelExportService excelExportService;
     private final MasterDataDeleteService deleteService;
@@ -144,6 +145,9 @@ public class AssetEntryWebController {
     }
 
     private void addEditDialog(Model model, AssetEntry entity) {
+        if (entity.isActive()) {
+            model.addAttribute("templateHolders", templateCoverageService.holdersOf(entity.getId()));
+        }
         model.addAttribute("editEntity", entity);
         if (entity.getSubFunctionId() != null) {
             model.addAttribute("selectedSubFunction",
@@ -180,8 +184,12 @@ public class AssetEntryWebController {
             // this proves they may edit *this* one.
             AssetEntry before = assetAccessService.requireVisible(id);
             masterDataScopeService.requireNewSubFunction(before.getSubFunctionId(), form.getSubFunctionId());
+            // Read first: the service changes this same object when both run in one session.
+            boolean wasActive = before.isActive();
             assetEntryService.update(id, form);
-            ra.addFlashAttribute("successMessage", FaMessages.assetUpdated());
+            var holders = wasActive && !form.isActive() ? templateCoverageService.holdersOf(id) : null;
+            ra.addFlashAttribute("successMessage", holders == null || holders.isEmpty() ? FaMessages.assetUpdated()
+                    : FaMessages.assetRetiredFromTemplates(holders.visible().stream().map(t -> t.getName()).toList(), holders.hidden()));
         } catch (IllegalArgumentException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
         }

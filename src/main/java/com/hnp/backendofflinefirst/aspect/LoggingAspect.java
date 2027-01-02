@@ -399,7 +399,7 @@ public class LoggingAspect {
     }
 
     /**
-     * The arguments, with a credential that is a method parameter of its own replaced. The sanitizer
+     * The arguments, with a credential or a person's detail that is a method parameter of its own replaced. The sanitizer
      * finds a secret by the field name written beside it, and a bare {@code String newPassword} has
      * none: the panel's password forms wrote the new password into {@code app.log} (2026-12-26).
      */
@@ -411,7 +411,7 @@ public class LoggingAspect {
         }
         Object[] shown = args.clone();
         for (int i = 0; i < shown.length && i < names.length; i++) {
-            if (shown[i] != null && LogSanitizer.isSecretName(names[i])) {
+            if (shown[i] != null && LogSanitizer.isMaskedName(names[i])) {
                 shown[i] = "***";
             }
         }

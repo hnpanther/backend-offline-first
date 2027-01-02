@@ -112,8 +112,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V90 | `V90__outbound_request_binding.sql` | **A request keeps what it was made with** (2027-01-02, issues R-74 to R-77). `outbound_requests` gains `destination`, `answer_mapping`, `answer_max_bytes` and `content_digest`; existing rows take the address of their system and the rules of their button on the day of the upgrade. One permission, `POST:/outbound-requests/{id}/readdress`, for every role that may configure the systems. |
 
 | V91 | `V91__restore_jump_and_change_window.sql` | **Ids after a second restore, and the change window of the integration API** (2027-01-02, issues R-79, R-80). `skip_ids_after_restore()` adds the seconds since 2027-01-01 to its jump. `log_sheets` gains `reopened_at`, `reopened_from`, `files_changed_at` and the generated `changed_at`, two partial indexes, and a trigger on `attachments`. Rounds reopened before it have no `reopened_at`. The generated column rewrites `log_sheets` once, so the first start takes longer on a large database. |
+| V92 | `V92__form_units_need_owners_and_round_keys.sql` | **Units on a form and owners of a need, and a key of its own for each round** (2027-01-02, [roadmap §89](roadmap.md#form-equipment-and-units), issues R-85, R-88 and the durable half of S-61). `skip_ids_after_restore()` also moves a counter nobody had used yet. `log_sheets.round_key`. `form_definitions.follow_up_unit_field`, `form_submissions.follow_up_unit_id` and `awaiting_asset`. The table `maintenance_need_units`, filled with one owner for each need that had a unit, and `asset_maintenance_needs.close_note_shared`. Seven permissions. `round_key` rewrites `log_sheets` once, so the first start takes longer on a large database. |
 
-**The next new change is `V92__*.sql`.** Which of V4–V91 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V93__*.sql`.** Which of V4–V92 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -1879,6 +1880,7 @@ CREATE TABLE log_sheets (
     expired_at                 BIGINT,
     cancelled_at               BIGINT,
     submitted_at               BIGINT,
+    round_key                  UUID NOT NULL DEFAULT gen_random_uuid(),   -- V92, this round and no other
     reopened_at                BIGINT,                               -- V91, with reopened_from
     reopened_from              VARCHAR(30),
     files_changed_at           BIGINT,                               -- V91, by trigger
@@ -2620,10 +2622,12 @@ CREATE TABLE form_submissions (
     last_saved_by_user_id, last_saved_by_name,  -- V35: nullable FK (ON DELETE RESTRICT), partial index idx_form_submissions_last_saved_by, display name at save
     created_at, updated_at, submitted_at,
     approved_at, approved_by_user_id,       -- V30
-    synced_at, device_time_at
+    synced_at, device_time_at,
+    follow_up_unit_id → operational_units RESTRICT,  -- V92
+    awaiting_asset BOOLEAN NOT NULL DEFAULT FALSE    -- V92
 );
 CREATE TABLE form_submission_action_log (   -- V30 review; REOPEN V31; SUBMIT V33
-    id, form_submission_id, action APPROVE|UNAPPROVE|VOID|UNVOID|REOPEN|SUBMIT|EXTERNAL_REQUEST (V89),
+    id, form_submission_id, action APPROVE|UNAPPROVE|VOID|UNVOID|REOPEN|SUBMIT|EXTERNAL_REQUEST (V89)|IDENTIFY_ASSET (V92),
     source, actor_user_id, action_at, recorded_at, comment,
     client_action_id  -- V36 unique non-null SUBMIT receipt
 );
@@ -2657,6 +2661,12 @@ TRUE) — false means the mobile API refuses a new filing of the form; `approval
 (BOOLEAN NOT NULL DEFAULT TRUE) — false restores V74's four eyes on a `REQUIRED` filing. Neither is
 frozen onto `form_submissions`: both are read when a filing is started and when it is approved. V76
 set `tablet_filing_allowed = FALSE` on every form that had a `verification_profile`.
+
+**The follow-up unit, and equipment nobody recognised (V92).** `form_definitions.follow_up_unit_field` is the key of a field of type `unit`; null, the default, means a
+filing is seen as before. At final submit the server copies the unit of that answer to `form_submissions.follow_up_unit_id`, and a reopen clears it, so changing the
+setting never opens or closes an older filing. `idx_form_submissions_follow_up` and `idx_form_submissions_form_follow_up` are partial, because most filings have none.
+`awaiting_asset` is true while an equipment answer of a final filing has only its raw code or tag; `idx_form_submissions_awaiting_asset (submitted_at DESC, id DESC)
+WHERE awaiting_asset` holds the list. V92 found the existing ones in the answers once; a list never reads `form_data`.
 
 **What a stage stores (`form_verification_uses.stage_values`).** By field key, in the form's own
 value shapes: a time as epoch ms, a number as a decimal, a choice as its text, a reference-list
@@ -3763,7 +3773,9 @@ A **condition** is one value per asset at any moment. Folding them into one colu
 closing a work order declare a pump healthy.
 
 **`form_definitions.maintenance_need_mapping`** — `{"assetField", "typeField", "priorityField"?,
-"descriptionField"?}`, field keys of the form, or null when the form raises nothing.
+"descriptionField"?, "destination"?, "unitField"?, "photoField"?}`, field keys of the form, or null when the form raises nothing. `destination`
+(V92) is `ASSET_UNIT` or `FORM_UNIT`; absent it is the filing unit, as in every mapping from before. `unitField` goes with `FORM_UNIT`; `photoField` names the one picture
+field the need's page may show.
 `MaintenanceNeedMapping.build` checks it against the form's live fields when it is saved; at
 acceptance it is read against the **filing's own frozen fields**, so a field renamed later does not
 change what an old filing raised. The type field may be a `select`, `multiselect`, `lookup`, `lookupmulti` or `text` —
@@ -3777,11 +3789,16 @@ one need per chosen value.
 | `need_type_code`, `need_type_label` | The chosen option (a lookup's code and label, or a select option as both). |
 | `priority` | `LOW` / `MEDIUM` / `HIGH`, from the priority answer (English or Persian words, `MaintenanceNeedPriority.fromAnswer`); `MEDIUM` when there is none. |
 | `state` | `OPEN` → `IN_PROGRESS` → `DONE`, or `CANCELLED` from either live state. |
-| `operational_unit_id` | The filing's unit — or, for a need raised from an alarm, the alarm's unit. Access follows it. |
+| `operational_unit_id` | The first owner, kept for reports and for what was written before V92. **Access is judged in `maintenance_need_units`**, and `AssetMaintenanceNeed.assignUnits` writes both. |
 | `form_submission_id`, `form_definition_id` | The filing that raised it; both null for a need raised from an alarm (V67, `ck_maintenance_needs_filing_has_form` keeps them together). |
 | `alarm_id` | **V67** — the alarm a person raised it from (`MaintenanceNeedService.raiseFromAlarm`), FK RESTRICT so an alarm with a need cannot be deleted. `ck_maintenance_needs_one_source`: exactly one of `form_submission_id` and `alarm_id`. |
 | `close_reason` | `DONE`, `CANCELLED`, or `SOURCE_WITHDRAWN` — the filing was voided or reopened without this type **before anyone started the work**. That is the only closure the system makes, and the only kind a restored filing re-opens. |
 | `close_note` | Required for a person's closure (CHECK), absent for `SOURCE_WITHDRAWN`. |
+| `close_note_shared` | **V92** — whoever closed it was told that the reporter reads the note. False for a note written before, which then stays in the panel. |
+
+**`maintenance_need_units` (V92)** — `(need_id CASCADE, unit_id RESTRICT, role OWNER|REPORTER)`, primary key `(need_id, unit_id)`, index `(unit_id, need_id)`. An **owner**
+sees the need and moves it; there are several when the equipment's location has several units. The **reporter** is the filing unit when it is not an owner: it sees the need
+and moves nothing. A need with no row is seen by plant-wide readers only, as one without a unit was before.
 
 The CHECKs keep a closed row complete (`closed_at` ⇔ closed state ⇔ `close_reason`) and an
 `IN_PROGRESS` row with its `started_at`. `ux_maintenance_needs_submission_type` makes a
@@ -4155,6 +4172,7 @@ DECLARE
     life text := public.database_life();
     seen text;
     jump bigint := 100000 + greatest(0, extract(epoch FROM clock_timestamp())::bigint - 1798761600);
+    counter record;
 BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('skip_ids_after_restore'));
     SELECT value INTO seen FROM public.app_settings WHERE setting_key = 'sync.database_life';
@@ -4167,9 +4185,14 @@ BEGIN
     IF seen IS NULL THEN
         RETURN false;
     END IF;
-    PERFORM setval(format('%I.%I', schemaname, sequencename)::regclass, last_value + jump)
-       FROM pg_sequences
-      WHERE schemaname = 'public' AND last_value IS NOT NULL AND max_value - last_value > jump;
+    FOR counter IN SELECT format('%I.%I', schemaname, sequencename)::regclass AS seq,
+                          coalesce(last_value, start_value) AS reached, max_value
+                     FROM pg_sequences WHERE schemaname = 'public' LOOP
+        IF counter.max_value - counter.reached <= jump THEN
+            RAISE EXCEPTION 'The counter % has no room to skip the ids lost with the restored backup', counter.seq;
+        END IF;
+        PERFORM setval(counter.seq, counter.reached + jump);
+    END LOOP;
     RETURN true;
 END;
 $function$;
@@ -4704,6 +4727,7 @@ CREATE TABLE asset_maintenance_needs (
     created_at          bigint NOT NULL,
     updated_at          bigint NOT NULL,
     alarm_id            bigint,
+    close_note_shared   boolean DEFAULT false NOT NULL,
     CONSTRAINT asset_maintenance_needs_pkey PRIMARY KEY (id),
     CONSTRAINT asset_maintenance_needs_alarm_id_fkey FOREIGN KEY (alarm_id) REFERENCES alarms(id) ON DELETE RESTRICT,
     CONSTRAINT asset_maintenance_needs_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES asset_entries(id) ON DELETE RESTRICT,
@@ -4727,7 +4751,9 @@ CREATE INDEX idx_maintenance_needs_state_raised ON asset_maintenance_needs USING
 CREATE INDEX idx_maintenance_needs_unit_state ON asset_maintenance_needs USING btree (operational_unit_id, state, raised_at DESC, id DESC);
 CREATE UNIQUE INDEX ux_maintenance_needs_alarm_type ON asset_maintenance_needs USING btree (alarm_id, need_type_code) WHERE (alarm_id IS NOT NULL);
 CREATE UNIQUE INDEX ux_maintenance_needs_submission_type ON asset_maintenance_needs USING btree (form_submission_id, need_type_code);
+COMMENT ON COLUMN asset_maintenance_needs.operational_unit_id IS 'The first owner in maintenance_need_units; access is judged there (V92).';
 COMMENT ON COLUMN asset_maintenance_needs.alarm_id IS 'V67: the alarm a person raised this need from. Exactly one of form_submission_id and alarm_id is set. The system never withdraws a need raised from an alarm.';
+COMMENT ON COLUMN asset_maintenance_needs.close_note_shared IS 'The closer was told that the reporter reads the note; false for a note from before (V92).';
 
 CREATE TABLE asset_status_change_requests (
     id                   bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -5104,6 +5130,7 @@ CREATE TABLE form_definitions (
     verification_profile      jsonb,
     tablet_filing_allowed     boolean DEFAULT true NOT NULL,
     approval_by_filer_allowed boolean DEFAULT true NOT NULL,
+    follow_up_unit_field      character varying(255),
     CONSTRAINT form_definitions_pkey PRIMARY KEY (id),
     CONSTRAINT form_definitions_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT ck_form_definitions_approval_policy CHECK (((approval_policy)::text = ANY ((ARRAY['NONE'::character varying, 'OPTIONAL'::character varying, 'REQUIRED'::character varying])::text[]))),
@@ -5118,6 +5145,7 @@ CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON form_definitions 
 CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON form_definitions REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
 COMMENT ON COLUMN form_definitions.tablet_filing_allowed IS 'V76: false = filed from the panel only; the mobile API refuses a new filing of this form';
 COMMENT ON COLUMN form_definitions.approval_by_filer_allowed IS 'V76: true = whoever filed or last edited a REQUIRED filing may approve it (still a supervisor); false = four eyes';
+COMMENT ON COLUMN form_definitions.follow_up_unit_field IS 'Key of the unit field whose unit may see the filing as well; null when none does (V92).';
 
 CREATE TABLE form_fields (
     id                 bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -5203,7 +5231,7 @@ CREATE TABLE form_submission_action_log (
     CONSTRAINT form_submission_action_log_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT form_submission_action_log_form_submission_id_fkey FOREIGN KEY (form_submission_id) REFERENCES form_submissions(id) ON DELETE CASCADE,
     CONSTRAINT ck_form_action_receipt CHECK (((client_action_id IS NULL) OR ((action)::text = 'SUBMIT'::text))),
-    CONSTRAINT ck_form_submission_action_log_action CHECK (((action)::text = ANY ((ARRAY['APPROVE'::character varying, 'UNAPPROVE'::character varying, 'VOID'::character varying, 'UNVOID'::character varying, 'REOPEN'::character varying, 'SUBMIT'::character varying, 'EXTERNAL_REQUEST'::character varying])::text[])))
+    CONSTRAINT ck_form_submission_action_log_action CHECK (((action)::text = ANY ((ARRAY['APPROVE'::character varying, 'UNAPPROVE'::character varying, 'VOID'::character varying, 'UNVOID'::character varying, 'REOPEN'::character varying, 'SUBMIT'::character varying, 'EXTERNAL_REQUEST'::character varying, 'IDENTIFY_ASSET'::character varying])::text[])))
 );
 CREATE INDEX idx_form_submission_action_log_submission ON form_submission_action_log USING btree (form_submission_id, recorded_at DESC);
 CREATE UNIQUE INDEX ux_form_submit_receipt ON form_submission_action_log USING btree (client_action_id) WHERE (client_action_id IS NOT NULL);
@@ -5270,9 +5298,12 @@ CREATE TABLE form_submissions (
     verification_valid_until      bigint,
     verification_closed_at        bigint,
     verification_closed_by_use_id bigint,
+    follow_up_unit_id             bigint,
+    awaiting_asset                boolean DEFAULT false NOT NULL,
     CONSTRAINT form_submissions_pkey PRIMARY KEY (id),
     CONSTRAINT fk_form_submissions_verification_closed_by FOREIGN KEY (verification_closed_by_use_id) REFERENCES form_verification_uses(id) ON DELETE RESTRICT,
     CONSTRAINT form_submissions_approved_by_user_id_fkey FOREIGN KEY (approved_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+    CONSTRAINT form_submissions_follow_up_unit_id_fkey FOREIGN KEY (follow_up_unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
     CONSTRAINT form_submissions_form_definition_id_fkey FOREIGN KEY (form_definition_id) REFERENCES form_definitions(id) ON DELETE RESTRICT,
     CONSTRAINT form_submissions_last_saved_by_user_id_fkey FOREIGN KEY (last_saved_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT form_submissions_reported_by_user_id_fkey FOREIGN KEY (reported_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
@@ -5285,6 +5316,9 @@ CREATE TABLE form_submissions (
     CONSTRAINT ck_form_submissions_verification_window CHECK (((verification_valid_from IS NULL) OR (verification_valid_until IS NULL) OR (verification_valid_from < verification_valid_until)))
 );
 CREATE INDEX idx_form_submissions_awaiting_approval ON form_submissions USING btree (subject_unit_id, submitted_at, id) WHERE (((status)::text = 'SUBMITTED'::text) AND ((approval_policy)::text = 'REQUIRED'::text));
+CREATE INDEX idx_form_submissions_awaiting_asset ON form_submissions USING btree (submitted_at DESC, id DESC) WHERE awaiting_asset;
+CREATE INDEX idx_form_submissions_follow_up ON form_submissions USING btree (follow_up_unit_id, updated_at DESC, id DESC) WHERE (follow_up_unit_id IS NOT NULL);
+CREATE INDEX idx_form_submissions_form_follow_up ON form_submissions USING btree (form_definition_id, follow_up_unit_id) WHERE (follow_up_unit_id IS NOT NULL);
 CREATE INDEX idx_form_submissions_form_status ON form_submissions USING btree (form_definition_id, status);
 CREATE INDEX idx_form_submissions_form_submitted ON form_submissions USING btree (form_definition_id, submitted_at, id) WHERE (submitted_at IS NOT NULL);
 CREATE INDEX idx_form_submissions_form_updated ON form_submissions USING btree (form_definition_id, updated_at DESC, id DESC);
@@ -5302,6 +5336,8 @@ CREATE TRIGGER trg_form_history_position BEFORE INSERT OR UPDATE ON form_submiss
 CREATE TRIGGER trg_form_submission_removal AFTER DELETE ON form_submissions FOR EACH ROW EXECUTE FUNCTION record_form_submission_removal();
 CREATE TRIGGER trg_form_submissions_keep BEFORE DELETE ON form_submissions FOR EACH ROW WHEN (((old.status)::text <> 'DRAFT'::text)) EXECUTE FUNCTION refuse_record_delete();
 CREATE TRIGGER trg_form_submissions_keep_all BEFORE TRUNCATE ON form_submissions FOR EACH STATEMENT EXECUTE FUNCTION refuse_record_delete();
+COMMENT ON COLUMN form_submissions.follow_up_unit_id IS 'The unit chosen to follow the filing up, set at final submit and cleared by a reopen (V92).';
+COMMENT ON COLUMN form_submissions.awaiting_asset IS 'An equipment answer of this final filing still waits to be identified (V92).';
 
 CREATE TABLE form_verification_checks (
     id                 bigint DEFAULT nextval('form_verification_checks_id_seq'::regclass) NOT NULL,
@@ -5835,6 +5871,7 @@ CASE
     WHEN ((status)::text = ANY ((ARRAY['SUBMITTED'::character varying, 'APPROVED'::character varying, 'VOIDED'::character varying, 'EXPIRED'::character varying, 'CANCELLED'::character varying])::text[])) THEN COALESCE(GREATEST(updated_at, files_changed_at), completed_at, expired_at, cancelled_at)
     ELSE reopened_at
 END) STORED,
+    round_key                        uuid DEFAULT gen_random_uuid() NOT NULL,
     CONSTRAINT log_sheets_pkey PRIMARY KEY (id),
     CONSTRAINT fk_log_sheets_assigned_by_user FOREIGN KEY (assigned_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT fk_log_sheets_assignee_user FOREIGN KEY (assignee_user_id) REFERENCES users(id) ON DELETE RESTRICT,
@@ -5887,6 +5924,7 @@ COMMENT ON COLUMN log_sheets.reopened_at IS 'When a finished round was last open
 COMMENT ON COLUMN log_sheets.reopened_from IS 'The finished status it had then';
 COMMENT ON COLUMN log_sheets.files_changed_at IS 'When a file of the finished round last came or went (trigger)';
 COMMENT ON COLUMN log_sheets.changed_at IS 'What window=UPDATED of the integration API reads: NULL for a round that was never finished';
+COMMENT ON COLUMN log_sheets.round_key IS 'This round and no other; sent to the tablet and back with its work (V92).';
 
 CREATE TABLE lookup_downloads (
     id               bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,
@@ -6005,6 +6043,18 @@ CREATE TRIGGER invalidate_directory_delete AFTER DELETE ON main_functions REFERE
 CREATE TRIGGER invalidate_directory_insert AFTER INSERT ON main_functions REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
 CREATE TRIGGER invalidate_directory_truncate AFTER TRUNCATE ON main_functions FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory();
 CREATE TRIGGER invalidate_directory_update AFTER UPDATE ON main_functions REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION invalidate_asset_directory_changed();
+
+CREATE TABLE maintenance_need_units (
+    need_id bigint NOT NULL,
+    unit_id bigint NOT NULL,
+    role    character varying(8) NOT NULL,
+    CONSTRAINT maintenance_need_units_pkey PRIMARY KEY (need_id, unit_id),
+    CONSTRAINT maintenance_need_units_need_id_fkey FOREIGN KEY (need_id) REFERENCES asset_maintenance_needs(id) ON DELETE CASCADE,
+    CONSTRAINT maintenance_need_units_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES operational_units(id) ON DELETE RESTRICT,
+    CONSTRAINT ck_maintenance_need_units_role CHECK (((role)::text = ANY ((ARRAY['OWNER'::character varying, 'REPORTER'::character varying])::text[])))
+);
+CREATE INDEX idx_maintenance_need_units_unit ON maintenance_need_units USING btree (unit_id, need_id);
+COMMENT ON TABLE maintenance_need_units IS 'Who reaches a need: an OWNER moves it, a REPORTER only sees it (V92).';
 
 CREATE TABLE mobile_inventory_enrolments (
     id                  bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,

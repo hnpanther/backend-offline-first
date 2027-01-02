@@ -197,12 +197,15 @@
                       : (form != null
                           ? '/forms/' + form.id + '/assets?fieldKey=' + field.key
                           : '')},
+                  cardUrl=${form != null and (@fieldValidation.showsAssetState(field.validation) or @fieldValidation.showsAssetHistory(field.validation))
+                      ? '/forms/' + form.id + '/asset-card?fieldKey=' + field.key : null},
                   posted=${assetMap != null and assetMap['assetId'] != null
                       ? 'id:' + assetMap['assetId']
                       : (assetMap != null and assetMap['code'] != null ? 'code:' + assetMap['code']
                       : (assetMap != null and assetMap['tag'] != null ? 'tag:' + assetMap['tag']
                       : (current instanceof T(java.lang.String) ? current : '')))}"
          th:data-asset-url="${assetUrl}"
+         th:data-asset-card-url="${cardUrl}"
          th:data-online-only="${onlineOnly}"
          th:data-asset-scope="${plantWide ? 'ALL_ACTIVE' : 'COVERAGE'}"
          th:data-fname="${fname}">
@@ -219,7 +222,17 @@
         <div class="form-text" th:if="${onlineOnly}">انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.</div>
         <div class="form-text" th:if="${plantWide}">جستجو در همهٔ تجهیزات فعال کارخانه انجام می‌شود؛ دست‌کم دو نویسه بنویسید.</div>
         <div class="validation-feedback small mt-1 d-none asset-feedback" aria-live="polite"></div>
+        <div class="asset-card-slot mt-2" aria-live="polite"></div>
     </div>
+
+    <!--/* unit (V92) — one operational unit of those the field offers. Posts the id; the server writes the code and name. */-->
+    <select th:if="${field.dataType == 'unit'}" class="form-select fill-field" th:name="${fname}"
+            th:with="chosenUnit=${T(com.hnp.backendofflinefirst.domain.UnitValues).idOf(current)}"
+            th:attr="data-required=${field.required},aria-required=${field.required}">
+        <option value="">— انتخاب واحد —</option>
+        <option th:each="u : ${@unitAnswerService.options(field, current)}" th:value="${u.id()}" th:text="${u.label()}"
+                th:selected="${u.id() == chosenUnit}"></option>
+    </select>
 
     <!-- checkbox -->
     <div th:if="${field.dataType == 'checkbox'}" class="form-check form-switch fill-checkbox-wrap">
@@ -557,7 +570,7 @@
                     and field.dataType != 'checkbox' and field.dataType != 'textarea'
                     and field.dataType != 'number' and field.dataType != 'calculated'
                     and field.dataType != 'lookup' and field.dataType != 'lookupmulti'
-                    and field.dataType != 'asset'
+                    and field.dataType != 'asset' and field.dataType != 'unit'
                     and field.dataType != 'lines'
                     and field.dataType != 'datetime'
                     and @attachmentView.kindOf(field.dataType) == null

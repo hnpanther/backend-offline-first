@@ -239,6 +239,12 @@ This project implements a periodic industrial inspection ("round") system where:
 - ✅ **Quality of new photos, videos and voice recordings (V85).** «تنظیمات» has three choices, «کم‌حجم», «استاندارد» and «بالا», for each kind of media. The
   tablet uses them for new captures, offline too; nothing already saved is changed. «استاندارد» is what every tablet did before
   ([docs/roadmap.md §87](docs/roadmap.md#media-quality)).
+- ✅ **A form that knows its equipment and its follow-up unit (V92).** An equipment field can show the open alarms, open needs, condition and last rounds of the chosen equipment
+  while the form is filled. The new field type «واحد عملیاتی» names a unit, and «واحد پیگیری» lets that unit see the filing from its final submission; it changes nothing. A
+  maintenance need goes to the unit that reported, to the units of the equipment, or to the unit chosen in the form, and the operator reads in their own history what became of
+  it. «منتظر شناسایی تجهیز» lists filings whose code nobody recognised. See [docs/forms.md](docs/forms.md#equipment-card).
+- ✅ **A hand-picked list says when it lost an equipment (V92).** A template whose list holds an inactive asset is marked, and «جایگزینی» puts the active one of the same
+  position in its place ([docs/log-sheets.md](docs/log-sheets.md#inactive-in-a-list)).
 - ✅ **Every history newest first (2026-12-31).** Alarms, webhook deliveries, maintenance needs, the actions of a round and «مقادیر پیشین» show the latest line on top.
   «نسخه ۱» is still the first recorded value.
 - ✅ **A search box on long class lists (2026-12-31)**, sorted by name with a sub-class under its parent («پمپ › پمپ سانتریفیوژ»). The Excel file of the asset list follows the page's filters.
@@ -2692,7 +2698,7 @@ curl -H "X-API-Key: lsk_xxxx_yyyy" \
       "attachmentCount": 2
     }
   ],
-  "page": 0, "size": 50, "totalElements": 15, "totalPages": 1, "hasNext": false
+  "page": 0, "size": 50, "totalElements": 15, "totalPages": 1, "hasNext": false, "next": null
 }
 ```
 

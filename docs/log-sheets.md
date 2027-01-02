@@ -58,6 +58,18 @@ curated and does not want silently extended.
 
 **Inactive assets are skipped in both modes.** A retired pump must not appear on tomorrow's round.
 
+<a id="inactive-in-a-list"></a>
+**A hand-picked list says so (V92, issue R-88).** A `SCOPE` template takes the replacement by itself. In an `EXPLICIT` one the position used to leave the rounds without a word,
+and the round still read as complete. Now (`TemplateCoverageService`):
+
+- making an asset inactive names the active hand-picked templates that hold it, in the dialog, before the save;
+- «قالب‌های لاگ‌شیت» marks such a template with the number of its inactive assets, and a filter lists them all, also those from before;
+- the template's asset page offers «جایگزینی» with the active asset of the **same position**, when there is one. It changes that one row
+  (`POST /log-sheet-templates/{id}/assets/{assetId}/replace`, a permission of its own) and is in the next round, not in one already issued.
+
+Nothing is replaced by itself: a position may be out of service on purpose, and reactivating the asset brings it back. Saving a template whose list holds an inactive asset is
+allowed; adding a new inactive one is not.
+
 ## How many assets one sheet may hold
 
 `app.log-sheets.max-assets-per-sheet` (300) and `app.log-sheets.warn-assets-per-sheet` (150).
@@ -2062,7 +2074,7 @@ into a reading from the web fill page, until a reading of the round names it. Th
   into their reading. Its bytes stay: the void names it, so it is protected from reclaiming, and
   the supervisor sees it on the void's page.
 
-The integration summary's `attachmentCount` and the per-field ceiling still count such a file.
+The per-field ceiling still counts such a file; the integration summary's `attachmentCount` does not since V92.
 Regression: `LateWorkKeptIntegrationTest` (the three tests on a kept-only photo).
 
 ---
@@ -2283,6 +2295,13 @@ in the list, so it still counts as assigned.
 again what it delivered and still has, each completion marked `redelivery`. A redelivery under a key the server already has is `DUPLICATE`, whatever its content; late work
 equal to what the round holds is acknowledged and not kept a second time.
 
+<a id="round-key"></a>
+**Which round this is (V92, the durable half of issue S-61).** An id can be given out twice when a backup is restored. `log_sheets.round_key` cannot: a random UUID
+made with the round. Every bundle and header carries it as `roundKey`, and the tablet sends it back with progress, a completion, an excuse, a tag fault and a file.
+Work that names another key than the round's (`LogSheet.isRound`) is refused as belonging to another round, before anything of it is stored. Work without a key, from an
+older app or for a round taken before V92, is judged as before. The tablet keeps its copy of the earlier round, and the operator sees it as a round the server does not
+have (`storage/otherRound.ts`).
+
 **Capture quality (V85).** Bootstrap carries `captureQuality` (`{photo, video, audio}`, each `LOW`, `STANDARD` or `HIGH`), chosen in «تنظیمات». It applies to new
 captures only; without it the tablet keeps what it has ([roadmap.md §87](roadmap.md#media-quality)).
 
@@ -2405,6 +2424,12 @@ the rule. Backed by `idx_log_sheets_status_finalized_at` ([schema.md](schema.md#
 query with the same literal list and the same filters (`LogSheetRepository.INTEGRATION_SHAPE`). `UPDATED` is the one place a round in flight leaves through this API: a round
 that was finished and is open again, as `REOPENED`, only if the key may read the status it was reopened from (`reopened_from`), and with nothing of what it holds now, not
 even who has it. The detail endpoint still answers 404 for it.
+
+**Paging by place, not by number (V92, issue R-86).** Each page names its last row in `next` (`IntegrationCursor`: the instant of the window, the id and the window
+itself, as opaque text); `after` continues behind it. `page` still works, but an offset moves when a row leaves the window while a client reads, and the row behind it is
+then never delivered. Both feeds have it. In this mode the totals count what is left. A text that is malformed or of another window is a 400.
+
+**`attachmentCount` is what the detail shows (V92, issue R-90).** The list counts the files the round's answers name, as the detail does, not every file the round owns.
 
 **The range is half-open, `[from, to)`.** A closed range forces every caller to answer "does
 `to=2026-08-31` include the 31st?", and the two reasonable answers differ by a day; worse,

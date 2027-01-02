@@ -111,10 +111,10 @@ class DashboardTemplateTest {
         String html = render(summary, "WEEK", null,
                 new com.hnp.backendofflinefirst.dto.DashboardWorkPanel(4L, 0L, 7L, 3L));
         assertThat(html).contains("کارهای مانده");
-        assertThat(tile(html, "/maintenance-needs?state=OPEN")).contains(">4<").contains("تعیین تکلیف نشده")
+        assertThat(tile(html, "/maintenance-needs?state=OPEN&amp;role=OWNER")).contains(">4<").contains("تعیین تکلیف نشده")
                 .doesNotContain("is-quiet");
-        assertThat(tile(html, "/maintenance-needs?state=IN_PROGRESS")).contains(">0<");
-        assertThat(html).containsPattern("is-quiet\"\\s+href=\"/maintenance-needs\\?state=IN_PROGRESS\"");
+        assertThat(tile(html, "/maintenance-needs?state=IN_PROGRESS&amp;role=OWNER")).contains(">0<");
+        assertThat(html).containsPattern("is-quiet\"\\s+href=\"/maintenance-needs\\?state=IN_PROGRESS&amp;role=OWNER\"");
         assertThat(tile(html, "/log-sheets?status=SUBMITTED")).contains(">7<").contains("در انتظار تأیید");
         assertThat(tile(html, "/silent-tablets")).contains(">3<").contains("تبلت بی‌خبر");
 

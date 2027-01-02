@@ -32,7 +32,8 @@
         <i class="bi bi-info-circle me-1"></i>
         نیاز با ثبت نهایی یک فرم میدانی ساخته می‌شود که «تولید نیاز نگهداری» برایش تنظیم شده است، یا با
         «ثبت نیاز نگهداری» در صفحهٔ یک آلارم. باطل کردن یا بازگشایی فرم فقط نیازهای همان فرم را که هنوز کسی کارشان
-        را شروع نکرده است می‌بندد؛ نیازی که از آلارم ثبت شده را سامانه هرگز نمی‌بندد.
+        را شروع نکرده است می‌بندد؛ نیازی که از آلارم ثبت شده را سامانه هرگز نمی‌بندد. نیازی که واحد شما به واحد
+        دیگری گزارش کرده است هم این‌جا دیده می‌شود، ولی کار آن را واحد مسئول جلو می‌برد.
     </div>
 
     <div class="card shadow-sm border-0 mb-3 operations-filter-card">
@@ -41,7 +42,7 @@
             <form th:action="@{/maintenance-needs}" method="get" class="row g-3 align-items-end enterprise-filter-bar">
                 <input type="hidden" name="page" value="0">
                 <div th:replace="~{fragments/asset-filter :: picker(url=@{/maintenance-needs/options/assets}, inputId='needAsset')}"></div>
-                <div class="col-sm-6 col-lg-5">
+                <div class="col-sm-6 col-lg-3">
                     <label for="needState" class="form-label small fw-semibold text-muted">وضعیت</label>
                     <select id="needState" name="state" class="form-select form-select-sm" data-auto-submit>
                         <option value="LIVE" th:selected="${stateFilter == 'LIVE'}">جاری (باز و در حال انجام)</option>
@@ -56,6 +57,14 @@
                         <option value="" th:selected="${sourceFilter == ''}">همه</option>
                         <option value="FORM" th:selected="${sourceFilter == 'FORM'}">از فرم</option>
                         <option value="ALARM" th:selected="${sourceFilter == 'ALARM'}">از آلارم</option>
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-2" th:unless="${plantWide}">
+                    <label for="needRole" class="form-label small fw-semibold text-muted">نقش واحد من</label>
+                    <select id="needRole" name="role" class="form-select form-select-sm" data-auto-submit>
+                        <option value="" th:selected="${roleFilter == ''}">همه</option>
+                        <option value="OWNER" th:selected="${roleFilter == 'OWNER'}">مسئول انجام</option>
+                        <option value="REPORTER" th:selected="${roleFilter == 'REPORTER'}">گزارش‌دهنده</option>
                     </select>
                 </div>
                 <div class="col-auto">
@@ -113,10 +122,11 @@
                             <div class="small text-muted text-break"
                                  th:if="${n.description != null}" th:text="${n.description}"></div>
                         </td>
-                        <!-- The id check comes first: SpEL throws on a null map index. -->
-                        <td th:text="${n.operationalUnitId != null and unitById.get(n.operationalUnitId) != null}
-                                     ? (${unitById.get(n.operationalUnitId).name} ?: ${unitById.get(n.operationalUnitId).code})
-                                     : '—'"></td>
+                        <td data-need-units>
+                            <span th:if="${#lists.isEmpty(n.owners())}">—</span>
+                            <th:block th:each="u, s : ${n.owners()}"><th:block th:if="${!s.first}">، </th:block><span th:text="${unitById.get(u) != null ? (unitById.get(u).name ?: unitById.get(u).code) : '#' + u}"></span></th:block>
+                            <div class="small text-muted" th:if="${n.reporterUnitId() != null}" data-need-reporter>گزارش از: <span th:text="${unitById.get(n.reporterUnitId()) != null ? (unitById.get(n.reporterUnitId()).name ?: unitById.get(n.reporterUnitId()).code) : '#' + n.reporterUnitId()}"></span></div>
+                        </td>
                         <!--/* The filing whose answers raised it (V58): its form's title and id. */-->
                         <td><th:block th:replace="~{fragments/reading-source :: needSource(${n})}"></th:block></td>
                         <td class="text-nowrap" th:text="${@dateUtils.format(n.raisedAt)}"></td>

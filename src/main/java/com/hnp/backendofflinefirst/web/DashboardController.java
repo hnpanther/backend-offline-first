@@ -98,8 +98,8 @@ public class DashboardController {
         boolean seesNeeds = SecurityUtils.hasPermission("GET:/maintenance-needs");
         boolean seesSheets = SecurityUtils.hasPermission("GET:/log-sheets");
         com.hnp.backendofflinefirst.dto.DashboardWorkPanel work = new com.hnp.backendofflinefirst.dto.DashboardWorkPanel(
-                seesNeeds ? needService.countVisible(com.hnp.backendofflinefirst.domain.MaintenanceNeedState.OPEN) : null,
-                seesNeeds ? needService.countVisible(com.hnp.backendofflinefirst.domain.MaintenanceNeedState.IN_PROGRESS) : null,
+                seesNeeds ? needService.countOwned(com.hnp.backendofflinefirst.domain.MaintenanceNeedState.OPEN) : null,
+                seesNeeds ? needService.countOwned(com.hnp.backendofflinefirst.domain.MaintenanceNeedState.IN_PROGRESS) : null,
                 seesSheets ? logSheetAccessService.countVisible(
                         com.hnp.backendofflinefirst.domain.LogSheetListFilter.ofStatus(
                                 com.hnp.backendofflinefirst.util.LogSheetViewHelper.AWAITING_APPROVAL_STATUS)) : null,

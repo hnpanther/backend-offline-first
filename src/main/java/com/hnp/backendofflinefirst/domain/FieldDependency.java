@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BinaryOperator;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -97,18 +98,27 @@ public record FieldDependency(Effect effect, Match match, List<AnswerCondition> 
 
     /** «نمایش داده شود وقتی وضعیت یکی از: روشن», each field by its own label. */
     public String sentence(Function<String, String> labelOf) {
-        return effect.labelFa() + " وقتی " + reason(labelOf);
+        return sentence(labelOf, (field, value) -> value);
+    }
+
+    public String sentence(Function<String, String> labelOf, BinaryOperator<String> valueOf) {
+        return effect.labelFa() + " وقتی " + reason(labelOf, valueOf);
     }
 
     /** The conditions alone, for «فقط وقتی …» beside a disabled field. */
     public String reason(Function<String, String> labelOf) {
-        return when.stream().map(c -> describe(c, labelOf.apply(c.field()))).filter(Objects::nonNull)
+        return reason(labelOf, (field, value) -> value);
+    }
+
+    /** @param valueOf the words for a value of a field: a unit is compared by its id and read by its name */
+    public String reason(Function<String, String> labelOf, BinaryOperator<String> valueOf) {
+        return when.stream().map(c -> describe(c, labelOf.apply(c.field()), valueOf)).filter(Objects::nonNull)
                 .collect(Collectors.joining(match == Match.ALL ? " و " : " یا "));
     }
 
-    private static String describe(AnswerCondition condition, String label) {
+    private static String describe(AnswerCondition condition, String label, BinaryOperator<String> valueOf) {
         if (!FieldGateOperators.SEVERITY.equals(condition.op())) {
-            return condition.describe(label);
+            return condition.describe(label, value -> valueOf.apply(condition.field(), value));
         }
         return (label == null || label.isBlank() ? condition.field() : label) + " در وضعیت "
                 + condition.values().stream().map(v -> SEVERITIES.getOrDefault(v, v)).collect(Collectors.joining(" یا "));

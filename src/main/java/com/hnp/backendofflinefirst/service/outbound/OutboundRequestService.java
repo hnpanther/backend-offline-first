@@ -422,12 +422,19 @@ public class OutboundRequestService {
                     });
         }
         long now = System.currentTimeMillis();
+        String earlierLink = request.getExternalUrl();
         request.setState(OutboundRequestState.QUEUED);
         request.setDestination(destination);
         request.setTargetName(target.getName());
         request.setAttempts(0);
         request.setNextAttemptAt(now);
         request.setLastError(null);
+        // What the receiver said about the earlier attempt is that attempt's: its number and message are in the
+        // record's history already, its link goes there now. Left here, «رد شد: …» stood beside an accepted one.
+        request.setLastStatusCode(null);
+        request.setExternalId(null);
+        request.setExternalUrl(null);
+        request.setExternalMessage(null);
         request.setUpdatedAt(now);
         try {
             requestRepository.saveAndFlush(request);
@@ -435,7 +442,8 @@ public class OutboundRequestService {
             throw new IllegalStateException("درخواست باز دیگری برای همین مورد همین حالا ثبت شد؛ صفحه را تازه کنید.");
         }
         subjects.of(record.type()).history(request, OutboundEvent.RESENT,
-                historyNote(request) + (moved ? " — به نشانی جدید " + destination : ""), actorUserId);
+                historyNote(request) + (moved ? " — به نشانی جدید " + destination : "")
+                        + (earlierLink == null ? "" : " — پیوند پاسخ قبلی: " + earlierLink), actorUserId);
         log.info("User {} resent outbound request {} to {}{}", actorUserId, request.getId(), destination, moved ? " (moved)" : "");
         afterCommit(delivery::nudge);
         return request;

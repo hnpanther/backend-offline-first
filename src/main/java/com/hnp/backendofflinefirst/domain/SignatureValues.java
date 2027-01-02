@@ -419,7 +419,7 @@ public final class SignatureValues {
         }
         if (value instanceof Map<?, ?> m) {
             Map<String, String> sorted = new TreeMap<>();
-            m.forEach((k, v) -> sorted.put(String.valueOf(k), generic(v)));
+            AssetValues.asFiled(m).forEach((k, v) -> sorted.put(String.valueOf(k), generic(v)));
             StringBuilder sb = new StringBuilder("{");
             sorted.forEach((k, v) -> sb.append(k).append('=').append(v).append(';'));
             return sb.append('}').toString();

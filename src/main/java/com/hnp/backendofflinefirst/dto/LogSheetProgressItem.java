@@ -27,6 +27,9 @@ public class LogSheetProgressItem {
     private Long serverId;
     private Long id;
 
+    /** {@code round_key} as the tablet received it; absent from an older tablet. */
+    private String roundKey;
+
     /**
      * The device's own row id, echoed back untouched in the result.
      *

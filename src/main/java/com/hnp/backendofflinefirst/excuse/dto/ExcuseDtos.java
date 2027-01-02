@@ -12,8 +12,16 @@ public final class ExcuseDtos {
     public record Reason(String reasonCode, String comment) {
     }
 
-    /** «نتوانستم انجام دهم» for one round. {@code deviceAt} is when the operator said it. */
-    public record Request(Long logSheetId, String reasonCode, String comment, Long deviceAt, String clientActionId) {
+    /**
+     * «نتوانستم انجام دهم» for one round. {@code deviceAt} is when the operator said it, {@code roundKey}
+     * the round's own key (V92), absent from an older tablet.
+     */
+    public record Request(Long logSheetId, String reasonCode, String comment, Long deviceAt, String clientActionId,
+                          String roundKey) {
+
+        public Request(Long logSheetId, String reasonCode, String comment, Long deviceAt, String clientActionId) {
+            this(logSheetId, reasonCode, comment, deviceAt, clientActionId, null);
+        }
     }
 
     public record Batch(List<Request> items) {

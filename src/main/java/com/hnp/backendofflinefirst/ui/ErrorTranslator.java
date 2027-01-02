@@ -11,6 +11,18 @@ public final class ErrorTranslator {
 
     /** Refusals with no variable part, word for word. {@code EveryRefusalIsInPersianTest} names a missing one. */
     private static final Map<String, String> PLAIN = Map.ofEntries(
+            Map.entry("The asset card is not shown for this field.", "وضعیت این تجهیز در این فیلد نشان داده نمی‌شود."),
+            Map.entry("Choose at least one unit for this field.", "برای این فیلد دست‌کم یک واحد انتخاب کنید."),
+            Map.entry("A unit field may list at most 500 units.", "یک فیلد واحد حداکثر ۵۰۰ واحد می‌پذیرد."),
+            Map.entry("One of the chosen units no longer exists.", "یکی از واحدهای انتخاب‌شده دیگر وجود ندارد."),
+            Map.entry("Choose a field of type operational unit.", "یک فیلد از نوع «واحد عملیاتی» انتخاب کنید."),
+            Map.entry("This field decides which unit sees the filing. Switch that setting off first.", "این فیلد تعیین می‌کند کدام واحد فرم را ببیند. ابتدا آن تنظیم را در «تأیید و استعلام فرم» خاموش کنید."),
+            Map.entry("This filing was referred to your unit to follow up; only its own unit changes it.", "این فرم برای پیگیری به واحد شما ارجاع شده است؛ تغییر آن فقط با واحد ثبت‌کننده است."),
+            Map.entry("Choose the equipment.", "تجهیز را انتخاب کنید."),
+            Map.entry("This equipment has already been identified.", "تجهیز این فرم پیش‌تر مشخص شده است؛ صفحه را تازه کنید."),
+            Map.entry("Only the equipment of a submitted form can be identified.", "فقط تجهیز فرم ثبت نهایی‌شده یا تأییدشده را می‌توان مشخص کرد."),
+            Map.entry("This unit is named by a form, a filing or a maintenance need and cannot be deleted.", "این واحد در فیلد یک فرم، در یک فرم ثبت‌شده یا در یک نیاز نگهداری آمده و قابل حذف نیست."),
+            Map.entry("Asset history is not shown for this field.", "سابقهٔ این تجهیز در این فیلد نشان داده نمی‌شود."),
             Map.entry("Choose a reason for the excuse.", "یک دلیل انتخاب کنید."),
             Map.entry("Explain the reason when it is «سایر».", "برای دلیل «سایر» توضیح لازم است."),
             Map.entry("This log sheet is no longer assigned to you.", "این لاگ شیت دیگر به نام شما نیست."),
@@ -180,6 +192,7 @@ public final class ErrorTranslator {
                 // and leave the English word «characters» behind it.
                 .replaceAll("': must be at most ([0-9]+) characters", "» حداکثر $1 نویسه می‌پذیرد")
                 .replace("': must be plain text", "» باید متن ساده باشد")
+                .replace("': unit is not readable", "» باید یک واحد عملیاتی باشد")
                 .replace("': must be a whole number", "» باید عدد صحیح باشد")
                 .replaceAll("': must be between " + number + " and " + number,
                         "» باید بین $1 و $2 باشد")
@@ -615,6 +628,9 @@ public final class ErrorTranslator {
         }
         if (english.startsWith("Form submission is not visible.")) {
             return "این ارسال فرم در محدودهٔ دسترسی شما نیست.";
+        }
+        if (english.startsWith("This unit is not offered by the field: ")) {
+            return "این واحد در فیلد «" + english.substring("This unit is not offered by the field: ".length()) + "» قابل انتخاب نیست.";
         }
         if (english.startsWith("Asset is outside this field's coverage:")) {
             return "این تجهیز در محدودهٔ این فیلد نیست:" + english.substring("Asset is outside this field's coverage:".length());
@@ -1309,6 +1325,9 @@ public final class ErrorTranslator {
             case "Log sheet template name is required." -> "نام قالب لاگ‌شیت اجباری است.";
             case "Asset class is required for log sheet template." -> "انتخاب کلاس دارایی برای قالب لاگ‌شیت الزامی است.";
             case "Select at least one asset for the log sheet template." -> "برای قالب لاگ‌شیت حداقل یک دارایی انتخاب کنید.";
+            case "This template has no hand-picked asset list." -> "این قالب فهرست دستی تجهیز ندارد.";
+            case "This asset is no longer an inactive member of the template." -> "این تجهیز دیگر عضو غیرفعال فهرست این قالب نیست. صفحه را دوباره باز کنید.";
+            case "The active asset at this position has changed. Open the page again." -> "تجهیز فعال این جایگاه عوض شده است. صفحه را دوباره باز کنید.";
             case "Some selected assets are not available for this template." -> "برخی از دارایی‌های انتخاب‌شده در دسترس این قالب نیستند (غیرفعال یا خارج از محدوده دسترسی شما).";
             case "Asset class not found." -> "کلاس دارایی یافت نشد.";
             case "Sub function is required." -> "انتخاب تابع فرعی برای دارایی الزامی است.";

@@ -411,8 +411,7 @@ public class AssetCardService {
         }
         List<AssetCardDto.LiveNeed> out = new ArrayList<>(needs.size());
         for (AssetMaintenanceNeed need : needs) {
-            boolean visible = viewerUnits == null
-                    || (need.getOperationalUnitId() != null && viewerUnits.contains(need.getOperationalUnitId()));
+            boolean visible = need.isSeenBy(viewerUnits);
             String priority = need.getPriority() == null ? null : need.getPriority().name();
             out.add(visible
                     ? new AssetCardDto.LiveNeed(need.getNeedTypeLabel(), priority, false, need.getId(),

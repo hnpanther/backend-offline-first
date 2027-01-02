@@ -146,6 +146,43 @@ exact, then prefix, then contains, at most 20 hits with no count query and no of
 `pg_trgm` extension; without it the search is still correct but reads the table
 ([deployment.md](deployment.md), [schema.md](schema.md) *Plant-wide asset search (V56)*).
 
+<a id="equipment-card"></a>
+### The state and history of the chosen equipment (V92)
+
+Two checkboxes on an `asset` field, both off by default: «نمایش وضعیت فعلی تجهیز» (`validation.showAssetState`: open alarms, open needs, condition, criticality) and
+«نمایش سوابق اخیر» (`showAssetHistory`: the last rounds and filings, with «سوابق بیشتر»). The card stands under the field while the form is filled, in the panel and on the
+tablet, and is the round's own asset card (`AssetCardService`).
+
+- **It is information and never an answer.** It is not stored, not signed and not sent. Without the server the tablet says so in one line, and the form goes on.
+- Equipment outside the reader's units gives the **reduced** state and no history, also when the field searches the whole plant. Equipment the field may not hold is refused.
+- The history also obeys the tablet switches of V83 ([security.md](security.md#tablet-visibility)).
+- The settings are read live. Changing them changes the filings already open too, because nothing of them is frozen.
+
+<a id="unit-field"></a>
+## A field that names an operational unit (V92)
+
+The type `unit` («واحد عملیاتی») is offered on a form and nowhere else: not in a round, a class or a line group. Its author offers every unit, or a chosen list. The answer is
+`{type: "unit", unitId, code, name}`, written by the server (`UnitAnswerService`): what the client calls the unit is ignored, a unit the field does not offer is refused, and
+the stored name stays as it was when the unit is renamed. Conditions of other fields compare the **id**. A unit that a field lists, a filing was referred to, or a need
+belongs to cannot be deleted.
+
+The tablet gets the names with the form (`units`), so the field works offline. An app that does not know the type cannot start such a form (`unit-field-v1`).
+
+**Seen by the follow-up unit.** «واحد پیگیری» in the form's settings names one such field. From the final submission the unit chosen there sees the filing as well, in the
+lists, by its number, in the Excel file and in the SQL reports. It **changes nothing**: approval, voiding, reopening and editing stay with the filing unit. A reopen takes the
+sight away until the filing is submitted again. Filings from before the setting are unchanged.
+
+<a id="awaiting-asset"></a>
+## «منتظر شناسایی تجهیز» — equipment nobody recognised (V92)
+
+An offline equipment field keeps a code or tag the server does not recognise, as `AWAITING_IDENTIFICATION`. Such a filing raises no need, because it names no asset. The page
+«منتظر شناسایی تجهیز» (`/form-submissions/awaiting-assets`, with an Excel file) lists those of the reader's units that are submitted or approved.
+
+On the filing, a supervisor of the filing unit chooses the right equipment (`AssetIdentificationService`), among the equipment that field may hold and nothing else. The system
+suggests none. Then, in one transaction: the former answers go to the filing's history, the answer becomes the equipment and keeps the raw text with who identified it and when,
+the filing's log gains `IDENTIFY_ASSET`, and the needs and alarms are judged as at submit. A signature stays valid: it covers what the filer wrote. Equipment in a line group is
+identified row by row.
+
 ## Maintenance needs raised from a form (V58) — and from an alarm (V67)
 
 A form can raise **maintenance needs** — «روانکاری» ("lubrication"), «تعویض بیرینگ» ("bearing
@@ -158,6 +195,8 @@ replacement") — on the asset a filing names. On the form's fields page, the ca
 | Need type | `select`, `multiselect`, `lookup`, `lookupmulti` or `text` (one need per chosen value) | yes |
 | Priority | `select`, `lookup` or `text`; «کم / متوسط / زیاد» or LOW / MEDIUM / HIGH, otherwise MEDIUM | no |
 | Description | `text` or `textarea` | no |
+| Destination (V92) | «واحد ثبت‌کننده» (the default), «واحد مسئول تجهیز» or «واحد انتخاب‌شده در فرم» with a field of type `unit` | no |
+| Picture for the owner (V92) | one `image` field | no |
 
 Leaving both required fields empty switches the form off. The choice is checked against the form's
 live fields when it is saved, and a refused choice keeps the previous mapping. It is stored as
@@ -167,7 +206,22 @@ live fields when it is saved, and a refused choice keeps the previous mapping. I
 per chosen type, read from the **filing's own frozen fields**, so renaming a field later does not
 change what an old filing raised. A resubmission or a re-sync raises nothing twice: there is one need
 per (filing, type). The need records the asset's code and name, the type's label, the priority, the
-description, and the filing's unit, which decides who sees it.
+description, and the units it belongs to.
+
+<a id="need-destination"></a>
+**Whose work it is (V92).** «واحد مسئول تجهیز» takes the units of the equipment's location, or of the nearest location above it that has any; all of them, when there are
+several. «واحد انتخاب‌شده در فرم» takes the unit answered in the form, and the equipment's units when it was left empty. Nothing found means the filing unit, so a need always has
+an owner. The filing unit, when it is not an owner, is the **reporter**: it sees the need and cannot move it or send it to another system. The list's «نقش واحد من» tells the two
+apart, and «کارهای مانده» on the landing page counts a unit's own work only.
+
+- A corrected filing moves a need that is still `OPEN` to the right owners. Work that was started stays where it is.
+- The owner does not see the filing. Its page shows the need's own text and, when the form says so, the pictures of one field.
+- «موارد مشابه باز» on the need's page lists the other open needs of the same equipment that the reader may see. Nothing is merged; a person cancels the duplicate.
+
+<a id="need-result"></a>
+**What the reporter hears (V92).** The author's own history on the tablet shows each need the filing raised: its type, its state, when it got there, and the note of whoever closed
+it. Moving a need moves the filing's place in the history feed and nothing else of it, so it arrives with the next contact and is read offline after that. It names no person and no
+unit. The closing box says that the reporter reads the note; a note from before that is not sent. A filing that already left the tablet is not brought back by its result.
 
 **What later changes to the filing do.** Reopening a filing returns it to a draft, so its needs
 still `OPEN` are withdrawn (`SOURCE_WITHDRAWN`) while it is corrected; resubmitting it re-opens them,
@@ -186,7 +240,7 @@ start and closure, the filing number and (2026-12-12) its form's title («فرم
 **A need raised from an alarm (V67).** A need also comes from an alarm's page, by a person
 («ثبت نیاز نگهداری», [alarms.md](alarms.md) §5): exactly one source per need — a filing **or** an
 alarm, never both and never neither (`ck_maintenance_needs_one_source`) — and one need per (alarm,
-type). It lives the same life on «نیازهای نگهداری» and follows its alarm's unit. Two things differ
+type). It lives the same life on «نیازهای نگهداری» and belongs to its alarm's unit. Two things differ
 from a filing's need: its type comes from the reference list chosen in Settings
 (`maintenance.need_type_list`) or is free text, and **the system never closes it** — there is no
 filing to void or reopen, and the alarm closing is not the work being done. The list's «منبع» column

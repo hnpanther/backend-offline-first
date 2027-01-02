@@ -43,7 +43,7 @@ class EveryRefusalIsInPersianTest {
             "SignedWebhookPost.java", "WebSessionService.java", "TrustAllLdapSslSocketFactory.java",
             "LdapTrustStoreSocketFactory.java", "FilesystemBlobStore.java", "S3BlobStore.java",
             "ReferenceDocumentStorage.java", "AttachmentStorageService.java",
-            "IntegrationFormQuery.java", "IntegrationKeyScope.java", "IntegrationLogSheetQuery.java",
+            "IntegrationCursor.java", "IntegrationFormQuery.java", "IntegrationKeyScope.java", "IntegrationLogSheetQuery.java",
             "OutboundRequestStatusService.java", "MasterDataUniquenessValidator.java");
 
     @Test

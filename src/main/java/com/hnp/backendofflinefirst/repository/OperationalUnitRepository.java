@@ -52,4 +52,12 @@ public interface OperationalUnitRepository extends JpaRepository<OperationalUnit
     List<OperationalUnit> findByParentId(Long parentId);
     boolean existsByParentId(Long parentId);
     List<OperationalUnit> findAllByOrderByIdDesc();
+
+    /** Listed by a form's field of units, named to follow a filing up, or an owner or reporter of a need (V92). */
+    @org.springframework.data.jpa.repository.Query(value = """
+            SELECT EXISTS (SELECT 1 FROM form_submissions WHERE follow_up_unit_id = :id)
+                OR EXISTS (SELECT 1 FROM maintenance_need_units WHERE unit_id = :id)
+                OR EXISTS (SELECT 1 FROM form_fields WHERE data_type = 'unit' AND validation -> 'unitChoices' @> to_jsonb(CAST(:id AS bigint)))
+            """, nativeQuery = true)
+    boolean isNamedByForms(@org.springframework.data.repository.query.Param("id") Long id);
 }

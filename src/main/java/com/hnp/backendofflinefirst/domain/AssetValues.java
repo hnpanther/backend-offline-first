@@ -36,6 +36,9 @@ public final class AssetValues {
     public static final String KEY_RESOLUTION = "resolution";
     public static final String KEY_RAW_CODE = "rawCode";
     public static final String KEY_RAW_TAG = "rawTag";
+    public static final String KEY_IDENTIFIED_BY = "identifiedByUserId";
+    public static final String KEY_IDENTIFIED_BY_NAME = "identifiedByName";
+    public static final String KEY_IDENTIFIED_AT = "identifiedAt";
 
     private AssetValues() {
     }
@@ -123,6 +126,43 @@ public final class AssetValues {
         out.put(KEY_CAPTURE, captureMethod == null ? "MANUAL" : captureMethod);
         out.put(KEY_RESOLUTION, AWAITING);
         return out;
+    }
+
+    /**
+     * Equipment a person recognised after the filing was accepted (V92): the equipment, what the operator had
+     * written, and who decided.
+     */
+    public static Map<String, Object> identified(Map<String, Object> resolved, Object awaiting, Long userId, String userName, long at) {
+        Map<?, ?> before = awaiting instanceof Map<?, ?> map ? map : Map.of();
+        Map<String, Object> out = new LinkedHashMap<>(resolved);
+        for (String key : new String[] {KEY_CAPTURE, KEY_RAW_CODE, KEY_RAW_TAG}) {
+            if (before.get(key) != null) {
+                out.put(key, before.get(key));
+            }
+        }
+        out.put(KEY_IDENTIFIED_BY, userId);
+        out.put(KEY_IDENTIFIED_BY_NAME, userName);
+        out.put(KEY_IDENTIFIED_AT, at);
+        return out;
+    }
+
+    /**
+     * The answer as its filer gave it: what an identified one was before. A signature covers that, so
+     * recognising the equipment does not make a signed filing read as changed.
+     */
+    static Map<?, ?> asFiled(Map<?, ?> value) {
+        return value.get(KEY_IDENTIFIED_AT) == null ? value
+                : awaiting(text(value.get(KEY_RAW_CODE)), text(value.get(KEY_RAW_TAG)), text(value.get(KEY_CAPTURE)));
+    }
+
+    /** «در فرم نوشته شده بود: P-20 — شناسایی: رضا» for an identified answer, otherwise null. */
+    public static String identificationNote(Object value) {
+        if (!(value instanceof Map<?, ?> map) || map.get(KEY_IDENTIFIED_AT) == null) {
+            return null;
+        }
+        String raw = text(map.get(KEY_RAW_CODE)) != null ? text(map.get(KEY_RAW_CODE)) : text(map.get(KEY_RAW_TAG));
+        String by = text(map.get(KEY_IDENTIFIED_BY_NAME));
+        return "در فرم نوشته شده بود: " + (raw == null ? "—" : raw) + (by == null ? "" : " — شناسایی: " + by);
     }
 
     private static Incoming parseText(String text) {

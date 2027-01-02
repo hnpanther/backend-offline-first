@@ -75,6 +75,10 @@ public class FormDefinition {
     @Column(name = "tablet_filing_allowed", nullable = false)
     private boolean tabletFilingAllowed = true;
 
+    /** V92: the key of the unit field whose unit may see the filing as well; null when none does. Read at submit. */
+    @Column(name = "follow_up_unit_field", length = 255)
+    private String followUpUnitField;
+
     /** V76: whether the filer (or last editor) of a {@code REQUIRED} filing may approve it. */
     @Column(name = "approval_by_filer_allowed", nullable = false)
     private boolean approvalByFilerAllowed = true;

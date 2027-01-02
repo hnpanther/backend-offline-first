@@ -1,7 +1,10 @@
 # Open issues — review of 2026-11-16
 
-**Latest review.** [V89 review for the first tablet rollout](#v89-review-for-the-first-tablet-rollout)
-covers S-55 to S-60 and R-73 to R-84, including the 20-record offline workload.
+**Latest review.** [V91 follow-up review of 2027-01-02](#v91-follow-up-review-of-2027-01-02)
+held 12 findings across the backend (R-85 to R-91) and PWA (S-63 to S-67), all fixed the same day (backend V92).
+
+**Prior rollout review.** [V89 review for the first tablet rollout](#v89-review-for-the-first-tablet-rollout)
+covers S-55 to S-62 and R-73 to R-84, including the 20-record offline workload.
 
 **Previous review.** [December 30 review of offline data integrity and delivery](#december-30-review-of-offline-data-integrity-and-delivery)
 includes the shared priority list for S-42 to S-52 and R-66 to R-70.
@@ -2971,7 +2974,7 @@ reassessment trigger. A single record can race with a refresh, expose a secret o
 The queue cap reduces volume-related risk. The clean install removes the immediate mixed-version case.
 
 **Fixed on 2027-01-02:** R-73 to R-78 and S-55 to S-59 (backend V90); R-79 to R-84, S-60 and S-61 (backend V91), and S-62, found in the check after them. Each entry says how.
-Nothing of this review is open.
+The original cases are closed. The [V91 follow-up](#v91-follow-up-review-of-2027-01-02) tracks additional recovery and paging cases.
 
 | Priority | Original | ID | Finding | Reason for this priority |
 |---|---:|---|---|---|
@@ -3303,3 +3306,236 @@ each send, renew ownership and verify the owner on completion. Test two workers 
 expired leases and a worker restart. Verify a single external effect and consistent attempt history.
 
 **Code.** `service/outbound/OutboundDelivery.java:150`.
+
+## V91 follow-up review of 2027-01-02
+
+**Scope.** Backend `6c5858d` and PWA `524ec47`. All 12 findings below were **fixed on 2027-01-02** (backend V92 and the PWA of the same release); each entry says how. The table gives
+the repair order. The original number refers to the review report. Each ID links to the
+repository that owns the detailed entry. P1 affects recovery or replication correctness, P2 covers
+privacy, operational accuracy and tablet usability, and P3 covers scaling, consistency and test maintenance.
+
+| Priority | Original | ID | Finding | Evidence |
+|---|---:|---|---|---|
+| P1 | 1 | [S-63](../../offline-first-pwa/docs/issue.md#s-63) | A pending final can arrive without its previously uploaded photo | Live restore |
+| P1 | 2 | [S-64](../../offline-first-pwa/docs/issue.md#s-64) | A cleared round answer returns on the server | Live restore |
+| P1 | 3 | [R-85](#r-85) | A restore can reuse an offline record ID | PostgreSQL 16 and sequence arithmetic |
+| P1 | 4 | [R-86](#r-86) | Paging through changes can skip an unchanged round | PostgreSQL 16 query simulation |
+| P2 | 5 | [R-87](#r-87) | Panel INFO logs retain personal identifiers | Synthetic logging test |
+| P2 | 6 | [S-65](../../offline-first-pwa/docs/issue.md#s-65) | A restored lookup still offers obsolete items | Dexie reproduction |
+| P2 | 10 | [R-88](#r-88) | A replacement asset can fall out of scheduled rounds | Code review |
+| P2 | 9 | [R-89](#r-89) | A resend can display the previous response | Code review |
+| P2 | 7 | [S-66](../../offline-first-pwa/docs/issue.md#s-66) | Lookup search reads the entire list for 30 results | Synthetic measurement |
+| P3 | 8 | [R-90](#r-90) | Integration summaries load full entries and files to count them | Code review |
+| P3 | 11 | [R-91](#r-91) | List and detail disagree on the live attachment count | Code and documented behavior |
+| P3 | 12 | [S-67](../../offline-first-pwa/docs/issue.md#s-67) | The Vitest TypeScript project reports 53 errors | Compiler output |
+
+**Verification at these revisions.** All 4,516 backend tests passed with offline Maven and disposable
+PostgreSQL. The standard PWA run passed 2,575 tests and skipped 55. Of those 55, all 35 in
+`liveSyncScenarios.test.ts` passed separately against a temporary backend and database, leaving 20
+unrun. Application TypeScript and ESLint passed. The test TypeScript project failed (S-67).
+S-63 and S-64 came from additional scenarios using the PWA delivery code, fake IndexedDB, a real
+backend and a restored PostgreSQL dump. No physical tablet, production installation, penetration
+test or concurrent plant-scale load test was part of this review.
+
+**Recovery work across both repositories.** Pair durable record identity (R-85) with receipts for
+each version of the answers and each file (S-63, S-64). A receipt should identify the record, the
+database life, the delivered version and the acknowledgement time. Compare it with the current
+local version before reporting success or reclaiming bytes. For older work without that evidence,
+retain the copy until the server confirms the match or a supervisor resolves it.
+
+**Proposed operator checks.** After a restore, reconcile missing attachment rows, missing bytes,
+unreferenced files, incomplete rounds and version conflicts. Include gaps in template coverage and
+stalled outbound deliveries in routine checks. Distinguish devices that have yet to reconnect.
+Restrict results by permission and unit, show IDs and reasons, and keep field values and files out
+of diagnostics. Investigate discrepancies before any cleanup.
+
+### R-85
+
+**Restoring a backup can still reuse IDs held by an offline tablet.**
+
+*P1 · Fixed 2027-01-02 · Original item 3 · Follow-up to [R-79](#r-79)*
+
+**Fixed:** the jump now moves a counter that was never used, from its start value, and a start that cannot move one stops and names it. The durable half: every round has a `round_key` that no restore repeats, carried to the tablet and back, and work for another round is refused (V92, [log-sheets.md](log-sheets.md#round-key)). `RestoredDatabaseIntegrationTest`, `RoundKeyIntegrationTest`.
+
+**Reproduced.** Run the V91 function on PostgreSQL 16 with a changed database life and an unused
+`bigserial` sequence. [PostgreSQL reports a null last_value for an unread sequence](https://www.postgresql.org/docs/16/view-pg-sequences.html).
+The function returned true, skipped the sequence and the first insert returned ID 1. A backup
+taken before the first round can therefore reuse an ID issued between backup and restore.
+
+**Second case, derived from the formula.** Two restores of the same used counter 60 seconds apart
+move the second starting point only 60 IDs beyond the first. Issuing 500 rounds in between leaves
+overlapping ranges. The existing test issues 2,000 rounds over a simulated 3,600 seconds.
+If assignment, assets and schema also match, a tablet can attach old work to a different round.
+The test demonstrated ID reuse. Delivery into a different record remains a risk to test.
+
+**Proposed fix.** In a new migration, handle unused counters from their actual starting state and
+verify the result for every relevant sequence. Stop startup on an unresolved counter and report
+its name. A time-based jump alone cannot guarantee identity. Give each issued round a persistent
+UUID alongside its numeric ID. Return it in the inbox and bundle, store it on the tablet and verify
+both IDs on progress, completion and media writes. Preserve mismatches for review. For older
+queued work, require independent evidence of identity before binding it to a restored record.
+
+**Check.** Extend `RestoredDatabaseIntegrationTest` and the live restore scenario. Restore a dump
+with an unused counter, then repeat with a used counter and a burst of 500 IDs in 60 seconds.
+Test an ordinary restart, an older tablet, a round present in the dump and a different round with
+the same number. Only the matching work should sync, including its files.
+
+**Code.** `src/main/resources/db/migration/V91__restore_jump_and_change_window.sql:15,28-30`,
+`config/RestoredDatabaseGuard.java`, `service/LogSheetService.java:253` and PWA
+`src/services/sync/logSheetSync.ts`.
+
+### R-86
+
+**Offset paging can skip an unchanged round in the UPDATED window.**
+
+*P1 · Fixed 2027-01-02 · Original item 4 · Follow-up to [R-80](#r-80)*
+
+**Fixed:** both feeds take `after` and answer `next`, a place in the order instead of a page number ([integration-api.md](integration-api.md#ordering-and-paging)). `page` still works for a reader that has not moved. `IntegrationChangeWindowIntegrationTest`, `IntegrationFormApiIntegrationTest`.
+
+**Reproduced in SQL.** Using the V91 generated column and the repository's ordering on PostgreSQL
+16, give four submitted rounds IDs 1–4 and change times 1–4 seconds. Read the first hour two rows
+at a time. Page zero returns 1 and 2. Approve 1 just outside that hour before reading the next
+page. The remaining ordered IDs are 2, 3, 4. Offset 2 returns only 4. The next hour with a five-minute
+overlap returns 1. Round 3 never changed and the consumer can miss it indefinitely. This exercised
+the query mechanics directly, without an HTTP client.
+
+**Proposed fix.** Offer a continuation cursor over `(changed_at, id)` with a fixed exclusive upper
+bound, the same filters and fresh scope checks on each page. Advance from the last returned pair,
+including ties. Keep the existing page contract for older clients. For consumers that require
+every transition, use a durable change feed ordered by committed changes, including withdrawals.
+Until then, reconcile older records periodically. Correct the paging advice in
+[integration-api.md](integration-api.md#keeping-a-copy-equal-to-the-plant-since-v91) when shipping the fix.
+
+**Check.** Extend `IntegrationChangeWindowIntegrationTest` with the four-row sequence over HTTP,
+equal timestamps, a reopen, a late file, concurrent commits, a lost page response and a resumed
+cursor. Verify all authorized IDs converge and replay has no duplicate effect.
+
+**Code.** `service/IntegrationLogSheetService.java:137-149`,
+`repository/LogSheetRepository.java:780-798` and the V91 generated `changed_at` column.
+
+### R-87
+
+**User creation and editing can write personal information to ordinary panel logs.**
+
+*P2 · Fixed 2027-01-02 · Original item 5 · Address before processing live personnel data*
+
+**Fixed:** `LogSanitizer` masks the personal fields of a person wherever they are logged, also among the named values of a business event. `LogSanitizerTest`.
+
+**Reproduced.** The actual logging advice with the create handler's parameter names and synthetic
+arguments wrote national code, phone number and email at INFO. It masked the password. The update
+handler has the same argument pattern. The panel formats each string separately, so a filter
+looking for a JSON field name cannot reliably recognize the value. This test used no real user
+details and establishes no unauthorized access to operational logs.
+
+**Proposed fix.** Log the operation, actor, affected ID when available, outcome and duration.
+Use an explicit allowlist for safe arguments, including in compact summaries. Suppress sensitive
+parameters before serialization. Review permissions, retention, archives, backups and forwarded
+copies of existing logs under the plant's retention policy. Preserve the audit trail.
+See [OWASP guidance on log data](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude).
+
+**Check.** Extend `LoggingAspectTest` with distinct synthetic values on create, edit and validation
+failure. Assert absence from text and JSON output at INFO and diagnostic levels while preserving
+the operation and actor.
+
+**Code.** `web/UserWebController.java:126-172`, `aspect/LoggingAspect.java:159,216-219,406-451`,
+`logging/LogSanitizer.java:39` and `src/main/resources/logback-spring.xml:414`.
+
+### R-88
+
+**A hand-picked template can lose coverage when equipment is replaced.**
+
+*P2 · Fixed 2027-01-02 · Original item 10 · Code review*
+
+**Fixed:** a hand-picked list with an inactive asset is named before the save, marked on the list of templates and repaired in one press ([log-sheets.md](log-sheets.md#inactive-in-a-list)). `TemplateCoverageIntegrationTest`.
+
+**Impact.** An `EXPLICIT` template lists P-101, P-102 and P-103. Retire P-102 and install a new
+active asset at the same position. The next round contains two entries. Completing both gives
+2/2 even though nobody inspected the replacement. Skipping inactive equipment and preserving the
+original selection for possible reactivation are intentional. The missing warning makes the gap
+hard to see. Scope-based templates resolve active members separately.
+
+**Proposed fix.** Before deactivation, show the affected active templates within the operator's
+scope. Flag existing gaps on template lists and details, with affected codes and a filter. Offer a
+confirmed replacement at the same position after normal scope and eligibility checks. Preserve
+already issued rounds. Report equipment coverage separately from completion of issued rounds.
+
+**Check.** Exercise zero, one and all inactive members, reactivation, a deliberately vacant position,
+a replacement of another class and scheduled generation before and after confirmation. Verify that
+the warning and the coverage report agree and no historical entries change.
+
+**Code.** `service/LogSheetGenerationService.java:418-433`, `service/AssetEntryService.java` and
+[roadmap §37](roadmap.md) on equipment replacement.
+
+### R-89
+
+**A successful resend can still show the previous rejection, number or link.**
+
+*P2 · Fixed 2027-01-02 · Original item 9 · Code review*
+
+**Fixed:** a resend clears what the previous answer had left (outcome, number, link and message) before it is sent, and the former answer stays in the history. `OutboundActionIntegrationTest`.
+
+**Impact.** A receiver rejects a request with a message. The operator corrects the problem and
+resends. The next response succeeds without a message. The resend clears `lastError` but retains
+external fields. Delivery only assigns non-null response values. Both panel and tablet can therefore
+show the old rejection beside the new state. A previous number or URL can even refer to the former
+destination after an authorized move.
+
+**Proposed fix.** Preserve previous results in bounded, access-controlled history. Define which
+fields belong to the current send and reset them when starting a new one, especially on a destination
+change. Replace the displayed result according to the response contract. Preserve legitimate partial
+status updates for the same send and the existing request ID used for receiver deduplication.
+
+**Check.** Extend `OutboundActionIntegrationTest` with rejection followed by success without a
+message, a missing number or link, a changed destination, and a delayed status callback. Compare
+the history, panel and mobile DTO. Verify that a retry creates no second work order.
+
+**Code.** `service/outbound/OutboundRequestService.java:424-431`,
+`service/outbound/OutboundDelivery.java:338-349`, `controller/RecordActionApiController.java:121`
+and `src/main/resources/templates/fragments/record-actions.html:86-91`.
+
+### R-90
+
+**Integration summaries load full entry and attachment entities just to count them.**
+
+*P3 · Fixed 2027-01-02 · Original item 8 · Code review*
+
+**Fixed:** the counts come from the database in one query for the page; no entry and no file is loaded for them.
+
+**Cost.** A page of 200 rounds with 100 assets each materializes 20,000 entry entities, including
+answer JSON, plus attachment metadata. The configurable ceiling reaches 1,000 rounds. These are
+illustrative row counts. Heap and latency under concurrent production load were not measured.
+
+**Proposed fix.** Fetch grouped counts by the permitted page IDs with lightweight projections.
+Use the same file eligibility rule as [R-91](#r-91). Avoid per-round queries, omit work for
+withdrawal rows and preserve zero counts for empty rounds.
+
+**Check.** Before increasing page size or polling frequency, compare query plans, bytes returned,
+heap, garbage collection and latency on representative JSON and media histories. Check the default
+and maximum page sizes, concurrent consumers, restricted keys and reopened rounds.
+
+**Code.** `service/IntegrationLogSheetService.java:108-130`,
+`repository/LogSheetEntryRepository.java` and `repository/AttachmentRepository.java`.
+
+### R-91
+
+**The integration list and detail can report different attachment counts.**
+
+*P3 · Fixed 2027-01-02 · Original item 11 · Documented behavior*
+
+**Fixed:** both count the files the round's answers name. `IntegrationChangeWindowIntegrationTest`.
+
+**Impact.** A photo uploaded while a round was open may later be referenced only by refused work
+kept for review. The row still passes `Attachment.isLive()`. The list counts it, while the detail
+uses `liveRoundFiles` and excludes it. A consumer can report a missing download. This discrepancy
+alone gives no evidence that the file itself was exposed. See [integration-api.md §9](integration-api.md).
+
+**Proposed fix.** Define one live-file rule for list and detail, including files referenced by
+both kept and current readings. Apply it in batches for [R-90](#r-90). Document the count change
+for consumers and keep evidence available to authorized reviewers.
+
+**Check.** Compare list and detail with a normal file, explicit void evidence, a file referenced
+only by kept work, a shared reference and a subsequent accepted resend. Counts should agree for
+the same snapshot without publishing excluded metadata.
+
+**Code.** `service/IntegrationLogSheetService.java:115-118,240-241,271`,
+`service/AttachmentService.java:651-663` and `entity/Attachment.java:141`.

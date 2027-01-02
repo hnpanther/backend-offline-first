@@ -42,6 +42,9 @@ classes:
 The editor lists them with a Persian description of every row and column, and searches them. Functions:
 `jalali_date`, `jalali_month`, `jalali_year` and `jalali_datetime` of a time; `answer_*` are used by the views.
 
+Since V92 `filings` has the follow-up unit and `is_awaiting_asset`, and is seen by the follow-up unit too; `maintenance_needs` has `owner_units` and `reporter_unit` and gives
+a reader the needs their units own or reported, as the list does.
+
 ### What keeps a view from giving wrong numbers
 
 - **Only finished work is counted.** Every view but `rounds` holds rounds that are `SUBMITTED` or `APPROVED` and

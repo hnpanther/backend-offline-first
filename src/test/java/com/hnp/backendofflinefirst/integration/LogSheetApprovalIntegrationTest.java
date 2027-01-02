@@ -407,7 +407,7 @@ class LogSheetApprovalIntegrationTest extends AbstractPostgresIntegrationTest {
 
         List<LogSheet> exposable = logSheetRepository.findExposableToIntegration(
                 com.hnp.backendofflinefirst.domain.IntegrationLogSheetQuery.DEFAULT_STATUSES,
-                0L, System.currentTimeMillis() + 60_000L,
+                0L, System.currentTimeMillis() + 60_000L, -1L,
                 // Every shape filter null: no unit, template, asset, class, scan-mode, origin,
                 // severity or category restriction — the unnarrowed feed, which is what this
                 // asserts about.

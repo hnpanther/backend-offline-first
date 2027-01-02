@@ -257,7 +257,7 @@ public class LogSheetService {
                     "Log sheet server id was not provided.", "ERROR");
         }
         LogSheet sheet = logSheetRepository.findById(serverId).orElse(null);
-        if (sheet == null) {
+        if (sheet == null || !sheet.isRound(dto.getRoundKey())) {
             return new LogSheetSubmitResult(dto.getLocalId(), serverId, SHEET_NOT_FOUND, "ERROR");
         }
 
@@ -704,7 +704,7 @@ public class LogSheetService {
             return progressResult(item, null, "Log sheet server id was not provided.", "ERROR", null);
         }
         LogSheet sheet = logSheetRepository.findById(serverId).orElse(null);
-        if (sheet == null) {
+        if (sheet == null || !sheet.isRound(item.getRoundKey())) {
             return progressResult(item, serverId, "Log sheet not found on server.", "ERROR", null);
         }
 

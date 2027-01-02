@@ -178,7 +178,12 @@ public class IntegrationLogSheetController {
                     + "Omit for every round, uncategorised ones included.")
             @RequestParam(required = false) String category,
 
-            @Parameter(description = "Zero-based page index. Default 0.")
+            @Parameter(description = "The 'next' of the previous page, unchanged, with the same range and "
+                    + "filters. Prefer it to 'page': a row that changes while you page leaves the window, "
+                    + "and a page number then skips another one.")
+            @RequestParam(required = false) String after,
+
+            @Parameter(description = "Zero-based page index. Default 0. Not together with 'after'.")
             @RequestParam(required = false) Integer page,
 
             @Parameter(description = "Rows per page. Default and maximum are configured on the server "
@@ -207,6 +212,7 @@ public class IntegrationLogSheetController {
                         .origin(origin)
                         .severity(severity)
                         .category(category)
+                        .after(after)
                         .page(page)
                         .size(size)
                         .build(),

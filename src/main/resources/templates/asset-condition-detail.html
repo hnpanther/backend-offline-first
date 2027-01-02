@@ -56,8 +56,9 @@
                             <span th:if="${#lists.isEmpty(liveNeeds)}" class="text-muted">—</span>
                             <ul class="list-unstyled mb-0" th:unless="${#lists.isEmpty(liveNeeds)}">
                                 <li th:each="n : ${liveNeeds}">
-                                    <a sec:authorize="hasAuthority('GET:/maintenance-needs')"
+                                    <a sec:authorize="hasAuthority('GET:/maintenance-needs')" th:if="${openNeeds.contains(n.id)}"
                                        th:href="@{/maintenance-needs/{id}(id=${n.id})}" th:text="${n.needTypeLabel}"></a>
+                                    <span sec:authorize="hasAuthority('GET:/maintenance-needs')" th:unless="${openNeeds.contains(n.id)}" th:text="${n.needTypeLabel}"></span>
                                     <span sec:authorize="!hasAuthority('GET:/maintenance-needs')" th:text="${n.needTypeLabel}"></span>
                                     <span class="text-muted" th:text="'— ' + ${n.state.labelFa()} + '، اولویت ' + ${n.priority.labelFa()}"></span>
                                 </li>
@@ -75,9 +76,7 @@
                 <div class="card-body">
                     <h2 class="h6 mb-3">بازبینی مهندسی</h2>
                     <form th:action="@{/asset-conditions/{id}/review(id=${asset.id})}" method="post" class="mb-3"
-                          data-status-decision data-confirm-title="ثبت بازبینی"
-                          data-confirm-label="بله، ثبت شود" data-confirm-tone="success"
-                          data-confirm-message="وضعیت انتخاب‌شده با دلیل واردشده برای این تجهیز ثبت شود؟">
+                          data-confirm="وضعیت انتخاب‌شده با دلیل واردشده برای این تجهیز ثبت شود؟">
                         <label for="conditionState" class="form-label small fw-semibold text-muted">وضعیت</label>
                         <select id="conditionState" name="state" class="form-select form-select-sm mb-2" required>
                             <option th:each="s : ${reviewStates}" th:value="${s.name()}" th:text="${s.labelFa()}"
@@ -91,9 +90,7 @@
                     </form>
                     <form th:if="${condition != null and condition.reviewedState != null}"
                           th:action="@{/asset-conditions/{id}/review(id=${asset.id})}" method="post"
-                          data-status-decision data-confirm-title="حذف بازبینی"
-                          data-confirm-label="بله، حذف شود" data-confirm-tone="danger"
-                          data-confirm-message="بازبینی حذف شود و وضعیت تجهیز به پیشنهاد سامانه برگردد؟">
+                          data-confirm="بازبینی حذف شود و وضعیت تجهیز به پیشنهاد سامانه برگردد؟">
                         <input type="hidden" name="state" value="CLEAR">
                         <label for="conditionClearNote" class="form-label small fw-semibold text-muted">دلیل حذف بازبینی (الزامی)</label>
                         <input id="conditionClearNote" type="text" name="note" maxlength="1000" required class="form-control form-control-sm mb-2">

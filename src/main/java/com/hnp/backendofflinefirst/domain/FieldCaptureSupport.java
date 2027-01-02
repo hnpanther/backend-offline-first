@@ -34,6 +34,9 @@ public final class FieldCaptureSupport {
     public static final String KEY_INCLUDE_DEFINITIONS = "assetIncludeDefinitions";
     public static final String KEY_ONLINE_SEARCH_SCOPE = "onlineAssetSearchScope";
 
+    /** What is shown about the chosen equipment under a form's field while online (V92); never stored with the answer. */
+    public static final String KEY_SHOW_ASSET_STATE = "showAssetState";
+    public static final String KEY_SHOW_ASSET_HISTORY = "showAssetHistory";
     /** The one value of {@link #KEY_ONLINE_SEARCH_SCOPE}: every active asset in the plant. */
     public static final String ALL_ACTIVE = "ALL_ACTIVE";
 
@@ -212,6 +215,30 @@ public final class FieldCaptureSupport {
             validation.remove(KEY_ONLINE_SEARCH_SCOPE);
         }
         return validation;
+    }
+
+    /** The two «show the equipment's …» boxes of a form's equipment field. Any other type drops both. */
+    public static Map<String, Object> applyAssetCard(Map<String, Object> validation, String dataType, Boolean state, Boolean history) {
+        boolean asset = AssetValues.isAssetField(dataType);
+        keepFlag(validation, KEY_SHOW_ASSET_STATE, asset && Boolean.TRUE.equals(state));
+        keepFlag(validation, KEY_SHOW_ASSET_HISTORY, asset && Boolean.TRUE.equals(history));
+        return validation;
+    }
+
+    private static void keepFlag(Map<String, Object> validation, String key, boolean on) {
+        if (on) {
+            validation.put(key, true);
+        } else {
+            validation.remove(key);
+        }
+    }
+
+    public static boolean showsAssetState(String dataType, Map<String, Object> validation) {
+        return AssetValues.isAssetField(dataType) && validation != null && Boolean.TRUE.equals(validation.get(KEY_SHOW_ASSET_STATE));
+    }
+
+    public static boolean showsAssetHistory(String dataType, Map<String, Object> validation) {
+        return AssetValues.isAssetField(dataType) && validation != null && Boolean.TRUE.equals(validation.get(KEY_SHOW_ASSET_HISTORY));
     }
 
     private static String capture(Map<String, Object> validation) {

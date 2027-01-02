@@ -45,6 +45,7 @@ public class ExcelExportService {
     private final AssetEntryRepository assetEntryRepository;
     private final FieldDefinitionRepository fieldDefinitionRepository;
     private final LogSheetTemplateService logSheetTemplateService;
+    private final TemplateCoverageService templateCoverageService;
     private final LogSheetAccessService logSheetAccessService;
     private final AssetReportService assetReportService;
     private final AssetParameterReportService assetParameterReportService;
@@ -359,8 +360,13 @@ public class ExcelExportService {
                 new String[]{"id", "order", "key", "label", "dataType", "unit", "required", "helpText"}, rows);
     }
 
-    public void exportLogSheetTemplates(HttpServletResponse response) throws IOException {
-        List<String[]> rows = logSheetTemplateService.findVisible(null, exportPage()).getContent().stream()
+    /** The list as the page shows it: the same search and the same «تجهیز غیرفعال» filter. */
+    public void exportLogSheetTemplates(String q, boolean retiredOnly, HttpServletResponse response) throws IOException {
+        List<LogSheetTemplate> templates = (retiredOnly
+                ? logSheetTemplateService.findVisibleWithRetiredAssets(q, exportPage())
+                : logSheetTemplateService.findVisible(q, exportPage())).getContent();
+        var retired = templateCoverageService.retiredByTemplate(templates.stream().map(LogSheetTemplate::getId).toList());
+        List<String[]> rows = templates.stream()
                 .map(t -> new String[]{
                         str(t.getId()),
                         t.getName(),
@@ -376,12 +382,14 @@ public class ExcelExportService {
                         str(t.getRecurrenceEvery()),
                         t.getRecurrenceUnit() != null ? t.getRecurrenceUnit().name() : "",
                         str(t.getCompletionWindowMinutes()),
-                        dateUtils.format(t.getNextRunAt())
+                        dateUtils.format(t.getNextRunAt()),
+                        retired.getOrDefault(t.getId(), List.of()).stream()
+                                .map(LogSheetTemplateAssetRepository.RetiredMember::getAssetCode).collect(Collectors.joining("، "))
                 })
                 .toList();
         write(response, "log-sheet-templates-export.xlsx", "templates",
                 new String[]{"id", "name", "assetSelectionMode", "scopeType", "scopeLabel", "assetClass", "operationalUnit", "active", "generationMode",
-                        "scheduleActive", "recurrenceEvery", "recurrenceUnit", "completionWindowMinutes", "nextRunAt"}, rows);
+                        "scheduleActive", "recurrenceEvery", "recurrenceUnit", "completionWindowMinutes", "nextRunAt", "inactiveAssets"}, rows);
     }
 
     /**

@@ -24,6 +24,8 @@ import java.util.function.Function;
  * @param totalElements rows matching the filter across every page
  * @param totalPages    number of pages at this size
  * @param hasNext       whether another page exists — so the caller's loop needs no arithmetic
+ * @param next          what to send as {@code after} for the next page; null on the last one. Unlike a page
+ *                      number it does not shift when a row leaves the window meanwhile (issue R-86)
  */
 public record IntegrationPage<T>(
         List<T> items,
@@ -31,15 +33,17 @@ public record IntegrationPage<T>(
         int size,
         long totalElements,
         int totalPages,
-        boolean hasNext) {
+        boolean hasNext,
+        String next) {
 
-    public static <E, T> IntegrationPage<T> of(Page<E> source, Function<E, T> mapper) {
+    public static <E, T> IntegrationPage<T> of(Page<E> source, Function<E, T> mapper, Function<E, String> next) {
         return new IntegrationPage<>(
                 source.getContent().stream().map(mapper).toList(),
                 source.getNumber(),
                 source.getSize(),
                 source.getTotalElements(),
                 source.getTotalPages(),
-                source.hasNext());
+                source.hasNext(),
+                source.hasNext() ? next.apply(source.getContent().getLast()) : null);
     }
 }

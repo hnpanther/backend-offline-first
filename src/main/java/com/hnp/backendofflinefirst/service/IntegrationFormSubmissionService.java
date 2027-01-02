@@ -1,5 +1,6 @@
 package com.hnp.backendofflinefirst.service;
 
+import com.hnp.backendofflinefirst.domain.IntegrationCursor;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import com.hnp.backendofflinefirst.domain.IntegrationFormQuery;
@@ -104,16 +105,18 @@ public class IntegrationFormSubmissionService {
         if (formIds != null && formIds.isEmpty()) {
             // Nothing can match: a form outside the scope, an unknown code, or a SELECTED key whose
             // list is empty. Answered without a query — an empty set is one step from «no filter».
-            return IntegrationPage.of(Page.<FormSubmission>empty(pageRequest), filing -> null);
+            return IntegrationPage.of(Page.<FormSubmission>empty(pageRequest), filing -> null, filing -> null);
         }
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("statuses", query.statuses().stream().map(Enum::name).sorted().toList())
                 .addValue("from", query.fromEpochMillis())
-                .addValue("to", query.toEpochMillis());
+                .addValue("to", query.toEpochMillis())
+                .addValue("afterId", query.afterId());
         String column = "s." + query.window().column();
         StringBuilder where = new StringBuilder(" WHERE s.status IN (:statuses)")
-                .append(" AND ").append(column).append(" >= :from AND ").append(column).append(" < :to");
+                .append(" AND ").append(column).append(" >= :from AND ").append(column).append(" < :to")
+                .append(" AND (").append(column).append(" > :from OR s.id > :afterId)");
         if (formIds != null) {
             where.append(" AND s.form_definition_id IN (:formIds)");
             params.addValue("formIds", formIds);
@@ -132,13 +135,15 @@ public class IntegrationFormSubmissionService {
 
         long total = Objects.requireNonNull(jdbc.queryForObject(
                 "SELECT count(*) FROM form_submissions s" + where, params, Long.class));
-        List<Long> ids = total == 0 || pageRequest.getOffset() >= total ? List.of()
-                : jdbc.queryForList("SELECT s.id FROM form_submissions s" + where
+        List<IntegrationCursor> rows = total == 0 || pageRequest.getOffset() >= total ? List.of()
+                : jdbc.query("SELECT s.id, " + column + " AS instant FROM form_submissions s" + where
                         // The same column as the window, then the id: a total order, so a filing
-                        // can be neither skipped nor read twice across pages of a fixed window.
+                        // that does not change meanwhile is on exactly one page.
                         + " ORDER BY " + column + " ASC, s.id ASC LIMIT :limit OFFSET :offset",
                 params.addValue("limit", pageRequest.getPageSize())
-                        .addValue("offset", pageRequest.getOffset()), Long.class);
+                        .addValue("offset", pageRequest.getOffset()),
+                (rs, i) -> new IntegrationCursor(query.window().name(), rs.getLong("instant"), rs.getLong("id")));
+        List<Long> ids = rows.stream().map(IntegrationCursor::id).toList();
 
         Map<Long, FormSubmission> byId = submissionRepository.findAllById(ids).stream()
                 .collect(Collectors.toMap(FormSubmission::getId, Function.identity()));
@@ -147,7 +152,9 @@ public class IntegrationFormSubmissionService {
         Map<Long, Integer> attachmentCounts = attachmentCounts(ids);
         Page<FormSubmission> page = new PageImpl<>(filings, pageRequest, total);
         return IntegrationPage.of(page, filing -> toSummary(filing, lookups,
-                attachmentCounts.getOrDefault(filing.getId(), 0)));
+                attachmentCounts.getOrDefault(filing.getId(), 0)),
+                // The instant the page was read at, not the filing's own by now.
+                filing -> rows.getLast().encode());
     }
 
     /**
@@ -208,16 +215,13 @@ public class IntegrationFormSubmissionService {
 
     private IntegrationFormSubmissionSummary toSummary(FormSubmission filing, Lookups lookups, int attachmentCount) {
         FormDefinition form = lookups.forms().get(filing.getFormDefinitionId());
-        OperationalUnit unit = lookups.units().get(filing.getSubjectUnitId());
         return new IntegrationFormSubmissionSummary(
                 filing.getId(),
                 filing.getStatus().name(),
                 form == null
                         ? new IntegrationReferences.Form(filing.getFormDefinitionId(), null, null)
                         : new IntegrationReferences.Form(form.getId(), form.getCode(), form.getTitle()),
-                unit == null
-                        ? new IntegrationReferences.Unit(filing.getSubjectUnitId(), null, null)
-                        : new IntegrationReferences.Unit(unit.getId(), unit.getCode(), unit.getName()),
+                unitOf(filing.getSubjectUnitId(), lookups.units()),
                 personOf(filing.getReportedByUserId(), lookups.users()),
                 personOf(filing.getLastSavedByUserId(), lookups.users()),
                 filing.getStatus() == FormSubmissionStatus.APPROVED
@@ -231,7 +235,14 @@ public class IntegrationFormSubmissionService {
                 com.hnp.backendofflinefirst.domain.FormApprovalPolicy.ofSubmission(filing).name(),
                 filing.getVerificationNumber(),
                 filing.getVerificationValidFrom() == null ? null : iso(filing.getVerificationValidFrom()),
-                filing.getVerificationValidUntil() == null ? null : iso(filing.getVerificationValidUntil()));
+                filing.getVerificationValidUntil() == null ? null : iso(filing.getVerificationValidUntil()),
+                filing.getFollowUpUnitId() == null ? null : unitOf(filing.getFollowUpUnitId(), lookups.units()));
+    }
+
+    private static IntegrationReferences.Unit unitOf(Long id, Map<Long, OperationalUnit> units) {
+        OperationalUnit unit = units.get(id);
+        return unit == null ? new IntegrationReferences.Unit(id, null, null)
+                : new IntegrationReferences.Unit(unit.getId(), unit.getCode(), unit.getName());
     }
 
     private IntegrationFormSubmissionDetail toDetail(FormSubmission filing) {
@@ -403,6 +414,7 @@ public class IntegrationFormSubmissionService {
         for (FormSubmission filing : filings) {
             addIfPresent(formIds, filing.getFormDefinitionId());
             addIfPresent(unitIds, filing.getSubjectUnitId());
+            addIfPresent(unitIds, filing.getFollowUpUnitId());
             addIfPresent(userIds, filing.getReportedByUserId());
             addIfPresent(userIds, filing.getLastSavedByUserId());
             addIfPresent(userIds, filing.getApprovedByUserId());

@@ -1606,3 +1606,20 @@ more users in it (`OperationalUnitsPagePeopleIntegrationTest`). The picker asks 
   width is a constant, so no column moves while scrolling.
 - **Left:** the rest is Thymeleaf writing 3,600 parameter rows. A round has about 50 assets in practice, a sixth of this.
 - **Under an IDE the same page takes about three times as long**: devtools switches the template cache off. Measure without it.
+<a id="needs-and-units"></a>
+## Needs with several units, and filings with a follow-up unit (V92, 2027-01-02)
+
+300,000 filings of one form in 40 units (one in 20 referred to another unit, one in 500 with unrecognised equipment) and 100,000 needs, 10,000 of them open, all on one
+asset. Page times in the browser, warm, on the development machine:
+
+| Page | Plant-wide | A supervisor of one unit |
+|---|---|---|
+| The filings of the form, first page and page 200 | 120–220 ms | 120–185 ms |
+| «منتظر شناسایی تجهیز» | 170–215 ms | 80–90 ms |
+| «نیازهای نگهداری», open | 230–270 ms | 160–190 ms |
+| «نیازهای نگهداری», all states | 240–290 ms | 390–430 ms |
+| One need | 260–420 ms | 200–300 ms |
+
+- A supervisor's list of filings is two bounded branches, the filing unit and the follow-up unit, joined and cut again. Counting them is 23 ms.
+- «موارد مشابه باز» first took **30 s** here: it read every open need of the asset and asked for the reader's units once for each. It is now one query of 21 rows.
+- **Left:** the condition page of an asset lists all its open needs, 1.3 s with 10,000 of them. A real asset has a handful.

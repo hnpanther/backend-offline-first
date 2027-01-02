@@ -663,6 +663,10 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     List<AssetEntry> findBySubFunctionIdIn(Collection<Long> subFunctionIds);
 
     List<AssetEntry> findBySubFunctionId(Long subFunctionId);
+
+    /** At most one per position: {@code ux_asset_entries_active_sub_function}. */
+    List<AssetEntry> findBySubFunctionIdInAndActiveTrue(Collection<Long> subFunctionIds);
+
     Optional<AssetEntry> findFirstBySubFunctionId(Long subFunctionId);
 
     /**
@@ -779,8 +783,7 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
     List<AssetEntry> findTop30ByActiveTrueOrderByIdDesc();
 
     /**
-     * The unit an asset belongs to by its place: the nearest location, going up, that a unit owns.
-     * A location shared by several units answers with the first of them.
+     * The units an asset belongs to by its place: those of the nearest location, going up, that has any.
      */
     @Query(value = """
             WITH RECURSIVE up AS (
@@ -796,7 +799,8 @@ public interface AssetEntryRepository extends JpaRepository<AssetEntry, Long> {
                  WHERE l.parent_id IS NOT NULL
             )
             SELECT lu.unit_id FROM up JOIN location_units lu ON lu.location_id = up.id
-             ORDER BY up.depth, lu.unit_id LIMIT 1
+             WHERE up.depth = (SELECT min(near.depth) FROM up near JOIN location_units owned ON owned.location_id = near.id)
+             ORDER BY lu.unit_id
             """, nativeQuery = true)
-    Optional<Long> findOwningUnitId(@Param("assetId") Long assetId);
+    List<Long> findOwningUnitIds(@Param("assetId") Long assetId);
 }

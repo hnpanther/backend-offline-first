@@ -43,6 +43,26 @@
     </div>
     <div class="form-text">اسکن NFC، QR و بارکد را پایین همین فرم، برای همین فیلد، جدا انتخاب کنید. فهرست‌های فقط-آنلاین در همگام‌سازی آفلاین فهرست‌های دیگر نمی‌آیند.</div>
   </div>
+  <div class="unit-choices-block d-none border rounded p-3 mb-2 bg-light" th:if="${formOnlyFields == true}"
+       th:with="listed=${T(com.hnp.backendofflinefirst.domain.UnitValues).choices(validation)}">
+    <label class="form-label fw-semibold"><i class="bi bi-diagram-3 me-1"></i>کدام واحدها قابل انتخاب باشند؟</label>
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="unitChoicesMode" value="ALL"
+             th:id="${'unitChoicesAll-' + #ids.seq('uall')}" th:checked="${listed == null}">
+      <label class="form-check-label small" th:for="${'unitChoicesAll-' + #ids.prev('uall')}">همهٔ واحدهای عملیاتی</label>
+    </div>
+    <div class="form-check mb-2">
+      <input class="form-check-input" type="radio" name="unitChoicesMode" value="LIST"
+             th:id="${'unitChoicesList-' + #ids.seq('ulst')}" th:checked="${listed != null}">
+      <label class="form-check-label small" th:for="${'unitChoicesList-' + #ids.prev('ulst')}">فقط واحدهای زیر</label>
+    </div>
+    <div class="remote-multi-select" data-remote-url="/forms/options/operational-units"
+         data-field-name="unitChoiceIds" data-item-noun="واحد" data-placeholder="جستجوی واحد عملیاتی (نام یا کد)…">
+      <span th:each="u : ${verificationUnits}" th:if="${listed != null and listed.contains(u.id)}" class="remote-multi-preselected"
+            th:attr="data-value=${u.id},data-label=${u.code + ' — ' + u.name}"></span>
+    </div>
+    <div class="form-text">تکمیل‌کننده هر واحد این فهرست را می‌تواند انتخاب کند، حتی واحدی که خودش عضوش نیست. اینکه واحد انتخاب‌شده فرم را ببیند، در «تأیید و استعلام فرم» پایین همین صفحه تنظیم می‌شود.</div>
+  </div>
   <div class="asset-capture-block d-none border rounded p-3 mb-2 bg-light">
     <label class="form-label fw-semibold">
       <i class="bi bi-hdd-stack me-1"></i>تجهیز چطور انتخاب شود؟
@@ -78,6 +98,20 @@
         <label class="form-check-label small fw-semibold" th:for="${'onlineAssetSearchAll-' + #ids.prev('aall')}">جستجوی آنلاین در همهٔ تجهیزات فعال کارخانه</label>
       </div>
       <div class="form-text">وقتی سرور سایت در دسترس است، تکمیل‌کننده می‌تواند تجهیز هر واحدی را جستجو، اسکن یا ثبت کند. فهرست آفلاین تبلت همان پوشش بالا را دارد و کل کارخانه دانلود نمی‌شود. اگر فیلد آفلاین هم باشد، کدی که بدون اتصال تایپ یا اسکن شود هنگام همگام‌سازی در کل کارخانه شناسایی می‌شود.</div>
+    </div>
+    <div class="mt-3" data-asset-card-settings th:if="${formOnlyFields == true}">
+      <label class="form-label fw-semibold">وقتی تجهیز انتخاب شد و دستگاه به سرور وصل بود، زیر فیلد نمایش داده شود:</label>
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="showAssetState" value="true"
+               th:id="${'showAssetState-' + #ids.seq('asst')}" th:checked="${@fieldValidation.showsAssetState(validation)}">
+        <label class="form-check-label small" th:for="${'showAssetState-' + #ids.prev('asst')}">وضعیت فعلی تجهیز — هشدارهای باز، نیازهای نگهداری باز، وضعیت سلامت و اهمیت</label>
+      </div>
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" name="showAssetHistory" value="true"
+               th:id="${'showAssetHistory-' + #ids.seq('ashi')}" th:checked="${@fieldValidation.showsAssetHistory(validation)}">
+        <label class="form-check-label small" th:for="${'showAssetHistory-' + #ids.prev('ashi')}">سوابق اخیر تجهیز — آخرین دورها و فرم‌ها</label>
+      </div>
+      <div class="form-text">برای تجهیز خارج از محدودهٔ واحدهای تکمیل‌کننده فقط خلاصهٔ وضعیت نشان داده می‌شود، نه سوابق. پر کردن و ثبت فرم هرگز منتظر این اطلاعات نمی‌ماند.</div>
     </div>
     <div class="asset-offline-options mt-3"
          th:classappend="${validation == null or !@fieldValidation.assetOffline(validation)} ? ' d-none' : ''">

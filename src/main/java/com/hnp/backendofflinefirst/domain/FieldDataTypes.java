@@ -11,7 +11,7 @@ import java.util.Map;
  * <p>A new type is considered on five surfaces: a class parameter, an asset's own parameters,
  * a log-sheet question, a form field, and a form line column. {@code asset} and {@code lines}
  * are not class parameters and not an asset's own parameters — those rows already belong to
- * one asset. {@code lines} is a form field only. {@code asset} is a form field, a form line
+ * one asset. {@code lines} and {@code unit} (V92) are form fields only. {@code asset} is a form field, a form line
  * column, and a log-sheet question.
  *
  * <h2>Why this exists</h2>
@@ -81,15 +81,13 @@ public final class FieldDataTypes {
     public static Map<String, String> formLabels() {
         Map<String, String> labels = new LinkedHashMap<>(LABELS);
         labels.put(AssetValues.TYPE, "تجهیز (asset)");
+        labels.put(UnitValues.TYPE, "واحد عملیاتی (unit)");
         labels.put(LineGroups.TYPE, "زیرقلم (lines)");
         return Collections.unmodifiableMap(labels);
     }
 
     public static Map<String, String> formLabelsIncluding(String currentDataType) {
-        if (currentDataType == null || currentDataType.isBlank()
-                || AssetValues.TYPE.equals(currentDataType)
-                || LineGroups.TYPE.equals(currentDataType)
-                || isValid(currentDataType)) {
+        if (currentDataType == null || currentDataType.isBlank() || isValidFormType(currentDataType)) {
             return formLabels();
         }
         Map<String, String> withLegacy = new LinkedHashMap<>(formLabels());
@@ -98,7 +96,8 @@ public final class FieldDataTypes {
     }
 
     public static boolean isValidFormType(String dataType) {
-        return isValid(dataType) || AssetValues.TYPE.equals(dataType) || LineGroups.TYPE.equals(dataType);
+        return isValid(dataType) || AssetValues.TYPE.equals(dataType) || LineGroups.TYPE.equals(dataType)
+                || UnitValues.TYPE.equals(dataType);
     }
 
     /**
@@ -152,6 +151,9 @@ public final class FieldDataTypes {
         }
         if (LineGroups.TYPE.equals(dataType)) {
             return "زیرقلم (lines)";
+        }
+        if (UnitValues.TYPE.equals(dataType)) {
+            return "واحد عملیاتی (unit)";
         }
         return LABELS.getOrDefault(dataType, dataType);
     }

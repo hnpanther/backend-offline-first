@@ -19,23 +19,23 @@ class ClientFeaturesTest {
 
     @Test
     void aNewMobileFilingOfAnInstructedFormNeedsTheFeature() {
-        assertThatThrownBy(() -> ClientFeatures.requireForNewFiling(ActionSource.MOBILE, null, true, false))
+        assertThatThrownBy(() -> ClientFeatures.requireForNewFiling(ActionSource.MOBILE, null, true, false, false))
                 .isInstanceOf(ClientUpgradeRequiredException.class)
                 .hasMessage("This form needs a newer app.");
     }
 
     @Test
     void thePanelAndACapableTabletAndAFormWithoutInstructionsAreAccepted() {
-        assertThatCode(() -> ClientFeatures.requireForNewFiling(ActionSource.WEB, null, true, true)).doesNotThrowAnyException();
-        assertThatCode(() -> ClientFeatures.requireForNewFiling(ActionSource.MOBILE, "layout-v1", true, false)).doesNotThrowAnyException();
-        assertThatCode(() -> ClientFeatures.requireForNewFiling(ActionSource.MOBILE, null, false, false)).doesNotThrowAnyException();
+        assertThatCode(() -> ClientFeatures.requireForNewFiling(ActionSource.WEB, null, true, true, false)).doesNotThrowAnyException();
+        assertThatCode(() -> ClientFeatures.requireForNewFiling(ActionSource.MOBILE, "layout-v1", true, false, false)).doesNotThrowAnyException();
+        assertThatCode(() -> ClientFeatures.requireForNewFiling(ActionSource.MOBILE, null, false, false, false)).doesNotThrowAnyException();
     }
 
     @Test
     void aFormWithADependentFieldNeedsAnAppThatKnowsIt() {
-        assertThatThrownBy(() -> ClientFeatures.requireForNewFiling(ActionSource.MOBILE, "layout-v1", false, true))
+        assertThatThrownBy(() -> ClientFeatures.requireForNewFiling(ActionSource.MOBILE, "layout-v1", false, true, false))
                 .isInstanceOf(ClientUpgradeRequiredException.class);
-        assertThatCode(() -> ClientFeatures.requireForNewFiling(ActionSource.MOBILE, "layout-v1,conditional-v1", true, true))
+        assertThatCode(() -> ClientFeatures.requireForNewFiling(ActionSource.MOBILE, "layout-v1,conditional-v1", true, true, false))
                 .doesNotThrowAnyException();
     }
 }

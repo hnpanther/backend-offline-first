@@ -15,6 +15,15 @@ import java.util.Map;
 /** Thymeleaf helper for field-definition validation display and edit forms. */
 @Component("fieldValidation")
 public class FieldValidationViewHelper {
+
+    /** The names of the units a condition may compare (V92); absent where the helper stands alone. */
+    private com.hnp.backendofflinefirst.service.UnitAnswerService units;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setUnits(com.hnp.backendofflinefirst.service.UnitAnswerService units) {
+        this.units = units;
+    }
+
     /** Roadmap §64: the formula block's eight operand rows, used ones first. */
     public List<Map<String, String>> calcRows(Map<String, Object> validation) {
         return com.hnp.backendofflinefirst.web.CalculatedFieldForm.rows(validation);
@@ -72,7 +81,8 @@ public class FieldValidationViewHelper {
                 .filter(f -> !f.disabled() && f.key() != null && !f.key().equalsIgnoreCase(ownKey)
                         && !com.hnp.backendofflinefirst.domain.CalculationSpec.isCalculated(f.dataType()))
                 .map(f -> {
-                    var choice = com.hnp.backendofflinefirst.domain.FieldChoice.of(f.toDefinition());
+                    var choice = units != null ? units.choice(f.toDefinition())
+                            : com.hnp.backendofflinefirst.domain.FieldChoice.of(f.toDefinition());
                     return Map.of("key", choice.key(), "label", choice.label(), "dataType", choice.dataType(), "compare", choice.compare().name(),
                             "options", choice.options(), "severity", choice.allows(FieldGateOperators.SEVERITY));
                 }).toList());
@@ -89,6 +99,7 @@ public class FieldValidationViewHelper {
         if (!com.hnp.backendofflinefirst.domain.FieldDependencies.any(fields)) {
             return null;
         }
+        java.util.function.BinaryOperator<String> names = values(fields);
         return json(fields.stream().filter(f -> f != null && f.getKey() != null).map(f -> {
             Map<String, Object> rule = new LinkedHashMap<>();
             rule.put("key", f.getKey());
@@ -98,7 +109,7 @@ public class FieldValidationViewHelper {
             Map<String, Object> validation = new LinkedHashMap<>(f.getValidation() == null ? Map.of() : f.getValidation());
             validation.keySet().retainAll(DEPENDENCY_KEYS);
             rule.put("validation", validation);
-            String reason = dependencyReason(f.getValidation(), fields);
+            String reason = reason(f.getValidation(), fields, names);
             if (!reason.isEmpty()) {
                 rule.put("reason", reason);
             }
@@ -131,13 +142,33 @@ public class FieldValidationViewHelper {
     /** «نمایش داده شود وقتی وضعیت یکی از: روشن», or empty for a field that waits for nothing. */
     public String dependencySentence(Map<String, Object> validation, java.util.Collection<?> siblings) {
         var stored = com.hnp.backendofflinefirst.domain.FieldDependency.of(validation);
-        return stored == null ? "" : stored.sentence(labels(siblings));
+        return stored == null ? "" : stored.sentence(labels(siblings), values(siblings));
     }
 
     /** What a fill page says beside a field that is not open yet: «فقط وقتی وضعیت یکی از: روشن». */
     public String dependencyReason(Map<String, Object> validation, java.util.Collection<?> siblings) {
+        return reason(validation, siblings, values(siblings));
+    }
+
+    private static String reason(Map<String, Object> validation, java.util.Collection<?> siblings,
+                                 java.util.function.BinaryOperator<String> names) {
         var stored = com.hnp.backendofflinefirst.domain.FieldDependency.of(validation);
-        return stored == null ? "" : "فقط وقتی " + stored.reason(labels(siblings));
+        return stored == null ? "" : "فقط وقتی " + stored.reason(labels(siblings), names);
+    }
+
+    /** A unit is compared by its id and read by its name; every other value is its own words. */
+    private java.util.function.BinaryOperator<String> values(java.util.Collection<?> siblings) {
+        List<com.hnp.backendofflinefirst.entity.FieldDefinition> unitFields = units == null ? List.of()
+                : com.hnp.backendofflinefirst.web.CalculatedFieldGuard.ofAny(siblings).stream()
+                        .filter(f -> f.key() != null && com.hnp.backendofflinefirst.domain.UnitValues.isUnitField(f.dataType()))
+                        .map(com.hnp.backendofflinefirst.web.CalculatedFieldGuard.Field::toDefinition).toList();
+        if (unitFields.isEmpty()) {
+            return (field, value) -> value;
+        }
+        Map<String, String> names = new LinkedHashMap<>();
+        units.offered(unitFields).forEach(unit -> names.put(String.valueOf(unit.id()), unit.label()));
+        return (field, value) -> unitFields.stream().anyMatch(f -> f.getKey().equalsIgnoreCase(field))
+                ? names.getOrDefault(value, value) : value;
     }
 
     private static java.util.function.Function<String, String> labels(java.util.Collection<?> siblings) {
@@ -511,6 +542,14 @@ public class FieldValidationViewHelper {
     }
 
     /** The editor's «search every asset while online» checkbox; asset fields only. */
+    public boolean showsAssetState(Map<String, Object> validation) {
+        return com.hnp.backendofflinefirst.domain.FieldCaptureSupport.showsAssetState("asset", validation);
+    }
+
+    public boolean showsAssetHistory(Map<String, Object> validation) {
+        return com.hnp.backendofflinefirst.domain.FieldCaptureSupport.showsAssetHistory("asset", validation);
+    }
+
     public boolean assetSearchesAllActiveOnline(Map<String, Object> validation) {
         return com.hnp.backendofflinefirst.domain.FieldCaptureSupport
                 .searchesAllActiveOnline(com.hnp.backendofflinefirst.domain.AssetValues.TYPE, validation);

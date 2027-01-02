@@ -37,6 +37,7 @@ public class FormCatalogService {
     private final FormSchemaService schemas;
     private final ReferenceDocumentService referenceDocuments;
     private final TabletVisibility tabletVisibility;
+    private final UnitAnswerService unitAnswers;
     private final InstructionBlockRepository instructionBlocks;
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
@@ -94,8 +95,12 @@ public class FormCatalogService {
             dto.setReferenceDocuments(documentsByForm.getOrDefault(id, List.of()));
             var layout = FormLayout.stored(layouts.get(id));
             dto.setLayout(layout);
-            if (layout != null || com.hnp.backendofflinefirst.domain.FieldDependencies.any(
-                    com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot.toFieldDefinitions(snapshots.get(id)))) {
+            var definitions = com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot.toFieldDefinitions(snapshots.get(id));
+            boolean unitField = com.hnp.backendofflinefirst.domain.UnitValues.any(definitions);
+            if (unitField) {
+                dto.setUnits(unitAnswers.offered(definitions));
+            }
+            if (layout != null || unitField || com.hnp.backendofflinefirst.domain.FieldDependencies.any(definitions)) {
                 dto.setUpgradeRequired(true);
             }
             return dto;

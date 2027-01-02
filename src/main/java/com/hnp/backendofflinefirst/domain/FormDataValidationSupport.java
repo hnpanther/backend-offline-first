@@ -387,6 +387,11 @@ public final class FormDataValidationSupport {
             case LookupValues.TYPE_SINGLE -> validateLookup(display, value, false, issues);
             case LookupValues.TYPE_MULTI -> validateLookup(display, value, true, issues);
             case AssetValues.TYPE -> validateAsset(display, value, issues);
+            case UnitValues.TYPE -> {
+                if (UnitValues.idOf(value) == null) {
+                    issues.add(new ValidationIssue(display, "unit is not readable"));
+                }
+            }
             case CalculationSpec.DATA_TYPE -> {
                 // Discarded and recomputed by the server (CalculatedValues), never judged.
             }

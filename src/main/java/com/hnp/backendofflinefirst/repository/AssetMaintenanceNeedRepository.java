@@ -16,12 +16,18 @@ public interface AssetMaintenanceNeedRepository extends JpaRepository<AssetMaint
     /** Whether anything of this kind was recorded for the asset — `MasterDataDeleteService` keeps such an asset. */
     boolean existsByAssetId(Long assetId);
 
+    List<AssetMaintenanceNeed> findByFormSubmissionIdIn(java.util.Collection<Long> formSubmissionIds);
+
     List<AssetMaintenanceNeed> findByFormSubmissionId(Long formSubmissionId);
 
     /** The needs raised from one alarm (V67), newest first; {@code ux_maintenance_needs_alarm_type} serves it. */
     List<AssetMaintenanceNeed> findByAlarmIdOrderByIdDesc(Long alarmId);
 
     java.util.Optional<AssetMaintenanceNeed> findByAlarmIdAndNeedTypeCode(Long alarmId, String needTypeCode);
+
+    /** Empty for a need raised from an alarm, or for none. */
+    @Query("SELECT n.formSubmissionId FROM AssetMaintenanceNeed n WHERE n.id = :id AND n.formSubmissionId IS NOT NULL")
+    java.util.Optional<Long> findFormSubmissionIdOf(@Param("id") Long id);
 
     /** Row-locked read for a transition: two supervisors finishing the same need, one wins. */
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
@@ -44,12 +50,14 @@ public interface AssetMaintenanceNeedRepository extends JpaRepository<AssetMaint
 
     /**
      * One page of needs in scope: live before closed, then priority, then the newest.
-     * {@code unitIds == null} is unrestricted (the {@code visibleUnitIds()} convention); a need with
+     * {@code unitIds == null} is unrestricted (the {@code visibleUnitIds()} convention), and {@code role}
+     * then narrows nothing: what the reader's own units are to the need (V92), or null for either. A need with
      * no unit is then visible only to an unrestricted reader.
      */
     @Query(value = """
             SELECT n FROM AssetMaintenanceNeed n
-            WHERE (:unitIds IS NULL OR n.operationalUnitId IN :unitIds)
+            WHERE (:unitIds IS NULL OR EXISTS (SELECT 1 FROM n.units u WHERE KEY(u) IN :unitIds
+                          AND (:role IS NULL OR VALUE(u) = :role)))
               AND (:states IS NULL OR n.state IN :states)
               AND (:assetId IS NULL OR n.assetId = :assetId)
               AND (:source IS NULL
@@ -69,7 +77,8 @@ public interface AssetMaintenanceNeedRepository extends JpaRepository<AssetMaint
             """,
             countQuery = """
             SELECT COUNT(n) FROM AssetMaintenanceNeed n
-            WHERE (:unitIds IS NULL OR n.operationalUnitId IN :unitIds)
+            WHERE (:unitIds IS NULL OR EXISTS (SELECT 1 FROM n.units u WHERE KEY(u) IN :unitIds
+                          AND (:role IS NULL OR VALUE(u) = :role)))
               AND (:states IS NULL OR n.state IN :states)
               AND (:assetId IS NULL OR n.assetId = :assetId)
               AND (:source IS NULL
@@ -80,14 +89,17 @@ public interface AssetMaintenanceNeedRepository extends JpaRepository<AssetMaint
                                       @Param("states") Collection<MaintenanceNeedState> states,
                                       @Param("assetId") Long assetId,
                                       @Param("source") String source,
+                                      @Param("role") com.hnp.backendofflinefirst.domain.NeedUnitRole role,
                                       Pageable pageable);
 
     @Query("""
             SELECT COUNT(n) FROM AssetMaintenanceNeed n
-            WHERE (:unitIds IS NULL OR n.operationalUnitId IN :unitIds)
+            WHERE (:unitIds IS NULL OR EXISTS (SELECT 1 FROM n.units u WHERE KEY(u) IN :unitIds
+                          AND (:role IS NULL OR VALUE(u) = :role)))
               AND n.state = :state
             """)
-    long countInScope(@Param("unitIds") Collection<Long> unitIds, @Param("state") MaintenanceNeedState state);
+    long countInScope(@Param("unitIds") Collection<Long> unitIds, @Param("state") MaintenanceNeedState state,
+                      @Param("role") com.hnp.backendofflinefirst.domain.NeedUnitRole role);
 
     /** The newest needs — where an outbound action's preview looks for one its button would show on (V71). */
     List<AssetMaintenanceNeed> findTop50ByOrderByIdDesc();

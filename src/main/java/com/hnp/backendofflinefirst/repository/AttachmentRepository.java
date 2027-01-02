@@ -25,9 +25,11 @@ public interface AttachmentRepository extends JpaRepository<Attachment, String> 
 
     List<Attachment> findByLogSheetIdOrderByUploadedAtAsc(Long logSheetId);
 
-    List<Attachment> findByLogSheetIdInOrderByUploadedAtAsc(Collection<Long> logSheetIds);
-
     List<Attachment> findByLogSheetIdAndAssetIdAndFieldKey(Long logSheetId, Long assetId, String fieldKey);
+
+    /** How many live files each of these rounds has: {@code [logSheetId, count]}. */
+    @Query("SELECT a.logSheetId, count(a) FROM Attachment a WHERE a.logSheetId IN :logSheetIds AND a.voidSubmissionId IS NULL GROUP BY a.logSheetId")
+    List<Object[]> countLivePerLogSheet(@Param("logSheetIds") java.util.Collection<Long> logSheetIds);
 
     interface QuarantineCandidate {
         String getId();

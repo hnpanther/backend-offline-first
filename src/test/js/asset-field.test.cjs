@@ -40,7 +40,9 @@ function element() {
 function load(fetchImpl) {
     const context = {
         document: {
+            readyState: 'complete',
             addEventListener() {},
+            querySelectorAll: () => [],
             createElement: () => element(),
             createTextNode: (text) => ({ text })
         },
@@ -125,4 +127,63 @@ test('the empty-result message names how far the field searched', () => {
     const picker = load(() => Promise.resolve({ ok: true, json: () => [] }));
     assert.match(picker.noHitMessage(field('ALL_ACTIVE').node), /کارخانه/);
     assert.match(picker.noHitMessage(field('COVERAGE').node), /محدودهٔ این فیلد/);
+});
+
+/* The equipment's state under a form's equipment field (V92). */
+function cardField(posted, url = '/forms/7/asset-card?fieldKey=pump') {
+    const node = element();
+    const slot = element();
+    slot.innerHTML = '';
+    slot.replaceChildren = function () { this.children = []; this.innerHTML = ''; };
+    const hidden = { value: posted };
+    if (url) node.attributes['data-asset-card-url'] = url;
+    node.querySelector = (selector) => (selector === '.asset-card-slot' ? slot
+        : selector === '.asset-posted' ? hidden : null);
+    return { node, slot, hidden };
+}
+
+const page = (html, extra = {}) => ({ ok: true, redirected: false, text: () => Promise.resolve(html), ...extra });
+
+test('a field whose author did not ask for the card never calls the server', async () => {
+    const calls = [];
+    const picker = load((url) => { calls.push(url); return Promise.resolve(page('x')); });
+    await picker.showCard(cardField('id:5', null).node);
+    assert.equal(calls.length, 0);
+});
+
+test('the card is asked for by id and drawn; equipment the server has not identified asks nothing', async () => {
+    const calls = [];
+    const picker = load((url) => { calls.push(url); return Promise.resolve(page('<b>P-1</b>')); });
+    const known = cardField('id:5');
+    await picker.showCard(known.node);
+    assert.deepEqual(calls, ['/forms/7/asset-card?fieldKey=pump&assetId=5']);
+    assert.equal(known.slot.innerHTML, '<b>P-1</b>');
+    await picker.showCard(cardField('code:P-9').node);
+    await picker.showCard(cardField('').node);
+    assert.equal(calls.length, 1);
+});
+
+test('the answer for equipment chosen earlier is not drawn over the later one', async () => {
+    const answers = { 5: deferred(), 6: deferred() };
+    const picker = load((url) => answers[url.slice(-1)].promise);
+    const { node, slot, hidden } = cardField('id:5');
+    const first = picker.showCard(node);
+    hidden.value = 'id:6';
+    const second = picker.showCard(node);
+    answers[6].resolve(page('six'));
+    await second;
+    answers[5].resolve(page('five'));
+    await first;
+    assert.equal(slot.innerHTML, 'six');
+});
+
+test('a failure and an ended session are one line with a second try, never a sign-in page in the form', async () => {
+    for (const answer of [page('', { ok: false }), page('<form>login</form>', { redirected: true })]) {
+        const picker = load(() => Promise.resolve(answer));
+        const { node, slot } = cardField('id:5');
+        await picker.showCard(node);
+        assert.equal(slot.innerHTML, '');
+        assert.equal(slot.children.length, 2);
+        assert.match(slot.children[1].className, /asset-card-retry/);
+    }
 });

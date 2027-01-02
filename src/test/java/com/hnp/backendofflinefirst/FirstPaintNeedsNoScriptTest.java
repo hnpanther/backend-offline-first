@@ -104,6 +104,22 @@ class FirstPaintNeedsNoScriptTest {
                 .isEmpty();
     }
 
+    /** Without the dialog's own script the form is simply sent, and nobody notices that it never asked. */
+    @Test
+    void aFormThatAsksThroughTheDecisionDialogIsOnAPageThatHasIt() throws IOException {
+        List<String> problems = new ArrayList<>();
+        try (var files = Files.walk(TEMPLATES)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".html")).toList()) {
+                String source = Files.readString(file, StandardCharsets.UTF_8);
+                boolean fragment = file.toString().contains("fragments");
+                if (!fragment && source.contains("data-status-decision") && !source.contains("asset-status-decision.js")) {
+                    problems.add(TEMPLATES.relativize(file).toString());
+                }
+            }
+        }
+        assertThat(problems).as("use data-confirm, or add the dialog and asset-status-decision.js").isEmpty();
+    }
+
     @Test
     void operationHeadersHaveTheirStickyGeometryWithoutAColumnScanningScript() throws IOException {
         Pattern operationHeader = Pattern.compile("<th\\b[^>]*>(?:عملیات|جزئیات|اقدامات)</th>");

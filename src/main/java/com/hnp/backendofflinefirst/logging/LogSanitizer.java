@@ -3,7 +3,8 @@ package com.hnp.backendofflinefirst.logging;
 import java.util.regex.Pattern;
 
 /**
- * Masks secrets before they are written to logs (passwords, tokens, hashes, API keys).
+ * Masks secrets (passwords, tokens, hashes, API keys) and a person's own details (national code, phone,
+ * e-mail) before they are written to logs.
  */
 public final class LogSanitizer {
 
@@ -46,11 +47,25 @@ public final class LogSanitizer {
                     // V82: the one-time sign-in code, for the same reason.
                     + "|otpCode|captchaAnswer";
 
-    private static final Pattern SECRET_NAME = Pattern.compile(SECRET_FIELD_NAME, Pattern.CASE_INSENSITIVE);
+    /**
+     * What identifies a person outside this system (issue R-87). The user forms wrote these into
+     * {@code app.log}, which is kept for months and copied to whoever looks into a fault. Names and
+     * personnel codes stay: they are how a log line is followed to somebody.
+     */
+    private static final String PERSONAL_FIELD_NAME =
+            "national_?(?:code|id)|(?:[a-z0-9_]*(?:phone|mobile))(?:_?number)?|[a-z0-9_]*e_?mail(?:_?address)?";
 
-    private static final Pattern JSON_SECRET_FIELDS = Pattern.compile(
-            "(\"(?:" + SECRET_FIELD_NAME + ")\"\\s*:\\s*)\"[^\"]*\"",
+    private static final String MASKED_FIELD_NAME = SECRET_FIELD_NAME + "|" + PERSONAL_FIELD_NAME;
+
+    private static final Pattern MASKED_NAME = Pattern.compile(MASKED_FIELD_NAME, Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern JSON_MASKED_FIELDS = Pattern.compile(
+            "(\"(?:" + MASKED_FIELD_NAME + ")\"\\s*:\\s*)(?:\"(?:[^\"\\\\]|\\\\.)*\"?|-?\\d+)",
             Pattern.CASE_INSENSITIVE);
+
+    /** {@code Key (national_code)=(0012345678) already exists}: PostgreSQL names the value of a broken rule. */
+    private static final Pattern POSTGRES_KEY = Pattern.compile(
+            "(\\([^()]*(?:\\([^()]*\\)[^()]*)*(?:national_code|phone_number|email)[^=]*\\)=\\()[^)]*\\)", Pattern.CASE_INSENSITIVE);
 
     /**
      * The {@code name=value} rendering, which {@code LoggingAspect.argSummary} produces.
@@ -60,8 +75,8 @@ public final class LogSanitizer {
      * that has to be allowed through that rule: without it {@code authorization=Bearer eyJ…}
      * masks the word "Bearer" and leaves the credential standing.
      */
-    private static final Pattern KEY_VALUE_SECRET = Pattern.compile(
-            "\\b(" + SECRET_FIELD_NAME + ")\\s*=\\s*(?:Bearer\\s+)?[^,\\]\\}\\s]+",
+    private static final Pattern KEY_VALUE_MASKED = Pattern.compile(
+            "\\b(" + MASKED_FIELD_NAME + ")\\s*=\\s*(?:Bearer\\s+)?[^,\\]\\}\\s]+",
             Pattern.CASE_INSENSITIVE);
 
     /** The query of an address: another system's key is often there, and the address is logged by many services. */
@@ -69,17 +84,18 @@ public final class LogSanitizer {
 
     private LogSanitizer() {}
 
-    /** Whether a value of this name is a credential — for a value that stands alone, without its name beside it. */
-    public static boolean isSecretName(String name) {
-        return name != null && SECRET_NAME.matcher(name).matches();
+    /** Whether a value of this name stays out of the log — for a value that stands alone, without its name beside it. */
+    public static boolean isMaskedName(String name) {
+        return name != null && MASKED_NAME.matcher(name).matches();
     }
 
     public static String sanitize(String input) {
         if (input == null || input.isBlank()) {
             return input;
         }
-        String masked = JSON_SECRET_FIELDS.matcher(input).replaceAll("$1\"***\"");
-        masked = KEY_VALUE_SECRET.matcher(masked).replaceAll("$1=***");
+        String masked = JSON_MASKED_FIELDS.matcher(input).replaceAll("$1\"***\"");
+        masked = KEY_VALUE_MASKED.matcher(masked).replaceAll("$1=***");
+        masked = POSTGRES_KEY.matcher(masked).replaceAll("$1***)");
         return URL_QUERY.matcher(masked).replaceAll("$1***");
     }
 }

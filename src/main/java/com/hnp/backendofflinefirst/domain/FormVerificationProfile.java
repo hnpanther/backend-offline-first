@@ -54,7 +54,8 @@ public record FormVerificationProfile(NumberMode numberMode, String numberField,
     /** The types a verifier may be shown: answers that read as text, never media, a place or a signature. */
     public static final Set<String> DISPLAY_FIELD_TYPES = Set.of(
             "text", "textarea", "number", "select", "multiselect", "checkbox", DateTimeValues.TYPE_VALUE,
-            LookupValues.TYPE_SINGLE, LookupValues.TYPE_MULTI, AssetValues.TYPE, CalculationSpec.DATA_TYPE);
+            LookupValues.TYPE_SINGLE, LookupValues.TYPE_MULTI, AssetValues.TYPE, UnitValues.TYPE,
+            CalculationSpec.DATA_TYPE);
 
     private static final String K_NUMBER_MODE = "numberMode";
     private static final String K_NUMBER_FIELD = "numberField";

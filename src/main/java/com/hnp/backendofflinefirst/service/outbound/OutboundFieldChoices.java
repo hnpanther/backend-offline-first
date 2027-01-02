@@ -7,6 +7,7 @@ import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.service.FormFieldService;
 import com.hnp.backendofflinefirst.service.LogSheetFieldDefinitionsService;
 import com.hnp.backendofflinefirst.service.LogSheetFieldService;
+import com.hnp.backendofflinefirst.service.UnitAnswerService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +30,7 @@ public class OutboundFieldChoices {
     private final FormFieldService formFieldService;
     private final LogSheetFieldService questionService;
     private final LogSheetFieldDefinitionsService classFieldService;
+    private final UnitAnswerService units;
 
     @Transactional(readOnly = true)
     public List<FieldChoice> choices(OutboundSubjectType subject, Long formId, Collection<Long> templateIds,
@@ -48,10 +50,10 @@ public class OutboundFieldChoices {
         return List.copyOf(byKey.values());
     }
 
-    private static void add(Map<String, FieldChoice> byKey, Collection<FieldDefinition> definitions) {
+    private void add(Map<String, FieldChoice> byKey, Collection<FieldDefinition> definitions) {
         for (FieldDefinition def : definitions) {
             if (def.getKey() != null) {
-                byKey.putIfAbsent(def.getKey().toLowerCase(Locale.ROOT), FieldChoice.of(def));
+                byKey.putIfAbsent(def.getKey().toLowerCase(Locale.ROOT), units.choice(def));
             }
         }
     }

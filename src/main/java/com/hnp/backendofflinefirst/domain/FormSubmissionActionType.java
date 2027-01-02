@@ -10,6 +10,8 @@ public enum FormSubmissionActionType {
     REOPEN,
     /** Final submit — twin of log-sheet SUBMIT (V33). */
     SUBMIT,
+    /** V92: a supervisor named the equipment the operator had only written a code or tag for. */
+    IDENTIFY_ASSET,
     /** V89: a button asked another system for something, or that system answered. */
     EXTERNAL_REQUEST
 }

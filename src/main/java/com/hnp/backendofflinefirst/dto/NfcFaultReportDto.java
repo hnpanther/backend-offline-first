@@ -13,6 +13,8 @@ import lombok.Data;
 public class NfcFaultReportDto {
     private Long id;
     private Long logSheetId;
+    /** {@code round_key} as the tablet received it; absent from an older tablet. */
+    private String roundKey;
     private Long assetId;
     private String reason;
     private String reportedByName;

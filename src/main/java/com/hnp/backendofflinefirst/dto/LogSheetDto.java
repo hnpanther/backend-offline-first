@@ -24,6 +24,9 @@ public class LogSheetDto {
     private Long operationalUnitId;
     private Long serverId;
 
+    /** {@code round_key} as the tablet received it; absent from an older tablet. */
+    private String roundKey;
+
     /**
      * Answers to the round's <strong>own</strong> questions — asked once per sheet rather than
      * once per asset (V9).

@@ -34,7 +34,9 @@ import java.util.Set;
  *       is the filing unit. Plant-wide sees all.</li>
  *   <li><b>VIEW (object)</b> — list rule, <em>or</em> the caller is the author (mirrors log-sheet
  *       assignee own-work so an offline delivery is not orphaned after a unit move). Own-work
- *       is deliberately absent from list SQL.</li>
+ *       is deliberately absent from list SQL. A filing that was referred to a unit (V92,
+ *       {@code follow_up_unit_id}) is seen by that unit too, in the list and as an object, and
+ *       changed by it nowhere: {@link #requireVisibleForUpdate} refuses it.</li>
  *   <li><b>Edit draft</b> — author, <em>or</em> subject-unit supervisor (so a reopen can be
  *       corrected on the web). Only while {@code DRAFT}.</li>
  *   <li><b>Approve / void / reopen</b> — supervisor of the <em>subject</em> unit (or
@@ -91,7 +93,12 @@ public class FormAccessService {
         if (units.isEmpty()) {
             return List.of();
         }
-        return formDefinitionService.findActiveFillableForSubjectUnits(units);
+        // A unit that only follows a form up needs its list as well (V92).
+        List<FormDefinition> forms = new java.util.ArrayList<>(formDefinitionService.findActiveFillableForSubjectUnits(units));
+        Set<Long> listed = forms.stream().map(FormDefinition::getId).collect(java.util.stream.Collectors.toSet());
+        formRepository.findActiveReferredToAnyUnit(units).stream().filter(form -> !listed.contains(form.getId())).forEach(forms::add);
+        forms.sort(java.util.Comparator.comparing(FormDefinition::getTitle, java.util.Comparator.nullsLast(String::compareTo)));
+        return forms;
     }
 
     @Transactional(readOnly = true)
@@ -150,7 +157,26 @@ public class FormAccessService {
         if (isOwnWork(userId, submission)) {
             return true;
         }
-        return unitScopeService.canAccessUnit(userId, submission.getSubjectUnitId());
+        return unitScopeService.canAccessUnit(userId, submission.getSubjectUnitId())
+                || unitScopeService.canAccessUnit(userId, submission.getFollowUpUnitId());
+    }
+
+    /**
+     * Whether the caller reaches the filing by more than having been named to follow it up (V92). That unit
+     * sees it and changes nothing: not an answer, not a file, not its state.
+     */
+    @Transactional(readOnly = true)
+    public boolean isMoreThanFollowUp(Long userId, FormSubmission submission) {
+        return !SecurityUtils.isUnitScopedOnly() || isOwnWork(userId, submission)
+                || unitScopeService.canAccessUnit(userId, submission.getSubjectUnitId());
+    }
+
+    /** Which of these filings the caller may open, so a page that only names one links no other. */
+    @Transactional(readOnly = true)
+    public Set<Long> visibleAmong(Long userId, Collection<Long> submissionIds) {
+        Set<Long> ids = submissionIds.stream().filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        return ids.isEmpty() ? Set.of() : submissionRepository.findAllById(ids).stream()
+                .filter(filing -> canView(userId, filing)).map(FormSubmission::getId).collect(java.util.stream.Collectors.toSet());
     }
 
     @Transactional(readOnly = true)
@@ -163,8 +189,20 @@ public class FormAccessService {
         return submission;
     }
 
-    /** The panel may already have loaded the row into its request-scoped persistence context. */
+    /** The door of every change, locked. Narrower than {@link #requireVisible}: the follow-up unit is refused here. */
     public FormSubmission requireVisibleForUpdate(Long userId, Long submissionId) {
+        FormSubmission submission = lockVisible(userId, submissionId);
+        if (!isMoreThanFollowUp(userId, submission)) {
+            throw new AccessDeniedException("This filing was referred to your unit to follow up; only its own unit changes it.");
+        }
+        return submission;
+    }
+
+    /**
+     * Locked, for whoever may see it. Only for an action that changes nothing of the filing and judges its
+     * own access. The panel may already have loaded the row into its request-scoped persistence context.
+     */
+    public FormSubmission lockVisible(Long userId, Long submissionId) {
         FormSubmission submission = submissionRepository.findById(submissionId)
                 .orElseThrow(() -> new IllegalArgumentException("Form submission not found: " + submissionId));
         if (entityManager.getLockMode(submission) != LockModeType.PESSIMISTIC_WRITE) {

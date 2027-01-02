@@ -45,6 +45,7 @@ public class FormSubmissionViewHelper {
             case UNVOID -> "لغو ابطال";
             case REOPEN -> "باز کردن مجدد";
             case SUBMIT -> "ثبت نهایی";
+            case IDENTIFY_ASSET -> "شناسایی تجهیز";
             case EXTERNAL_REQUEST -> "درخواست به سامانهٔ دیگر";
         };
     }

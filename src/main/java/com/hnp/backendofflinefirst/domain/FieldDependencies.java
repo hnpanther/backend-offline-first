@@ -255,7 +255,8 @@ public final class FieldDependencies {
         if (FieldGateOperators.takesOptions(condition.op()) && choice.compare() == FieldChoice.Compare.OPTIONS
                 && !FieldValidationSupport.allowsCustom(source.getValidation())) {
             List<String> offered = choice.options().stream().map(FieldChoice.Option::value).toList();
-            condition.values().stream().filter(v -> !offered.contains(v)).findFirst().ifPresent(gone -> {
+            boolean unit = UnitValues.isUnitField(source.getDataType());
+            condition.values().stream().filter(v -> unit ? !UnitValues.offers(source.getValidation(), UnitValues.idOf(v)) : !offered.contains(v)).findFirst().ifPresent(gone -> {
                 throw new IllegalArgumentException("«" + gone + "» در شرط «" + owner + "» آمده ولی از گزینه‌های «" + label + "» نیست.");
             });
         }

@@ -120,7 +120,10 @@ public class AssetConditionWebController {
         model.addAttribute("effective", condition == null ? AssetConditionState.NORMAL : condition.getEffectiveState());
         model.addAttribute("history", history);
         model.addAttribute("reviewStates", AssetConditionState.values());
-        model.addAttribute("liveNeeds", needService.liveForAssets(List.of(assetId)).getOrDefault(assetId, List.of()));
+        var needs = needService.liveForAssets(List.of(assetId)).getOrDefault(assetId, List.of());
+        model.addAttribute("liveNeeds", needs);
+        // Another unit's need is named here, and not a link to a refusal.
+        model.addAttribute("openNeeds", needService.idsInScope(needs));
         Set<Long> userIds = new HashSet<>();
         history.forEach(event -> {
             if (event.getActorUserId() != null) {

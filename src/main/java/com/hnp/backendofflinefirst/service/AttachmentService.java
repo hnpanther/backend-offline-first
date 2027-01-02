@@ -125,6 +125,13 @@ public class AttachmentService {
      * <p>The cap applied here is the outer ceiling. The per-kind limits (5 MB image, 20 MB video)
      * are checked further down, once the content is known to be small enough to look at.
      */
+    /** Refuses a file taken for another round that once had this id ({@link LogSheet#isRound}). */
+    public void requireRound(Long logSheetId, String roundKey) {
+        if (roundKey != null && !logSheetRepository.findById(logSheetId).map(sheet -> sheet.isRound(roundKey)).orElse(true)) {
+            throw new IllegalArgumentException("Log sheet not found.");
+        }
+    }
+
     public Attachment upload(String attachmentId,
                              Long logSheetId,
                              Long assetId,

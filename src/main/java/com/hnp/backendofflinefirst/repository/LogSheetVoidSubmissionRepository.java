@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.repository;
 
+import java.util.Collection;
+import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Query;
 import com.hnp.backendofflinefirst.entity.LogSheetVoidSubmission;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -13,6 +16,9 @@ public interface LogSheetVoidSubmissionRepository extends JpaRepository<LogSheet
     /** The open late-progress row for (sheet, operator), if any — V25's partial unique index. */
     Optional<LogSheetVoidSubmission> findFirstByLogSheetIdAndSubmittedByUserIdAndLateProgressTrueAndAcceptedAtIsNull(
             Long logSheetId, Long submittedByUserId);
+
+    @Query("SELECT DISTINCT v.logSheetId FROM LogSheetVoidSubmission v WHERE v.logSheetId IN :logSheetIds")
+    List<Long> findLogSheetIdsWithKeptWork(@Param("logSheetIds") Collection<Long> logSheetIds);
 
     /** A refused submission with exactly this content, already kept (V26, issue B-04 §2). */
     Optional<LogSheetVoidSubmission> findFirstByLogSheetIdAndSubmittedByUserIdAndPayloadHashAndLateProgressFalse(

@@ -12,7 +12,7 @@ import java.util.Map;
  * field and a gated band cannot read one answer in three ways.
  *
  * <p>The answer is read as a person reads it: a calculated field as its number, a reference-list
- * answer as its code, an empty photograph as no answer. A condition that cannot be read does not hold.
+ * answer as its code, a unit as its id, an empty photograph as no answer. A condition that cannot be read does not hold.
  */
 public record AnswerCondition(String field, String op, List<String> values, Double value) {
 
@@ -82,7 +82,12 @@ public record AnswerCondition(String field, String op, List<String> values, Doub
 
     /** «وضعیت پمپ یکی از: روشن» with the field's own label. */
     public String describe(String fieldLabel) {
-        Map<String, Object> worded = toMap();
+        return describe(fieldLabel, value -> value);
+    }
+
+    /** @param valueOf the words for a compared value that is an id */
+    public String describe(String fieldLabel, java.util.function.UnaryOperator<String> valueOf) {
+        Map<String, Object> worded = new AnswerCondition(field, op, values.stream().map(valueOf).toList(), value).toMap();
         worded.put(KEY_FIELD, fieldLabel == null || fieldLabel.isBlank() ? field : fieldLabel);
         return FieldValidationSupport.gateSummaryFa(worded);
     }
@@ -107,6 +112,9 @@ public record AnswerCondition(String field, String op, List<String> values, Doub
         }
         if (CalculatedValues.isStamp(raw)) {
             raw = CalculatedValues.numberOf(raw);
+        } else if (UnitValues.isStamp(raw)) {
+            // By id: a unit's code and name may change, and the condition must go on meaning the same unit.
+            raw = String.valueOf(UnitValues.idOf(raw));
         } else if (raw instanceof Map<?, ?> || raw instanceof Collection<?>) {
             List<String> codes = LookupValues.codesOf(raw);
             if (!codes.isEmpty()) {

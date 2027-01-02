@@ -79,6 +79,20 @@
                 </fieldset>
             </div>
 
+            <div class="mb-3" data-review-follow-up>
+                <label class="form-label small fw-semibold text-muted" for="followUpUnitField">واحد پیگیری</label>
+                <select class="form-select form-select-sm" id="followUpUnitField" name="followUpUnitField" style="max-width: 28rem">
+                    <option value="">— فقط واحد ثبت‌کننده فرم را ببیند —</option>
+                    <option th:each="f : ${reviewUnitFields}" th:value="${f.key}" th:selected="${f.key == reviewFollowUpField}"
+                            th:text="${'واحد انتخاب‌شده در «' + (f.label ?: f.key) + '» هم فرم را ببیند'}"></option>
+                </select>
+                <p class="small text-muted mb-0" th:if="${#lists.isEmpty(reviewUnitFields)}">برای این تنظیم، یک فیلد از نوع «واحد عملیاتی» به فرم اضافه کنید.</p>
+                <p class="small text-muted mb-0" th:unless="${#lists.isEmpty(reviewUnitFields)}">
+                    سرپرست و اپراتورهای آن واحد فرم ثبت‌شده را در فهرست خود می‌بینند؛ تأیید، ابطال و اصلاح با واحد ثبت‌کننده می‌ماند.
+                    تنظیم از ثبت‌های بعدی اثر می‌کند.
+                </p>
+            </div>
+
             <div class="form-check form-switch mb-2">
                 <input class="form-check-input" type="checkbox" role="switch" id="verificationEnabled" name="verificationEnabled"
                        value="on" th:checked="${verificationProfile != null}">

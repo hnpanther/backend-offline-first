@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}">
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head><title>پیش‌نمایش دارایی‌های قالب</title></head>
 <body>
 <div id="pageContent" class="enterprise-list-page">
@@ -54,6 +55,50 @@
         <script type="application/json" id="parameterData" th:inline="javascript">
             [[${parameterData}]]
         </script>
+    </section>
+    <!--/* Inactive equipment on a hand-picked list: the round is issued without it and looks complete (issue R-88). */-->
+    <section class="card shadow-sm border-warning mb-3" th:if="${!#lists.isEmpty(gaps)}" id="retiredAssets">
+        <div class="card-header bg-warning-subtle">
+            <h2 class="h6 mb-1"><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i><span
+                    th:text="${#lists.size(gaps)} + ' تجهیز غیرفعال در فهرست این قالب'"></span></h2>
+            <p class="small mb-0">راندهای بعدی بدون این تجهیزات صادر می‌شوند و همچنان کامل به نظر می‌رسند. اگر جایگاه عمداً
+                از سرویس خارج است، کاری لازم نیست؛ با فعال‌شدن تجهیز، خودش برمی‌گردد.</p>
+        </div>
+        <div class="table-responsive enterprise-table-viewport">
+            <table class="table table-sm align-middle mb-0 enterprise-data-table" data-enterprise-table-key="template-retired-assets">
+                <thead><tr><th>شناسه</th><th>تجهیز غیرفعال</th><th>تجهیز فعال همین جایگاه</th><th class="text-center enterprise-operation-column">عملیات</th></tr></thead>
+                <tbody>
+                    <tr th:each="gap : ${gaps}">
+                        <td><code th:text="${gap.retired.assetId}"></code></td>
+                        <td><code dir="auto" th:text="${gap.retired.assetCode}"></code>
+                            <span th:text="${gap.retired.assetName}"></span></td>
+                        <td>
+                            <span th:if="${gap.replacement == null}" class="text-muted">تجهیز فعالی در این جایگاه نیست</span>
+                            <th:block th:if="${gap.replacement != null}">
+                                <code dir="auto" th:text="${gap.replacement.assetCode}"></code>
+                                <span th:text="${gap.replacement.assetName}"></span>
+                                <div th:if="${gap.otherClass}" class="small text-danger"
+                                     th:text="'کلاس دیگری دارد: «' + ${gapClassNames[gap.replacement.classId] ?: '—'} + '» به‌جای «' + ${gap.retired.classId == null ? '—' : gapClassNames[gap.retired.classId] ?: '—'} + '»؛ پارامترهای راند فرق می‌کنند.'"></div>
+                                <div th:if="${gap.ownRule and gap.replaceable()}" class="small text-danger">این قالب برای تجهیز
+                                    قبلی انتخاب پارامتر جداگانه دارد که منتقل نمی‌شود؛ پس از جایگزینی «فرم هر تجهیز» را ببینید.</div>
+                                <div th:if="${gap.replacementListed}" class="small text-success">همین حالا در فهرست این قالب هست.</div>
+                            </th:block>
+                        </td>
+                        <td class="text-center">
+                            <th:block th:if="${canEditParameters and gap.replaceable()}">
+                                <form sec:authorize="hasAuthority('POST:/log-sheet-templates/{id}/assets/{assetId}/replace')"
+                                      th:action="@{/log-sheet-templates/{id}/assets/{assetId}/replace(id=${template.id},assetId=${gap.retired.assetId})}"
+                                      method="post" class="d-inline"
+                                      th:data-confirm="'تجهیز ' + ${gap.replacement.assetCode} + ' به‌جای ' + ${gap.retired.assetCode} + ' در فهرست این قالب بیاید؟ راندهای صادرشده تغییر نمی‌کنند.'">
+                                    <input type="hidden" name="replacementId" th:value="${gap.replacement.id}">
+                                    <button type="submit" class="btn btn-sm btn-primary">جایگزینی</button>
+                                </form>
+                            </th:block>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
     </section>
     <div id="assetList">
     <!--

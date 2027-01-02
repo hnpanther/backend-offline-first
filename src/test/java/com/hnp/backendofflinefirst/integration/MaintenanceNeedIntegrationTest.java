@@ -145,7 +145,7 @@ class MaintenanceNeedIntegrationTest extends AbstractPostgresIntegrationTest {
         formFieldService.create(form.getId(), "urgency", "اولویت", "select", null, false,
                 Map.of("options", List.of("کم", "متوسط", "زیاد")), 30);
         formFieldService.create(form.getId(), "details", "شرح", "textarea", null, false, Map.of(), 40);
-        formDefinitionService.saveMaintenanceNeedMapping(form.getId(), "equipment", "kind", "urgency", "details",
+        formDefinitionService.saveMaintenanceNeedMapping(form.getId(), "equipment", "kind", "urgency", "details", null, null, null,
                 formFieldService.activeDefinitions(form.getId()));
 
         supervisorB = new User();
@@ -235,7 +235,7 @@ class MaintenanceNeedIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Test
     void aFormWithoutAMappingRaisesNothing() {
-        formDefinitionService.saveMaintenanceNeedMapping(form.getId(), "", "", "", "",
+        formDefinitionService.saveMaintenanceNeedMapping(form.getId(), "", "", "", "", "", "", "",
                 formFieldService.activeDefinitions(form.getId()));
         Long filing = submit(pump, List.of("روانکاری"), "زیاد", null);
         assertThat(needRepository.findByFormSubmissionId(filing)).isEmpty();
@@ -244,17 +244,17 @@ class MaintenanceNeedIntegrationTest extends AbstractPostgresIntegrationTest {
     @Test
     void aMappingThatCannotFireIsRefused() {
         var fields = formFieldService.activeDefinitions(form.getId());
-        assertThatThrownBy(() -> MaintenanceNeedMapping.build("equipment", null, null, null, fields))
+        assertThatThrownBy(() -> MaintenanceNeedMapping.build("equipment", null, null, null, null, null, null, fields))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> MaintenanceNeedMapping.build("kind", "equipment", null, null, fields))
+        assertThatThrownBy(() -> MaintenanceNeedMapping.build("kind", "equipment", null, null, null, null, null, fields))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("تجهیز");
-        assertThatThrownBy(() -> MaintenanceNeedMapping.build("equipment", "missing", null, null, fields))
+        assertThatThrownBy(() -> MaintenanceNeedMapping.build("equipment", "missing", null, null, null, null, null, fields))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("missing");
-        assertThatThrownBy(() -> MaintenanceNeedMapping.build("equipment", "kind", "kind", null, fields))
+        assertThatThrownBy(() -> MaintenanceNeedMapping.build("equipment", "kind", "kind", null, null, null, null, fields))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> MaintenanceNeedMapping.build("", "", "urgency", null, fields))
+        assertThatThrownBy(() -> MaintenanceNeedMapping.build("", "", "urgency", null, null, null, null, fields))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(MaintenanceNeedMapping.build("EQUIPMENT", "Kind", null, null, fields)).isNotNull();
+        assertThat(MaintenanceNeedMapping.build("EQUIPMENT", "Kind", null, null, null, null, null, fields)).isNotNull();
     }
 
     // ------------------------------------------------------------------ a withdrawn filing
@@ -562,7 +562,7 @@ class MaintenanceNeedIntegrationTest extends AbstractPostgresIntegrationTest {
         // Every form at once: the list's own columns, no answers (there are no common questions).
         List<List<String>> all = xlsx(mvc.perform(get("/form-submissions/export"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
-        assertThat(all.getFirst()).hasSize(8).doesNotContain("تجهیز");
+        assertThat(all.getFirst()).hasSize(9).doesNotContain("تجهیز");
     }
 
     private static List<List<String>> xlsx(byte[] bytes) throws Exception {

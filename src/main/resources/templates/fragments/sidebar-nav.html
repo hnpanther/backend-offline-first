@@ -217,7 +217,7 @@
       (GET:/form-submissions/all), ADMIN by default — other roles keep their form menus only.
       Navigation only — never access. DEFINE stays under داده‌های پایه as «فرم‌های میدانی».
     */-->
-    <li sec:authorize="hasAnyAuthority('GET:/form-submissions','GET:/form-submissions/all')">
+    <li sec:authorize="hasAnyAuthority('GET:/form-submissions','GET:/form-submissions/all','GET:/form-submissions/awaiting-assets')">
         <div class="section-label">فرم‌های عملیاتی</div>
     </li>
     <li sec:authorize="hasAuthority('GET:/form-submissions')" th:each="navForm : ${navForms}">
@@ -233,6 +233,13 @@
            class="nav-link d-flex align-items-center gap-2"
            href="/form-submissions">
             <i class="bi bi-collection"></i> همه ارسال‌های فرم
+        </a>
+    </li>
+    <li sec:authorize="hasAuthority('GET:/form-submissions/awaiting-assets')">
+        <a th:classappend="${activePage == 'awaiting-assets'} ? ' active'"
+           class="nav-link d-flex align-items-center gap-2"
+           href="/form-submissions/awaiting-assets">
+            <i class="bi bi-question-diamond"></i> منتظر شناسایی تجهیز
         </a>
     </li>
 

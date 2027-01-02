@@ -73,6 +73,27 @@ public interface LogSheetTemplateRepository extends JpaRepository<LogSheetTempla
                                          @Param("unitIds") Collection<Long> unitIds,
                                          Pageable pageable);
 
+    /** Active hand-picked templates that name this asset (issue R-88). */
+    @Query("""
+            SELECT t FROM LogSheetTemplate t
+             WHERE t.active = true AND t.assetSelectionMode = com.hnp.backendofflinefirst.domain.AssetSelectionMode.EXPLICIT
+               AND EXISTS (SELECT 1 FROM LogSheetTemplateAsset ta WHERE ta.templateId = t.id AND ta.assetId = :assetId)
+             ORDER BY t.name
+            """)
+    List<LogSheetTemplate> findActiveExplicitHolding(@Param("assetId") Long assetId);
+
+    /** Hand-picked templates with an inactive asset on their list; an empty {@code q} is no search. */
+    @Query("""
+            SELECT t FROM LogSheetTemplate t
+             WHERE t.assetSelectionMode = com.hnp.backendofflinefirst.domain.AssetSelectionMode.EXPLICIT
+               AND EXISTS (SELECT 1 FROM LogSheetTemplateAsset ta JOIN AssetEntry a ON a.id = ta.assetId
+                            WHERE ta.templateId = t.id AND a.active = false)
+               AND LOWER(t.name) LIKE LOWER(CONCAT('%', :q, '%'))
+               AND (:anyUnit = true OR t.operationalUnitId IN :unitIds)
+            """)
+    Page<LogSheetTemplate> findWithRetiredAssets(@Param("q") String q, @Param("anyUnit") boolean anyUnit,
+                                                 @Param("unitIds") Collection<Long> unitIds, Pageable pageable);
+
     Page<LogSheetTemplate> findByOperationalUnitIdIn(Collection<Long> unitIds, Pageable pageable);
 
     List<LogSheetTemplate> findAllByOrderByIdDesc();

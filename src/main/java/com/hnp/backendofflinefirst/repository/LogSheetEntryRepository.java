@@ -15,6 +15,11 @@ import java.util.List;
 import java.util.Optional;
 
 public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Long> {
+
+    /** How many assets each of these rounds has, without reading a reading: {@code [logSheetId, count]}. */
+    @Query("SELECT e.logSheetId, count(e) FROM LogSheetEntry e WHERE e.logSheetId IN :logSheetIds GROUP BY e.logSheetId")
+    List<Object[]> countPerLogSheet(@Param("logSheetIds") java.util.Collection<Long> logSheetIds);
+
     List<LogSheetEntry> findByLogSheetId(Long logSheetId);
 
     /**
@@ -134,9 +139,6 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
             GROUP BY e.logSheetId
             """)
     List<Object[]> countProgressBySheetId(@Param("sheetIds") java.util.Collection<Long> sheetIds);
-
-    /** Bulk fetch for the out-of-range scan; avoids one query per sheet. */
-    List<LogSheetEntry> findByLogSheetIdIn(java.util.Collection<Long> logSheetIds);
 
     // -- Severity backfill ----------------------------------------------------
     // "Has values but was never evaluated": max_severity NULL is deliberately distinct from

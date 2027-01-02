@@ -25,16 +25,16 @@
         </div>
         <div class="d-flex flex-wrap gap-2" sec:authorize="hasAuthority('POST:/form-submissions/draft')">
             <!--/* A form menu files only that form. The picker of every form lives on the all-submissions page. */-->
-            <a th:if="${lockedForm != null}" class="btn btn-primary"
+            <a th:if="${canFillLocked}" class="btn btn-primary"
                th:href="@{/form-submissions/new(formId=${lockedForm.id})}">
                 <i class="bi bi-plus-lg me-1"></i>ثبت جدید
             </a>
-            <div class="dropdown" th:if="${lockedForm == null and navForms != null and !#lists.isEmpty(navForms)}">
+            <div class="dropdown" th:if="${lockedForm == null and !#lists.isEmpty(fillForms)}">
                 <button class="btn btn-primary dropdown-toggle" type="button" data-bs-toggle="dropdown">
                     <i class="bi bi-plus-lg me-1"></i>ثبت جدید
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end">
-                    <li th:each="f : ${navForms}">
+                    <li th:each="f : ${fillForms}">
                         <a class="dropdown-item" th:href="@{/form-submissions/new(formId=${f.id})}"
                            th:text="${f.title}">فرم</a>
                     </li>
@@ -68,6 +68,13 @@
                 <option value="VOIDED" th:selected="${status == 'VOIDED'}">ابطال‌شده</option>
             </select>
         </div>
+        <div class="col-md-3">
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" name="referred" value="true" id="filterReferred" th:checked="${referred}">
+                <label class="form-check-label" for="filterReferred"
+                       th:text="${plantWide ? 'فقط ارجاع‌شده به یک واحد' : 'فقط ارجاع‌شده به واحد من'}">فقط ارجاع‌شده به واحد من</label>
+            </div>
+        </div>
         <div class="col-md-2">
             <button type="submit" class="btn btn-outline-primary">فیلتر</button>
         </div>
@@ -84,6 +91,7 @@
                         <th>وضعیت</th>
                         <th>گزارش‌دهنده</th>
                         <th>واحد ثبت‌کننده</th>
+                        <th>واحد پیگیری</th>
                         <th>ثبت نهایی</th>
                         <th>به‌روزرسانی</th>
                         <th class="text-center enterprise-operation-column">جزئیات</th>
@@ -99,6 +107,7 @@
                         </td>
                         <td th:text="${s.reportedByName} ?: '—'">—</td>
                         <td th:text="${unitLabels[s.reporterUnitId] ?: '—'}">—</td>
+                        <td th:text="${s.followUpUnitId != null ? unitLabels[s.followUpUnitId] : '—'}">—</td>
                         <td th:text="${@dateUtils.format(s.submittedAt)}">—</td>
                         <td th:text="${@dateUtils.format(s.updatedAt)}">—</td>
                         <td class="text-center enterprise-operation-column">
@@ -110,7 +119,7 @@
                         </td>
                     </tr>
                     <tr th:if="${#lists.isEmpty(submissions)}">
-                        <td colspan="8" class="text-center text-muted py-5">ارسالی یافت نشد</td>
+                        <td colspan="9" class="text-center text-muted py-5">ارسالی یافت نشد</td>
                     </tr>
                 </tbody>
             </table>

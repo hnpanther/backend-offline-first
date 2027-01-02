@@ -114,6 +114,28 @@ class LogSanitizerTest {
                 .isEqualTo("{\"note\":\"the password policy changed\"}");
     }
 
+    /** Issue R-87: the user forms wrote these into app.log, which is kept for months. */
+    @Test
+    void masksWhatIdentifiesAPersonOutsideTheSystem() {
+        assertThat(LogSanitizer.sanitize("{\"fullName\":\"رضا\",\"personnelCode\":\"P1\",\"nationalCode\":\"0012345678\","
+                + "\"phoneNumber\":\"0912\",\"email\":\"r@x.ir\",\"mobile\":912345}"))
+                .isEqualTo("{\"fullName\":\"رضا\",\"personnelCode\":\"P1\",\"nationalCode\":\"***\","
+                        + "\"phoneNumber\":\"***\",\"email\":\"***\",\"mobile\":\"***\"}");
+        assertThat(LogSanitizer.sanitize("User(id=1, nationalCode=0012345678, phoneNumber=0912, email=r@x.ir)"))
+                .isEqualTo("User(id=1, nationalCode=***, phoneNumber=***, email=***");
+        assertThat(LogSanitizer.sanitize("{\"email\":\"a\\\"0912\",\"note\":\"n\"}")).isEqualTo("{\"email\":\"***\",\"note\":\"n\"}");
+        assertThat(LogSanitizer.sanitize("ERROR: duplicate key\n  Detail: Key (lower(email::text))=(r@x.ir) already exists."))
+                .doesNotContain("r@x.ir").contains("Key (lower(email::text))=(***)");
+        assertThat(LogSanitizer.sanitize("Detail: Key (national_code)=(0012345678) already exists.")).doesNotContain("0012345678");
+        assertThat(LogSanitizer.sanitize("Detail: Key (id)=(1) is referenced")).contains("(id)=(1)");
+        for (String name : new String[]{"nationalCode", "phoneNumber", "email", "newEmail", "password"}) {
+            assertThat(LogSanitizer.isMaskedName(name)).as(name).isTrue();
+        }
+        for (String name : new String[]{"username", "unitCode", "personnelCode", "fullName", "emailEnabled"}) {
+            assertThat(LogSanitizer.isMaskedName(name)).as(name).isFalse();
+        }
+    }
+
     @Test
     void handlesNullAndBlank() {
         assertThat(LogSanitizer.sanitize(null)).isNull();

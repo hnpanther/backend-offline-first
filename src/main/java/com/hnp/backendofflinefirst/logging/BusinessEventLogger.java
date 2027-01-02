@@ -53,6 +53,10 @@ public class BusinessEventLogger {
         BUSINESS.info("[TEMPLATE_UPDATED] id={} name={}", templateId, name);
     }
 
+    public void templateAssetReplaced(Long templateId, Long retiredAssetId, Long assetId) {
+        BUSINESS.info("[TEMPLATE_ASSET_REPLACED] id={} retiredAsset={} asset={}", templateId, retiredAssetId, assetId);
+    }
+
     public void templateDeleted(Long templateId, String name) {
         BUSINESS.info("[TEMPLATE_DELETED] id={} name={}", templateId, name);
     }

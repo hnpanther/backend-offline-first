@@ -52,6 +52,9 @@ public class ExcuseDelivery {
                         && delivered.get().getRequestedByUserId().equals(userId);
                 return same ? result(item, "DUPLICATE", null) : result(item, "ERROR", "Delivery key already used.");
             }
+            if (!roundExcuses.isRound(item.logSheetId(), item.roundKey())) {
+                return result(item, "REFUSED", "Log sheet not found.");
+            }
             boolean asked = roundExcuses.notDone(item.logSheetId(), ExcuseText.delivered(item.reasonCode(), item.comment()),
                     new RoundExcuses.Speaker(userId, ExcuseSource.MOBILE, item.deviceAt(), item.clientActionId()));
             return result(item, asked ? "RECORDED" : "DUPLICATE", null);

@@ -15,6 +15,13 @@ import com.hnp.backendofflinefirst.ui.ErrorTranslator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Page;
+import com.hnp.backendofflinefirst.domain.NeedUnitRole;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
@@ -54,6 +61,8 @@ public class MaintenanceNeedWebController {
     static final String ALL = "ALL";
 
     private final MaintenanceNeedService needService;
+    private final com.hnp.backendofflinefirst.service.NeedPhotoService photoService;
+    private final com.hnp.backendofflinefirst.service.FormAccessService formAccessService;
     private final OperationalUnitRepository unitRepository;
     private final UserRepository userRepository;
     private final com.hnp.backendofflinefirst.repository.AlarmRepository alarmRepository;
@@ -72,15 +81,20 @@ public class MaintenanceNeedWebController {
     public String list(@RequestParam(required = false) String state,
                        @RequestParam(required = false) Long assetId,
                        @RequestParam(required = false) String source,
+                       @RequestParam(required = false) String role,
                        @RequestParam(defaultValue = "0") int page,
                        @RequestParam(required = false) Integer size,
                        Model model) {
         String stateFilter = normaliseState(state);
         MaintenanceNeedService.Source sourceFilter = MaintenanceNeedService.parseSource(source);
+        NeedUnitRole roleFilter = MaintenanceNeedService.parseRole(role);
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
-        Page<AssetMaintenanceNeed> result = needService.findVisible(statesFor(stateFilter), assetId, sourceFilter,
+        Page<AssetMaintenanceNeed> result = needService.findVisible(statesFor(stateFilter), assetId, sourceFilter, roleFilter,
                 WebListSupport.unsortedPageable(page, pageSize));
         model.addAttribute("sourceFilter", sourceFilter == null ? "" : sourceFilter.name());
+        model.addAttribute("roleFilter", roleFilter == null ? "" : roleFilter.name());
+        model.addAttribute("plantWide", !SecurityUtils.isUnitScopedOnly());
+        model.addAttribute("openFilings", openFilings(result.getContent()));
         model.addAttribute("activePage", "maintenance-needs");
         model.addAttribute("needs", result.getContent());
         model.addAttribute("stateFilter", stateFilter);
@@ -123,9 +137,10 @@ public class MaintenanceNeedWebController {
     public void export(@RequestParam(required = false) String state,
                        @RequestParam(required = false) Long assetId,
                        @RequestParam(required = false) String source,
+                       @RequestParam(required = false) String role,
                        HttpServletResponse response) throws IOException {
         exportService.exportNeeds(statesFor(normaliseState(state)), assetId,
-                MaintenanceNeedService.parseSource(source), response);
+                MaintenanceNeedService.parseSource(source), MaintenanceNeedService.parseRole(role), response);
     }
 
     @GetMapping("/{id}")
@@ -141,7 +156,12 @@ public class MaintenanceNeedWebController {
         List<AssetMaintenanceNeedEvent> events = needService.timeline(id);
         model.addAttribute("activePage", "maintenance-needs");
         model.addAttribute("need", need);
-        model.addAttribute("unitById", units(List.of(need)));
+        List<AssetMaintenanceNeed> similar = needService.similarOpen(need);
+        model.addAttribute("similarNeeds", similar);
+        model.addAttribute("owned", needService.isOwned(need));
+        model.addAttribute("photos", photoService.photos(need));
+        model.addAttribute("openFilings", openFilings(List.of(need)));
+        model.addAttribute("unitById", units(java.util.stream.Stream.concat(java.util.stream.Stream.of(need), similar.stream()).toList()));
         model.addAttribute("sourceReadingWithdrawn", need.getAlarmId() != null && alarmRepository.findById(need.getAlarmId())
                 .filter(alarm -> alarm.getCloseReason() == com.hnp.backendofflinefirst.domain.AlarmCloseReason.EVIDENCE_WITHDRAWN)
                 .isPresent());
@@ -163,6 +183,17 @@ public class MaintenanceNeedWebController {
         model.addAttribute("timeline", NeedTimeline.of(events, need.getAlarmId() != null ? "از آلارم #" + need.getAlarmId()
                 : "از فرم " + (formTitle == null ? "" : "«" + formTitle + "» ") + "#" + need.getFormSubmissionId(), userNames));
         return "maintenance-need-detail";
+    }
+
+    /** One picture of the filing that raised the need, through the need (V92). */
+    @GetMapping("/{id}/photos/{fileId}")
+    @PreAuthorize("hasAuthority('GET:/maintenance-needs/{id}/photos/{fileId}')")
+    public ResponseEntity<Resource> photo(@PathVariable Long id, @PathVariable String fileId) throws IOException {
+        var file = photoService.open(id, fileId);
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(file.attachment().getMimeType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(file.attachment().getId()).build().toString())
+                // Its reader may lose the need, or the filing may be withdrawn: asked for each time.
+                .cacheControl(CacheControl.noStore()).body(file.content());
     }
 
     @PostMapping("/{id}/transition")
@@ -227,9 +258,13 @@ public class MaintenanceNeedWebController {
         return List.of(MaintenanceNeedState.parse(filter));
     }
 
+    private Set<Long> openFilings(List<AssetMaintenanceNeed> needs) {
+        return formAccessService.visibleAmong(SecurityUtils.currentUserId(), needs.stream().map(AssetMaintenanceNeed::getFormSubmissionId).toList());
+    }
+
     private Map<Long, OperationalUnit> units(List<AssetMaintenanceNeed> needs) {
         Set<Long> ids = new HashSet<>();
-        needs.forEach(need -> addIfPresent(ids, need.getOperationalUnitId()));
+        needs.forEach(need -> ids.addAll(need.getUnits().keySet()));
         Map<Long, OperationalUnit> byId = new HashMap<>();
         if (!ids.isEmpty()) {
             unitRepository.findAllById(ids).forEach(unit -> byId.put(unit.getId(), unit));

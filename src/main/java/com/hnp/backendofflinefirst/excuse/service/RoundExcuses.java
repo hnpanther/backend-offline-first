@@ -228,6 +228,11 @@ public class RoundExcuses {
                 .orElseThrow(() -> new IllegalStateException("This excuse was taken back. Open the log sheet again."));
     }
 
+    /** Whether {@code sheetId} still names the round the tablet spoke of ({@link LogSheet#isRound}). */
+    public boolean isRound(Long sheetId, String roundKey) {
+        return roundKey == null || logSheets.findById(sheetId).map(sheet -> sheet.isRound(roundKey)).orElse(true);
+    }
+
     private LogSheet lock(Long sheetId) {
         return logSheets.lockById(sheetId).orElseThrow(() -> new IllegalArgumentException("Log sheet not found."));
     }

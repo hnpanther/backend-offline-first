@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- The extra filter on /log-sheet-templates, for the shared list toolbar's `extraFilters` slot. -->
+<th:block th:fragment="filters">
+    <div class="col-md-3">
+        <label class="form-label small mb-1" for="templateFilterGap"><i class="bi bi-exclamation-triangle me-1"></i>فهرست تجهیزات</label>
+        <select id="templateFilterGap" name="gap" class="form-select form-select-sm">
+            <option value="" th:selected="${!filterRetiredOnly}">همه قالب‌ها</option>
+            <option value="retired" th:selected="${filterRetiredOnly}">فقط دارای تجهیز غیرفعال</option>
+        </select>
+    </div>
+</th:block>
+</body>
+</html>

@@ -34,6 +34,40 @@
         slot.classList.toggle('text-danger', !!message);
     }
 
+    /**
+     * What the server says about the chosen equipment (V92), under a field whose author asked for it. Filling never
+     * waits for it: a failure is one line with a second try, and an answer for equipment chosen before is dropped.
+     */
+    function showCard(field) {
+        var url = field.getAttribute('data-asset-card-url');
+        var slot = url && field.querySelector('.asset-card-slot');
+        if (!slot) return Promise.resolve();
+        var ticket = (field._cardTicket || 0) + 1;
+        field._cardTicket = ticket;
+        slot.replaceChildren();
+        var chosen = /^id:(\d+)$/.exec(field.querySelector('.asset-posted').value || '');
+        if (!chosen) return Promise.resolve();
+        return fetch(url + '&assetId=' + chosen[1], { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
+            .then(function (res) {
+                // A session that has ended answers with the sign-in page, which must not be drawn here.
+                if (!res.ok || res.redirected) throw new Error('card failed');
+                return res.text();
+            }).then(function (html) {
+                if (field._cardTicket === ticket) slot.innerHTML = html;
+            }).catch(function () {
+                if (field._cardTicket !== ticket) return;
+                var line = document.createElement('span');
+                line.className = 'small text-muted';
+                line.textContent = 'وضعیت این تجهیز دریافت نشد؛ پر کردن فرم به آن نیاز ندارد. ';
+                var again = document.createElement('button');
+                again.type = 'button';
+                again.className = 'btn btn-link btn-sm p-0 asset-card-retry';
+                again.textContent = 'تلاش دوباره';
+                slot.appendChild(line);
+                slot.appendChild(again);
+            });
+    }
+
     function choose(field, hit) {
         var hidden = field.querySelector('.asset-posted');
         if (!hidden || !hit) return;
@@ -65,6 +99,7 @@
         field.querySelector('.asset-results').classList.add('d-none');
         field.querySelector('.asset-search').value = '';
         feedback(field, '');
+        showCard(field);
     }
 
     // A click on the label lands on a text node. Text nodes have no closest(), and calling
@@ -78,6 +113,11 @@
     document.addEventListener('click', function (event) {
         var target = clickedElement(event);
         if (!target) return;
+        var retry = target.closest('.asset-card-retry');
+        if (retry) {
+            showCard(fieldOf(retry));
+            return;
+        }
         var clear = target.closest('.asset-clear');
         if (clear) {
             var field = fieldOf(clear);
@@ -85,6 +125,7 @@
             field.querySelector('.asset-posted').value = '';
             var current = field.querySelector('.asset-current');
             if (current) current.remove();
+            showCard(field);
             return;
         }
         var choice = target.closest('.asset-choice');
@@ -171,5 +212,11 @@
             feedback(field, 'جستجو الان در دسترس نیست. اتصال به سرور سایت را بررسی کنید.');
         });
     }
-    globalThis.PanelAssetField = { plantWide: plantWide, noHitMessage: noHitMessage, search: search };
+    // A reopened draft already names its equipment.
+    function showCards() {
+        document.querySelectorAll('.asset-field[data-asset-card-url]').forEach(showCard);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showCards);
+    else showCards();
+    globalThis.PanelAssetField = { plantWide: plantWide, noHitMessage: noHitMessage, search: search, showCard: showCard };
 })();

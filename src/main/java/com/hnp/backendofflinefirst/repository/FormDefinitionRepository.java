@@ -53,4 +53,12 @@ public interface FormDefinitionRepository extends JpaRepository<FormDefinition, 
             ORDER BY f.title ASC
             """)
     List<FormDefinition> findActiveLinkedToAnyUnit(@Param("unitIds") Collection<Long> unitIds);
+
+    /** Forms with a filing referred to one of these units (V92); one look into {@code idx_form_submissions_form_follow_up} per form. */
+    @Query("""
+            SELECT f FROM FormDefinition f
+            WHERE f.active = TRUE AND EXISTS (SELECT 1 FROM FormSubmission s
+                                               WHERE s.formDefinitionId = f.id AND s.followUpUnitId IN :unitIds)
+            """)
+    List<FormDefinition> findActiveReferredToAnyUnit(@Param("unitIds") Collection<Long> unitIds);
 }

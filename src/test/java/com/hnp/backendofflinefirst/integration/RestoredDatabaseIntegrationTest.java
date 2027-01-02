@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Issue R-72: an id a tablet may still hold is never given to another record. */
 class RestoredDatabaseIntegrationTest extends AbstractPostgresIntegrationTest {
@@ -45,6 +46,27 @@ class RestoredDatabaseIntegrationTest extends AbstractPostgresIntegrationTest {
         // One hour later: two thousand rounds were created in between.
         restoredAt(inTheBackup, 3_600);
         assertThat(next("log_sheets")).isGreaterThan(lastGiven);
+    }
+
+    /** Issue R-85: a backup taken before the first round was ever created gave out 1, 2, 3 again. */
+    @Test
+    void aCounterNobodyHadUsedMovesToo() {
+        jdbc.execute("CREATE SEQUENCE public.never_used START 7");
+        jdbc.execute("CREATE SEQUENCE public.no_room AS integer");
+        try {
+            jdbc.update("UPDATE app_settings SET value = 'another life' WHERE setting_key = 'sync.database_life'");
+            jdbc.queryForObject("SELECT setval('public.no_room', 2147483000)", Long.class);
+            assertThatThrownBy(() -> guard.afterSingletonsInstantiated()).hasMessageContaining("no_room");
+            assertThat(jdbc.queryForObject("SELECT value FROM app_settings WHERE setting_key = 'sync.database_life'", String.class))
+                    .as("nothing is remembered of a start that failed").isEqualTo("another life");
+
+            jdbc.execute("DROP SEQUENCE public.no_room");
+            guard.afterSingletonsInstantiated();
+            assertThat(jdbc.queryForObject("SELECT nextval('public.never_used')", Long.class)).isGreaterThan(100_007);
+        } finally {
+            jdbc.execute("DROP SEQUENCE IF EXISTS public.never_used");
+            jdbc.execute("DROP SEQUENCE IF EXISTS public.no_room");
+        }
     }
 
     /** The backup's own counter and settings, started on a server whose clock is this much further. */

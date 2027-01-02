@@ -25,10 +25,15 @@ public record FieldChoice(String key, String label, String dataType, Compare com
                 ? List.of(new Option("true", "بله"), new Option("false", "خیر"))
                 : FieldValidationSupport.optionList(def.getValidation(), FieldValidationSupport.KEY_OPTIONS).stream()
                         .map(o -> new Option(o, o)).toList();
-        Compare compare = !options.isEmpty() ? Compare.OPTIONS
+        // The units themselves come from the database: UnitAnswerService.choice.
+        Compare compare = !options.isEmpty() || UnitValues.isUnitField(type) ? Compare.OPTIONS
                 : "number".equals(type) || CalculationSpec.DATA_TYPE.equals(type) ? Compare.NUMBER
                 : NOT_COMPARED.contains(type) ? Compare.ANSWERED : Compare.TEXT;
         return new FieldChoice(def.getKey(), FieldDependency.nameOf(def), type, compare, options);
+    }
+
+    public FieldChoice withOptions(List<Option> offered) {
+        return new FieldChoice(key, label, dataType, compare, offered);
     }
 
     /** Whether the operator means anything for this field; an operator this build does not know does not. */

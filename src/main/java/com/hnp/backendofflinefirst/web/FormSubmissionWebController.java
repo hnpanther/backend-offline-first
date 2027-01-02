@@ -87,6 +87,7 @@ import java.util.stream.Collectors;
 public class FormSubmissionWebController {
 
     private final com.hnp.backendofflinefirst.web.support.RecordActionPages recordActionPages;
+    private final com.hnp.backendofflinefirst.service.AssetIdentificationService assetIdentification;
     private final FormSubmissionService formSubmissionService;
     private final FormAccessService formAccessService;
     private final FormDefinitionService formDefinitionService;
@@ -119,10 +120,11 @@ public class FormSubmissionWebController {
     @GetMapping(params = "!formId")
     @PreAuthorize("hasAuthority('GET:/form-submissions/all')")
     public String listAll(@RequestParam(required = false) String status,
+                          @RequestParam(defaultValue = "false") boolean referred,
                           @RequestParam(defaultValue = "0") int page,
                           @RequestParam(required = false) Integer size,
                           Model model) {
-        return renderList(null, status, page, size, model);
+        return renderList(null, status, referred, page, size, model);
     }
 
     /**
@@ -133,10 +135,11 @@ public class FormSubmissionWebController {
     @PreAuthorize("hasAuthority('GET:/form-submissions')")
     public String listForForm(@RequestParam Long formId,
                               @RequestParam(required = false) String status,
+                              @RequestParam(defaultValue = "false") boolean referred,
                               @RequestParam(defaultValue = "0") int page,
                               @RequestParam(required = false) Integer size,
                               Model model) {
-        return renderList(formId, status, page, size, model);
+        return renderList(formId, status, referred, page, size, model);
     }
 
     /**
@@ -147,22 +150,26 @@ public class FormSubmissionWebController {
     @GetMapping(value = "/export", params = "!formId")
     @PreAuthorize("hasAuthority('GET:/form-submissions/all')")
     public void exportAll(@RequestParam(required = false) String status,
+                          @RequestParam(defaultValue = "false") boolean referred,
                           jakarta.servlet.http.HttpServletResponse response) throws IOException {
-        submissionExportService.exportFiltered(SecurityUtils.currentUserId(), null, FormSubmissionListFilter.parse(status), response);
+        submissionExportService.exportFiltered(SecurityUtils.currentUserId(), null,
+                FormSubmissionListFilter.parse(status).onlyReferred(referred), response);
     }
 
     @GetMapping(value = "/export", params = "formId")
     @PreAuthorize("hasAuthority('GET:/form-submissions')")
     public void exportForm(@RequestParam Long formId,
                            @RequestParam(required = false) String status,
+                           @RequestParam(defaultValue = "false") boolean referred,
                            jakarta.servlet.http.HttpServletResponse response) throws IOException {
         formDefinitionService.require(formId);
-        submissionExportService.exportFiltered(SecurityUtils.currentUserId(), formId, FormSubmissionListFilter.parse(status), response);
+        submissionExportService.exportFiltered(SecurityUtils.currentUserId(), formId,
+                FormSubmissionListFilter.parse(status).onlyReferred(referred), response);
     }
 
-    private String renderList(Long formId, String status, int page, Integer size, Model model) {
+    private String renderList(Long formId, String status, boolean referred, int page, Integer size, Model model) {
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
-        FormSubmissionListFilter parsed = FormSubmissionListFilter.parse(status);
+        FormSubmissionListFilter parsed = FormSubmissionListFilter.parse(status).onlyReferred(referred);
         var result = formSubmissionService.pageVisibleFiltered(
                 SecurityUtils.currentUserId(), formId, parsed,
                 WebListSupport.pageable(page, pageSize));
@@ -173,7 +180,9 @@ public class FormSubmissionWebController {
         for (FormSubmissionListRow s : rows) {
             unitIds.add(s.getReporterUnitId());
             unitIds.add(s.getSubjectUnitId());
+            unitIds.add(s.getFollowUpUnitId());
         }
+        unitIds.remove(null);
         Map<Long, String> formTitles = new LinkedHashMap<>();
         if (!formIds.isEmpty()) {
             for (FormDefinition def : formDefinitionService.findByIds(formIds)) {
@@ -192,8 +201,13 @@ public class FormSubmissionWebController {
         model.addAttribute("status", status);
         model.addAttribute("formTitles", formTitles);
         model.addAttribute("unitLabels", labels.operationalUnitLabelsFor(unitIds));
-        // Filter dropdown + «ثبت جدید» reuse FormNavAdvice's navForms (already on the model).
-        model.addAttribute("canFill", SecurityUtils.hasPermission("POST:/form-submissions/draft"));
+        // The filter lists FormNavAdvice's navForms. «ثبت جدید» does not: a unit may see a form only because
+        // one of its filings was referred to it (V92), and may not file it.
+        List<FormDefinition> fillable = formAccessService.fillableForms(SecurityUtils.currentUserId());
+        model.addAttribute("fillForms", fillable);
+        model.addAttribute("canFillLocked", formId != null && fillable.stream().anyMatch(form -> form.getId().equals(formId)));
+        model.addAttribute("referred", referred);
+        model.addAttribute("plantWide", !SecurityUtils.isUnitScopedOnly());
         WebListSupport.addPagination(model, result, null, page, pageSize);
         return "form-submissions";
     }
@@ -363,18 +377,23 @@ public class FormSubmissionWebController {
             }
         }
         model.addAttribute("canEditDraft", mayEdit);
-        model.addAttribute("canReopen", submission.getStatus() == FormSubmissionStatus.SUBMITTED
+        // The unit it was referred to sees it and decides nothing about it (V92).
+        boolean mayChange = formAccessService.isMoreThanFollowUp(me, submission);
+        model.addAttribute("mayChange", mayChange);
+        model.addAttribute("followUpUnitLabel", submission.getFollowUpUnitId() == null ? null
+                : labels.operationalUnitCodeAndName(submission.getFollowUpUnitId()));
+        model.addAttribute("canReopen", mayChange && submission.getStatus() == FormSubmissionStatus.SUBMITTED
                 && SecurityUtils.hasPermission("POST:/form-submissions/{id}/reopen"));
         // V74: what approval means for this filing, and its number if it is looked up by one.
         FormApprovalPolicy policy = FormApprovalPolicy.ofSubmission(submission);
         boolean required = policy == FormApprovalPolicy.REQUIRED;
         model.addAttribute("approvalRequired", required);
-        model.addAttribute("canApprove", submission.getStatus() == FormSubmissionStatus.SUBMITTED
+        model.addAttribute("canApprove", mayChange && submission.getStatus() == FormSubmissionStatus.SUBMITTED
                 && policy != FormApprovalPolicy.NONE);
         model.addAttribute("selfApprovalBlocked", submission.getStatus() == FormSubmissionStatus.SUBMITTED
                 && formVerificationService.selfApprovalBlocked(submission, me));
-        model.addAttribute("canVoid", submission.getStatus() == FormSubmissionStatus.SUBMITTED
-                || (required && submission.getStatus() == FormSubmissionStatus.APPROVED));
+        model.addAttribute("canVoid", mayChange && (submission.getStatus() == FormSubmissionStatus.SUBMITTED
+                || (required && submission.getStatus() == FormSubmissionStatus.APPROVED)));
         model.addAttribute("revokesApproved", required && submission.getStatus() == FormSubmissionStatus.APPROVED);
         model.addAttribute("verification", formVerificationService.panelView(submission));
         // The form's reference documents (V60), as the fill page shows them: today's list, read
@@ -384,6 +403,9 @@ public class FormSubmissionWebController {
         // its alarms: the alarms whose newest evidence or history names this filing (V66), and the
         // maintenance needs raised from it (V58). Each row links to its page only for whoever may
         // open it; both are derived from this filing's own answers.
+        model.addAttribute("awaitingAssets", assetIdentification.places(submission));
+        model.addAttribute("canIdentify", mayChange && SecurityUtils.hasPermission("POST:/form-submissions/{id}/identify-asset")
+                && assetIdentification.mayIdentify(me, submission));
         addRelated(model, id);
         recordActionPages.addTo(model, com.hnp.backendofflinefirst.domain.OutboundSubjectType.FORM_SUBMISSION, id);
         return "form-submission-detail";

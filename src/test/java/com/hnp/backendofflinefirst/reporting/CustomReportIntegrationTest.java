@@ -194,6 +194,22 @@ class CustomReportIntegrationTest {
     }
 
     @Test
+    @DisplayName("a filing referred to another unit is data for both units, and its unit answer has a name, a code and an id")
+    void aReferredFiling() {
+        formFields.create(form.getId(), "team", "واحد مسئول", "unit", null, false, Map.of(), 20);
+        filing(unitA, "SUBMITTED", "{\"cause\":\"ارجاع\",\"team\":{\"type\":\"unit\",\"unitId\":" + unitB + ",\"code\":\"B\",\"name\":\"واحد ب\"}}");
+        long id = jdbc.queryForObject("SELECT max(id) FROM form_submissions", Long.class);
+        jdbc.update("UPDATE form_submissions SET follow_up_unit_id = ? WHERE id = ?", unitB, id);
+        schema.reconcile();
+        assertThat(schema.failures()).isEmpty();
+        String text = "SELECT q_team, q_team_code, q_team_id, follow_up_unit_id, follow_up_unit_name FROM form_" + form.getId() + " WHERE filing_id = " + id;
+        for (long unit : new long[]{unitA, unitB}) {
+            assertThat(cells(run(text, new ReportScope(false, Set.of(unit))))).containsExactly("واحد ب", "B", "" + unitB, "" + unitB, "واحد ب");
+        }
+        AbstractPostgresIntegrationTest.purge(jdbc, "DELETE FROM form_submissions WHERE id = ?", id);
+    }
+
+    @Test
     @DisplayName("a filing's state reads as on its page under every approval policy; a draft and a voided one are not data")
     void theStateOfAFilingReadsAsOnItsPage() {
         var labels = new com.hnp.backendofflinefirst.util.FormSubmissionViewHelper();

@@ -147,6 +147,7 @@ public class LogSheetBundleService {
     private static LogSheet headerOnly(LogSheet sheet) {
         LogSheet header = new LogSheet();
         header.setId(sheet.getId());
+        header.setRoundKey(sheet.getRoundKey());
         header.setTemplateId(sheet.getTemplateId());
         header.setTemplateName(sheet.getTemplateName());
         header.setScopeSummary(sheet.getScopeSummary());

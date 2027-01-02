@@ -300,6 +300,16 @@ repeat or skip a row.
 Ascending is deliberate — it is what an incremental pull needs. For "the most recent", narrow the
 window instead of reversing the order (`from` = an hour ago).
 
+**Page with `after`, not with `page` (since V92).** Every page that is not the last carries `next`, an opaque text. Send it back unchanged as
+`after`, with the same filters and window, to get the rows behind the last one you read. A page number counts from the start each time, so a
+round that leaves the window while you read moves the rest forward by one, and the first row of your next page is never seen. `next` names a
+place in the order and does not move.
+
+- `next` is `null` on the last page; `hasNext` says the same.
+- With `after`, `page` is not accepted with any value but 0, and `totalElements` and `totalPages` count what is left from there on.
+- Do not read or build the text, and do not keep it after a changed filter: one that does not fit is a **400**.
+- `page` keeps working as before.
+
 `size` is clamped rather than refused, and **the response echoes the size actually applied**, so
 asking for 100000 and receiving `"size": 200` is how you learn the cap exists. Both numbers are
 per-installation configuration; read them off the response rather than hard-coding them.
@@ -337,7 +347,8 @@ per-installation configuration; read them off the response rather than hard-codi
   "size": 50,
   "totalElements": 15,
   "totalPages": 1,
-  "hasNext": false
+  "hasNext": false,
+  "next": null
 }
 ```
 
@@ -360,10 +371,10 @@ per-installation configuration; read them off the response rather than hard-codi
 | `completedBy` | Who completed it. Null for an unattended expiry |
 | `operatorName` | Free-text operator name captured on the device, when present |
 | `assetCount` | Asset rows in the detail. **Zero is meaningful**: a questions-only round. One row exists per asset the round covered whether or not the operator reached it, so this is the size of the round, not the work done |
-| `attachmentCount` | Photos and voice notes on the live round |
+| `attachmentCount` | The photos and voice notes the detail shows. Since V92 it is equal to them: a file no reading of the round names is counted in neither |
 
-Page envelope: `items`, `page`, `size`, `totalElements`, `totalPages`, `hasNext`. Loop on
-`hasNext` and you need no arithmetic.
+Page envelope: `items`, `page`, `size`, `totalElements`, `totalPages`, `hasNext`, and since V92 `next`. Loop until `next` is
+`null` and you need no arithmetic.
 
 **Nothing internal appears here.** Sync bookkeeping, draft state, supervisor notes, the frozen
 schema and every internal user id are deliberately absent; the schema is published properly by
@@ -678,8 +689,7 @@ tell you the operator never took a photograph. Media of a **voided sync** (evide
 round's submission was discarded) is not on this surface at all, as it is not to any reader of the
 live round. Nor is a photo the operator sent with a reading that was **refused and kept** — a late
 completion, say — until the round is extended and their re-sent reading names it: no reading of
-the round chose it (since 2026-12-17). The list's `attachmentCount` still counts such a file, so a
-summary may count one more file than the detail shows for a round in that state.
+the round chose it (since 2026-12-17). Since V92 the list's `attachmentCount` leaves it out too.
 
 ### 9.2 Your key's access to files
 
@@ -837,20 +847,20 @@ Keep one cursor: the `to` you last used. Because the window is half-open, it bec
 cursor   = load_cursor()                  # ISO-8601 UTC, e.g. 2026-08-19T00:00:00Z
 boundary = now_utc_iso()                  # or a few minutes in the past; see below
 
-page = 0
+after = None
 while True:
-    r = get("/integration/v1/log-sheets", params={
+    r = get("/integration/v1/log-sheets", params={     # a None parameter is not sent
         "from": cursor, "to": boundary,
         "statuses": "SUBMITTED,APPROVED",
         "assets": "WITH",
-        "size": 200, "page": page,
+        "size": 200, "after": after,
     })
     for row in r["items"]:
         detail = get(f"/integration/v1/log-sheets/{row['id']}")
         upsert(detail)                    # keyed on row["id"]
-    if not r["hasNext"]:
+    after = r["next"]                     # not a page number: rows may leave the window meanwhile
+    if after is None:
         break
-    page += 1
 
 save_cursor(boundary)                     # only after the whole window succeeded
 ```
@@ -873,7 +883,7 @@ window can still fill.
 
 ```python
 r = get("/integration/v1/log-sheets", params={
-    "window": "UPDATED", "from": minus_minutes(cursor, 5), "to": boundary, "size": 200, "page": page})
+    "window": "UPDATED", "from": minus_minutes(cursor, 5), "to": boundary, "size": 200, "after": after})
 for row in r["items"]:
     if row["status"] in ("REOPENED", "VOIDED", "CANCELLED"):
         withdraw(row["id"])
@@ -882,6 +892,7 @@ for row in r["items"]:
 ```
 
 Replace the whole round by its `id`. A round can change while you page; it then moves to the end of the order and you meet it again, in this pull or the next.
+Its old place closes, which is why this loop must use `after`: with page numbers the round behind it would be skipped.
 
 ### Rounds with a problem, for a maintenance system
 
@@ -1052,7 +1063,7 @@ server's configured page sizes and plant zone.
 - [ ] A trailing-window re-read is scheduled, and a round that becomes `VOIDED` withdraws whatever
       was built on it.
 - [ ] `size` read back from the response rather than assumed.
-- [ ] `hasNext` drives the paging loop.
+- [ ] The paging loop sends `next` back as `after` and ends when it is `null`.
 - [ ] Unknown fields, enum values and `dataType`s are tolerated.
 - [ ] `value: null` distinguished from "field absent"; `maxSeverity: null` understood as "not
       read".
@@ -1110,7 +1121,7 @@ sheets. A change takes effect on your next request.
 | `formCode` | no | form code(s), comma-separated, case-insensitive. A code that names no form matches nothing |
 | `unitId` | no | the filing unit(s) |
 | `assetId` | no | filings whose answers name one of these assets in an equipment field — a top-level one, or one inside a line |
-| `page`, `size` | no | as in §5 |
+| `after`, `page`, `size` | no | as in §5; use `after` (since V92) |
 
 All filters combine with AND; `formId` and `formCode` together mean forms that are in both lists.
 Filters only ever narrow your key's access: `formId` of a form outside it is an empty page, never
@@ -1143,7 +1154,8 @@ Each item:
   "approvalPolicy": "REQUIRED",
   "verificationNumber": "HW-1403/0012",
   "validFrom":  "2026-12-03T07:00:00Z",
-  "validUntil": "2026-12-03T15:00:00Z"
+  "validUntil": "2026-12-03T15:00:00Z",
+  "followUpUnit": { "id": 7, "code": "MECH", "name": "تعمیرات مکانیک" }
 }
 ```
 
@@ -1152,6 +1164,7 @@ Each item:
 | `approvalPolicy` | `NONE`, `OPTIONAL` or `REQUIRED` — the form's policy **as frozen when this filing was submitted** (since V74; `OPTIONAL` for older filings). **A `SUBMITTED` filing with `REQUIRED` is waiting for a supervisor's approval and is not yet accepted**: treat only `APPROVED` as accepted for such a form. It is published while waiting so that a window cannot pass it by before it is approved (§12) — pull again with `window=UPDATED`, the approval moves `updatedAt` |
 | `verificationNumber` | the number the filing is looked up by on a tablet (V74), as the filer wrote it — or the filing's id, for a form numbered by id. Unique within its form for ever. `null` when the form is not looked up |
 | `validFrom`, `validUntil` | the filing's validity window (V74), from inclusive, until exclusive; `null` when the form has none. Validity is judged by the server at the moment of a lookup; the API publishes the window, not a verdict |
+| `followUpUnit` | the unit the filer named to follow the filing up (since V92), when the form lets that unit see the filing; `null` otherwise. `unitId` filters on the filing unit only |
 | `submittedAt`, `approvedAt`, `updatedAt` | server time. `approvedAt` and `approvedBy` are null unless `APPROVED` |
 | `observedAt` | the time the device recorded for the observation — replaced by the server's time when the device sent none or one in the server's future. Readings taken on the form are dated by it |
 | `lastSavedBy` | who last changed the answers; differs from `reportedBy` when a supervisor corrected a reopened filing |
@@ -1189,7 +1202,9 @@ Each item:
   (§7, §8): branch on `dataType`; `value: null` is an unanswered field; a photo, voice note or
   video field has `value: null` and its metadata in `attachments` (§9).
 * **An `asset` value** is `{assetId, code, label, resolution, …}`; `resolution` is `RESOLVED` once the
-  server identified the equipment.
+  server identified the equipment, and `AWAITING_IDENTIFICATION` while only `rawCode` or `rawTag` is known. Since V92 a supervisor may
+  name such equipment later: `updatedAt` moves, the value becomes `RESOLVED` and keeps `rawCode`, and `actions` gains `IDENTIFY_ASSET`.
+* **A `unit` value** (since V92) is `{type, unitId, code, name}`, with the name the unit had when the form was filed.
 * **A `lines` value** is the list of row objects as stored, each keyed by the field's `columns`
   plus a `rowId`. A line group of an equipment's parameters (`columns` empty) carries
   `parameterKey`, `parameterLabel`, `parameterUnit`, `parameterValue` and `parameterSeverity` per
@@ -1197,8 +1212,8 @@ Each item:
   its `contentPath` under `/integration/v1/form-submissions/{id}/attachments/…` (§9).
 * **`actions`** is the review history, oldest first: `SUBMIT`, `APPROVE`, `UNAPPROVE`, `VOID`,
   `UNVOID`, `REOPEN`, and since 2026-12-31 `EXTERNAL_REQUEST` (a request to another system was made, answered or
-  sent again). `comment` is the reviewer's own text, if any — typically the reason for a void; for
-  `EXTERNAL_REQUEST` it is the panel's Persian line. **Ignore an action you do not know.**
+  sent again), and since V92 `IDENTIFY_ASSET`. `comment` is the reviewer's own text, if any — typically the reason for a void; for
+  `EXTERNAL_REQUEST` and `IDENTIFY_ASSET` it is the panel's Persian line. **Ignore an action you do not know.**
 * **`revisionCount`** is how many earlier versions of the answers exist; each reopening that was
   submitted again adds one. The earlier answers themselves are not published.
 
@@ -1218,7 +1233,7 @@ your key's access — deliberately indistinguishable.
 The loop that handles all of it:
 
 1. `GET /form-submissions?window=UPDATED&statuses=SUBMITTED,APPROVED,VOIDED&from=<cursor>&to=<now − 1 min>`,
-   every page.
+   every page, each asked for with the `next` of the one before as `after` (§5).
 2. Upsert each item by `id`; on `VOIDED`, withdraw whatever you built on it.
 3. Move the cursor to the `to` you used — only after every page imported.
 4. A filing you hold whose detail answers 404 is being corrected (or has left your key's access):

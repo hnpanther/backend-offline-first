@@ -150,11 +150,12 @@ public class FormDefinitionService {
     @Transactional
     public FormDefinition saveMaintenanceNeedMapping(Long id, String assetField, String typeField,
                                                      String priorityField, String descriptionField,
+                                                     String destination, String unitField, String photoField,
                                                      List<com.hnp.backendofflinefirst.entity.FieldDefinition> liveFields) {
         FormDefinition form = require(id);
         com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping mapping =
                 com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping.build(
-                        assetField, typeField, priorityField, descriptionField, liveFields);
+                        assetField, typeField, priorityField, descriptionField, destination, unitField, photoField, liveFields);
         form.setMaintenanceNeedMapping(mapping == null ? null : mapping.toStored());
         form.setUpdatedAt(System.currentTimeMillis());
         return formRepository.save(form);
@@ -238,6 +239,22 @@ public class FormDefinitionService {
         if (filerMayApprove != null) {
             form.setApprovalByFilerAllowed(filerMayApprove);
         }
+        form.setUpdatedAt(System.currentTimeMillis());
+        return formRepository.save(form);
+    }
+
+    /** «واحد انتخاب‌شده در این فیلد هم فرم را ببیند» (V92); a blank key switches it off. Filings already submitted keep what they were given. */
+    @Transactional
+    public FormDefinition saveFollowUpUnitField(Long id, String key, List<com.hnp.backendofflinefirst.entity.FieldDefinition> liveFields) {
+        FormDefinition form = require(id);
+        String chosen = key == null || key.isBlank() ? null : key.trim();
+        if (chosen != null) {
+            chosen = liveFields.stream().filter(field -> field.getKey().equalsIgnoreCase(key.trim())
+                            && com.hnp.backendofflinefirst.domain.UnitValues.isUnitField(field.getDataType()))
+                    .map(com.hnp.backendofflinefirst.entity.FieldDefinition::getKey).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("Choose a field of type operational unit."));
+        }
+        form.setFollowUpUnitField(chosen);
         form.setUpdatedAt(System.currentTimeMillis());
         return formRepository.save(form);
     }

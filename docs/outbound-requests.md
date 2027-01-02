@@ -29,6 +29,9 @@
 | Never | Your answer never closes, starts or changes the maintenance need, the form, the round or the asset. A person does that |
 | Where you may listen | Any http(s) address the plant server reaches — a plant LAN address, or the server itself (`http://localhost:5678/…` for an adapter or n8n on the same machine, allowed since 2026-12-14) — except link-local, unspecified and multicast addresses. If the plant set `APP_ALARM_WEBHOOK_ALLOWED_HOSTS`, your host must be on it ([alarms.md](alarms.md) §7) |
 
+**Since V92** a maintenance need may have several owning units: `need.unit` is the first, and only an owning unit can press the button. An answer that names an operational unit
+is sent as its **code**; its name is the text beside it, as for a choice.
+
 The body is **built once, when the button is pressed**, and sent byte for byte on every attempt. An
 edit of the record, the unit's supervisors or the button afterwards never changes a request already
 made; a new press makes a new request with a new id.

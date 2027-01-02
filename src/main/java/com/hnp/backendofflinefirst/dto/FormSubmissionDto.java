@@ -47,6 +47,13 @@ public class FormSubmissionDto {
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     private Long verificationValidUntil;
 
+    /**
+     * The needs this filing raised and what became of them (V92), only in its author's own copies. Absent
+     * when it raised none. Additive.
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+    private List<FilingNeedDto> needs;
+
     public static FormSubmissionDto from(FormSubmission s) {
         return FormSubmissionDto.builder()
                 .id(s.getId())

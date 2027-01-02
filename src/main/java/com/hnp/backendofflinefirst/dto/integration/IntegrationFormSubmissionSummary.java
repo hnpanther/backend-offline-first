@@ -32,6 +32,8 @@ package com.hnp.backendofflinefirst.dto.integration;
  *                        the form is not looked up
  * @param validFrom       start of the filing's validity window (V74), inclusive; null when none
  * @param validUntil      end of the validity window, exclusive; null when none
+ * @param followUpUnit    the unit its filer named to follow it up (V92), when the form lets that unit see
+ *                        the filing; null otherwise. {@code unitIds} never asks about it
  */
 public record IntegrationFormSubmissionSummary(
         Long id,
@@ -50,5 +52,6 @@ public record IntegrationFormSubmissionSummary(
         String approvalPolicy,
         String verificationNumber,
         String validFrom,
-        String validUntil) {
+        String validUntil,
+        IntegrationReferences.Unit followUpUnit) {
 }

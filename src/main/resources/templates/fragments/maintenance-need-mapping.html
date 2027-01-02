@@ -2,7 +2,7 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <body>
 <!--/*
-  Which fields of a field form raise a maintenance need (V58). Four plain selects of the form's
+  Which fields of a field form raise a maintenance need (V58), and whose work it is (V92). Plain selects of the form's
   live fields, each list already narrowed to the types that role accepts, so an impossible choice
   is not offered; the server checks again (MaintenanceNeedMapping.build).
 */-->
@@ -47,6 +47,34 @@
                     <option th:each="f : ${needDescriptionFields}" th:value="${f.key}" th:text="${f.label} + ' (' + ${f.key} + ')'"
                             th:selected="${needMapping != null and f.key.equalsIgnoreCase(needMapping.descriptionField())}"></option>
                 </select>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <label for="needDestination" class="form-label small fw-semibold text-muted">مقصد نیاز</label>
+                <select id="needDestination" name="destination" class="form-select form-select-sm">
+                    <option th:each="d : ${needDestinations}" th:value="${d.name()}" th:text="${d.labelFa()}"
+                            th:selected="${needMapping != null and needMapping.destination() == d}"></option>
+                </select>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <label for="needUnitField" class="form-label small fw-semibold text-muted">فیلد واحد (برای «واحد انتخاب‌شده در فرم»)</label>
+                <select id="needUnitField" name="unitField" class="form-select form-select-sm">
+                    <option value="">—</option>
+                    <option th:each="f : ${needUnitFields}" th:value="${f.key}" th:text="${f.label} + ' (' + ${f.key} + ')'"
+                            th:selected="${needMapping != null and f.key.equalsIgnoreCase(needMapping.unitField())}"></option>
+                </select>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <label for="needPhotoField" class="form-label small fw-semibold text-muted">فیلد تصویر برای واحد مسئول (اختیاری)</label>
+                <select id="needPhotoField" name="photoField" class="form-select form-select-sm">
+                    <option value="">—</option>
+                    <option th:each="f : ${needPhotoFields}" th:value="${f.key}" th:text="${f.label} + ' (' + ${f.key} + ')'"
+                            th:selected="${needMapping != null and f.key.equalsIgnoreCase(needMapping.photoField())}"></option>
+                </select>
+            </div>
+            <div class="col-12 small text-muted">
+                «واحد مسئول تجهیز» از مکان تجهیز خوانده می‌شود و اگر آن مکان واحدی ندارد، از نزدیک‌ترین مکان بالاتر. اگر در فرم واحدی
+                انتخاب نشده باشد، واحد مسئول تجهیز مقصد است و اگر هیچ‌کدام پیدا نشود، خود واحد ثبت‌کننده. واحد ثبت‌کننده نیاز را
+                می‌بیند ولی کار را فقط واحد مسئول جلو می‌برد. واحد مسئول بقیهٔ فرم را نمی‌بیند؛ فقط عکس‌های فیلدی که این‌جا انتخاب شود.
             </div>
             <div class="col-auto">
                 <button type="submit" class="btn btn-sm btn-primary">ذخیره</button>

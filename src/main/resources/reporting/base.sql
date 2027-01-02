@@ -136,6 +136,8 @@ BEGIN
         RETURN report.jalali_datetime(report.answer_time(j));
     ELSIF j ->> 'type' = 'location' THEN
         RETURN (j ->> 'lat') || ', ' || (j ->> 'lng');
+    ELSIF j ->> 'type' = 'unit' THEN
+        RETURN coalesce(nullif(btrim(j ->> 'name'), ''), nullif(btrim(j ->> 'code'), ''));
     ELSIF j ? 'ids' THEN
         RETURN CASE WHEN report.answer_files(j) > 0 THEN report.answer_files(j) || ' پیوست' END;
     ELSIF j ? 'assetId' OR j ? 'rawCode' OR j ? 'rawTag' THEN

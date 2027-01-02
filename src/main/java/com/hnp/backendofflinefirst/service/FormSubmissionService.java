@@ -13,6 +13,7 @@ import com.hnp.backendofflinefirst.domain.FormMediaReferences;
 import com.hnp.backendofflinefirst.domain.FormSubmissionActionType;
 import com.hnp.backendofflinefirst.domain.FormSubmissionStatus;
 import com.hnp.backendofflinefirst.domain.SignatureValues;
+import com.hnp.backendofflinefirst.domain.UnitValues;
 import com.hnp.backendofflinefirst.dto.FormDraftRequest;
 import com.hnp.backendofflinefirst.dto.FormSubmitRequest;
 import com.hnp.backendofflinefirst.dto.FormSubmitResult;
@@ -75,6 +76,7 @@ public class FormSubmissionService {
     private final FormSubmissionRevisionService revisionService;
     private final LookupAnswerService lookupAnswerService;
     private final AssetAnswerService assetAnswerService;
+    private final UnitAnswerService unitAnswerService;
     private final LineAnswerService lineAnswerService;
     private final FormParameterReadingService formParameterReadings;
     private final MaintenanceNeedService maintenanceNeeds;
@@ -168,7 +170,7 @@ public class FormSubmissionService {
 
     @Transactional
     public FormSubmitResult upsertDraft(Long userId, FormDraftRequest request, ActionSource source) {
-        return upsertDraft(userId, request, source, EVERY_FEATURE);
+        return upsertDraft(userId, request, source, ClientFeatures.EVERY_FORM);
     }
 
     @Transactional
@@ -191,7 +193,7 @@ public class FormSubmissionService {
 
     @Transactional
     public FormSubmitResult submitFinal(Long userId, FormSubmitRequest request, ActionSource source) {
-        return submitFinal(userId, request, source, EVERY_FEATURE);
+        return submitFinal(userId, request, source, ClientFeatures.EVERY_FORM);
     }
 
     @Transactional
@@ -311,6 +313,9 @@ public class FormSubmissionService {
                 requireStatus(submission, FormSubmissionStatus.SUBMITTED, "Only submitted form submissions can be reopened.");
                 revisionService.recordSupersededAnswers(submission, actor, source, now);
                 submission.setSubmittedAt(null);
+                // The next submit gives it to the unit chosen then.
+                submission.setFollowUpUnitId(null);
+                submission.setAwaitingAsset(false);
                 submission.setClientActionId(null);
                 submission.setDraftClientActionId(null);
                 submission.setApprovedAt(null);
@@ -352,13 +357,11 @@ public class FormSubmissionService {
         if (submission.getStatus() != required) throw new IllegalStateException(message);
     }
 
-    /** For a caller that is not an app on a tablet. */
-    private static final String EVERY_FEATURE = ClientFeatures.LAYOUT_V1 + "," + ClientFeatures.CONDITIONAL_V1;
-
     private void requireCapableTablet(ActionSource source, String clientFeatures, FormDefinition form) {
         if (source == ActionSource.MOBILE) {
+            List<FieldDefinition> fields = formFieldService.activeDefinitions(form.getId());
             ClientFeatures.requireForNewFiling(source, clientFeatures, instructionBlocks.formHasInstruction(form.getId()),
-                    com.hnp.backendofflinefirst.domain.FieldDependencies.any(formFieldService.activeDefinitions(form.getId())));
+                    com.hnp.backendofflinefirst.domain.FieldDependencies.any(fields), UnitValues.any(fields));
         }
     }
 
@@ -483,6 +486,9 @@ public class FormSubmissionService {
         // Do not dirty a managed entity until validation and answer stamping have succeeded.
         submission.setReporterUnitId(filingUnitId);
         submission.setSubjectUnitId(filingUnitId);
+        submission.setFollowUpUnitId(followUpUnit(form, submission));
+        submission.setAwaitingAsset(!com.hnp.backendofflinefirst.domain.AwaitingAssets.of(
+                formFieldService.resolveForSubmission(submission), submission.getFormData()).isEmpty());
         submission.setClientActionId(clientActionId);
         submission.setStatus(FormSubmissionStatus.SUBMITTED);
         submission.setSubmittedAt(now);
@@ -502,6 +508,15 @@ public class FormSubmissionService {
         return saved;
     }
 
+    /** The unit its filer chose, when the form lets that unit see the filing (V92). */
+    private Long followUpUnit(FormDefinition form, FormSubmission submission) {
+        String key = form.getFollowUpUnitField();
+        return key == null ? null : formFieldService.resolveForSubmission(submission).stream()
+                .filter(field -> key.equalsIgnoreCase(field.getKey()) && UnitValues.isUnitField(field.getDataType()))
+                .map(field -> submission.getFormData().get(field.getKey())).filter(UnitValues::isStamp)
+                .map(UnitValues::idOf).findFirst().orElse(null);
+    }
+
     /**
      * Stamps lookup + signature like log-sheet write paths, and records a revision when the map
      * actually changes (a first fill writes none).
@@ -514,7 +529,7 @@ public class FormSubmissionService {
         Map<String, Object> storable = formFieldService.storable(submission, new HashMap<>(incoming));
         Map<String, Object> stamped = SignatureValues.stamp(
                 assetAnswerService.stamp(
-                        lookupAnswerService.stamp(storable, previous, defs),
+                        lookupAnswerService.stamp(unitAnswerService.stamp(storable, previous, defs), previous, defs),
                         previous, defs),
                 previous, defs, actorUserId, now);
         stamped = FormDataValidationSupport.answeredOnly(

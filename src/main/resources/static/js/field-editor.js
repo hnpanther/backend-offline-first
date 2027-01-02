@@ -39,6 +39,8 @@ document.querySelectorAll('.data-type-select').forEach(sel => {
             ?.classList.toggle('d-none', !scannable);
         form?.querySelector('.lookup-capture-block')
             ?.classList.toggle('d-none', sel.value !== 'lookup' && sel.value !== 'lookupmulti');
+        form?.querySelector('.unit-choices-block')
+            ?.classList.toggle('d-none', sel.value !== 'unit');
         const assetBlock = form?.querySelector('.asset-capture-block');
         if (assetBlock) {
             assetBlock.classList.toggle('d-none', sel.value !== 'asset');

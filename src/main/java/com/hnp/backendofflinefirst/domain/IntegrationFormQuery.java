@@ -23,6 +23,8 @@ import lombok.Builder;
  * @param formCodes       forms by code, lower-cased, or null for every form
  * @param unitIds         filing units, or null for every unit
  * @param assetIds        assets an answer must name, or null for no asset condition
+ * @param afterId         ids up to this one are left out at the instant {@code fromEpochMillis}; {@link IntegrationCursor#NO_ID}
+ *                        for a list read from its start
  * @param page            zero-based page index
  * @param size            rows per page, already clamped
  */
@@ -35,6 +37,7 @@ public record IntegrationFormQuery(
         Set<String> formCodes,
         Set<Long> unitIds,
         Set<Long> assetIds,
+        long afterId,
         int page,
         int size) {
 
@@ -106,6 +109,7 @@ public record IntegrationFormQuery(
             String formCode,
             String unitId,
             String assetId,
+            String after,
             Integer page,
             Integer size) {
     }
@@ -117,15 +121,18 @@ public record IntegrationFormQuery(
             throw new IllegalArgumentException(
                     "'from' must be strictly before 'to'. The range is half-open: [from, to).");
         }
+        Window window = Window.parse(raw.window());
+        IntegrationCursor after = IntegrationCursor.parse(raw.after(), window, raw.page(), fromMillis, toMillis);
         return new IntegrationFormQuery(
-                fromMillis,
+                after == null ? fromMillis : after.instant(),
                 toMillis,
-                Window.parse(raw.window()),
+                window,
                 parseStatuses(raw.statuses()),
                 IntegrationLogSheetQuery.parseIds(raw.formId(), "formId"),
                 parseFormCodes(raw.formCode()),
                 IntegrationLogSheetQuery.parseIds(raw.unitId(), "unitId"),
                 IntegrationLogSheetQuery.parseIds(raw.assetId(), "assetId"),
+                after == null ? IntegrationCursor.NO_ID : after.id(),
                 raw.page() == null || raw.page() < 0 ? 0 : raw.page(),
                 limits.resolve(raw.size()));
     }

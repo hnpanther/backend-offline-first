@@ -59,6 +59,7 @@ public class FormWebController {
     private final MasterDataOptionsService optionsService;
     private final AssetFieldQueryService assetFieldQueryService;
     private final AssetAccessService assetAccessService;
+    private final com.hnp.backendofflinefirst.service.FormAssetCardService assetCards;
     private final InstructionBlockService instructionBlockService;
     private final ListExportSupport exportSupport;
     private final com.hnp.backendofflinefirst.service.outbound.OutboundActionService outboundActionService;
@@ -273,6 +274,8 @@ public class FormWebController {
         model.addAttribute("canManage", true);
         model.addAttribute("questionsOwnerName", form.getTitle());
         model.addAttribute("formFieldBehaviour", true);
+        // What only a form's field can do; the same editor serves the questions of a round.
+        model.addAttribute("formOnlyFields", true);
         model.addAttribute("questionsTitle", "فیلدهای فرم میدانی");
         model.addAttribute("questionsBackPath", "/forms");
         model.addAttribute("questionsBackLabel", "فرم‌های میدانی");
@@ -315,10 +318,13 @@ public class FormWebController {
                                              @RequestParam(required = false) String typeField,
                                              @RequestParam(required = false) String priorityField,
                                              @RequestParam(required = false) String descriptionField,
+                                             @RequestParam(required = false) String destination,
+                                             @RequestParam(required = false) String unitField,
+                                             @RequestParam(required = false) String photoField,
                                              RedirectAttributes ra) {
         try {
             FormDefinition saved = formDefinitionService.saveMaintenanceNeedMapping(id, assetField, typeField,
-                    priorityField, descriptionField, formFieldService.activeDefinitions(id));
+                    priorityField, descriptionField, destination, unitField, photoField, formFieldService.activeDefinitions(id));
             ra.addFlashAttribute("successMessage", saved.getMaintenanceNeedMapping() == null
                     ? "ثبت نیاز نگهداری برای این فرم خاموش شد."
                     : "تنظیم ثبت نیاز نگهداری ذخیره شد.");
@@ -347,6 +353,7 @@ public class FormWebController {
                                      @RequestParam(required = false) List<Long> verifierUnitIds,
                                      @RequestParam(required = false) String tabletFiling,
                                      @RequestParam(required = false) String filerMayApprove,
+                                     @RequestParam(required = false) String followUpUnitField,
                                      @org.springframework.web.bind.annotation.ModelAttribute("stageEditor")
                                      com.hnp.backendofflinefirst.domain.VerificationStage.Editor stageEditor,
                                      RedirectAttributes ra) {
@@ -357,6 +364,9 @@ public class FormWebController {
                     com.hnp.backendofflinefirst.domain.VerificationStage.build(stageEditor.getStages()),
                     afterExpiry, verifierUnitIds, formFieldService.activeDefinitions(id),
                     choice(tabletFiling), choice(filerMayApprove));
+            if (followUpUnitField != null) {
+                formDefinitionService.saveFollowUpUnitField(id, followUpUnitField, formFieldService.activeDefinitions(id));
+            }
             ra.addFlashAttribute("successMessage", saved.getVerificationProfile() == null
                     ? "سیاست تأیید فرم ذخیره شد."
                     : saved.isTabletFilingAllowed()
@@ -382,6 +392,8 @@ public class FormWebController {
         model.addAttribute("reviewPolicy", com.hnp.backendofflinefirst.domain.FormApprovalPolicy.of(form.getApprovalPolicy()).name());
         model.addAttribute("reviewTabletFiling", form.isTabletFilingAllowed());
         model.addAttribute("reviewFilerMayApprove", form.isApprovalByFilerAllowed());
+        model.addAttribute("reviewFollowUpField", form.getFollowUpUnitField());
+        model.addAttribute("reviewUnitFields", ofTypes(live, java.util.Set.of(com.hnp.backendofflinefirst.domain.UnitValues.TYPE)));
         model.addAttribute("reviewPolicies", com.hnp.backendofflinefirst.domain.FormApprovalPolicy.values());
         model.addAttribute("verificationProfile", profile);
         model.addAttribute("verificationNumberFields", ofTypes(live,
@@ -472,6 +484,9 @@ public class FormWebController {
         model.addAttribute("needTypeFields", ofTypes(live, com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping.TYPE_FIELD_TYPES));
         model.addAttribute("needPriorityFields", ofTypes(live, com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping.PRIORITY_FIELD_TYPES));
         model.addAttribute("needDescriptionFields", ofTypes(live, com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping.DESCRIPTION_FIELD_TYPES));
+        model.addAttribute("needDestinations", com.hnp.backendofflinefirst.domain.NeedDestination.values());
+        model.addAttribute("needUnitFields", ofTypes(live, java.util.Set.of(com.hnp.backendofflinefirst.domain.UnitValues.TYPE)));
+        model.addAttribute("needPhotoFields", ofTypes(live, java.util.Set.of("image")));
     }
 
     private static List<com.hnp.backendofflinefirst.entity.FieldDefinition> ofTypes(
@@ -525,6 +540,7 @@ public class FormWebController {
                            // Roadmap §64: a calculated field's formula — see CalculatedFieldForm.
                            CalculationInput calculation,
                            DependencyInput dependency,
+                              FormFieldInput formOnly,
                            RedirectAttributes ra) {
         if (!FieldDataTypes.isValidFormType(form.getDataType())) {
             ra.addFlashAttribute("errorMessage", FaMessages.fieldDefinitionInvalidDataType(form.getDataType()));
@@ -540,6 +556,7 @@ public class FormWebController {
                     includeDefinitionsChecked, includeDefinitionsMarker, onlineSearchAllChecked,
                     onlineSearchAllMarker, lineKind, lineAssetFieldKey,
                     lineMinRows, lineMaxRows, lineColumnsJson);
+            validation = formOnly.apply(form.getDataType(), validation);
             String key = form.getKey() == null ? null : form.getKey().trim();
             validation = FieldRules.apply(
                     CalculatedFieldGuard.Field.posted(null, key, form.getLabel(), form.getDataType(), validation), form.isRequired(),
@@ -600,6 +617,7 @@ public class FormWebController {
                               @RequestParam(name = "lineColumnsJson", required = false) String lineColumnsJson,
                               CalculationInput calculation,
                               DependencyInput dependency,
+                              FormFieldInput formOnly,
                               RedirectAttributes ra) {
         if (!FieldDataTypes.isValidFormType(form.getDataType())) {
             ra.addFlashAttribute("errorMessage", FaMessages.fieldDefinitionInvalidDataType(form.getDataType()));
@@ -615,6 +633,7 @@ public class FormWebController {
                     includeDefinitionsChecked, includeDefinitionsMarker, onlineSearchAllChecked,
                     onlineSearchAllMarker, lineKind, lineAssetFieldKey,
                     lineMinRows, lineMaxRows, lineColumnsJson);
+            validation = formOnly.apply(form.getDataType(), validation);
             String key = form.getKey() == null ? null : form.getKey().trim();
             List<CalculatedFieldGuard.Field> siblings = CalculatedFieldGuard.ofFormFields(formFieldService.listForForm(id));
             CalculatedFieldGuard.Field posted = CalculatedFieldGuard.Field.posted(fieldId, key, form.getLabel(), form.getDataType(), validation);
@@ -660,6 +679,23 @@ public class FormWebController {
         formFieldService.hardDelete(id, fieldId);
         ra.addFlashAttribute("successMessage", "فیلد حذف شد.");
         return "redirect:/forms/" + id + "/fields";
+    }
+
+    /** What is known about the equipment just chosen in a filing of this form, as a page fragment (V92). */
+    @GetMapping("/{id}/asset-card")
+    @PreAuthorize("hasAuthority('GET:/forms/{id}/asset-card')")
+    public String assetCard(@PathVariable Long id, @RequestParam String fieldKey, @RequestParam Long assetId,
+                            jakarta.servlet.http.HttpServletResponse response, Model model) {
+        formAccessService.requireFillableForm(SecurityUtils.currentUserId(), id);
+        try {
+            model.addAttribute("shown", assetCards.card(id, fieldKey, assetId, true));
+        } catch (org.springframework.security.access.AccessDeniedException e) {
+            // Nothing to show for this field or this equipment: an empty place, not an error page inside the form.
+            model.addAttribute("shown", null);
+        }
+        model.addAttribute("assetId", assetId);
+        response.setHeader("Cache-Control", "no-store");
+        return "fragments/asset-card :: onForm";
     }
 
     private void requireUnused(Long formId, CalculatedFieldGuard.Field field, List<CalculatedFieldGuard.Field> fields) {

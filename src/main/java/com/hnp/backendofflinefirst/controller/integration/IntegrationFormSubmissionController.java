@@ -103,7 +103,12 @@ public class IntegrationFormSubmissionController {
                     + "of them in an equipment field, including the equipment of a line.")
             @RequestParam(required = false) String assetId,
 
-            @Parameter(description = "Zero-based page index. Default 0.")
+            @Parameter(description = "The 'next' of the previous page, unchanged, with the same range and "
+                    + "filters. Prefer it to 'page': a row that changes while you page leaves the window, "
+                    + "and a page number then skips another one.")
+            @RequestParam(required = false) String after,
+
+            @Parameter(description = "Zero-based page index. Default 0. Not together with 'after'.")
             @RequestParam(required = false) Integer page,
 
             @Parameter(description = "Rows per page. Same default and maximum as the log-sheet list; "
@@ -123,6 +128,7 @@ public class IntegrationFormSubmissionController {
                         .formCode(formCode)
                         .unitId(unitId)
                         .assetId(assetId)
+                        .after(after)
                         .page(page)
                         .size(size)
                         .build(),

@@ -55,7 +55,8 @@ class FormSubmissionSubject implements ActionSubject {
 
     @Override
     public ActionRecord lock(Long id) {
-        return record(accessService.requireVisibleForUpdate(SecurityUtils.currentUserId(), id));
+        // A request changes nothing of the filing; who may press is judged in matches().
+        return record(accessService.lockVisible(SecurityUtils.currentUserId(), id));
     }
 
     private ActionRecord record(FormSubmission filing) {
@@ -77,8 +78,14 @@ class FormSubmissionSubject implements ActionSubject {
         boolean accepted = filing.getStatus() == FormSubmissionStatus.APPROVED
                 || FormApprovalPolicy.NONE.name().equals(filing.getApprovalPolicy());
         return (filters.offered() == Offered.AFTER_SUBMIT || accepted)
-                && filters.allowsUnit(record.unitId())
+                && allowsUnit(filing, record.unitId(), filters)
                 && filters.allowsAnswers(record.fields().answers());
+    }
+
+    /** The unit a filing was referred to (V92) gets a button only when the button's own unit filter names it. */
+    private boolean allowsUnit(FormSubmission filing, Long ownUnit, Filters filters) {
+        boolean named = filing.getFollowUpUnitId() != null && filters.unitIds().contains(filing.getFollowUpUnitId());
+        return named || (filters.allowsUnit(ownUnit) && accessService.isMoreThanFollowUp(SecurityUtils.currentUserId(), filing));
     }
 
     @Override

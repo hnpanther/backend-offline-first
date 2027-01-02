@@ -610,7 +610,8 @@ restore with `pg_restore --exclude-schema=report`.
 
 **What the tablets do afterwards, and the ids (V85).** A restored database would give out again the ids it gave after the backup, and a tablet still holding round
 4,512 of the lost day would deliver it into another round 4,512. So the first start on a restored database moves every id counter further, before anybody is
-answered: by 100,000 and the seconds since the start of 2027 (V91), so the same backup restored twice never gives an id out a second time. It and logs `This database was restored from a backup or moved`. The numbers of new rounds and forms jump; that is expected and is seen once for each restore,
+answered: by 100,000 and the seconds since the start of 2027 (V91), so the same backup restored twice never gives an id out a second time. A counter nobody had used at the backup moves too
+(V92), and a start that cannot move one stops with its name. It logs `This database was restored from a backup or moved`. The numbers of new rounds and forms jump; that is expected and is seen once for each restore,
 fail-over or move to another cluster. Then:
 
 - A finished round or a draft the restored server does not know stays on its tablet and is shown as unsent. Nothing deletes it.

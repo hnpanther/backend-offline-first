@@ -55,6 +55,17 @@ public class FormSubmission {
     @Column(name = "subject_unit_id", nullable = false)
     private Long subjectUnitId;
 
+    /**
+     * The unit its filer named to follow it up (V92), when the form lets that unit see the filing. Written
+     * by the server at final submit, cleared by a reopen. It lets the unit see the filing and nothing else.
+     */
+    @Column(name = "follow_up_unit_id")
+    private Long followUpUnitId;
+
+    /** Filed with equipment nobody has recognised yet (V92); what the answer itself says, kept for the list. */
+    @Column(name = "awaiting_asset", nullable = false)
+    private boolean awaitingAsset;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "form_data", columnDefinition = "jsonb")
     private Map<String, Object> formData;

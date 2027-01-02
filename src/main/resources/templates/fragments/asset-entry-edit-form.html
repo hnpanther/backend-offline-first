@@ -62,6 +62,16 @@
                     <option value="false" th:selected="${!editEntity.active}">غیرفعال</option>
                 </select>
                 <div class="form-text">دارایی غیرفعال در پیش‌نمایش تمپلیت و تولید لاگ‌شیت نمی‌آید.</div>
+                <!--/* Said before the save, not after a round is missing it (issue R-88). */-->
+                <div class="alert alert-warning small py-2 px-3 mt-2 mb-0" data-template-holders
+                     th:if="${templateHolders != null and !templateHolders.isEmpty()}">
+                    این دارایی در فهرست دستی این قالب‌های فعال است و با غیرفعال‌شدن، از راندهای بعدی آن‌ها بیرون می‌رود:
+                    <ul class="mb-0 ps-0 pe-3">
+                        <li th:each="holder : ${templateHolders.visible}"><a target="_blank" rel="noopener"
+                            th:href="@{/log-sheet-templates/{id}/preview-assets(id=${holder.id})}" th:text="${holder.name}"></a></li>
+                        <li th:if="${templateHolders.hidden > 0}" th:text="${templateHolders.hidden} + ' قالب از واحدهای دیگر'"></li>
+                    </ul>
+                </div>
             </div>
             <div class="col-md-6"><label class="form-label">اهمیت تجهیز</label>
                 <select name="criticality" class="form-select">

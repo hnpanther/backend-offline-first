@@ -149,6 +149,16 @@ public class AssetCardViewHelper {
     private static final java.util.Set<String> NOT_A_READING =
             java.util.Set.of("image", "audio", "video", "signature", "location", "lines");
 
+    /** The parameters a form was sent for its equipment, as the field list {@link #columns} orders and names rows by. */
+    public List<FieldDefinition> named(List<com.hnp.backendofflinefirst.dto.FormAssetCardDto.Parameter> parameters) {
+        return parameters == null ? List.of() : parameters.stream().map(parameter -> {
+            FieldDefinition def = new FieldDefinition();
+            def.setKey(parameter.key());
+            def.setLabel(parameter.label());
+            return def;
+        }).toList();
+    }
+
     /**
      * Every reading parameter of the round, in its field order and with its labels, answered or
      * not: the rows of the history table, which puts parameters down and rounds across. A blank

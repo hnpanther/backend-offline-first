@@ -15,9 +15,9 @@
     <div class="d-flex justify-content-between align-items-center mb-4 page-header enterprise-page-header">
         <h4 class="mb-0 fw-bold page-title"><i class="bi bi-file-earmark-text text-primary me-2"></i>قالب‌های لاگ شیت</h4>
         <div class="d-flex gap-2 enterprise-page-actions">
-            <a sec:authorize="hasAuthority('GET:/log-sheet-templates')" th:href="@{/log-sheet-templates/export}" class="btn btn-outline-secondary btn-sm">
-                <i class="bi bi-download me-1"></i>خروجی اکسل
-            </a>
+            <th:block sec:authorize="hasAuthority('GET:/log-sheet-templates')">
+                <a th:replace="~{fragments/list-toolbar :: exportLink('/log-sheet-templates/export')}"></a>
+            </th:block>
             <button th:if="${canEditTemplates}" sec:authorize="hasAuthority('POST:/log-sheet-templates')"
                     class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addModal">
                 <i class="bi bi-plus-lg me-1"></i>افزودن قالب
@@ -25,7 +25,9 @@
         </div>
     </div>
 
-    <div th:replace="~{fragments/list-toolbar :: search(basePath='/log-sheet-templates')}"></div>
+    <th:block th:with="extraFilters=~{fragments/log-sheet-template-filters :: filters}">
+        <div th:replace="~{fragments/list-toolbar :: search(basePath='/log-sheet-templates')}"></div>
+    </th:block>
 
     <div class="card shadow-sm enterprise-data-card">
         <div class="card-body p-0">
@@ -54,6 +56,13 @@
                             </span>
                             <div class="small text-muted"
                                  th:text="${@labels.templateAssetSourceLabel(t.assetSelectionMode, t.scopeType, t.scopeId, t.classId)}"></div>
+                            <!--/* Equipment made inactive leaves the next rounds without a word (issue R-88). */-->
+                            <th:block th:with="gone=${retiredByTemplate[t.id]}"><a th:if="${gone != null}" data-retired-assets
+                               th:href="@{/log-sheet-templates/{id}/preview-assets(id=${t.id})}"
+                               class="badge bg-warning text-dark text-decoration-none mt-1" dir="rtl"
+                               th:title="${#strings.listJoin(gone.![assetCode], '، ')}">
+                                <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i><span
+                                    th:text="${#lists.size(gone)} + ' تجهیز غیرفعال در فهرست'"></span></a></th:block>
                         </td>
                         <td th:text="${@labels.operationalUnitLabel(t.operationalUnitId)}" class="enterprise-operation-column"></td>
                         <td>

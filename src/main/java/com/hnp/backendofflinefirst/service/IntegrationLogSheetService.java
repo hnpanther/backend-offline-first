@@ -1,5 +1,8 @@
 package com.hnp.backendofflinefirst.service;
 
+import java.util.HashMap;
+import com.hnp.backendofflinefirst.repository.LogSheetVoidSubmissionRepository;
+import com.hnp.backendofflinefirst.domain.IntegrationCursor;
 import com.hnp.backendofflinefirst.domain.AssetScanMode;
 import com.hnp.backendofflinefirst.domain.FieldDefinitionSnapshot;
 import com.hnp.backendofflinefirst.domain.IntegrationLogSheetQuery;
@@ -72,6 +75,7 @@ public class IntegrationLogSheetService {
     private final LogSheetEntryRepository logSheetEntryRepository;
     private final AttachmentRepository attachmentRepository;
     private final AttachmentService attachmentService;
+    private final LogSheetVoidSubmissionRepository voidSubmissionRepository;
     private final RejectedReadings rejectedReadings;
     private final OperationalUnitRepository operationalUnitRepository;
     private final UserRepository userRepository;
@@ -102,20 +106,16 @@ public class IntegrationLogSheetService {
         if (categoryIds != null && categoryIds.isEmpty()) {
             // Nothing can match — an unknown code, or only codes outside the key's scope. Answered
             // without a query, and never passed on: an empty set is one step from «no filter».
-            return IntegrationPage.of(Page.empty(PageRequest.of(query.page(), query.size())), sheet -> null);
+            return IntegrationPage.of(Page.empty(PageRequest.of(query.page(), query.size())), sheet -> null, sheet -> null);
         }
         Page<LogSheet> page = pageOf(query, statuses, scope.readableStatuses(), categoryIds);
 
         List<LogSheet> sheets = page.getContent();
         List<Long> sheetIds = sheets.stream().map(LogSheet::getId).toList();
 
-        Map<Long, Integer> assetCounts = countBySheet(
-                sheetIds.isEmpty() ? List.of() : logSheetEntryRepository.findByLogSheetIdIn(sheetIds),
-                LogSheetEntry::getLogSheetId);
-        Map<Long, Integer> attachmentCounts = countBySheet(
-                sheetIds.isEmpty() ? List.of() : attachmentRepository.findByLogSheetIdInOrderByUploadedAtAsc(sheetIds)
-                        .stream().filter(Attachment::isLive).toList(),
-                Attachment::getLogSheetId);
+        Map<Long, Integer> assetCounts = sheetIds.isEmpty() ? Map.of()
+                : counts(logSheetEntryRepository.countPerLogSheet(sheetIds));
+        Map<Long, Integer> attachmentCounts = attachmentCounts(sheets, sheetIds);
         Map<Long, OperationalUnit> units = unitsOf(sheets);
         Map<Long, User> users = usersOf(sheets);
         Map<Long, LogSheetCategory> categories = categoriesOf(sheets);
@@ -127,7 +127,42 @@ public class IntegrationLogSheetService {
                 users,
                 categories,
                 assetCounts.getOrDefault(sheet.getId(), 0),
-                attachmentCounts.getOrDefault(sheet.getId(), 0)));
+                attachmentCounts.getOrDefault(sheet.getId(), 0)),
+                sheet -> new IntegrationCursor(query.window().name(), instantOf(sheet, query.window()), sheet.getId()).encode());
+    }
+
+    /** The instant the list is ordered by; the same column each of the three queries orders on. */
+    private static long instantOf(LogSheet sheet, IntegrationLogSheetQuery.Window window) {
+        return switch (window) {
+            case COMPLETED -> finalizedAt(sheet);
+            case APPROVED -> sheet.getApprovedAt();
+            case UPDATED -> sheet.getChangedAt();
+        };
+    }
+
+    private static Map<Long, Integer> counts(List<Object[]> rows) {
+        return rows.stream().collect(Collectors.toMap(row -> (Long) row[0], row -> ((Long) row[1]).intValue()));
+    }
+
+    /**
+     * How many files the detail of each round publishes. Counted in the database; only a round with kept
+     * (refused) work has to be read, because a file nothing but that work names is not the round's and no
+     * column says so ({@link AttachmentService#liveRoundFiles}, issues R-90 and R-91).
+     */
+    private Map<Long, Integer> attachmentCounts(List<LogSheet> sheets, List<Long> sheetIds) {
+        if (sheetIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Integer> counts = new HashMap<>(counts(attachmentRepository.countLivePerLogSheet(sheetIds)));
+        Set<Long> withKeptWork = new HashSet<>(voidSubmissionRepository.findLogSheetIdsWithKeptWork(counts.keySet()));
+        for (LogSheet sheet : sheets) {
+            if (withKeptWork.contains(sheet.getId())) {
+                counts.put(sheet.getId(), attachmentService.liveRoundFiles(sheet,
+                        attachmentRepository.findByLogSheetIdOrderByUploadedAtAsc(sheet.getId()),
+                        logSheetEntryRepository.findByLogSheetId(sheet.getId())).size());
+            }
+        }
+        return counts;
     }
 
     private Page<LogSheet> pageOf(IntegrationLogSheetQuery query, Set<LogSheetStatus> statuses,
@@ -138,13 +173,13 @@ public class IntegrationLogSheetService {
         long from = query.fromEpochMillis();
         long to = query.toEpochMillis();
         return switch (query.window()) {
-            case COMPLETED -> logSheetRepository.findExposableToIntegration(statuses, from, to,
+            case COMPLETED -> logSheetRepository.findExposableToIntegration(statuses, from, to, query.afterId(),
                     query.unitIds(), query.templateIds(), query.requiresAssets(), query.classIds(), query.assetIds(),
                     query.scanModes(), query.origins(), query.severities(), categoryIds, page);
-            case APPROVED -> logSheetRepository.findApprovedForIntegration(statuses, from, to,
+            case APPROVED -> logSheetRepository.findApprovedForIntegration(statuses, from, to, query.afterId(),
                     query.unitIds(), query.templateIds(), query.requiresAssets(), query.classIds(), query.assetIds(),
                     query.scanModes(), query.origins(), query.severities(), categoryIds, page);
-            case UPDATED -> logSheetRepository.findChangedForIntegration(statuses, readable, from, to,
+            case UPDATED -> logSheetRepository.findChangedForIntegration(statuses, readable, from, to, query.afterId(),
                     query.unitIds(), query.templateIds(), query.requiresAssets(), query.classIds(), query.assetIds(),
                     query.scanModes(), query.origins(), query.severities(), categoryIds, page);
         };
@@ -551,17 +586,6 @@ public class IntegrationLogSheetService {
         assets.values().forEach(asset -> addIfPresent(ids, asset.getClassId()));
         return ids.isEmpty() ? Map.of() : assetClassRepository.findAllById(ids).stream()
                 .collect(Collectors.toMap(AssetClass::getId, Function.identity()));
-    }
-
-    private static <T> Map<Long, Integer> countBySheet(Collection<T> rows, Function<T, Long> sheetIdOf) {
-        Map<Long, Integer> counts = new LinkedHashMap<>();
-        for (T row : rows) {
-            Long sheetId = sheetIdOf.apply(row);
-            if (sheetId != null) {
-                counts.merge(sheetId, 1, Integer::sum);
-            }
-        }
-        return counts;
     }
 
     private static void addIfPresent(Set<Long> target, Long id) {

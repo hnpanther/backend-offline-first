@@ -727,12 +727,14 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
               AND s.status IN :statuses
               AND COALESCE(s.completedAt, s.expiredAt, s.cancelledAt) >= :from
               AND COALESCE(s.completedAt, s.expiredAt, s.cancelledAt) <  :to
+              AND (COALESCE(s.completedAt, s.expiredAt, s.cancelledAt) > :from OR s.id > :afterId)
             """ + INTEGRATION_SHAPE + """
             ORDER BY COALESCE(s.completedAt, s.expiredAt, s.cancelledAt) ASC, s.id ASC
             """)
     Page<LogSheet> findExposableToIntegration(@Param("statuses") Collection<LogSheetStatus> statuses,
                                               @Param("from") long from,
                                               @Param("to") long to,
+                                              @Param("afterId") long afterId,
                                               @Param("unitIds") Collection<Long> unitIds,
                                               @Param("templateIds") Collection<Long> templateIds,
                                               @Param("withAssets") Boolean withAssets,
@@ -754,12 +756,14 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
                                com.hnp.backendofflinefirst.domain.LogSheetStatus.CANCELLED)
               AND s.status IN :statuses
               AND s.approvedAt >= :from AND s.approvedAt < :to
+              AND (s.approvedAt > :from OR s.id > :afterId)
             """ + INTEGRATION_SHAPE + """
             ORDER BY s.approvedAt ASC, s.id ASC
             """)
     Page<LogSheet> findApprovedForIntegration(@Param("statuses") Collection<LogSheetStatus> statuses,
                                               @Param("from") long from,
                                               @Param("to") long to,
+                                              @Param("afterId") long afterId,
                                               @Param("unitIds") Collection<Long> unitIds,
                                               @Param("templateIds") Collection<Long> templateIds,
                                               @Param("withAssets") Boolean withAssets,
@@ -780,6 +784,7 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
     @Query("""
             SELECT s FROM LogSheet s
             WHERE s.changedAt >= :from AND s.changedAt < :to
+              AND (s.changedAt > :from OR s.id > :afterId)
               AND ((s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED,
                                com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED,
                                com.hnp.backendofflinefirst.domain.LogSheetStatus.VOIDED,
@@ -799,6 +804,7 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
                                               @Param("readable") Collection<LogSheetStatus> readable,
                                               @Param("from") long from,
                                               @Param("to") long to,
+                                              @Param("afterId") long afterId,
                                               @Param("unitIds") Collection<Long> unitIds,
                                               @Param("templateIds") Collection<Long> templateIds,
                                               @Param("withAssets") Boolean withAssets,

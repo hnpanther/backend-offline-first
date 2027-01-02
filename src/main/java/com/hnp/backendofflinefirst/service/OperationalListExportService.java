@@ -117,14 +117,14 @@ public class OperationalListExportService {
     @Transactional(readOnly = true)
     public void exportNeeds(Collection<MaintenanceNeedState> states, Long assetId,
                             HttpServletResponse response) throws IOException {
-        exportNeeds(states, assetId, null, response);
+        exportNeeds(states, assetId, null, null, response);
     }
 
     @Transactional(readOnly = true)
     public void exportNeeds(Collection<MaintenanceNeedState> states, Long assetId, MaintenanceNeedService.Source source,
-                            HttpServletResponse response) throws IOException {
-        List<AssetMaintenanceNeed> needs = needService.findVisible(states, assetId, source, exportPage()).getContent();
-        Map<Long, String> units = units(needs.stream().map(AssetMaintenanceNeed::getOperationalUnitId).toList());
+                            com.hnp.backendofflinefirst.domain.NeedUnitRole role, HttpServletResponse response) throws IOException {
+        List<AssetMaintenanceNeed> needs = needService.findVisible(states, assetId, source, role, exportPage()).getContent();
+        Map<Long, String> units = units(needs.stream().flatMap(need -> need.getUnits().keySet().stream()).toList());
         Map<Long, String> users = users(needs.stream().map(AssetMaintenanceNeed::getRaisedByUserId).toList());
         Map<Long, String> formTitles = formFilingLabels.titlesBySubmission(
                 needs.stream().map(AssetMaintenanceNeed::getFormSubmissionId).toList());
@@ -146,7 +146,7 @@ public class OperationalListExportService {
                     need.getAssetName(),
                     need.getNeedTypeLabel(),
                     need.getDescription(),
-                    need.getOperationalUnitId() == null ? "" : units.get(need.getOperationalUnitId()),
+                    need.owners().stream().map(units::get).collect(java.util.stream.Collectors.joining("، ")),
                     name(users, need.getRaisedByUserId()),
                     dateUtils.format(need.getRaisedAt()),
                     need.getState() == null ? "" : need.getState().labelFa(),
@@ -157,7 +157,8 @@ public class OperationalListExportService {
                     need.getFormSubmissionId() == null ? "" : formTitles.getOrDefault(need.getFormSubmissionId(), ""),
                     need.getAlarmId() == null ? "" : String.valueOf(need.getAlarmId()),
                     lr == null ? "" : lr.getActionLabel() + " — " + lr.getState().labelFa(),
-                    lr == null || lr.getExternalId() == null ? "" : lr.getExternalId()
+                    lr == null || lr.getExternalId() == null ? "" : lr.getExternalId(),
+                    need.reporterUnitId() == null ? "" : units.get(need.reporterUnitId())
             });
         }
         // New columns go last (V67 «شمارهٔ آلارم», V71 the request to another system), so a sheet
@@ -165,7 +166,7 @@ public class OperationalListExportService {
         write(response, "maintenance-needs-export.xlsx", "needs", new String[]{
                 "شناسه", "اولویت", "کد تجهیز", "نام تجهیز", "نوع نیاز", "شرح", "واحد عملیاتی", "ثبت‌کننده",
                 "زمان ثبت", "وضعیت", "شروع اقدام", "زمان بستن", "یادداشت بستن", "شمارهٔ فرم", "فرم مبدأ",
-                "شمارهٔ آلارم", "آخرین درخواست خارجی", "شمارهٔ خارجی"
+                "شمارهٔ آلارم", "آخرین درخواست خارجی", "شمارهٔ خارجی", "واحد گزارش‌دهنده"
         }, rows);
     }
 

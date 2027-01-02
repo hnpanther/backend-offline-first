@@ -44,6 +44,7 @@ public class LogSheetTemplateWebController {
     private final LogSheetTemplateRepository logSheetTemplateRepository;
     private final com.hnp.backendofflinefirst.service.LookupListService lookupListService;
     private final LogSheetTemplateService logSheetTemplateService;
+    private final com.hnp.backendofflinefirst.service.TemplateCoverageService templateCoverageService;
     private final LogSheetSizeLimits sizeLimits;
     private final AssetClassRepository assetClassRepository;
     private final ExcelExportService excelExportService;
@@ -57,16 +58,25 @@ public class LogSheetTemplateWebController {
     private final com.hnp.backendofflinefirst.service.InstructionBlockService instructionBlockService;
     private final InstructionBlockEditor instructionBlockEditor;
 
+    private static final String RETIRED_ONLY = "retired";
+
     @GetMapping
     @PreAuthorize("hasAuthority('GET:/log-sheet-templates')")
     public String list(@RequestParam(required = false) Long editId,
                        @RequestParam(required = false) String q,
+                       // «فقط دارای تجهیز غیرفعال»; any other value is the whole list, never a refusal.
+                       @RequestParam(required = false) String gap,
                        @RequestParam(defaultValue = "0") int page,
                        @RequestParam(required = false) Integer size,
                        Model model) {
         int pageSize = size != null ? size : WebListSupport.DEFAULT_SIZE;
         Pageable pageable = WebListSupport.pageable(page, pageSize);
-        var result = logSheetTemplateService.findVisible(q, pageable);
+        boolean retiredOnly = RETIRED_ONLY.equals(gap);
+        var result = retiredOnly ? logSheetTemplateService.findVisibleWithRetiredAssets(q, pageable)
+                : logSheetTemplateService.findVisible(q, pageable);
+        model.addAttribute("filterRetiredOnly", retiredOnly);
+        model.addAttribute("retiredByTemplate", templateCoverageService.retiredByTemplate(
+                result.getContent().stream().map(LogSheetTemplate::getId).toList()));
         model.addAttribute("activePage", "log-sheet-templates");
         model.addAttribute("templates", result.getContent());
         model.addAttribute("canEditTemplates", logSheetTemplateService.canEditOrDelete());
@@ -178,8 +188,9 @@ public class LogSheetTemplateWebController {
 
     @GetMapping("/export")
     @PreAuthorize("hasAuthority('GET:/log-sheet-templates')")
-    public void export(HttpServletResponse response) throws java.io.IOException {
-        excelExportService.exportLogSheetTemplates(response);
+    public void export(@RequestParam(required = false) String q, @RequestParam(required = false) String gap,
+                       HttpServletResponse response) throws java.io.IOException {
+        excelExportService.exportLogSheetTemplates(q, RETIRED_ONLY.equals(gap), response);
     }
 
     @PostMapping
@@ -661,6 +672,14 @@ public class LogSheetTemplateWebController {
         model.addAttribute("scopeLabel", logSheetGenerationService.buildScopeDisplaySummary(template));
         List<ScopedAssetPreviewRow> assets = logSheetGenerationService.listAssetsInScope(template);
         model.addAttribute("assets", assets);
+        var gaps = template.getAssetSelectionMode() == AssetSelectionMode.EXPLICIT
+                ? templateCoverageService.gapsOf(template) : List.<com.hnp.backendofflinefirst.service.TemplateCoverageService.Gap>of();
+        model.addAttribute("gaps", gaps);
+        model.addAttribute("gapClassNames", assetClassRepository.findAllById(gaps.stream()
+                        .filter(gap -> gap.replacement() != null)
+                        .flatMap(gap -> java.util.stream.Stream.of(gap.retired().getClassId(), gap.replacement().getClassId()))
+                        .filter(java.util.Objects::nonNull).distinct().toList()).stream()
+                .collect(java.util.stream.Collectors.toMap(c -> c.getId(), c -> c.getName())));
         var plan = logSheetGenerationService.parameterPreview(template, template.getParameterRules(), false);
         model.addAttribute("parameterPlan", plan);
         model.addAttribute("parameterProblems", plan.problems().stream().map(ErrorTranslator::toFa).toList());
@@ -681,6 +700,20 @@ public class LogSheetTemplateWebController {
                 template.getAssetSelectionMode() != AssetSelectionMode.EXPLICIT
                         && logSheetTemplateService.canEditOrDelete());
         return "log-sheet-template-assets-preview";
+    }
+
+    /** «جایگزینی»: the active asset of the same position takes the retired one's row of the list (issue R-88). */
+    @PostMapping("/{id}/assets/{assetId}/replace")
+    @PreAuthorize("hasAuthority('POST:/log-sheet-templates/{id}/assets/{assetId}/replace')")
+    public String replaceRetiredAsset(@PathVariable Long id, @PathVariable Long assetId,
+                                      @RequestParam Long replacementId, RedirectAttributes ra) {
+        try {
+            templateCoverageService.replace(id, assetId, replacementId);
+            ra.addFlashAttribute("successMessage", FaMessages.templateAssetReplaced());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        }
+        return "redirect:/log-sheet-templates/" + id + "/preview-assets";
     }
 
     /**

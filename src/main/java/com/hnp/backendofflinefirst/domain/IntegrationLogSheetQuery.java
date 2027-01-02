@@ -77,6 +77,8 @@ import java.util.stream.Collectors;
  * @param statusesNamed   whether the caller named {@code statuses}, rather than taking the
  *                        default — a key limited to some statuses answers the two differently
  *                        ({@link IntegrationKeyScope#effectiveStatuses})
+ * @param afterId         ids up to this one are left out at the instant {@code fromEpochMillis}; {@link IntegrationCursor#NO_ID}
+ *                        for a list read from its start
  * @param page            zero-based page index
  * @param size            rows per page, already resolved against the configured limits
  */
@@ -95,6 +97,7 @@ public record IntegrationLogSheetQuery(
         Set<String> severities,
         Set<String> categoryCodes,
         boolean statusesNamed,
+        long afterId,
         int page,
         int size) {
 
@@ -330,6 +333,7 @@ public record IntegrationLogSheetQuery(
             String origin,
             String severity,
             String category,
+            String after,
             Integer page,
             Integer size) {
     }
@@ -397,9 +401,10 @@ public record IntegrationLogSheetQuery(
 
         Window window = Window.parse(raw.window());
         boolean statusesNamed = raw.statuses() != null && !raw.statuses().isBlank();
+        IntegrationCursor after = IntegrationCursor.parse(raw.after(), window, raw.page(), fromMillis, toMillis);
         return new IntegrationLogSheetQuery(
                 window,
-                fromMillis,
+                after == null ? fromMillis : after.instant(),
                 toMillis,
                 // A change feed that left out voided rounds by default would hide the change that matters most.
                 window == Window.UPDATED && !statusesNamed ? EXPOSABLE_STATUSES : parseStatuses(raw.statuses()),
@@ -413,6 +418,7 @@ public record IntegrationLogSheetQuery(
                 severities,
                 parseCategoryCodes(raw.category()),
                 statusesNamed,
+                after == null ? IntegrationCursor.NO_ID : after.id(),
                 raw.page() == null || raw.page() < 0 ? 0 : raw.page(),
                 limits.resolve(raw.size()));
     }

@@ -56,9 +56,12 @@
                             <code class="ms-1 text-muted" th:if="${need.needTypeCode != need.needTypeLabel}" th:text="${need.needTypeCode}"></code></dd>
                         <dt class="col-sm-4">شرح</dt>
                         <dd class="col-sm-8 text-break" th:text="${need.description} ?: '—'"></dd>
-                        <dt class="col-sm-4">واحد عملیاتی</dt>
-                        <dd class="col-sm-8" th:text="${need.operationalUnitId != null and unitById.get(need.operationalUnitId) != null}
-                                     ? (${unitById.get(need.operationalUnitId).name} ?: ${unitById.get(need.operationalUnitId).code}) : '—'"></dd>
+                        <dt class="col-sm-4">واحد مسئول</dt>
+                        <dd class="col-sm-8" data-need-units>
+                            <span th:if="${#lists.isEmpty(need.owners())}">—</span>
+                            <th:block th:each="u, s : ${need.owners()}"><th:block th:if="${!s.first}">، </th:block><span th:text="${unitById.get(u) != null ? (unitById.get(u).name ?: unitById.get(u).code) : '#' + u}"></span></th:block>
+                            <div class="small text-muted" th:if="${need.reporterUnitId() != null}" data-need-reporter>گزارش از: <span th:text="${unitById.get(need.reporterUnitId()) != null ? (unitById.get(need.reporterUnitId()).name ?: unitById.get(need.reporterUnitId()).code) : '#' + need.reporterUnitId()}"></span></div>
+                        </dd>
                         <dt class="col-sm-4" th:text="${need.alarmId != null} ? 'آلارم مبدأ' : 'فرم مبدأ'">فرم مبدأ</dt>
                         <dd class="col-sm-8">
                             <th:block th:replace="~{fragments/reading-source :: needSource(${need})}"></th:block>
@@ -72,6 +75,15 @@
                             <span class="text-muted" th:if="${need.raisedByUserId != null and userNames.get(need.raisedByUserId) != null}"
                                   th:text="'— ' + ${userNames.get(need.raisedByUserId)}"></span>
                         </dd>
+                        <th:block th:if="${!#lists.isEmpty(photos)}">
+                            <dt class="col-sm-4">تصویر</dt>
+                            <dd class="col-sm-8 d-flex flex-wrap gap-2" data-need-photos sec:authorize="hasAuthority('GET:/maintenance-needs/{id}/photos/{fileId}')">
+                                <a th:each="photo : ${photos}" target="_blank" rel="noopener"
+                                   th:href="@{/maintenance-needs/{id}/photos/{file}(id=${need.id},file=${photo.id})}">
+                                    <img th:src="@{/maintenance-needs/{id}/photos/{file}(id=${need.id},file=${photo.id})}" alt="تصویر گزارش"
+                                         class="rounded border need-photo" loading="lazy"></a>
+                            </dd>
+                        </th:block>
                         <th:block th:if="${need.closeNote != null}">
                             <dt class="col-sm-4">توضیح بستن</dt>
                             <dd class="col-sm-8 text-break" th:text="${need.closeNote}"></dd>
@@ -80,16 +92,19 @@
                 </div>
             </div>
         </div>
-        <div class="col-lg-5" th:if="${need.state.isLive()}"
+        <div class="col-lg-5" th:if="${need.state.isLive() and !owned}" data-need-reporter-only>
+            <div class="operations-note h-100 mb-0">
+                <i class="bi bi-info-circle me-1" aria-hidden="true"></i>این نیاز را واحد شما گزارش کرده است. وضعیت آن را این‌جا می‌بینید؛ انجام کار و بستن آن با واحد مسئول است.
+            </div>
+        </div>
+        <div class="col-lg-5" th:if="${need.state.isLive() and owned}"
              sec:authorize="hasAuthority('POST:/maintenance-needs/{id}/transition')">
             <div class="card shadow-sm border-0 h-100">
                 <div class="card-body">
                     <h2 class="h6 mb-3">اقدام</h2>
                     <form th:if="${need.state.name() == 'OPEN'}"
                           th:action="@{/maintenance-needs/{id}/transition(id=${need.id})}" method="post" class="mb-3"
-                          data-status-decision data-confirm-title="شروع کار"
-                          data-confirm-label="بله، شروع شد" data-confirm-tone="success"
-                          data-confirm-message="شروع کار این نیاز را ثبت می‌کنید؟">
+                          data-confirm="شروع کار این نیاز را ثبت می‌کنید؟">
                         <input type="hidden" name="action" value="START">
                         <label for="needStartNote" class="form-label small fw-semibold text-muted">یادداشت (اختیاری)</label>
                         <input id="needStartNote" type="text" name="note" maxlength="1000" class="form-control form-control-sm mb-2"
@@ -97,25 +112,38 @@
                         <button type="submit" class="btn btn-sm btn-success"><i class="bi bi-play me-1"></i>شروع کار</button>
                     </form>
                     <form th:action="@{/maintenance-needs/{id}/transition(id=${need.id})}" method="post" class="mb-3"
-                          data-status-decision data-confirm-title="ثبت انجام کار"
-                          data-confirm-label="بله، انجام شد" data-confirm-tone="success"
-                          data-confirm-message="انجام این نیاز با توضیح واردشده ثبت شود؟">
+                          data-confirm="انجام این نیاز با توضیح واردشده ثبت شود؟">
                         <input type="hidden" name="action" value="DONE">
                         <label for="needDoneNote" class="form-label small fw-semibold text-muted">کار انجام‌شده (الزامی)</label>
                         <textarea id="needDoneNote" name="note" rows="2" maxlength="1000" required class="form-control form-control-sm mb-2"></textarea>
+                        <div class="form-text mb-2" th:if="${need.formSubmissionId != null}" data-note-is-read>گزارش‌دهنده این توضیح را در تاریخچهٔ خودش روی تبلت می‌خواند.</div>
                         <button type="submit" class="btn btn-sm btn-outline-success"><i class="bi bi-check2-circle me-1"></i>انجام شد</button>
                     </form>
                     <form th:action="@{/maintenance-needs/{id}/transition(id=${need.id})}" method="post"
-                          data-status-decision data-confirm-title="لغو نیاز"
-                          data-confirm-label="بله، لغو شود" data-confirm-tone="danger"
-                          data-confirm-message="این نیاز با دلیل واردشده لغو شود؟">
+                          data-confirm="این نیاز با دلیل واردشده لغو شود؟">
                         <input type="hidden" name="action" value="CANCEL">
                         <label for="needCancelNote" class="form-label small fw-semibold text-muted">دلیل لغو (الزامی)</label>
                         <textarea id="needCancelNote" name="note" rows="2" maxlength="1000" required class="form-control form-control-sm mb-2"></textarea>
+                        <div class="form-text mb-2" th:if="${need.formSubmissionId != null}">این دلیل را هم گزارش‌دهنده می‌خواند.</div>
                         <button type="submit" class="btn btn-sm btn-outline-secondary"><i class="bi bi-x-circle me-1"></i>لغو نیاز</button>
                     </form>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 mb-3" th:unless="${#lists.isEmpty(similarNeeds)}" data-similar-needs>
+        <div class="card-body">
+            <h2 class="h6 mb-2"><i class="bi bi-files me-1" aria-hidden="true"></i>موارد مشابه باز همین تجهیز</h2>
+            <p class="small text-muted">سامانه چیزی را یکی نمی‌کند. اگر یکی از این‌ها همان مورد است، یکی را با نوشتن شمارهٔ دیگری لغو کنید.</p>
+            <ul class="list-unstyled mb-0 small">
+                <li th:each="n : ${similarNeeds}" class="py-1 border-top">
+                    <a th:href="@{/maintenance-needs/{id}(id=${n.id})}" th:text="'#' + ${n.id}"></a>
+                    <strong class="ms-1" th:text="${n.needTypeLabel}"></strong>
+                    <span class="text-muted">— اولویت <span th:text="${n.priority.labelFa()}"></span>، <span th:text="${n.state.labelFa()}"></span>، <span th:text="${@dateUtils.format(n.raisedAt)}"></span></span>
+                    <div class="text-muted text-break" th:if="${n.description != null}" th:text="${n.description}"></div>
+                </li>
+            </ul>
         </div>
     </div>
 

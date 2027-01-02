@@ -10,7 +10,7 @@
 */-->
 
 <th:block th:fragment="badges(card)">
-    <span th:if="${card != null}" class="badge asset-card-level"
+    <span th:if="${card != null and card.alarmLevel() != null}" class="badge asset-card-level"
           th:classappend="${card.alarmLevel() == 'DANGER'} ? 'text-bg-danger'
                          : (${card.alarmLevel() == 'WARNING'} ? 'text-bg-warning' : 'text-bg-light border')"
           th:attr="data-alarm-level=${card.alarmLevel()}"
@@ -137,7 +137,7 @@
               th:with="columns=${@assetCardView.columns(card, fieldDefs)},
                        history=${@assetCardView.history(card)}">
         <div th:if="${#lists.isEmpty(history)}" class="small text-muted">
-            دور پذیرفته‌شده‌ای از این تجهیز پیش از این لاگ‌شیت ثبت نشده است.
+            سابقهٔ پذیرفته‌شده‌ای از این تجهیز ثبت نشده است.
         </div>
         <!--/* One row per parameter, one column per round (newest first): every parameter is on
              screen, and older rounds scroll sideways past the sticky parameter name. A native
@@ -197,5 +197,19 @@
     <a th:if="${assetId != null}" sec:authorize="hasAuthority('GET:/reports')" class="small"
        th:href="@{/reports/asset-parameters(assetId=${assetId})}">سوابق بیشتر این تجهیز</a>
 </section>
+
+<!--/* Under a form's equipment field (V92). `shown` says which parts this person sees of this equipment. */-->
+<div th:fragment="onForm" th:if="${shown != null}" class="asset-card-on-form">
+    <div class="small text-muted mb-1" th:if="${shown.elsewhere()}" data-asset-elsewhere>
+        <i class="bi bi-info-circle" aria-hidden="true"></i> این تجهیز در محدودهٔ واحدهای شما نیست؛ فقط خلاصهٔ وضعیت آن نشان داده می‌شود.
+    </div>
+    <!--/* The names are read in th:with: a fragment's parameters are evaluated in Thymeleaf's
+         restricted mode, which refuses a bean reference. */-->
+    <th:block th:if="${shown.showsState() or shown.showsHistory()}">
+        <th:block th:with="named=${@assetCardView.named(shown.parameters())}, linked=${shown.showsHistory() ? assetId : null}">
+            <div th:replace="~{fragments/asset-card :: card(${shown.card()}, ${named}, ${linked})}"></div>
+        </th:block>
+    </th:block>
+</div>
 </body>
 </html>

@@ -95,6 +95,7 @@ public class FormSubmissionExportService {
         listed.forEach(row -> {
             unitIds.add(row.getReporterUnitId());
             unitIds.add(row.getSubjectUnitId());
+            unitIds.add(row.getFollowUpUnitId());
         });
         unitIds.remove(null);
         Map<Long, String> units = labels.operationalUnitLabelsFor(unitIds);
@@ -109,7 +110,7 @@ public class FormSubmissionExportService {
                 : Map.of();
 
         List<String> headers = new ArrayList<>(List.of("شناسه", "فرم", "وضعیت", "ثبت‌کننده", "واحد ثبت‌کننده",
-                "واحد مربوط", "ثبت نهایی", "آخرین تغییر"));
+                "واحد مربوط", "واحد پیگیری", "ثبت نهایی", "آخرین تغییر"));
         if (approvalColumns) {
             headers.addAll(APPROVAL_HEADERS);
         }
@@ -124,6 +125,7 @@ public class FormSubmissionExportService {
             cells.add(row.getReportedByName());
             cells.add(row.getReporterUnitId() == null ? "" : units.get(row.getReporterUnitId()));
             cells.add(row.getSubjectUnitId() == null ? "" : units.get(row.getSubjectUnitId()));
+            cells.add(row.getFollowUpUnitId() == null ? "" : units.get(row.getFollowUpUnitId()));
             cells.add(row.getSubmittedAt() == null ? "" : dateUtils.format(row.getSubmittedAt()));
             cells.add(dateUtils.format(row.getUpdatedAt()));
             if (approvalColumns) {

@@ -37,12 +37,18 @@ public class FormDefinitionDto {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private List<FormLayout.Item> layout;
     /**
-     * True when {@link #layout} contains an instruction or a field waits for another answer. A tablet
-     * whose {@code X-Client-Features} does not name {@code layout-v1} / {@code conditional-v1}
-     * accordingly is refused a new filing of this form.
+     * True when {@link #layout} contains an instruction, a field waits for another answer, or one is a choice
+     * of units. A tablet whose {@code X-Client-Features} does not name {@code layout-v1} /
+     * {@code conditional-v1} / {@code unit-field-v1} accordingly is refused a new filing of this form.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Boolean upgradeRequired;
+    /**
+     * The units a field of type {@code unit} offers (V92), by name; a field takes those its {@code unitChoices}
+     * lists, or all. Beside the fields and not in them, so renaming a unit does not make another definition.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private List<UnitChoiceDto> units;
     /** {@code NONE}, {@code OPTIONAL} or {@code REQUIRED} (V74), so the tablet can say a filing will wait for approval. */
     private String approvalPolicy;
     /**

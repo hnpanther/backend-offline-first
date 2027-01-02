@@ -48,19 +48,22 @@ class MaintenanceNeedSubject implements ActionSubject {
 
     @Override
     public ActionRecord view(Long needId) {
-        return record(needService.requireVisible(needId));
+        AssetMaintenanceNeed need = needService.requireVisible(needId);
+        return record(need, needService.isOwned(need));
     }
 
     @Override
     public ActionRecord lock(Long needId) {
-        return record(needService.requireVisibleForUpdate(needId));
+        return record(needService.requireVisibleForUpdate(needId), true);
     }
 
-    private static ActionRecord record(AssetMaintenanceNeed need) {
+    /** @param owned whether the reader's unit does the work; the unit that only reported it sends nothing out */
+    private static ActionRecord record(AssetMaintenanceNeed need, boolean owned) {
         boolean live = need.getState() != null && need.getState().isLive();
         // A need has no content of its own that changes after a request: nothing to warn about.
         return new ActionRecord(OutboundSubjectType.MAINTENANCE_NEED, need.getId(), null, need.getOperationalUnitId(),
-                live ? null : "این نیاز نگهداری بسته شده است؛ درخواستی برای آن فرستاده نمی‌شود.",
+                !owned ? MaintenanceNeedService.NOT_OWNER
+                        : live ? null : "این نیاز نگهداری بسته شده است؛ درخواستی برای آن فرستاده نمی‌شود.",
                 null, RecordFields.NONE, need);
     }
 
@@ -68,7 +71,7 @@ class MaintenanceNeedSubject implements ActionSubject {
     public boolean matches(ActionRecord record, Filters filters) {
         AssetMaintenanceNeed need = (AssetMaintenanceNeed) record.source();
         return (filters.needTypes().isEmpty() || filters.needTypes().contains(need.getNeedTypeCode()))
-                && filters.allowsUnit(need.getOperationalUnitId())
+                && (filters.allowsUnit(need.getOperationalUnitId()) || need.owners().stream().anyMatch(filters::allowsUnit))
                 && (filters.priorities().isEmpty()
                         || (need.getPriority() != null && filters.priorities().contains(need.getPriority().name())))
                 && (filters.states().isEmpty() || filters.states().contains(need.getState().name()));
@@ -180,7 +183,7 @@ class MaintenanceNeedSubject implements ActionSubject {
 
     @Override
     public List<ActionRecord> recent(OutboundAction action) {
-        return needRepository.findTop50ByOrderByIdDesc().stream().filter(needService::isInScope)
-                .map(MaintenanceNeedSubject::record).toList();
+        return needRepository.findTop50ByOrderByIdDesc().stream().filter(needService::isOwned)
+                .map(need -> record(need, true)).toList();
     }
 }

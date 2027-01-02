@@ -137,6 +137,19 @@ public class LogSheetTemplateService {
      * cannot silently reopen the escalation path.
      */
     private List<Long> validateExplicitAssets(LogSheetTemplate form, List<Long> assetIds) {
+        return validateExplicitAssets(form, assetIds, Set.of());
+    }
+
+    /** The same check for one asset put on the list by itself ({@code TemplateCoverageService}). */
+    void requireSelectable(LogSheetTemplate template, Long assetId) {
+        validateExplicitAssets(template, List.of(assetId));
+    }
+
+    /**
+     * @param alreadyListed what the stored list names. An asset made inactive since stays, so a template can
+     *                      still be renamed or rescheduled while its retired equipment waits for a replacement.
+     */
+    private List<Long> validateExplicitAssets(LogSheetTemplate form, List<Long> assetIds, Set<Long> alreadyListed) {
         LinkedHashSet<Long> distinct = assetIds == null ? new LinkedHashSet<>()
                 : assetIds.stream().filter(Objects::nonNull)
                         .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -147,7 +160,11 @@ public class LogSheetTemplateService {
                 ? assetEntryRepository.findVisibleActiveByIdInAndUnitIds(
                         Set.of(form.getOperationalUnitId()), distinct)
                 : assetEntryRepository.findActiveByIdIn(distinct);
-        if (found.size() != distinct.size()) {
+        Set<Long> missing = new java.util.HashSet<>(distinct);
+        found.forEach(asset -> missing.remove(asset.getId()));
+        missing.removeIf(id -> alreadyListed.contains(id)
+                && assetEntryRepository.findById(id).map(asset -> !asset.isActive()).orElse(false));
+        if (!missing.isEmpty()) {
             throw new IllegalArgumentException("Some selected assets are not available for this template.");
         }
         return List.copyOf(distinct);
@@ -327,6 +344,14 @@ public class LogSheetTemplateService {
                 (term, p) -> templateRepository.searchInUnits(term, unitIds, p));
     }
 
+    /** The same list narrowed to hand-picked templates that name an inactive asset (issue R-88). */
+    public Page<LogSheetTemplate> findVisibleWithRetiredAssets(String q, Pageable pageable) {
+        Collection<Long> unitIds = visibleUnitIds();
+        String term = WebListSupport.searchTerm(q);
+        return templateRepository.findWithRetiredAssets(term == null ? "" : term, unitIds == null,
+                unitIds == null ? List.of(-1L) : unitIds, pageable);
+    }
+
     public List<LogSheetTemplate> findVisibleAll() {
         Collection<Long> unitIds = visibleUnitIds();
         if (unitIds == null) {
@@ -411,7 +436,7 @@ public class LogSheetTemplateService {
         // See create(): the unit id must be validated before validateExplicitAssets reads it.
         validateRequiredFields(form, id);
         List<Long> explicitAssets = form.getAssetSelectionMode() == AssetSelectionMode.EXPLICIT
-                ? validateExplicitAssets(form, assetIds)
+                ? validateExplicitAssets(form, assetIds, Set.copyOf(templateAssetRepository.findAssetIdsByTemplateId(id)))
                 : List.of();
         assertAssetCountWithinLimit(form, explicitAssets);
         // Only re-validate "future, within N years" when the user is actually setting a NEW

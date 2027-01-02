@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::#pageContent})}"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head><title>منتظر شناسایی تجهیز</title></head>
+<body>
+<div id="pageContent" class="enterprise-list-page">
+
+    <nav aria-label="مسیر صفحه" class="enterprise-breadcrumb">
+        <ol>
+            <li><a th:href="@{${homePath}}"><i class="bi bi-house-door" aria-hidden="true"></i>خانه</a></li>
+            <li class="active" aria-current="page">منتظر شناسایی تجهیز</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-4 page-header enterprise-page-header">
+        <h4 class="page-title mb-0"><i class="bi bi-question-diamond me-2" aria-hidden="true"></i>منتظر شناسایی تجهیز</h4>
+        <a th:replace="~{fragments/list-toolbar :: exportLink('/form-submissions/awaiting-assets/export')}"></a>
+    </div>
+
+    <div class="alert alert-light border small">
+        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+        فرم‌هایی که با کد یا برچسبی ثبت شده‌اند که سامانه تجهیزش را نشناخته است. تا تجهیز مشخص نشود، نیاز نگهداری از این فرم‌ها
+        ساخته نمی‌شود. فرم را باز کنید و تجهیز درست را انتخاب کنید؛ نوشتهٔ اپراتور کنار آن می‌ماند.
+    </div>
+
+    <div class="card enterprise-data-card">
+        <div class="card-body p-0">
+            <div class="enterprise-table-tools" data-enterprise-tools-slot></div>
+            <div class="enterprise-table-viewport">
+            <table class="table table-hover mb-0 align-middle enterprise-data-table" data-enterprise-table-key="awaiting-assets">
+                <thead class="table-light">
+                    <tr>
+                        <th>شناسه</th>
+                        <th class="enterprise-primary-column">فرم</th>
+                        <th>نوشته‌شده در فرم</th>
+                        <th>واحد</th>
+                        <th>ثبت‌کننده</th>
+                        <th>زمان ثبت نهایی</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr th:each="r : ${rows}" th:attr="data-awaiting-filing=${r.filing().id}">
+                        <td class="text-nowrap">
+                            <a sec:authorize="hasAuthority('GET:/form-submissions/{id}')" th:href="@{/form-submissions/{id}(id=${r.filing().id})}" th:text="'#' + ${r.filing().id}"></a>
+                            <span sec:authorize="!hasAuthority('GET:/form-submissions/{id}')" th:text="'#' + ${r.filing().id}"></span>
+                        </td>
+                        <td class="enterprise-primary-cell" th:text="${r.formTitle()} ?: '—'"></td>
+                        <td><div th:each="place : ${r.places()}"><span class="text-muted small" th:text="${place.label()} + ':'"></span>
+                            <bdi class="font-monospace" th:text="${place.raw()}"></bdi></div></td>
+                        <td th:text="${r.unit()} ?: '—'"></td>
+                        <td th:text="${r.filer()} ?: '—'"></td>
+                        <td class="text-nowrap" th:text="${@dateUtils.format(r.filing().submittedAt)}"></td>
+                    </tr>
+                    <tr th:if="${#lists.isEmpty(rows)}" class="enterprise-empty-row">
+                        <td colspan="6" class="text-center text-muted py-4 enterprise-empty-cell">فرمی در محدودهٔ شما منتظر شناسایی تجهیز نیست</td>
+                    </tr>
+                </tbody>
+            </table>
+            </div>
+        </div>
+        <div th:replace="~{fragments/list-toolbar :: pagination(basePath='/form-submissions/awaiting-assets')}"></div>
+    </div>
+</div>
+</body>
+</html>

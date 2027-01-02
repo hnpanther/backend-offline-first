@@ -43,6 +43,24 @@ public interface FormSubmissionRepository extends JpaRepository<FormSubmission, 
             """)
     List<FormSubmission> historyPage(Long userId, long after, long through, long since, Pageable limit);
 
+    /** Filings whose equipment nobody has recognised; {@code idx_form_submissions_awaiting_asset} holds only these. */
+    @Query("""
+            SELECT s FROM FormSubmission s WHERE s.awaitingAsset = true
+            AND s.status IN (com.hnp.backendofflinefirst.domain.FormSubmissionStatus.SUBMITTED,
+                             com.hnp.backendofflinefirst.domain.FormSubmissionStatus.APPROVED)
+            AND (:unitIds IS NULL OR s.subjectUnitId IN :unitIds)
+            ORDER BY s.submittedAt DESC, s.id DESC
+            """)
+    org.springframework.data.domain.Page<FormSubmission> findAwaitingAsset(java.util.Collection<Long> unitIds, Pageable pageable);
+
+    /**
+     * Puts the filing in its author's next history pull, and nothing else: its version stays, so an open
+     * edit is no conflict. The position itself is stamped by {@code trg_form_history_position}.
+     */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE form_submissions SET history_position = history_position WHERE id = :id", nativeQuery = true)
+    int advanceHistory(Long id);
+
     Optional<FormSubmission> findByReportedByUserIdAndLocalId(Long userId, String localId);
 
     // A first delivery has no row to lock. Hash collisions only serialize unrelated creations.

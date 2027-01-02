@@ -119,3 +119,5 @@
     .need-timeline-steps > li { grid-template-columns: 22px minmax(0, 1fr); }
     .need-timeline-steps .need-timeline-when { grid-column: 2; margin-inline-start: 0; }
 }
+
+.need-photo { width: 96px; height: 96px; object-fit: cover; }

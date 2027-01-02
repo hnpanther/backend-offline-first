@@ -264,6 +264,25 @@ class IntegrationFormApiIntegrationTest extends AbstractPostgresIntegrationTest 
         assertThat(walked).containsExactly(submittedA, lineFiling, approvedB);
     }
 
+    /** Issue R-86, the same for filings: one approved between two pages used to hide the one behind it. */
+    @Test
+    void theNextCursorDoesNotSkipAFilingWhenAnotherOneChangesBetweenTwoPages() throws Exception {
+        String key = key(IntegrationFormScope.ALL);
+        JsonNode first = list(key, get(BASE).param("window", "UPDATED").param("size", "1"));
+        Long moved = ids(first).getFirst();
+        List<Long> all = ids(list(key, get(BASE).param("window", "UPDATED")));
+        jdbc.update("UPDATE form_submissions SET updated_at = ? WHERE id = ?", t0 + 9_000_000_000L, moved);
+        List<Long> walked = new ArrayList<>();
+        JsonNode body = first;
+        while (!body.get("next").isNull()) {
+            body = list(key, get(BASE).param("window", "UPDATED").param("size", "1").param("after", body.get("next").asText()));
+            walked.addAll(ids(body));
+        }
+        assertThat(walked).containsExactlyElementsOf(all.subList(1, all.size()));
+        mockMvc.perform(get(BASE).header("X-API-Key", key).param("from", "2000-01-01").param("to", "2100-01-01")
+                .param("after", first.get("next").asText())).andExpect(status().isBadRequest());
+    }
+
     // ── One filing in full ──────────────────────────────────────────────────
 
     @Test
@@ -277,6 +296,7 @@ class IntegrationFormApiIntegrationTest extends AbstractPostgresIntegrationTest 
                 attachmentId, approvedB, "test/" + attachmentId, t0 + 2_100);
         jdbc.update("UPDATE form_submissions SET form_data = form_data || CAST(? AS jsonb) WHERE id = ?",
                 "{\"photo\":{\"type\":\"attachment\",\"ids\":[\"" + attachmentId + "\"]}}", approvedB);
+        jdbc.update("UPDATE form_submissions SET follow_up_unit_id = ? WHERE id = ?", unitA.getId(), approvedB);
 
         JsonNode detail = objectMapper.readTree(mockMvc.perform(get(BASE + "/" + approvedB).header("X-API-Key", key))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
@@ -285,6 +305,7 @@ class IntegrationFormApiIntegrationTest extends AbstractPostgresIntegrationTest 
         assertThat(summary.get("status").asText()).isEqualTo("APPROVED");
         assertThat(summary.get("form").get("code").asText()).isEqualTo("IF1_" + tag);
         assertThat(summary.get("unit").get("code").asText()).isEqualTo(unitB.getCode());
+        assertThat(summary.get("followUpUnit").get("code").asText()).as("who follows it up (V92)").isEqualTo(unitA.getCode());
         assertThat(summary.get("reportedBy").get("username").asText()).isEqualTo(reporter.getUsername());
         assertThat(summary.get("approvedBy").get("personnelCode").asText()).isEqualTo("PC-" + tag);
         assertThat(summary.get("submittedAt").asText()).isEqualTo(iso(t0 + 2_000));

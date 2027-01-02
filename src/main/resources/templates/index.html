@@ -151,7 +151,7 @@
             <a th:if="${workPanel.openNeeds() != null}" data-work-tile="open-needs"
                class="card dashboard-metric dashboard-metric-link dashboard-metric-rose"
                th:classappend="${workPanel.openNeeds() == 0} ? ' is-quiet'"
-               th:href="@{/maintenance-needs(state='OPEN')}">
+               th:href="@{/maintenance-needs(state='OPEN',role='OWNER')}">
                 <div class="dashboard-metric-head">
                     <span class="dashboard-metric-icon"><i class="bi bi-tools" aria-hidden="true"></i></span>
                     <span class="dashboard-metric-category">مشاهده <i class="bi bi-arrow-left" aria-hidden="true"></i></span>
@@ -162,7 +162,7 @@
             <a th:if="${workPanel.inProgressNeeds() != null}" data-work-tile="in-progress-needs"
                class="card dashboard-metric dashboard-metric-link dashboard-metric-amber"
                th:classappend="${workPanel.inProgressNeeds() == 0} ? ' is-quiet'"
-               th:href="@{/maintenance-needs(state='IN_PROGRESS')}">
+               th:href="@{/maintenance-needs(state='IN_PROGRESS',role='OWNER')}">
                 <div class="dashboard-metric-head">
                     <span class="dashboard-metric-icon"><i class="bi bi-gear-wide-connected" aria-hidden="true"></i></span>
                     <span class="dashboard-metric-category">مشاهده <i class="bi bi-arrow-left" aria-hidden="true"></i></span>

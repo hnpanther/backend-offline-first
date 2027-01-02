@@ -47,6 +47,8 @@ public class AttachmentController {
     @PreAuthorize("hasAuthority('POST:/api/attachments')")
     public ResponseEntity<AttachmentDto> upload(@RequestParam("id") String id,
                                                 @RequestParam(value = "logSheetId", required = false) Long logSheetId,
+                                                // V92: the round the file was taken for, by its own key.
+                                                @RequestParam(value = "roundKey", required = false) String roundKey,
                                                 // Optional since V10: absent means the media
                                                 // answers the ROUND's own question rather than
                                                 // an asset's. An older tablet always sends it,
@@ -75,6 +77,7 @@ public class AttachmentController {
         if (logSheetId == null) {
             throw new IllegalArgumentException("logSheetId or formSubmissionId is required.");
         }
+        attachmentService.requireRound(logSheetId, roundKey);
         return ResponseEntity.ok(AttachmentDto.from(attachmentService.upload(
                 id, logSheetId, assetId, fieldKey, file.getInputStream(), width, height, durationMs)));
     }

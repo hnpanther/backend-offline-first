@@ -47,7 +47,7 @@ class AssetSubject implements ActionSubject {
     }
 
     private ActionRecord record(AssetEntry asset) {
-        return new ActionRecord(type(), asset.getId(), null, assetRepository.findOwningUnitId(asset.getId()).orElse(null),
+        return new ActionRecord(type(), asset.getId(), null, assetRepository.findOwningUnitIds(asset.getId()).stream().findFirst().orElse(null),
                 asset.isActive() ? null : "این تجهیز غیرفعال است؛ درخواستی برای آن فرستاده نمی‌شود.",
                 null, RecordFields.NONE, asset);
     }

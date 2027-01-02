@@ -30,6 +30,7 @@ public class FormFieldService {
 
     private final FormFieldRepository fieldRepository;
     private final FormDefinitionService formDefinitionService;
+    private final UnitAnswerService unitAnswerService;
     private final FormSubmissionRepository submissionRepository;
     private final MasterDataUniquenessValidator uniquenessValidator;
 
@@ -93,6 +94,7 @@ public class FormFieldService {
         field.setUnit(blankToNull(unit));
         field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(helpText));
         field.setRequired(required);
+        unitAnswerService.requireKnown(validation);
         field.setValidation(validation);
         field.setOrder(order != null ? order : nextOrder(formId));
         field.setVersion(1);
@@ -122,12 +124,16 @@ public class FormFieldService {
             throw new IllegalStateException(
                     "Form field key cannot change once a submission exists.");
         }
+        if (!trimmedKey.equalsIgnoreCase(field.getKey()) || !com.hnp.backendofflinefirst.domain.UnitValues.isUnitField(dataType)) {
+            requireNotFollowUpField(formId, field);
+        }
         field.setKey(trimmedKey);
         field.setLabel(blankToNull(label));
         field.setDataType(dataType);
         field.setUnit(blankToNull(unit));
         field.setHelpText(com.hnp.backendofflinefirst.domain.FieldHelpTexts.normalise(helpText));
         field.setRequired(required);
+        unitAnswerService.requireKnown(validation);
         field.setValidation(validation);
         if (order != null) {
             field.setOrder(order);
@@ -141,6 +147,9 @@ public class FormFieldService {
     @Transactional
     public void setDeleted(Long formId, Long fieldId, boolean deleted) {
         FormField field = require(formId, fieldId);
+        if (deleted) {
+            requireNotFollowUpField(formId, field);
+        }
         field.setDeleted(deleted);
         field.setUpdatedAt(System.currentTimeMillis());
         fieldRepository.save(field);
@@ -153,6 +162,7 @@ public class FormFieldService {
             throw new IllegalStateException(
                     "Form field cannot be deleted once a submission exists; disable it instead.");
         }
+        requireNotFollowUpField(formId, field);
         fieldRepository.delete(field);
     }
 
@@ -209,6 +219,14 @@ public class FormFieldService {
     public Map<String, Object> storable(FormSubmission submission, Map<String, Object> submitted) {
         List<FieldDefinition> defs = resolveForSubmission(submission);
         return com.hnp.backendofflinefirst.domain.StorableAnswers.of(submitted, defs);
+    }
+
+    /** Without its field the setting would name nothing, and filings would stop reaching the unit without a word. */
+    private void requireNotFollowUpField(Long formId, FormField field) {
+        String followUp = formDefinitionService.require(formId).getFollowUpUnitField();
+        if (followUp != null && followUp.equalsIgnoreCase(field.getKey())) {
+            throw new IllegalStateException("This field decides which unit sees the filing. Switch that setting off first.");
+        }
     }
 
     private FormField require(Long formId, Long fieldId) {

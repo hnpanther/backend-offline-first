@@ -24,6 +24,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The windows an incremental copy of the rounds reads (V91, issue R-80): what happens to a round after the
@@ -167,6 +168,99 @@ class IntegrationChangeWindowIntegrationTest extends AbstractPostgresIntegration
         assertThat(paged).hasSize(7).doesNotHaveDuplicates().isSorted();
     }
 
+    /** Issue R-86: the round that changes leaves the window, and a page number then skips the one behind it. */
+    @Test
+    void theNextCursorDoesNotSkipARoundWhenAnotherOneChangesBetweenTwoPages() {
+        List<Long> rounds = new java.util.ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            rounds.add(finished("SUBMITTED"));
+            jdbc.update("UPDATE log_sheets SET updated_at = ? WHERE id = ?", cursor + 1_000 * (i + 1), rounds.get(i));
+        }
+        String until = Instant.ofEpochMilli(cursor + 10_000).toString();
+        var first = page(b -> b.window("UPDATED").to(until).size(2));
+        assertThat(ids(first.items())).containsExactly(rounds.get(0), rounds.get(1));
+        act(() -> assignments.approve(rounds.get(0), admin, ActionSource.WEB, null));
+
+        assertThat(ids(page(b -> b.window("UPDATED").to(until).size(2).page(1)).items()))
+                .as("what a page number does").containsExactly(rounds.get(3));
+        var second = page(b -> b.window("UPDATED").to(until).size(2).after(first.next()));
+        assertThat(ids(second.items())).containsExactly(rounds.get(2), rounds.get(3));
+        assertThat(second.hasNext()).isFalse();
+        assertThat(second.next()).isNull();
+        assertThat(ids(page(b -> b.window("UPDATED").from(until)).items())).as("the next pull has the change").containsExactly(rounds.get(0));
+    }
+
+    @Test
+    void theCursorWalksRoundsOfOneInstantInEveryWindow() {
+        long at = cursor + 5_000;
+        for (int i = 0; i < 5; i++) {
+            jdbc.update("UPDATE log_sheets SET status = 'APPROVED', completed_at = ?, approved_at = ?, updated_at = ? WHERE id = ?",
+                    at, at, at, finished("SUBMITTED"));
+        }
+        for (String window : List.of("COMPLETED", "APPROVED", "UPDATED")) {
+            List<Long> walked = new java.util.ArrayList<>();
+            String[] after = {null};
+            do {
+                var page = page(b -> b.window(window).size(2).after(after[0]));
+                walked.addAll(ids(page.items()));
+                after[0] = page.next();
+            } while (after[0] != null);
+            assertThat(walked).as(window).hasSize(5).doesNotHaveDuplicates().isSorted();
+        }
+    }
+
+    @Test
+    void aCursorOfAnotherRequestIsRefused() {
+        for (int i = 0; i < 2; i++) jdbc.update("UPDATE log_sheets SET updated_at = ? WHERE id = ?", cursor + 1, finished("SUBMITTED"));
+        String next = page(b -> b.window("UPDATED").size(1)).next();
+        List<Consumer<IntegrationLogSheetQuery.Params.ParamsBuilder>> wrong = List.of(
+                b -> b.window("COMPLETED").after(next), b -> b.window("UPDATED").after("bm90IG91cnM"), b -> b.window("UPDATED").after("؟"),
+                b -> b.window("UPDATED").after(next).from(Instant.ofEpochMilli(cursor + 60_000).toString()),
+                b -> b.window("UPDATED").after(next).page(1));
+        for (var params : wrong) {
+            assertThatThrownBy(() -> page(params)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("'after'");
+        }
+        assertThat(page(b -> b.window("UPDATED").size(1).page(0).after(next)).items()).hasSize(1);
+    }
+
+    /** Issues R-90 and R-91: the list counts what the detail shows, without reading every reading of the page. */
+    @Test
+    void theListCountsTheFilesTheDetailShows() {
+        long plain = finished("SUBMITTED");
+        long refused = finished("SUBMITTED");
+        reading(plain, "OK");
+        reading(plain, "OK");
+        String named = file(refused);
+        String dropped = file(refused);
+        file(plain);
+        jdbc.update("UPDATE log_sheets SET sheet_form_data = jsonb_build_object('photo', jsonb_build_object('type', 'attachment', 'ids', jsonb_build_array(?::text))) WHERE id = ?",
+                named, refused);
+        jdbc.update("INSERT INTO log_sheet_void_submissions (log_sheet_id, submitted_by_user_id, reason, completed_at, sheet_form_data) "
+                + "VALUES (?, ?, 'late', 1, jsonb_build_object('photo', jsonb_build_object('type', 'attachment', 'ids', jsonb_build_array(?::text))))",
+                refused, admin, dropped);
+
+        List<IntegrationLogSheetSummary> rows = window("COMPLETED", 0);
+        assertThat(rows).extracting(IntegrationLogSheetSummary::id, IntegrationLogSheetSummary::assetCount, IntegrationLogSheetSummary::attachmentCount)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple(plain, 2, 1), org.assertj.core.groups.Tuple.tuple(refused, 0, 1));
+        for (var row : rows) {
+            assertThat(integration.findDetail(row.id()).orElseThrow().summary().attachmentCount()).isEqualTo(row.attachmentCount());
+        }
+        var statistics = entityManager.getEntityManagerFactory().unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        jdbc.update("DELETE FROM log_sheet_void_submissions WHERE log_sheet_id = ?", refused);
+        window("COMPLETED", 0);
+        assertThat(statistics.getEntityStatistics("com.hnp.backendofflinefirst.entity.LogSheetEntry").getLoadCount()).isZero();
+        assertThat(statistics.getEntityStatistics("com.hnp.backendofflinefirst.entity.Attachment").getLoadCount()).isZero();
+    }
+
+    private String file(long round) {
+        String id = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO attachments (id, log_sheet_id, field_key, kind, mime_type, size_bytes, storage_key, uploaded_at, created_by_user_id) "
+                + "VALUES (?, ?, 'photo', 'IMAGE', 'image/jpeg', 1, ?, 1, ?)", id, round, "cw/" + id, admin);
+        return id;
+    }
+
     private long finished(String status) {
         long at = cursor - HOUR;
         return jdbc.queryForObject("""
@@ -207,13 +301,21 @@ class IntegrationChangeWindowIntegrationTest extends AbstractPostgresIntegration
 
     private List<IntegrationLogSheetSummary> window(Consumer<IntegrationLogSheetQuery.Params.ParamsBuilder> more, long from,
                                                     IntegrationKeyScope scope) {
+        return page(more, from, scope).items();
+    }
+
+    private IntegrationPage<IntegrationLogSheetSummary> page(Consumer<IntegrationLogSheetQuery.Params.ParamsBuilder> more) {
+        return page(more, cursor, IntegrationKeyScope.UNRESTRICTED);
+    }
+
+    private IntegrationPage<IntegrationLogSheetSummary> page(Consumer<IntegrationLogSheetQuery.Params.ParamsBuilder> more, long from,
+                                                             IntegrationKeyScope scope) {
         entityManager.clear();
         var params = IntegrationLogSheetQuery.Params.builder().from(Instant.ofEpochMilli(from).toString())
                 .to("2100-01-01").unitId(String.valueOf(unit));
         more.accept(params);
-        IntegrationPage<IntegrationLogSheetSummary> page = integration.search(IntegrationLogSheetQuery.parse(params.build(),
+        return integration.search(IntegrationLogSheetQuery.parse(params.build(),
                 ZoneId.of("Asia/Tehran"), IntegrationLogSheetQuery.PageLimits.DEFAULTS), scope);
-        return page.items();
     }
 
     private static List<Long> ids(List<IntegrationLogSheetSummary> rows) {

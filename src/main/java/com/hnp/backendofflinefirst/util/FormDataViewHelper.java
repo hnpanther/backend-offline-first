@@ -450,12 +450,18 @@ public class FormDataViewHelper {
             String summary = readings.isEmpty() ? "—" : readings.size() + " ردیف";
             return new FormFieldRow(label, summary, unit, null, null, List.of(), band, readings, help);
         }
+        if (fd != null && com.hnp.backendofflinefirst.domain.UnitValues.isUnitField(fd.getDataType())) {
+            String shown = com.hnp.backendofflinefirst.domain.UnitValues.displayOf(value);
+            return new FormFieldRow(label, shown == null && value != null ? formatValue(value) : shown, unit, null, null,
+                    List.of(), band, List.of(), help);
+        }
         if (fd != null && com.hnp.backendofflinefirst.domain.AssetValues.isAssetField(fd.getDataType())) {
             String text = value == null ? null : com.hnp.backendofflinefirst.domain.AssetValues.displayOf(value);
             if (text == null && value != null) {
                 text = formatValue(value);
             }
-            return new FormFieldRow(label, text, unit, null, null, List.of(), band, List.of(), help);
+            String note = com.hnp.backendofflinefirst.domain.AssetValues.identificationNote(value);
+            return new FormFieldRow(label, note == null ? text : text + " (" + note + ")", unit, null, null, List.of(), band, List.of(), help);
         }
         if (fd != null && AttachmentKind.forFieldDataType(fd.getDataType()) != null) {
             List<AttachmentView> media = value == null

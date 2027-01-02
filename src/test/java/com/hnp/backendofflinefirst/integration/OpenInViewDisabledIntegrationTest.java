@@ -4,6 +4,7 @@ import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
 import com.hnp.backendofflinefirst.support.WithAppUser;
 import jakarta.persistence.Basic;
 import jakarta.persistence.ElementCollection;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Entity;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
@@ -79,6 +80,12 @@ class OpenInViewDisabledIntegrationTest extends AbstractPostgresIntegrationTest 
         List<String> offenders = new ArrayList<>();
         for (Class<?> entity : entityClasses()) {
             for (Field field : entity.getDeclaredFields()) {
+                // Read together with its row, never afterwards: the units of a maintenance need (V92). A collection
+                // without the word EAGER is lazy and stays refused.
+                ElementCollection collection = field.getAnnotation(ElementCollection.class);
+                if (collection != null && collection.fetch() == FetchType.EAGER) {
+                    continue;
+                }
                 for (Class<? extends Annotation> annotation : lazyCapable) {
                     if (field.isAnnotationPresent(annotation)) {
                         offenders.add(entity.getSimpleName() + "." + field.getName()

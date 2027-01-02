@@ -1,5 +1,19 @@
 package com.hnp.backendofflinefirst.entity;
 
+import com.hnp.backendofflinefirst.domain.NeedUnitRole;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.ElementCollection;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.MapKeyColumn;
+import lombok.AccessLevel;
+import lombok.EqualsAndHashCode;
+import lombok.Setter;
+import lombok.ToString;
+import org.hibernate.annotations.BatchSize;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
 import jakarta.persistence.Column;
@@ -54,8 +68,56 @@ public class AssetMaintenanceNeed {
     @Column(name = "description", length = 2000)
     private String description;
 
+    /** The first owner in {@link #units}, for what names one unit: a request's envelope, its supervisors. */
+    @Setter(AccessLevel.NONE)
     @Column(name = "operational_unit_id")
     private Long operationalUnitId;
+
+    /** Every unit that reaches this need, and as what (V92). Access is judged by this, never by the column above. */
+    @Setter(AccessLevel.NONE)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    @ElementCollection(fetch = jakarta.persistence.FetchType.EAGER)
+    @CollectionTable(name = "maintenance_need_units", joinColumns = @JoinColumn(name = "need_id"))
+    @MapKeyColumn(name = "unit_id")
+    @Column(name = "role", nullable = false, length = 8)
+    @Enumerated(EnumType.STRING)
+    @BatchSize(size = 200)
+    private Map<Long, NeedUnitRole> units = new LinkedHashMap<>();
+
+    /** @param reporter the unit that reported it, or null; an owner is not listed twice */
+    public void assignUnits(Collection<Long> owners, Long reporter) {
+        Map<Long, NeedUnitRole> wanted = new LinkedHashMap<>();
+        owners.forEach(unit -> wanted.put(unit, NeedUnitRole.OWNER));
+        if (reporter != null) {
+            wanted.putIfAbsent(reporter, NeedUnitRole.REPORTER);
+        }
+        units.keySet().retainAll(wanted.keySet());
+        units.putAll(wanted);
+        operationalUnitId = owners.stream().findFirst().orElse(null);
+    }
+
+    /** @param unitIds the reader's units; null for a plant-wide reader */
+    public boolean isSeenBy(Collection<Long> unitIds) {
+        return unitIds == null || units.keySet().stream().anyMatch(unitIds::contains);
+    }
+
+    public boolean isOwnedBy(Collection<Long> unitIds) {
+        return unitIds == null || owners().stream().anyMatch(unitIds::contains);
+    }
+
+    public List<Long> owners() {
+        return unitsAs(NeedUnitRole.OWNER);
+    }
+
+    /** The unit that reported it to another one; null when its own unit does the work. */
+    public Long reporterUnitId() {
+        return unitsAs(NeedUnitRole.REPORTER).stream().findFirst().orElse(null);
+    }
+
+    private List<Long> unitsAs(NeedUnitRole role) {
+        return units.entrySet().stream().filter(unit -> unit.getValue() == role).map(Map.Entry::getKey).sorted().toList();
+    }
 
     /** The filing that raised it (V58), or null for a need raised from an alarm (V67). */
     @Column(name = "form_submission_id")
@@ -97,6 +159,10 @@ public class AssetMaintenanceNeed {
 
     @Column(name = "close_note", length = 1000)
     private String closeNote;
+
+    /** Whether whoever closed it was told that the reporter reads the note (V92); false for a note from before. */
+    @Column(name = "close_note_shared", nullable = false)
+    private boolean closeNoteShared;
 
     @Column(name = "close_reason", length = 20)
     private String closeReason;

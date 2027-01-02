@@ -52,6 +52,8 @@ public class FormApiController {
     private final FormFieldService formFieldService;
     private final AssetFieldQueryService assetFieldQueryService;
     private final AssetAccessService assetAccessService;
+    private final com.hnp.backendofflinefirst.service.FormAssetCardService assetCards;
+    private final com.hnp.backendofflinefirst.service.TabletVisibility tabletVisibility;
 
     @GetMapping("/forms")
     @PreAuthorize("hasAuthority('GET:/api/forms')")
@@ -101,6 +103,31 @@ public class FormApiController {
         return java.util.Map.of("assets", page.assets(), "definitions", page.definitions(),
                 "assetDefinitions", page.assetDefinitions(), "hasMore", page.hasMore(),
                 "nextAfterId", page.nextAfterId(), "revision", revision);
+    }
+
+    /** What is known about the equipment just chosen in this field (V92); asked while online, never kept on the tablet. */
+    @GetMapping("/forms/{id}/fields/{key}/assets/{assetId}/card")
+    @PreAuthorize("hasAuthority('GET:/api/forms/{id}/fields/{key}/assets/{assetId}/card')")
+    public ResponseEntity<com.hnp.backendofflinefirst.dto.FormAssetCardDto> assetCard(@PathVariable Long id, @PathVariable String key,
+                                                                                      @PathVariable Long assetId) {
+        formAccessService.requireFillableForm(SecurityUtils.currentUserId(), id);
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(assetCards.card(id, key, assetId, tabletVisibility.showsAssetHistory()));
+    }
+
+    /** «سوابق بیشتر» of that equipment; the cursor and {@code source} are those of a round's history. */
+    @GetMapping("/forms/{id}/fields/{key}/assets/{assetId}/history")
+    @PreAuthorize("hasAuthority('GET:/api/forms/{id}/fields/{key}/assets/{assetId}/history')")
+    public ResponseEntity<com.hnp.backendofflinefirst.dto.AssetCardDto.HistoryPage> assetHistory(
+            @PathVariable Long id, @PathVariable String key, @PathVariable Long assetId,
+            @RequestParam(required = false) Long beforeAt, @RequestParam(required = false) Long beforeSheetId,
+            @RequestParam(required = false) Long beforeFilingId, @RequestParam(required = false) String source,
+            @RequestParam(required = false) Integer limit) {
+        tabletVisibility.requireAssetHistory();
+        formAccessService.requireFillableForm(SecurityUtils.currentUserId(), id);
+        var from = com.hnp.backendofflinefirst.domain.ReadingSource.parse(source, com.hnp.backendofflinefirst.domain.ReadingSource.ROUND);
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(assetCards.history(id, key, assetId, beforeAt, beforeSheetId, beforeFilingId, from, limit));
     }
 
     /** Parameters of the asset named by an asset-parameter line group. */
@@ -201,7 +228,7 @@ public class FormApiController {
     @PreAuthorize("hasAuthority('GET:/api/form-submissions/{id}')")
     public FormSubmissionDto getOne(@PathVariable Long id) {
         FormSubmission submission = formAccessService.requireVisible(SecurityUtils.currentUserId(), id);
-        return FormSubmissionDto.from(submission);
+        return history.copyFor(SecurityUtils.currentUserId(), submission);
     }
 
     private FormSubmitResult localise(FormSubmitResult result) {

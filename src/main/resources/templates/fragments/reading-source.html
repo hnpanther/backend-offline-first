@@ -9,7 +9,8 @@
 
   `formTitleBySubmission` (FormFilingLabels) supplies the form's title; a filing it does not know
   shows its bare id. The filing link needs GET:/form-submissions/{id}; without it the source is
-  named but not linked. A null pair draws «—».
+  named but not linked. A page that may name a filing its reader cannot open supplies `openFilings`,
+  the ids that may be linked (V92). A null pair draws «—».
 -->
 <th:block th:fragment="source(logSheetId, formSubmissionId)">
     <a th:if="${logSheetId != null}" th:href="@{/log-sheets/{id}(id=${logSheetId})}"
@@ -19,9 +20,14 @@
     <th:block th:if="${logSheetId == null and formSubmissionId != null}"
               th:with="title=${formTitleBySubmission != null ? formTitleBySubmission.get(formSubmissionId) : null}">
         <a sec:authorize="hasAuthority('GET:/form-submissions/{id}')" data-source-form
+           th:if="${openFilings == null or openFilings.contains(formSubmissionId)}"
            th:href="@{/form-submissions/{id}(id=${formSubmissionId})}">
             <i class="bi bi-ui-checks me-1" aria-hidden="true"></i><span th:text="${title != null ? title + ' #' + formSubmissionId : 'فرم #' + formSubmissionId}">فرم #1</span>
         </a>
+        <span sec:authorize="hasAuthority('GET:/form-submissions/{id}')" data-source-form
+              th:unless="${openFilings == null or openFilings.contains(formSubmissionId)}">
+            <i class="bi bi-ui-checks me-1" aria-hidden="true"></i><span th:text="${title != null ? title + ' #' + formSubmissionId : 'فرم #' + formSubmissionId}">فرم #1</span>
+        </span>
         <span sec:authorize="!hasAuthority('GET:/form-submissions/{id}')" data-source-form>
             <i class="bi bi-ui-checks me-1" aria-hidden="true"></i><span th:text="${title != null ? title + ' #' + formSubmissionId : 'فرم #' + formSubmissionId}">فرم #1</span>
         </span>

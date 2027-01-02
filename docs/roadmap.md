@@ -23,13 +23,13 @@ Sections come in two kinds, and the difference matters when you read one:
 [offline NFC observations](#cbm-offline), [shared measurement history](#cbm-measurements),
 [time-varying warning and danger limits](#cbm-limits), [delivery and acceptance](#cbm-delivery), [online capture and form approval](#cbm-form-policy), [repeatable subforms](#cbm-repeatable), [technical delivery details](#cbm-technical), and [the CBM requirements document mapped onto this system](#cbm-requirements).
 
-- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, and [§88](#after-calculated-fields) — what a calculated field could do next; of [§84](#field-dependencies) and [§86](#filing-buttons) only the parts named «Left» at their head) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
+- **A feature that does not exist** (§1, §2, §3, §4, §9, §10, §12, §13, §15, §16, §17, §19, §37, §38, §43, §45, §48, §49, §51, §52, §57, §65, §73 — the organisation's identity provider at sign-in (its one-time code is built), §74 — a print format per form and per log-sheet template, §75 — custom reports in SQL, which replaces §45's recommendation, §69 — a path towards services and Kafka, recorded as **not a priority**, §71 — updating the APK in place, §72 — the device clock beyond the server's floor, [§76](#connected-form) — data from other systems on a form and on an asset, and a filing sent back, [§88](#after-calculated-fields) — what a calculated field could do next, ; of [§84](#field-dependencies) and [§86](#filing-buttons) only the parts named «Left» at their head) — nothing in the description is running. §62 is a review, not a feature — started 2026-12-12, its first pass and three fixes recorded in the section. (§24 was here; every phase of it is built, and what remains is one bounded gap it names. §26, §28, §31 phase 1 and §32 are built on the `feat/filters-categories-search-signature` branch — see each section's first lines; §31 phase 2's reference-data module (`V22`) and its field types and device lease (`V23`) are built; what remains of it is named in its first lines. **§39 carrier 3 is built through V32** — definitions, filings, freeze on first save, draft/final, approve/void, reopen with revisions, panel fill, and the admin all-submissions page. Department axis, a review outcome beyond approve/void, and external handoff remain. **§50 is built** — the panel info mark, the coloured value, the void page, and the tablet's read-only band. **§56 is built (V40)** — a submitted asset-parameter line is a sample of the existing alarm. **§61 A (reference documents, phase 1), B (instructions and calculated fields, as §64) and C (S3 for attachments) are built**; phase 2 of A is not. **§55 and §64 are built**: instructions in V62–V63, calculated fields on 2026-12-17. **§63 is built (2026-12-12)**: every file through one store.)
 - **A proposal that was weighed and declined** (§14, §33, §70 — soft delete for rounds and filings) — kept because the argument is what stops it being re-proposed every year, and because the conditions that would change the answer are written into it.
 - **Behaviour that does exist, with a decision about it deliberately deferred** (§5, §7, §8, §18, §54). The
   "what happens today" parts of these are true and are also documented in the reference files;
   what is unbuilt is the *change*. They are here so that somebody meeting the behaviour in the
   field can tell "known and decided against for now" from "nobody has noticed this yet".
-- **Built since** ([§77](#login-captcha), [§78](#alarms-without-refresh), §79, [§80](#sign-in-per-channel), §81, §82, [§85](#two-step-formula) and §87 — all on 2026-12-31; §6, §11, §26, §27, §28, §32, §34, §35, §40, §41, §44 and §47 (V79), §60 — a form's approval policy and looking an approved filing up by number (V74), and §31's first phase) — kept only as a pointer to where the answer now lives, and deleted
+- **Built since** ([§89](#form-equipment-and-units) — a form that knows its equipment and its follow-up unit, V92, [§77](#login-captcha), [§78](#alarms-without-refresh), §79, [§80](#sign-in-per-channel), §81, §82, [§85](#two-step-formula) and §87 — all on 2026-12-31; §6, §11, §26, §27, §28, §32, §34, §35, §40, §41, §44 and §47 (V79), §60 — a form's approval policy and looking an approved filing up by number (V74), and §31's first phase) — kept only as a pointer to where the answer now lives, and deleted
   the next time this file is tidied.
 
 Each section records the **facts about the current system** that the decision depends on. Those
@@ -5985,9 +5985,23 @@ what to check each time:
    pilot unit modelled with real equipment. The 10,900 existing rows need not be recreated:
    filling identity on them turns each into «the equipment installed here now».
 2. Identity columns — gap 1, a migration of its own.
-3. The replace action — gaps 3, 7, 8, 9.
+3. The replace action — gaps 3, 7, 8, 9. **Its first piece stands alone and comes first** ([below](#swap-silent-drop)).
 4. The installation log, and position-level reports and bands — gaps 4, 5, 6.
 5. Only if needed: a pump grouped with its driver, and «one scan, several forms» (§1).
+
+<a id="swap-silent-drop"></a>
+### First and alone: an asset that leaves the rounds without a word (gap 3, recorded 2027-01-02)
+
+**Built 2027-01-02 (V92, issue R-88):** [log-sheets.md](log-sheets.md#inactive-in-a-list). The case it answers: a template «عملیات روزانه پمپ‌ها» with a hand-picked list names P-101, P-102 and P-103. P-102 is made inactive and its replacement is registered as a new
+asset on the same position. From the next occurrence the round has two pumps, looks complete at two of two, and compliance stays 100%. Nobody is told.
+
+- `LogSheetGenerationService.resolveExplicitAssets` leaves inactive assets out on purpose, and keeps their row so that reactivating brings them back. Neither `AssetEntryService.update` nor the generator says so.
+- The new pump does appear under «دارایی‌های بدون قرائت» in «کیفیت داده», but only to somebody who looks there, among every other unread asset, and without the template's name. The retired one does not: that list is of active assets.
+- `SCOPE` templates are not affected: the replacement enters by itself when its class is the template's.
+
+What to build: (a) on making an asset inactive, name the active hand-picked templates that hold it, before the save (deleting it is already refused while a template lists it, `MasterDataDeleteService`); (b) on the list and page of templates a mark «۱ تجهیز غیرفعال در فهرست», with the codes and a filter,
+which also finds the cases that already happened; (c) on the same mark, «جایگزینی» with the active asset of the same position, which changes that one row of the list and nothing else, after the person confirms. Never by itself: a position may be out of service on purpose.
+**Done means** the count is right for a template with none, one and every asset inactive; a scheduled occurrence still runs; and a replacement is in the next round and not in the one already issued.
 
 ## Still open
 
@@ -6001,7 +6015,6 @@ what to check each time:
 
 ## What would make it urgent
 
-- The first swap under an `EXPLICIT` template: the position leaves the round without a word.
 - The first turbine-driven pump whose form asks for its current.
 
 ---
@@ -6020,6 +6033,9 @@ destination are specific, and were settled here.
 For an operator who must select the affected parameters immediately after an offline scan, use
 [§53B](#cbm-offline). It supersedes this section's raw-tag-only recommendation and its original
 build order. Symptom codes, triage and CMMS handoff below remain separate product decisions.
+
+**2027-01-02.** [§89](#form-equipment-and-units) is the way chosen to build what is left: general settings of the form builder and of
+the maintenance need, not a module of its own.
 
 ## It is not a reading
 
@@ -7370,6 +7386,8 @@ and assignment continue to live on the template/round.
 <a id="cbm-offline"></a>
 
 ## B. Scan equipment and choose affected parameters without a round
+
+**2027-01-02:** [§89](#form-equipment-and-units) plans the walk-by report without this directory: the raw tag is kept and a person identifies it. What follows is needed only to choose an equipment's own parameters offline.
 
 **Open decision before implementing §53B.** Downloading a user's permitted assets and parameters suits an operator who spends a disconnected shift in one area and needs to select the correct parameter at scan time. For roaming users with thousands of assets, consider transfer size, freshness and the maximum acceptable delay before offline access expires. Every option requires server-side enforcement of filing rights and asset/parameter scope.
 
@@ -12786,3 +12804,153 @@ A previous reading as an input (the rate-of-change limit does that, and the tabl
 
 The shared cases equal in both languages: a chain of three with a rounding that a hidden number would change; a circle and a fourth level refused; a missing input at the bottom; a correction that moves two results; an alarm raised by a middle value; a round issued before the change, unchanged. No migration.
 **Suggested order:** 1 and 2 together, then 3; 4 when a form asks for it.
+
+---
+
+<a id="form-equipment-and-units"></a>
+# 89. A form that knows its equipment and its follow-up unit — **built 2027-01-02 (V92)**
+
+> All four phases are built. The behaviour is in [forms.md](forms.md#equipment-card) (the card, [the unit field](forms.md#unit-field), [equipment nobody recognised](forms.md#awaiting-asset),
+> [the owner of a need](forms.md#need-destination) and [its result](forms.md#need-result)), the access in [security.md](security.md) §7b. What follows is the plan, kept for its reasons. Decided differently:
+> a unit is refused deletion when a field's **list** names it, a filing was referred to it or a need belongs to it, not when an old answer merely names it; the answer keeps its name.
+> The signature of a filing covers what its filer wrote, so naming the equipment later does not make it stale.
+
+*Raised as: "if a form has an equipment field, the form builder should say whether the history of that equipment is shown while the tablet is online", and then: "if a form has a field for the unit
+responsible for the follow-up, we need a field type made of operational units, and a setting that lets the people of that unit see the form as well as the filing unit."*
+
+**What it answers.** An operator of unit A walks past pump P-205 of unit B and sees an oil leak. This section is the chosen way to build what is left of [§38](#38-field-observations--a-defect-seen-in-passing-raised-as-a-maintenance-notification)
+and [§53B](#cbm-offline): **no separate defect module**. The form builder, its offline drafts and photos, and the maintenance need ([forms.md](forms.md)) already carry a defect; four general additions make them enough, and every one of
+them serves an inspection, a lubrication or a permit form as well. Choosing the equipment's own parameters offline (§53B) is not part of it.
+
+| Phase | What | Size | New app | Migration |
+|---|---|---|---|---|
+| **1** | the equipment's present state and history under an equipment field | medium | yes | a permission only |
+| **2** | the field type «واحد عملیاتی», and that unit seeing the filing | medium; **the riskiest**, it changes who sees a filing | yes | yes |
+| **3** | the need goes to the right unit; filings whose equipment was not identified | medium | no | yes |
+| **4** | the result of the work, in the reporter's own history | small to medium | yes | perhaps |
+
+**All four in one release**, so that the tablets are updated once. If they are split, 3 without the choice «واحد انتخاب‌شده در فرم» needs neither 2 nor a new app.
+
+## What happened before
+
+| Matter | Then | Where |
+|---|---|---|
+| Equipment on a form | the answer and nothing about the equipment. In a round the same equipment has the asset card: open alarms, open needs, condition, last rounds and filings, «سوابق بیشتر» | `AssetCardService.cardsFor` / `history`, `AssetCardPanel.tsx` |
+| Who sees a filing | plant-wide, its author, or whoever reaches `subject_unit_id`, which is always a copy of the filing unit | `FormAccessService.canView`, `FormSubmissionListQuery` |
+| A field of operational units | none. A reference list can hold the names, and then the answer is a text no access rule can use | `FieldDataTypes.formLabels` |
+| The unit of a need from a form | always the filing unit, so B's leak lands on A's list | `MaintenanceNeedService.apply` |
+| Equipment not identified | the filing is stored with `AWAITING_IDENTIFICATION` and the raw code. **No need is raised, and no list shows such filings** | `AssetValues`, `MaintenanceNeedService.wanted` |
+| The reporter | never hears what became of the report | |
+
+## 1. The equipment's state and history under the field
+
+Two settings on an `asset` field of a form, both off by default, both kept by `FieldValidationSupport.build`:
+
+| Setting | Key | Shows, once the equipment is chosen |
+|---|---|---|
+| «نمایش وضعیت فعلی تجهیز» | `validation.showAssetState` | open alarms, open needs, condition, criticality |
+| «نمایش سوابق اخیر» | `validation.showAssetHistory` | the last rounds and filings, and «سوابق بیشتر» |
+
+They are two because a defect form wants the first and an inspection form the second. Example, after scanning P-205: «نیاز باز: نشت روغن، اولویت متوسط»، «آلارم باز: لرزش، هشدار»، and the last vibrations 5.1, 6.3, 7.2.
+The operator sees that the leak is known. **The system never merges or refuses a second report**: two people may have seen two things.
+
+- **The same card, not a second one.** `GET /api/forms/{id}/fields/{key}/assets/{assetId}/card` and `…/history`, with permissions of their own derived from `GET:/api/forms/{id}`; the panel's fill page through its own path, as its asset picker has today.
+- **What the server checks, in this order:** the form is fillable by the caller; the field is an active equipment field of it with the setting on; the equipment resolves inside that field's coverage (`AssetFieldQueryService.resolve`).
+- **Plant-wide search must not become plant-wide history.** With `onlineAssetSearchScope = ALL_ACTIVE` a filer can name any equipment. Outside the units of `AssetAccessService.visibleUnitIds` the answer carries the **reduced** state only,
+  parameter and severity of an alarm, type and priority of a need ([security.md](security.md) §7b), and **no** rounds or filings, whatever the field says.
+- **The history also obeys V83**: the switch `tablet.asset_history_enabled` and `CAP:TABLET_ASSET_HISTORY` on the tablet. The present state is never hidden by them, as in a round.
+- **Online only.** Not stored on the tablet, `Cache-Control: no-store`. Offline the place says «سابقه فقط هنگام اتصال به سرور نمایش داده می‌شود». Filling, saving and submitting never wait for it; a slow or failed answer leaves one line and a «تلاش دوباره».
+  Changing the equipment drops a late answer for the previous one.
+- Header fields only in this phase. An equipment column of a line group has no room for a card.
+- The settings live in the form as it is now, like the document list; they change what is shown, never what is stored. An older tablet ignores them.
+
+## 2. The field type «واحد عملیاتی»
+
+**The answer** is `{type: "unit", unitId, code, name}`, stamped by the server as equipment is, so a unit renamed later keeps its name in an old filing. One unit, not several. **A form field only** at first: not a class parameter, a round's question,
+a line column or a lookup stage.
+
+- **Which units are offered** (`validation.unitChoices`): every unit, or a list the author picks, such as «تعمیرات مکانیک» and «تعمیرات برق». `operational_units` has no active flag, so «every unit» means every row.
+- **On the tablet** the choices travel with the form (`id`, `code`, `name`), so the field works offline. They are names only and carry no right.
+- **The server judges the answer** against the filing's frozen list. A unit that was not offered is `VALIDATION_ERROR`, correct and resubmit. Deleting a unit that a filing or a field names is refused, as for other references.
+- **A new name in `X-Client-Features`, `unit-field-v1`**, beside `conditional-v1`: an older app would draw a text box for a type it does not know, so a **new** filing is refused with the upgrade message, and a draft the server already holds is not.
+  Publish such a form after the tablets are updated.
+
+**The setting «واحد انتخاب‌شده در این فیلد هم فرم را ببیند»** is on the form, off by default, and names one unit field. The type without the setting is only an answer.
+
+| Question | Decision |
+|---|---|
+| Who sees it | whoever reaches the chosen unit by today's rule: its own people, and supervisors of it and of its parents. The page permissions (`GET:/form-submissions`, …) are still needed |
+| From when | the final submit. A draft is its author's and the filing unit's. On a form that requires approval it is seen while waiting, with its state |
+| **What they may do** | **see it, and nothing else.** Editing, approving, voiding and reopening stay with the filing unit (`assertCanReview` keeps asking `subject_unit_id`). Work is started and closed on the maintenance need (phase 3) |
+| A corrected unit | reopening takes the filing away from the follow-up unit; the next submit gives it to the unit chosen then |
+| A voided filing | stays visible to it with its state, so nobody goes on working from a report that was withdrawn |
+| Older filings | unchanged. The setting is read at submit and its result is stored on the filing, so switching it on or off never opens or closes what is already filed |
+| The tablet | shows a person only their own filings, so the follow-up unit reads it **in the panel** |
+
+**Storage.** `form_submissions.follow_up_unit_id`, nullable, a foreign key to `operational_units` with `RESTRICT`, written by the server alone at submit and cleared by a reopen; a partial index `(follow_up_unit_id, updated_at DESC)`.
+`subject_unit_id` keeps its meaning, which is why review, alarms and the unit reports need no change. `form_definitions` gains the key of the field.
+
+**One rule, every reader.** The danger is a reader that is forgotten, or widened too far:
+
+| Reader | What changes |
+|---|---|
+| `FormAccessService.canView` / `requireVisible` | the one place the rule is written. Files (`AttachmentService.requireAttachmentReadable`) and reference documents follow by themselves |
+| `requireVisibleForUpdate` | **must not widen.** It is the door of every change; the follow-up unit has to be refused there, not only by a hidden button |
+| `FormSubmissionSubject` (buttons to other systems, V89) | sees through the same service. Pressing stays with who could press before, unless the button's own unit filter names the follow-up unit |
+| `FormSubmissionListQuery`, its count and its Excel file | `subject_unit_id IN … OR follow_up_unit_id IN …` can lose the index order that keeps the list fast: write it as two bounded branches, and measure with and without rows ([performance.md](performance.md)). A filter «ارجاع‌شده به واحد من» and a column |
+| The filing's page, its alarms, print and Word | follow the page |
+| `ReportViewFactory` (SQL reports) | the same rule in `inScope`, with its test against the page for the three kinds of user |
+| Integration API | `unitIds` keeps asking the filing unit; the follow-up unit is an additional published field |
+| A lookup by number, V74 | unchanged: «واحدهای استعلام‌کننده» already answers it |
+
+**The type itself** is also taught to `FormDataValidationSupport`, `AnswerText`, the Excel columns, the print markers, the SQL view of a form, the mapped bodies of a button, the conditions of §84 (a choice: «تعمیرات برق» opens a field) and the integration guide.
+
+## 3. The need goes to the right unit
+
+`MaintenanceNeedMapping` gains «مقصد نیاز»:
+
+| Choice | The need belongs to |
+|---|---|
+| «واحد ثبت‌کننده» (default, today) | the filing unit |
+| «واحد مسئول تجهیز» | the units of the equipment's location through `location_units`; when that location has none, of its nearest parent location that has |
+| «واحد انتخاب‌شده در فرم» | the unit field's answer. **Left empty, the equipment's unit** |
+
+Whenever nothing is found, the filing unit, so a need is never without an owner.
+
+- **Several owners are possible**, because a location may belong to several units. `maintenance_need_units (need_id, unit_id, role)` with `OWNER` (sees and moves) and `REPORTER` (the filing unit: sees only). `operational_unit_id` stays as the
+  first owner for what reads one unit. An existing need gets one `OWNER` row and behaves as today.
+- **Every reader of a need's unit moves to it together**: the list, its counts, page and file; `requireInScope` and the transitions; «کارهای مانده»; the asset card's full or reduced need; the buttons; the SQL view.
+- **The owner sees this report and not A's other filings**: on the need's page its type, priority, description, and the files of **one** picture field the mapping names (`photoField`), read through the need and only those. The whole filing opens only with phase 2's setting.
+- A need still `OPEN` follows its corrected filing, its owner included. One that a person has started stays where it is.
+- An alarm raised by a form line keeps the filing unit. Moving alarms is another decision ([alarms.md](alarms.md) §6).
+- **«موارد مشابه باز»** on a need's page: other open needs of the same equipment that the viewer may see. Offline nobody can be warned before filing, so a person decides here. Joining is «لغو» with a note naming the other need; nothing is merged by the system.
+
+**«منتظر شناسایی تجهیز».** A filing accepted with unidentified equipment is marked at submit (a flag with a partial index, filled once for existing filings; never a scan of `form_data`). A list in the panel with the usual Excel file and «شناسه»
+shows the raw code or tag, the form, the filer, the unit and the time. A supervisor of the filing unit picks the equipment, with a permission of its own. The answer then holds the equipment **and** the raw text and who identified it, the former
+answer goes to the filing's revisions, and the need and the line alarms are judged as at submit. It is never guessed from a similar code.
+
+## 4. The reporter hears the result
+
+Beside the filing in the operator's own history: «باز»، «در حال انجام» or «انجام شد: واشر عوض شد، ۱۴۰۵/۱۰/۱۵». Only for the filer's own filings; type, state, time and the closing note, without who closed it.
+
+- It travels in `GET /api/form-submissions/changes`. That feed is ordered by `history_position`, which moves when the **filing** changes, so a need that moves must move its filing's position too; otherwise the tablet never asks again. Kept on the tablet, so it reads offline as of the last contact.
+- **The one who closes is told that the reporter reads the note**, beside the box. Notes written before this is installed are not sent: their authors did not know.
+- A filing that has aged out of the tablet is not brought back by its result.
+
+## Without any code, today
+
+A form «اعلام خرابی» with equipment (scan, offline capture, plant-wide online search), kind of defect, severity, text and a picture, and «تولید نیاز نگهداری» mapped to them. What is missing is exactly the above: the need stays with the filing unit, and the reporter is not answered.
+A pilot in one unit shows which kinds of defect and which units are really needed.
+
+## Done means
+
+- **Access, for every reader of the table in 2**: the follow-up unit sees the filing sent to it and **not** another one of the same filing unit; it is refused every change, by a direct request too; a unit no longer chosen is refused, its files included; list, page, file and SQL view agree for a plant-wide, a scoped and a unit-less user.
+- **No leak through the card**: equipment outside the caller's units gives the reduced state and no history; an equipment id outside the field's coverage is refused; with the V83 switch off there is no history and the alarms remain.
+- **Offline**: a filing with a unit field and an unidentified tag is filled, the app closed and opened, and delivered once; the card's absence stops nothing; an answer lost on the way makes neither a second filing nor a second need.
+- **Destinations**: one owner, two owners, none; the field empty; corrected before and after the work began; voided and restored.
+- **Old data and old apps**: filings, needs and mappings from before behave as before; an app without `unit-field-v1` delivers its drafts and starts no new filing of such a form.
+- The list and the needs measured on representative data before and after. `schema.md` with its DDL, `query.md` (needs and filings), `security.md`, `forms.md`, `hierarchy.md`, `reports.md`, `integration-api.md` and the PWA's documents move with the change.
+
+## Left out on purpose
+
+Approval by the follow-up unit; more than one follow-up unit in one field; «همان مورد است» on the tablet; the follow-up unit's filings on the tablet; merging two needs; a defect code list per equipment class (§38), which a reference list already serves.

@@ -67,7 +67,7 @@
     }
 
     /** Kinds whose stored value is not what a person reads, so a row may ask for the text as well. */
-    var WITH_TEXT = ['datetime', 'lookup', 'lookupmulti', 'asset', 'checkbox', 'multiselect'];
+    var WITH_TEXT = ['datetime', 'lookup', 'lookupmulti', 'asset', 'unit', 'checkbox', 'multiselect'];
 
     /** What the record's own fields offer a row: the value of each, and the text where it differs. */
     function fieldOptions(fields) {

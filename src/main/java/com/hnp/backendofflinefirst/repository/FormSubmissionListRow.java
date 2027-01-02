@@ -22,4 +22,6 @@ public class FormSubmissionListRow {
     Long updatedAt;
     /** The policy frozen at final submit (V74); null on a draft and before V74. */
     String approvalPolicy;
+    /** The unit it was referred to (V92); null for most. */
+    Long followUpUnitId;
 }

@@ -114,7 +114,7 @@ public class NfcFaultReportService {
                     "Log sheet id and asset id are required.", "ERROR");
         }
         LogSheet sheet = logSheetRepository.findById(dto.getLogSheetId()).orElse(null);
-        if (sheet == null) {
+        if (sheet == null || !sheet.isRound(dto.getRoundKey())) {
             return new NfcFaultReportSubmitResult(dto.getLocalId(), null,
                     "Log sheet not found on server.", "ERROR");
         }

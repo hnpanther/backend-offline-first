@@ -54,6 +54,11 @@
                 <span>واحد ثبت‌کننده</span>
                 <strong th:text="${reporterUnitLabel}">—</strong>
             </div>
+            <div class="log-detail-hero-metric" th:if="${followUpUnitLabel != null}" data-follow-up-unit>
+                <i class="bi bi-arrow-left-circle" aria-hidden="true"></i>
+                <span>واحد پیگیری</span>
+                <strong th:text="${followUpUnitLabel}">—</strong>
+            </div>
             <div class="log-detail-hero-metric">
                 <i class="bi bi-clock-history" aria-hidden="true"></i>
                 <span>ثبت نهایی</span>
@@ -68,6 +73,31 @@
             <dt th:text="${field.label}"></dt><dd th:text="${conflictingAnswers[field.key]}"></dd>
         </dl>
     </details>
+
+    <section class="alert alert-warning mb-3" th:unless="${#lists.isEmpty(awaitingAssets)}" id="identify" data-awaiting-assets>
+        <h2 class="h6 mb-2"><i class="bi bi-question-diamond me-1" aria-hidden="true"></i>تجهیز این فرم شناخته نشده است</h2>
+        <p class="small mb-2">تا تجهیز مشخص نشود، از این فرم نیاز نگهداری ساخته نمی‌شود.
+            <span th:unless="${canIdentify}">سرپرست واحد ثبت‌کننده باید آن را مشخص کند.</span></p>
+        <form th:each="place, s : ${awaitingAssets}" method="post" th:action="@{/form-submissions/{id}/identify-asset(id=${submission.id})}"
+              class="row g-2 align-items-end border-top pt-2 mt-1"
+              th:data-confirm="'تجهیز انتخاب‌شده به‌جای «' + ${place.raw()} + '» ثبت شود؟ نیاز نگهداری و آلارم‌های این فرم با آن ساخته می‌شوند.'">
+            <div class="col-md-4">
+                <span class="small text-muted" th:text="${place.label()}"></span>
+                <strong class="d-block"><bdi class="font-monospace" th:text="${place.raw()}"></bdi></strong>
+            </div>
+            <th:block th:if="${canIdentify}">
+                <input type="hidden" name="place" th:value="${place.path()}">
+                <input type="hidden" name="expectedUpdatedAt" th:value="${submission.updatedAt}">
+                <div class="col-md-5">
+                    <label th:for="${'identify' + s.index}" class="form-label small fw-semibold">تجهیز درست</label>
+                    <select th:id="${'identify' + s.index}" name="assetId" required class="form-select form-select-sm remote-select"
+                            th:attr="data-remote-url=@{/form-submissions/{id}/identify-asset/options(id=${submission.id},place=${place.path()})}"
+                            data-placeholder="جستجوی کد یا نام تجهیز…"></select>
+                </div>
+                <div class="col-auto"><button type="submit" class="btn btn-sm btn-primary">ثبت تجهیز</button></div>
+            </th:block>
+        </form>
+    </section>
 
     <nav class="log-detail-section-nav mb-3" aria-label="بخش‌های صفحه">
         <a href="#information"><i class="bi bi-info-circle" aria-hidden="true"></i>اطلاعات</a>
@@ -257,6 +287,9 @@
             </div>
         </header>
         <div class="card-body d-flex flex-wrap gap-2">
+            <p class="small text-muted mb-0 w-100" th:unless="${mayChange}" data-follow-up-viewer>
+                این فرم برای پیگیری به واحد شما ارجاع شده است. آن را می‌بینید؛ تأیید، ابطال و اصلاح با واحد ثبت‌کننده است.
+            </p>
             <a th:if="${canEditDraft}"
                th:href="@{/form-submissions/{id}/edit(id=${submission.id})}"
                class="btn btn-outline-primary">
@@ -275,7 +308,7 @@
             <span th:if="${canApprove and selfApprovalBlocked}" class="small text-muted align-self-center" data-self-approval-blocked>
                 این فرم را شما ثبت یا ویرایش کرده‌اید؛ سرپرست دیگری از همین واحد باید آن را تأیید کند.
             </span>
-            <button th:if="${@formSubmissionView.canUnapprove(submission.status)}"
+            <button th:if="${mayChange and @formSubmissionView.canUnapprove(submission.status)}"
                     sec:authorize="hasAuthority('POST:/form-submissions/{id}/unapprove')"
                     type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#unapproveModal">
                 <i class="bi bi-arrow-counterclockwise me-1"></i>لغو تأیید
@@ -285,7 +318,7 @@
                     type="button" class="btn btn-outline-dark" data-bs-toggle="modal" data-bs-target="#voidModal">
                 <i class="bi bi-slash-circle me-1"></i><span th:text="${revokesApproved} ? 'ابطال مجوز' : 'ابطال'">ابطال</span>
             </button>
-            <button th:if="${@formSubmissionView.canUnvoid(submission.status)}"
+            <button th:if="${mayChange and @formSubmissionView.canUnvoid(submission.status)}"
                     sec:authorize="hasAuthority('POST:/form-submissions/{id}/unvoid')"
                     type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#unvoidModal">
                 <i class="bi bi-arrow-counterclockwise me-1"></i>لغو ابطال

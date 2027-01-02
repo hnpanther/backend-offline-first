@@ -153,13 +153,13 @@ class FormSubmissionExportServiceTest {
                 "تأییدکننده", "زمان تأیید", "بسته شده در", "شماره پرمیت", "شروع", "تست گاز", "LEL", "old_when");
         List<String> row = sheet.get(1);
         assertThat(row).containsSubsequence("HW-7003", "1405/09/28 08:21", "", "شهاب شاه حسینی", "1405/09/28 08:21");
-        assertThat(row.subList(14, row.size())).containsExactly("HW-7003", "1405/09/28 08:21", "بله", "2.5",
+        assertThat(row.subList(15, row.size())).containsExactly("HW-7003", "1405/09/28 08:21", "بله", "2.5",
                 "1405/09/28 08:21");
         assertThat(String.join("|", row)).as("never the epoch milliseconds").doesNotContain(String.valueOf(starts));
 
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(response.getContentAsByteArray()))) {
             Sheet first = workbook.getSheet("ارسال‌ها");
-            assertThat(first.getRow(first.getLastRowNum()).getCell(17).getCellType())
+            assertThat(first.getRow(first.getLastRowNum()).getCell(18).getCellType())
                     .as("a number can be summed").isEqualTo(org.apache.poi.ss.usermodel.CellType.NUMERIC);
         }
     }
@@ -190,7 +190,7 @@ class FormSubmissionExportServiceTest {
         List<FormSubmission> entities = new ArrayList<>();
         byId.forEach((id, data) -> {
             rows.add(new FormSubmissionListRow(id, FORM, FormSubmissionStatus.SUBMITTED, "گزارشگر", 3L, 3L,
-                    1_700_000_000_000L, 1_700_000_100_000L, null));
+                    1_700_000_000_000L, 1_700_000_100_000L, null, null));
             FormSubmission filing = new FormSubmission();
             filing.setId(id);
             filing.setFormData(new LinkedHashMap<>(data));

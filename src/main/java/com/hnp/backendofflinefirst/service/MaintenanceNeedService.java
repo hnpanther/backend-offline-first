@@ -6,6 +6,7 @@ import com.hnp.backendofflinefirst.domain.MaintenanceNeedEventType;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedMapping;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedPriority;
 import com.hnp.backendofflinefirst.domain.MaintenanceNeedState;
+import com.hnp.backendofflinefirst.domain.NeedUnitRole;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeed;
 import com.hnp.backendofflinefirst.entity.AssetMaintenanceNeedEvent;
@@ -18,6 +19,7 @@ import com.hnp.backendofflinefirst.repository.AssetMaintenanceNeedRepository;
 import com.hnp.backendofflinefirst.repository.FormDefinitionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -50,14 +52,19 @@ import java.util.Set;
  * A need still {@code OPEN} follows the latest version of its filing (asset, priority, text).
  *
  * <h2>Scope</h2>
- * <p>A need belongs to the unit whose filing raised it, as a form-line alarm sample does, and is
- * seen and moved by exactly the people who could see that unit's alarms.
+ * <p>{@link AssetMaintenanceNeed#getUnits()} is the one answer to who reaches a need (V92). An owner sees
+ * and moves it; the unit that reported it to another one sees it and moves nothing. The form's mapping says
+ * whose work it is ({@link com.hnp.backendofflinefirst.domain.NeedDestination}); a need from an alarm
+ * belongs to the alarm's unit. Work a person has started stays where it is.
  */
 @Service
 @RequiredArgsConstructor
 public class MaintenanceNeedService {
 
     public static final int MAX_NOTE = 1000;
+    /** Why the unit that reported a need may not move it or send it out. */
+    public static final String NOT_OWNER = "این نیاز را واحد شما گزارش کرده است؛ انجام آن با واحد مسئول است.";
+    private static final int MAX_SIMILAR = 20;
     private static final int MAX_DESCRIPTION = 2000;
     private static final int MAX_LABEL = 255;
 
@@ -68,6 +75,7 @@ public class MaintenanceNeedService {
     private final AssetMaintenanceNeedEventRepository eventRepository;
     private final FormDefinitionRepository formDefinitionRepository;
     private final FormFieldService formFieldService;
+    private final com.hnp.backendofflinefirst.repository.FormSubmissionRepository submissionRepository;
     private final AssetEntryRepository assetEntryRepository;
     private final AssetAccessService assetAccessService;
     private final AssetConditionService conditionService;
@@ -85,7 +93,8 @@ public class MaintenanceNeedService {
     }
 
     /** One need a filing asks for. */
-    record Wanted(String code, String label, Long assetId, MaintenanceNeedPriority priority, String description) {
+    record Wanted(String code, String label, Long assetId, MaintenanceNeedPriority priority, String description,
+                  com.hnp.backendofflinefirst.domain.NeedDestination destination, Long chosenUnitId) {
     }
 
     // ------------------------------------------------------------------ from a filing
@@ -110,6 +119,8 @@ public class MaintenanceNeedService {
             byCode.put(need.getNeedTypeCode(), need);
         }
         Map<Long, AssetEntry> assets = assets(wanted.values());
+        // One answer for the filing: every need it raises is about the same equipment.
+        List<Long> owners = wanted.isEmpty() ? List.of() : owners(wanted.values().iterator().next(), submission);
         for (Wanted want : wanted.values()) {
             AssetEntry asset = assets.get(want.assetId());
             if (asset == null) {
@@ -125,7 +136,7 @@ public class MaintenanceNeedService {
                 need.setRaisedByUserId(submission.getReportedByUserId());
                 need.setRaisedAt(now);
                 need.setCreatedAt(now);
-                apply(need, want, asset, submission);
+                apply(need, want, asset, owners, submission);
                 need.setUpdatedAt(now);
                 need = needRepository.save(need);
                 event(need, MaintenanceNeedEventType.RAISED, null, null, null, now);
@@ -134,17 +145,18 @@ public class MaintenanceNeedService {
                 // Both the asset it named and the one it names now: a reopened filing may have
                 // corrected which pump the work is on.
                 touched.add(need.getAssetId());
-                apply(need, want, asset, submission);
+                apply(need, want, asset, owners, submission);
                 need.setUpdatedAt(now);
                 needRepository.save(need);
                 touched.add(need.getAssetId());
             } else if (AssetMaintenanceNeed.CLOSE_SOURCE_WITHDRAWN.equals(need.getCloseReason())) {
-                apply(need, want, asset, submission);
+                apply(need, want, asset, owners, submission);
                 need.setState(MaintenanceNeedState.OPEN);
                 need.setClosedAt(null);
                 need.setClosedByUserId(null);
                 need.setCloseReason(null);
                 need.setCloseNote(null);
+                need.setCloseNoteShared(false);
                 need.setUpdatedAt(now);
                 needRepository.save(need);
                 event(need, MaintenanceNeedEventType.SOURCE_RESTORED, MaintenanceNeedState.CANCELLED, null, null, now);
@@ -168,7 +180,19 @@ public class MaintenanceNeedService {
         conditionService.requestRefresh(touched);
     }
 
-    private void apply(AssetMaintenanceNeed need, Wanted want, AssetEntry asset, FormSubmission submission) {
+    /** The units whose work it is, by the form's setting; the filing's own unit when that names none. */
+    private List<Long> owners(Wanted want, FormSubmission submission) {
+        List<Long> owners = switch (want.destination()) {
+            case FILING_UNIT -> List.of();
+            case ASSET_UNIT -> assetEntryRepository.findOwningUnitIds(want.assetId());
+            case FORM_UNIT -> want.chosenUnitId() != null ? List.of(want.chosenUnitId())
+                    : assetEntryRepository.findOwningUnitIds(want.assetId());
+        };
+        return !owners.isEmpty() ? owners
+                : submission.getReporterUnitId() == null ? List.of() : List.of(submission.getReporterUnitId());
+    }
+
+    private void apply(AssetMaintenanceNeed need, Wanted want, AssetEntry asset, List<Long> owners, FormSubmission submission) {
         need.setAssetId(asset.getId());
         need.setAssetCode(asset.getAssetCode());
         need.setAssetName(asset.getAssetNameFa() != null && !asset.getAssetNameFa().isBlank()
@@ -176,7 +200,7 @@ public class MaintenanceNeedService {
         need.setNeedTypeLabel(want.label());
         need.setPriority(want.priority());
         need.setDescription(want.description());
-        need.setOperationalUnitId(submission.getReporterUnitId());
+        need.assignUnits(owners, submission.getReporterUnitId());
     }
 
     /** The needs a filing's answers ask for, keyed by type code; empty when the form raises none. */
@@ -201,11 +225,14 @@ public class MaintenanceNeedService {
         MaintenanceNeedPriority priority = MaintenanceNeedPriority.fromAnswer(
                 answerText(fields, mapping.priorityField(), answers));
         String description = limit(answerText(fields, mapping.descriptionField(), answers), MAX_DESCRIPTION);
+        FieldDefinition unitField = MaintenanceNeedMapping.find(fields, mapping.unitField());
+        Long chosenUnit = unitField == null ? null : com.hnp.backendofflinefirst.domain.UnitValues.idOf(answers.get(unitField.getKey()));
         Map<String, Wanted> wanted = new LinkedHashMap<>();
         for (String[] choice : choices(typeField, answers.get(typeField.getKey()))) {
             String code = limit(choice[0], 120);
             String label = limit(choice[1] == null ? choice[0] : choice[1], MAX_LABEL);
-            wanted.putIfAbsent(code, new Wanted(code, label, assetId, priority, description));
+            wanted.putIfAbsent(code, new Wanted(code, label, assetId, priority, description,
+                    mapping.destination(), chosenUnit));
         }
         return wanted;
     }
@@ -307,7 +334,7 @@ public class MaintenanceNeedService {
         need.setPriority(chosen != null ? chosen : priorityOf(alarm));
         String text = limit(text(description), MAX_DESCRIPTION);
         need.setDescription(text != null ? text : defaultDescription(alarm));
-        need.setOperationalUnitId(alarm.getOperationalUnitId());
+        need.assignUnits(alarm.getOperationalUnitId() == null ? List.of() : List.of(alarm.getOperationalUnitId()), null);
         need.setState(MaintenanceNeedState.OPEN);
         need.setRaisedByUserId(actorUserId);
         need.setRaisedAt(now);
@@ -470,9 +497,12 @@ public class MaintenanceNeedService {
         if (action == null) {
             throw new IllegalArgumentException("اقدام نامعتبر است.");
         }
+        // The filing's row before the need's, the order its own review takes them: the reverse could deadlock.
+        // Touching it is what sends the result to the reporter's tablet with the next pull.
+        needRepository.findFormSubmissionIdOf(id).ifPresent(submissionRepository::advanceHistory);
         AssetMaintenanceNeed need = needRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("نیاز نگهداری پیدا نشد."));
-        requireInScope(need);
+        requireOwner(need);
         String text = trim(note);
         MaintenanceNeedState before = need.getState();
         if (!before.isLive()) {
@@ -497,6 +527,7 @@ public class MaintenanceNeedService {
                 need.setState(action == Action.DONE ? MaintenanceNeedState.DONE : MaintenanceNeedState.CANCELLED);
                 need.setCloseReason(action == Action.DONE ? "DONE" : "CANCELLED");
                 need.setCloseNote(text);
+                need.setCloseNoteShared(true);
                 need.setClosedAt(now);
                 need.setClosedByUserId(actorUserId);
             }
@@ -528,22 +559,25 @@ public class MaintenanceNeedService {
     @Transactional(readOnly = true)
     public Page<AssetMaintenanceNeed> findVisible(Collection<MaintenanceNeedState> states, Long assetId,
                                                   Pageable pageable) {
-        return findVisible(states, assetId, null, pageable);
+        return findVisible(states, assetId, null, null, pageable);
     }
 
     /** Where a need came from, for the list's filter (V67). */
     public enum Source { ALARM, FORM }
 
-    /** @param source {@code null} for both sources */
+    /**
+     * @param source {@code null} for both sources
+     * @param role   what the reader's units are to the need, {@code null} for either; a plant-wide reader has none
+     */
     @Transactional(readOnly = true)
     public Page<AssetMaintenanceNeed> findVisible(Collection<MaintenanceNeedState> states, Long assetId,
-                                                  Source source, Pageable pageable) {
+                                                  Source source, NeedUnitRole role, Pageable pageable) {
         Set<Long> unitIds = assetAccessService.visibleUnitIds();
         if (unitIds != null && unitIds.isEmpty()) {
             return Page.empty(pageable);
         }
         return needRepository.search(unitIds, states == null || states.isEmpty() ? null : states, assetId,
-                source == null ? null : source.name(), pageable);
+                source == null ? null : source.name(), role, pageable);
     }
 
     /** Reads the list's {@code source} parameter; anything else is «both». */
@@ -558,13 +592,33 @@ public class MaintenanceNeedService {
         }
     }
 
+    /** Reads the list's {@code role} parameter; anything else is «either». */
+    public static NeedUnitRole parseRole(String raw) {
+        for (NeedUnitRole role : NeedUnitRole.values()) {
+            if (raw != null && role.name().equalsIgnoreCase(raw.trim())) {
+                return role;
+            }
+        }
+        return null;
+    }
+
     @Transactional(readOnly = true)
     public long countVisible(MaintenanceNeedState state) {
+        return count(state, null);
+    }
+
+    /** The needs that are the reader's own work, for «کارهای مانده». */
+    @Transactional(readOnly = true)
+    public long countOwned(MaintenanceNeedState state) {
+        return count(state, NeedUnitRole.OWNER);
+    }
+
+    private long count(MaintenanceNeedState state, NeedUnitRole role) {
         Set<Long> unitIds = assetAccessService.visibleUnitIds();
         if (unitIds != null && unitIds.isEmpty()) {
             return 0L;
         }
-        return needRepository.countInScope(unitIds, state);
+        return needRepository.countInScope(unitIds, state, role);
     }
 
     @Transactional(readOnly = true)
@@ -577,14 +631,14 @@ public class MaintenanceNeedService {
 
     /**
      * The need, row-locked, for a write that is not a state change — a request to another system
-     * (V71). Same scope rule as every other read; the lock orders a press against a transition, so
+     * (V71). An owner's, like a state change; the lock orders a press against a transition, so
      * a need cancelled a moment earlier is not sent out.
      */
     @Transactional
     public AssetMaintenanceNeed requireVisibleForUpdate(Long id) {
         AssetMaintenanceNeed need = needRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("نیاز نگهداری پیدا نشد."));
-        requireInScope(need);
+        requireOwner(need);
         return need;
     }
 
@@ -632,6 +686,29 @@ public class MaintenanceNeedService {
         return byAsset;
     }
 
+    /**
+     * The other live needs of the same equipment this reader may see: whoever takes the work on decides
+     * whether two people reported one thing. Nothing is merged by the system.
+     */
+    @Transactional(readOnly = true)
+    public List<AssetMaintenanceNeed> similarOpen(AssetMaintenanceNeed need) {
+        // Bounded in the database: one asset may have thousands of them, and only these few are shown.
+        return findVisible(List.of(MaintenanceNeedState.OPEN, MaintenanceNeedState.IN_PROGRESS), need.getAssetId(), PageRequest.of(0, MAX_SIMILAR + 1)).stream()
+                .filter(other -> !other.getId().equals(need.getId())).limit(MAX_SIMILAR).toList();
+    }
+
+    /** Whether the current user's units do the work, rather than having reported it. */
+    public boolean isOwned(AssetMaintenanceNeed need) {
+        return need.isOwnedBy(assetAccessService.visibleUnitIds());
+    }
+
+    private void requireOwner(AssetMaintenanceNeed need) {
+        requireInScope(need);
+        if (!isOwned(need)) {
+            throw new AccessDeniedException(NOT_OWNER);
+        }
+    }
+
     private void requireInScope(AssetMaintenanceNeed need) {
         if (!isInScope(need)) {
             throw new AccessDeniedException("این نیاز نگهداری در محدوده واحدهای شما نیست.");
@@ -640,8 +717,14 @@ public class MaintenanceNeedService {
 
     /** Whether the current user may see this need — the same rule as {@link #requireVisible}. */
     public boolean isInScope(AssetMaintenanceNeed need) {
+        return need.isSeenBy(assetAccessService.visibleUnitIds());
+    }
+
+    /** Those of these needs the current user may see; the user's units are read once, not once a need. */
+    @Transactional(readOnly = true)
+    public List<Long> idsInScope(Collection<AssetMaintenanceNeed> needs) {
         Set<Long> unitIds = assetAccessService.visibleUnitIds();
-        return unitIds == null || (need.getOperationalUnitId() != null && unitIds.contains(need.getOperationalUnitId()));
+        return needs.stream().filter(need -> need.isSeenBy(unitIds)).map(AssetMaintenanceNeed::getId).toList();
     }
 
     private void event(AssetMaintenanceNeed need, MaintenanceNeedEventType type, MaintenanceNeedState before,

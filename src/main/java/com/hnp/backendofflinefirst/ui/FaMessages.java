@@ -68,6 +68,18 @@ public final class FaMessages {
         return "دارایی با موفقیت ثبت شد.";
     }
 
+    /** Said after an asset that hand-picked templates name was made inactive (issue R-88). */
+    public static String assetRetiredFromTemplates(java.util.List<String> templates, int others) {
+        String named = templates.stream().map(name -> "«" + name + "»").collect(java.util.stream.Collectors.joining("، "));
+        String more = others == 0 ? "" : (named.isEmpty() ? "" : " و ") + others + " قالب از واحدهای دیگر";
+        return "دارایی غیرفعال شد و از راندهای بعدی این قالب‌ها بیرون رفت: " + named + more
+                + ". اگر تجهیز دیگری در همین جایگاه نصب می‌شود، در «پیش‌نمایش دارایی‌ها»ی قالب جایگزینش کنید.";
+    }
+
+    public static String templateAssetReplaced() {
+        return "تجهیز تازه جای تجهیز غیرفعال را در فهرست قالب گرفت و در راند بعدی می‌آید. راندهای صادرشده تغییر نکردند.";
+    }
+
     public static String assetUpdated() {
         return "دارایی با موفقیت به‌روزرسانی شد.";
     }

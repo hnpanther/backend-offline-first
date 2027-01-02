@@ -263,7 +263,8 @@ SELECT (extract(epoch FROM nullif(:'from_date','')::date::timestamptz)*1000)::bi
 SELECT n.state, n.priority, count(*) FROM asset_maintenance_needs n, need_filter f
  WHERE n.state IN ('OPEN','IN_PROGRESS') AND (f.only_state IS NULL OR n.state = f.only_state)
    AND (f.from_ms IS NULL OR n.raised_at >= f.from_ms) AND (f.to_ms IS NULL OR n.raised_at < f.to_ms)
-   AND (f.unit_id IS NULL OR n.operational_unit_id = f.unit_id)
+   AND (f.unit_id IS NULL OR EXISTS (SELECT 1 FROM maintenance_need_units nu
+                                            WHERE nu.need_id = n.id AND nu.unit_id = f.unit_id AND nu.role = 'OWNER'))
  GROUP BY n.state, n.priority ORDER BY 1, 2;
 WITH operator_input AS (
   SELECT u.id AS actor, floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS ts,
@@ -277,7 +278,8 @@ WITH operator_input AS (
    WHERE before.id = n.id AND p.note IS NOT NULL AND f.outcome IS NOT NULL
      AND n.state IN ('OPEN','IN_PROGRESS') AND (f.only_state IS NULL OR n.state = f.only_state)
      AND (f.from_ms IS NULL OR n.raised_at >= f.from_ms) AND (f.to_ms IS NULL OR n.raised_at < f.to_ms)
-     AND (f.unit_id IS NULL OR n.operational_unit_id = f.unit_id)
+     AND (f.unit_id IS NULL OR EXISTS (SELECT 1 FROM maintenance_need_units nu
+                                            WHERE nu.need_id = n.id AND nu.unit_id = f.unit_id AND nu.role = 'OWNER'))
   RETURNING n.id, before.state AS state_before, n.state, n.close_note, n.closed_by_user_id, n.closed_at
 ), events AS (
   INSERT INTO asset_maintenance_need_events (need_id, event_type, state_before, state_after, note, actor_user_id, occurred_at)
@@ -413,8 +415,12 @@ FROM (
   SELECT operational_unit_id AS unit_id, 'alarm ' || state || ' ' || severity AS what, count(*) AS count
     FROM alarms WHERE state IN ('OPEN','ACKNOWLEDGED') GROUP BY 1, 2
   UNION ALL
-  SELECT operational_unit_id, 'need ' || state || ' ' || priority, count(*)
-    FROM asset_maintenance_needs WHERE state IN ('OPEN','IN_PROGRESS') GROUP BY 1, 2
+  SELECT nu.unit_id, 'need ' || n.state || ' ' || n.priority, count(*)
+    FROM asset_maintenance_needs n LEFT JOIN maintenance_need_units nu ON nu.need_id = n.id AND nu.role = 'OWNER'
+   WHERE n.state IN ('OPEN','IN_PROGRESS') GROUP BY 1, 2
+  UNION ALL
+  SELECT subject_unit_id, 'form filing awaiting its equipment', count(*)
+    FROM form_submissions WHERE awaiting_asset AND status IN ('SUBMITTED','APPROVED') GROUP BY 1, 2
   UNION ALL
   SELECT operational_unit_id, 'log sheet SUBMITTED (awaiting approval)', count(*)
     FROM log_sheets WHERE status = 'SUBMITTED' GROUP BY 1, 2
@@ -1147,7 +1153,8 @@ FROM report_filter f
 JOIN asset_maintenance_needs n ON n.raised_at >= f.from_ms AND n.raised_at < f.until_ms
 LEFT JOIN asset_entries x ON x.id = n.asset_id
 LEFT JOIN operational_units u ON u.id = n.operational_unit_id
-WHERE (f.unit_ids IS NULL OR n.operational_unit_id = ANY (f.unit_ids))
+WHERE (f.unit_ids IS NULL OR EXISTS (SELECT 1 FROM maintenance_need_units nu
+                                      WHERE nu.need_id = n.id AND nu.unit_id = ANY (f.unit_ids) AND nu.role = 'OWNER'))
   AND (f.asset_id IS NULL OR n.asset_id = f.asset_id)
   AND (f.class_id IS NULL OR x.class_id = f.class_id)
   AND (f.form_id IS NULL OR n.form_definition_id = f.form_id)

@@ -827,6 +827,7 @@ second unit column. For V30 VIEW / review compatibility the server always stores
 | FILL allow-list | `form_definition_units` | Filing unit must be linked to the form definition. |
 | FILL filing unit | `reporter_unit_id` | Caller operates/supervises that unit (or plant-wide). When the caller has several accessible units, they pick among those that also appear on the form. |
 | VIEW (list) | `subject_unit_id` (= reporter) | `subject_unit_id ∈ getAccessibleUnitIds` — **supervisors expand downward** (parent sees child filings); **operators stay direct-unit only**. Plant-wide sees all. |
+| VIEW, follow-up unit (V92) | `follow_up_unit_id` | The unit the filer named, when the form's «واحد پیگیری» says so: in the lists and by number, from final submit until a reopen. **Sees and changes nothing**: every write still asks for `subject_unit_id`. |
 | VIEW (object) | subject unit **or** author | Same as list, plus author own-work (`reported_by_user_id == me`). Own-work is **not** a list predicate. |
 | Edit draft | DRAFT only | Author **or** subject-unit supervisor (`assertCanReview`) — so a reopen can be corrected on the web. |
 | Late media | `SUBMITTED` or `APPROVED` | Author only, and only an attachment id already named in that filing's `form_data` on the same field (photo or signature). A new id, another field, another person, and `VOIDED` are refused with the draft-edit error. Deletes stay draft-only. Log-sheet upload is a separate method and is not this rule. |
@@ -1266,6 +1267,7 @@ Five more from the 2026-12-07 work reuse in the same way:
 | `GET:/api/form-submissions/held` (V85) | `GET:/api/form-submissions` | Whether the caller's **own** filings still exist: at most 100 ids, and an id of somebody else's is simply not in the answer |
 | `GET:/operational-units/options/users` (2026-12-31) | `GET:/operational-units` | The person picker of the unit dialog: id, name and username, a page at a time. The page used to carry the whole directory to the same reader |
 | `GET:/log-sheets/{id}/related-alarms`, `GET:/form-submissions/{id}/related-alarms` (2026-12-31) | `GET:/log-sheets/{id}`, `GET:/form-submissions/{id}` | One section of the page the person has open, with the page's own visibility check |
+| `GET:/form-submissions/{id}/identify-asset/options` (V92) | `POST:/form-submissions/{id}/identify-asset` | The box that chooses the equipment, for whoever may save the choice, with the same checks |
 | `GET:/maintenance-needs/{id}` | `GET:/maintenance-needs` | One row of the list |
 | `GET:/asset-conditions/{assetId}` | `GET:/asset-conditions` | One row of the dashboard |
 | `POST:/forms/{id}/maintenance-need-mapping` | `POST:/forms/{id}` | Choosing which fields raise a need is editing the form |
@@ -1352,6 +1354,7 @@ hold a row the page would not show:
 | Endpoint | Reuses | Scope comes from |
 |---|---|---|
 | `GET:/alarms/export` | `GET:/alarms` | `AlarmService.findVisible` — the alarm's unit; the text search and every filter narrow it, none widens it |
+| `GET:/form-submissions/awaiting-assets/export` (V92) | `GET:/form-submissions/awaiting-assets` | the page's own query |
 | `GET:/maintenance-needs/export` | `GET:/maintenance-needs` | `MaintenanceNeedService.findVisible`; since V71 the last two columns are the need's latest request to another system and its external number |
 | `GET:/asset-conditions/export` | `GET:/asset-conditions` | `AssetConditionService.exportRows` — the asset's location, as the dashboard |
 | `GET:/reports/{overview,compliance,exceptions,data-quality,workforce,actions}/export` | `GET:/reports` | `ManagementReportService`, the same calls as each page; an `exceptions` `unitId` outside the reader's scope gives an empty file, not a wider one |
@@ -2208,7 +2211,7 @@ holds the round. Two parts of it belong to a unit, and are reduced for a viewer 
 | Part | Viewer of the owning unit, or plant-wide | Anyone else filling a round that names the asset |
 |---|---|---|
 | A live alarm (owning unit: the round that raised it, alarms.md §6) | parameter, severity, state, last value, expected action, the alarm id | **parameter and severity only** — enough to read with care, nothing of another unit's values or decisions |
-| A live need (owning unit: the filing's, `operational_unit_id`) | type, priority, state, raised at, description, the need id | **type and priority only**, marked `restricted` |
+| A live need (an owner or the reporter of it, `maintenance_need_units`) | type, priority, state, raised at, description, the need id | **type and priority only**, marked `restricted` |
 
 The condition and the recent rounds are not reduced: the condition is one value per asset, and the
 history is the readings of the asset being filled. The panel's card applies the same rule.
@@ -2238,6 +2241,9 @@ Filing rights are unchanged — the filer must still be allowed to file the form
 |---|---|---|
 | `GET:/maintenance-needs` | the needs list, one need's page (reused), the needs on the asset card's panel view | every role holding `GET:/alarms` |
 | `POST:/maintenance-needs/{id}/transition` | start, finish (note required), cancel (note required) | every role holding `POST:/alarms/{id}/close` |
+| `GET:/maintenance-needs/{id}/photos/{fileId}` (V92) | one picture of the filing a need came from | every role holding `GET:/maintenance-needs` |
+| `GET:/form-submissions/awaiting-assets` (V92) | «منتظر شناسایی تجهیز» and its Excel file | every role holding `POST:/form-submissions/{id}/approve` |
+| `POST:/form-submissions/{id}/identify-asset` (V92) | name the equipment of such a filing; the picker beside it (reused) | the same |
 | `GET:/asset-conditions` | the condition dashboard, one asset's condition page (reused) | every role holding `GET:/alarms` |
 | `POST:/asset-conditions/{assetId}/review` | an engineering review, or clearing one (note required either way) | every role holding `POST:/alarms/{id}/close` |
 | `POST:/alarms/{id}/maintenance-need` (V67) | raise a maintenance need from an alarm's page | every role holding `POST:/alarms/{id}/close` |
@@ -2252,8 +2258,11 @@ is then visible to exactly the people who saw the alarm. The actor is recorded o
 `RAISED` event and on the alarm's `NEED_RAISED` event. Choosing the reference list the type comes
 from is a Settings change (`POST:/settings`), and only a list's active items are accepted.
 
-**Scope.** A need belongs to the unit of the filing that raised it — or of the alarm (V67); it is listed for, and may be moved
-by, a viewer of that unit (`getAccessibleUnitIds`, so a parent's supervisor sees a child's) or a
+**Scope.** A need belongs to its **owners** in `maintenance_need_units` (V92): the units the form's destination gives, or the alarm's unit (V67). The filing unit, when it is
+not one of them, is its **reporter**: it is listed there and may not be moved, resent or sent out by them (`MaintenanceNeedService.NOT_OWNER`). An owner does not see the filing;
+`NeedPhotoService` gives it the pictures of the one field the form names, only files that field's answer names, and none once the filing is voided. Identifying equipment asks for
+the permission **and** a supervisor of the filing unit, as an approval does. A need is listed for, and may be moved
+by, a viewer of an owning unit (`getAccessibleUnitIds`, so a parent's supervisor sees a child's) or a
 plant-wide viewer — the alarm rule, applied by `MaintenanceNeedService.requireVisible` behind the
 permission. A condition belongs to the asset: the dashboard counts and lists only assets in the
 viewer's units (`AssetUnitScopeSql`), and a review requires `AssetAccessService.requireVisible` on

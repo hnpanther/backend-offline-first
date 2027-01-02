@@ -43,6 +43,10 @@ public final class AnswerText {
         if (com.hnp.backendofflinefirst.domain.CalculatedValues.isStamp(value)) {
             return com.hnp.backendofflinefirst.domain.CalculatedValues.display(value);
         }
+        String unit = com.hnp.backendofflinefirst.domain.UnitValues.displayOf(value);
+        if (unit != null) {
+            return unit;
+        }
         String lookup = LookupValues.displayOfValue(value);
         if (lookup != null) {
             return lookup;

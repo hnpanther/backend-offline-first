@@ -442,6 +442,9 @@ any of them opens directly in the IDE. `CodeMapTest` fails the build when a name
 | Defining a form and who may file it | `FormWebController`, `forms.html` | `FormDefinitionService`, `FormFieldService`, `FormSchemaService` | `form_definitions`, `form_schema_versions` | `FormSchemaPublishTest` |
 | Draft, final submission, approve, void, reopen | `FormSubmissionWebController`, `FormApiController` | `FormSubmissionService`, `FormAccessService` | `form_submissions`, `form_submission_revisions` | `FormSubmissionIntegrationTest`, `FormReviewIntegrationTest` |
 | Looking an approved filing up and its stages | `FormVerificationApiController` | `FormVerificationService` | `form_verification_checks`, `form_verification_uses` | `FormVerificationIntegrationTest` |
+| The equipment's card under a form field | `FormApiController`, `FormWebController`, `asset-field.js` | `FormAssetCardService` | — | `FormAssetCardIntegrationTest` |
+| A field that names a unit, and the follow-up unit | `form-review-settings.html` | `UnitValues`, `UnitAnswerService`, `FormAccessService` | `form_submissions.follow_up_unit_id` | `UnitFieldIntegrationTest` |
+| Equipment nobody recognised | `AwaitingAssetWebController`, `awaiting-assets.html` | `AwaitingAssets`, `AssetIdentificationService` | `form_submissions.awaiting_asset` | `NeedDestinationIntegrationTest` |
 | What a tablet pulls of forms | `FormApiController` | `FormCatalogService`, `FormHistoryService` | `form_history_counters` | `FormHistoryFeedIntegrationTest` |
 
 ## Alarms, needs and other systems
@@ -452,6 +455,7 @@ any of them opens directly in the IDE. `CodeMapTest` fails the build when a name
 | Raising, clearing and closing an alarm | `AlarmWebController` | `AlarmEvaluationService`, `AlarmLifecycle` | `alarms`, `alarm_events` | `AlarmIntegrationTest` |
 | Sending alarms out | `AlarmWebhookWebController` | `AlarmWebhookOutbox`, `AlarmWebhookDispatcher` | `alarm_webhook_deliveries` | `AlarmWebhookIntegrationTest` |
 | Maintenance needs and an asset's condition | `MaintenanceNeedWebController`, `AssetConditionWebController` | `MaintenanceNeedService`, `AssetConditionService` | `asset_maintenance_needs`, `asset_conditions` | `MaintenanceNeedIntegrationTest` |
+| Whose work a need is, and its picture | `MaintenanceNeedWebController` | `NeedDestination`, `MaintenanceNeedMapping`, `NeedPhotoService` | `maintenance_need_units` | `NeedDestinationIntegrationTest` |
 | **A button that asks another system: defining it** | `OutboundWebController`, `outbound-action-form.html`, `outbound-form.js` | `OutboundActionService`, `OutboundActionDefinition`, `OutboundCatalogue` | `outbound_actions`, `outbound_action_roles`, `outbound_targets` | `OutboundActionIntegrationTest` |
 | **Who sees a button, where, and one press** | `RecordActionWebController`, `RecordActionApiController`, `record-actions.html` | `OutboundActionService` (which are shown), `OutboundRequestService` (the press) | `outbound_requests` | `RecordActionIntegrationTest` |
 | What a button knows about its record | — | `ActionSubject` and its one class per kind of record: `FormSubmissionSubject`, `LogSheetSubject`, `LogSheetAssetSubject`, `AssetSubject`, `MaintenanceNeedSubject` | — | `RecordActionIntegrationTest` |

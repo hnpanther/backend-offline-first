@@ -35,6 +35,19 @@ public class LogSheet {
     @Column(name = "id")
     private Long id; // server-generated incremental id, returned to client as serverId
 
+    /**
+     * This round and no other (V92). A server put back from a backup can give an id it has given
+     * before to a different round; a tablet sends this back with its work, so the readings of one
+     * round can never be stored on another.
+     */
+    @Column(name = "round_key", nullable = false, updatable = false)
+    private java.util.UUID roundKey = java.util.UUID.randomUUID();
+
+    /** Whether work sent for {@code key} is this round's. A tablet older than V92 sends no key. */
+    public boolean isRound(String key) {
+        return key == null || key.isBlank() || roundKey.toString().equalsIgnoreCase(key.trim());
+    }
+
     @Column(name = "template_id")
     private Long templateId;
     @Column(name = "template_name")
