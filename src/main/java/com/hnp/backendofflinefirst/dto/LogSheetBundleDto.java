@@ -24,6 +24,16 @@ public class LogSheetBundleDto {
      */
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     private Long unchangedId;
+    /**
+     * True when this app cannot show the round: {@link #sheet} then names it, and nothing of it is sent
+     * (issue R-81). Absent otherwise.
+     */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Boolean upgradeRequired;
+
+    /** As on the inbox; set only on a round sent by itself, where no inbox says it. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String databaseLife;
 
     private LogSheet sheet;
     private List<LogSheetEntryDto> entries;

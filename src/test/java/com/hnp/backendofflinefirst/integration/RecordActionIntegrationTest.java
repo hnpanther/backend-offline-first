@@ -538,6 +538,45 @@ class RecordActionIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(JSON.readTree(pressAs(plant.supervisor, "SUPERVISOR", type, id, all, false).getBody())).hasSize(rows.size());
     }
 
+    @Test
+    @DisplayName("a long history (R-83): the newest fifty, the one still open and a press asked for by id, and how many more there are")
+    void aLongHistory() throws Exception {
+        LogSheet sheet = submitted(85);
+        OutboundAction open = button(shown(OutboundSubjectType.LOG_SHEET, null, true, true), Filters.none());
+        OutboundRequest stillOpen = pressAs(plant.supervisor, "SUPERVISOR", OutboundSubjectType.LOG_SHEET, sheet.getId(), open, false);
+        em.flush();
+        String columns = "action_label, target_id, target_name, subject, log_sheet_id, source, answers, body, body_shape, mapping_version, "
+                + "requested_by_user_id, attempts, next_attempt_at, updated_at";
+        // Sixty finished ones of one millisecond, all newer than the open one.
+        jdbc.update("INSERT INTO outbound_requests (id, state, exclusive, requested_at, " + columns + ") SELECT gen_random_uuid(), 'FAILED', false, "
+                + "requested_at + 1000, " + columns + " FROM outbound_requests, generate_series(1, 60) WHERE id = ?", stillOpen.getId());
+        List<UUID> order = jdbc.queryForList("SELECT id FROM outbound_requests WHERE log_sheet_id = ? AND NOT exclusive ORDER BY id DESC", UUID.class,
+                sheet.getId());
+        UUID unheard = order.getLast();
+        em.clear();
+
+        String path = "/api/log-sheets/" + sheet.getId() + "/actions";
+        mvc.perform(get(path).with(operator(plant.reza))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.requests", hasSize(51)))
+                .andExpect(jsonPath("$.requests[0].id").value(order.getFirst().toString()))
+                .andExpect(jsonPath("$.requests[50].id").value(stillOpen.getId().toString()))
+                .andExpect(jsonPath("$.buttons[0].openRequest.id").value(stillOpen.getId().toString()));
+        mvc.perform(get(path).param("pressed", unheard.toString(), UUID.randomUUID().toString()).with(operator(plant.reza)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.requests", hasSize(52)))
+                .andExpect(jsonPath("$.requests[*].id", org.hamcrest.Matchers.hasItem(unheard.toString())));
+        // Another round's page does not show it, whoever names it.
+        LogSheet elsewhere = plant.round(plant.reza);
+        mvc.perform(get("/api/log-sheets/" + elsewhere.getId() + "/actions").param("pressed", unheard.toString()).with(operator(plant.reza)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.requests", hasSize(0)));
+
+        mvc.perform(get("/log-sheets/" + sheet.getId()).with(admin())).andExpect(status().isOk())
+                .andExpect(content().string(containsString("10 درخواست قدیمی‌تر")))
+                .andExpect(content().string(containsString("61 درخواست")))
+                .andExpect(content().string(containsString("/outbound-requests?subject=LOG_SHEET&amp;recordId=" + sheet.getId())));
+        mvc.perform(get("/log-sheets/" + sheet.getId()).with(supervisor())).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("/outbound-requests?subject"))));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private LogSheet submitted(int temperature) {

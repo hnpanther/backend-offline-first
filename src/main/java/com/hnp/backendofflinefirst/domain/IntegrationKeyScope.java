@@ -111,7 +111,7 @@ public record IntegrationKeyScope(Set<Long> categoryIds, Set<LogSheetStatus> sta
             return requested;
         }
         Set<LogSheetStatus> defaults = EnumSet.noneOf(LogSheetStatus.class);
-        defaults.addAll(IntegrationLogSheetQuery.DEFAULT_STATUSES);
+        defaults.addAll(requested);
         defaults.retainAll(statuses);
         return defaults.isEmpty() ? statuses : Set.copyOf(defaults);
     }
@@ -134,6 +134,11 @@ public record IntegrationKeyScope(Set<Long> categoryIds, Set<LogSheetStatus> sta
         Set<Long> kept = new HashSet<>(requested);
         kept.retainAll(categoryIds);
         return Set.copyOf(kept);
+    }
+
+    /** The finished statuses this key may read at all, whatever one request asks for. */
+    public Set<LogSheetStatus> readableStatuses() {
+        return statuses == null ? IntegrationLogSheetQuery.EXPOSABLE_STATUSES : statuses;
     }
 
     /** Whether one round is inside this key's scope — for the detail endpoint. */

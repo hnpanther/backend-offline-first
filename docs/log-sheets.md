@@ -2275,6 +2275,14 @@ SHA-256 of the round's whole JSON, without the moment the asset card was read, s
 it. A header that cannot be read means the round is sent in full, and an app that does not send the header gets the answer it always got. An unchanged round is still
 in the list, so it still counts as assigned.
 
+**A round the app is too old for (issue R-81).** The inbox applies the same rule as the claim: entry schema and client features. Such a round arrives as its identity with
+`upgradeRequired: true`, without fields or readings. It stays assigned, and the tablet asks for an update of the app.
+
+<a id="database-life"></a>
+**Which database this is (V91, issue S-61).** The inbox and every single bundle carry `databaseLife`, a hash that changes when a backup is restored. The tablet then sends
+again what it delivered and still has, each completion marked `redelivery`. A redelivery under a key the server already has is `DUPLICATE`, whatever its content; late work
+equal to what the round holds is acknowledged and not kept a second time.
+
 **Capture quality (V85).** Bootstrap carries `captureQuality` (`{photo, video, audio}`, each `LOW`, `STANDARD` or `HIGH`), chosen in «تنظیمات». It applies to new
 captures only; without it the tablet keeps what it has ([roadmap.md §87](roadmap.md#media-quality)).
 
@@ -2371,7 +2379,7 @@ A reference-list answer (`lookup` / `lookupmulti`, roadmap §31) is published as
 
 | Method | Path | Returns |
 |---|---|---|
-| `GET` | `/integration/v1/log-sheets?from=&to=&statuses=&unitId=&templateId=&assets=&classId=&assetId=&scanMode=&origin=&severity=&page=&size=` | one page of finished sheets |
+| `GET` | `/integration/v1/log-sheets?from=&to=&window=&statuses=&unitId=&templateId=&assets=&classId=&assetId=&scanMode=&origin=&severity=&page=&size=` | one page of finished sheets |
 | `GET` | `/integration/v1/log-sheets/{id}` | one finished sheet in full |
 
 **Only finished sheets ever leave through here.** `SUBMITTED`, `APPROVED`, `VOIDED`, `EXPIRED`,
@@ -2392,6 +2400,11 @@ finish" is a different column per state and each is written exactly once:
 
 Every row echoes the one that matched as `finalizedAt`, so a consumer never has to reimplement
 the rule. Backed by `idx_log_sheets_status_finalized_at` ([schema.md](schema.md#log_sheets)).
+
+**Two more windows (V91, issue R-80).** `window=APPROVED` is on `approved_at`; `window=UPDATED` is on `changed_at`, and its default is all five statuses. Each has its own
+query with the same literal list and the same filters (`LogSheetRepository.INTEGRATION_SHAPE`). `UPDATED` is the one place a round in flight leaves through this API: a round
+that was finished and is open again, as `REOPENED`, only if the key may read the status it was reopened from (`reopened_from`), and with nothing of what it holds now, not
+even who has it. The detail endpoint still answers 404 for it.
 
 **The range is half-open, `[from, to)`.** A closed range forces every caller to answer "does
 `to=2026-08-31` include the 31st?", and the two reasonable answers differ by a day; worse,

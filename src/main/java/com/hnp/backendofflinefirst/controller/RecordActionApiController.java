@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -41,8 +42,9 @@ public class RecordActionApiController {
 
     @GetMapping("/api/form-submissions/{id}/actions")
     @PreAuthorize("hasAuthority('GET:/api/form-submissions/{id}/actions')")
-    public ResponseEntity<RecordActionDtos.RecordActions> ofFiling(@PathVariable Long id) {
-        return view(OutboundSubjectType.FORM_SUBMISSION, id);
+    public ResponseEntity<RecordActionDtos.RecordActions> ofFiling(@PathVariable Long id,
+            @RequestParam(name = "pressed", required = false) List<UUID> pressed) {
+        return view(OutboundSubjectType.FORM_SUBMISSION, id, pressed);
     }
 
     @PostMapping("/api/form-submissions/{id}/actions/{actionId}")
@@ -54,8 +56,9 @@ public class RecordActionApiController {
 
     @GetMapping("/api/log-sheets/{id}/actions")
     @PreAuthorize("hasAuthority('GET:/api/log-sheets/{id}/actions')")
-    public ResponseEntity<RecordActionDtos.RecordActions> ofRound(@PathVariable Long id) {
-        return view(OutboundSubjectType.LOG_SHEET, id);
+    public ResponseEntity<RecordActionDtos.RecordActions> ofRound(@PathVariable Long id,
+            @RequestParam(name = "pressed", required = false) List<UUID> pressed) {
+        return view(OutboundSubjectType.LOG_SHEET, id, pressed);
     }
 
     @PostMapping("/api/log-sheets/{id}/actions/{actionId}")
@@ -67,8 +70,9 @@ public class RecordActionApiController {
 
     @GetMapping("/api/log-sheets/{id}/assets/{assetId}/actions")
     @PreAuthorize("hasAuthority('GET:/api/log-sheets/{id}/assets/{assetId}/actions')")
-    public ResponseEntity<RecordActionDtos.RecordActions> ofRoundAsset(@PathVariable Long id, @PathVariable Long assetId) {
-        return view(OutboundSubjectType.LOG_SHEET_ASSET, entryId(id, assetId));
+    public ResponseEntity<RecordActionDtos.RecordActions> ofRoundAsset(@PathVariable Long id, @PathVariable Long assetId,
+            @RequestParam(name = "pressed", required = false) List<UUID> pressed) {
+        return view(OutboundSubjectType.LOG_SHEET_ASSET, entryId(id, assetId), pressed);
     }
 
     @PostMapping("/api/log-sheets/{id}/assets/{assetId}/actions/{actionId}")
@@ -84,9 +88,9 @@ public class RecordActionApiController {
                 .orElseThrow(() -> new IllegalArgumentException("این تجهیز در لاگ شیت پیدا نشد.")).getId();
     }
 
-    private ResponseEntity<RecordActionDtos.RecordActions> view(OutboundSubjectType type, Long recordId) {
+    private ResponseEntity<RecordActionDtos.RecordActions> view(OutboundSubjectType type, Long recordId, List<UUID> pressed) {
         RecordView view = requestService.view(type, recordId, SecurityUtils.currentUserId(), true,
-                SecurityUtils.hasPermission(type.tabletPermission()));
+                SecurityUtils.hasPermission(type.tabletPermission()), pressed == null ? List.of() : pressed);
         Map<Long, String> names = labelService.userDisplayNamesFor(
                 view.requests().stream().map(OutboundRequest::getRequestedByUserId).toList());
         List<RecordActionDtos.Button> buttons = view.buttons().stream().map(b -> new RecordActionDtos.Button(

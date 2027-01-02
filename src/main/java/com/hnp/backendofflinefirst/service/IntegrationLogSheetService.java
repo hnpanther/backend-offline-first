@@ -104,22 +104,7 @@ public class IntegrationLogSheetService {
             // without a query, and never passed on: an empty set is one step from «no filter».
             return IntegrationPage.of(Page.empty(PageRequest.of(query.page(), query.size())), sheet -> null);
         }
-        Page<LogSheet> page = logSheetRepository.findExposableToIntegration(
-                statuses,
-                query.fromEpochMillis(),
-                query.toEpochMillis(),
-                query.unitIds(),
-                query.templateIds(),
-                query.requiresAssets(),
-                query.classIds(),
-                query.assetIds(),
-                query.scanModes(),
-                query.origins(),
-                query.severities(),
-                categoryIds,
-                // Unsorted: the query declares its own ORDER BY, and a Sort here would append a
-                // second one that the covering index does not serve.
-                PageRequest.of(query.page(), query.size()));
+        Page<LogSheet> page = pageOf(query, statuses, scope.readableStatuses(), categoryIds);
 
         List<LogSheet> sheets = page.getContent();
         List<Long> sheetIds = sheets.stream().map(LogSheet::getId).toList();
@@ -135,13 +120,48 @@ public class IntegrationLogSheetService {
         Map<Long, User> users = usersOf(sheets);
         Map<Long, LogSheetCategory> categories = categoriesOf(sheets);
 
-        return IntegrationPage.of(page, sheet -> toSummary(
+        return IntegrationPage.of(page, sheet -> !IntegrationLogSheetQuery.EXPOSABLE_STATUSES.contains(sheet.getStatus())
+                ? reopened(sheet, units, categories) : toSummary(
                 sheet,
                 units,
                 users,
                 categories,
                 assetCounts.getOrDefault(sheet.getId(), 0),
                 attachmentCounts.getOrDefault(sheet.getId(), 0)));
+    }
+
+    private Page<LogSheet> pageOf(IntegrationLogSheetQuery query, Set<LogSheetStatus> statuses,
+                                  Set<LogSheetStatus> readable, Set<Long> categoryIds) {
+        // Unsorted: each query declares its own ORDER BY, and a Sort here would append a second one
+        // that its covering index does not serve.
+        PageRequest page = PageRequest.of(query.page(), query.size());
+        long from = query.fromEpochMillis();
+        long to = query.toEpochMillis();
+        return switch (query.window()) {
+            case COMPLETED -> logSheetRepository.findExposableToIntegration(statuses, from, to,
+                    query.unitIds(), query.templateIds(), query.requiresAssets(), query.classIds(), query.assetIds(),
+                    query.scanModes(), query.origins(), query.severities(), categoryIds, page);
+            case APPROVED -> logSheetRepository.findApprovedForIntegration(statuses, from, to,
+                    query.unitIds(), query.templateIds(), query.requiresAssets(), query.classIds(), query.assetIds(),
+                    query.scanModes(), query.origins(), query.severities(), categoryIds, page);
+            case UPDATED -> logSheetRepository.findChangedForIntegration(statuses, readable, from, to,
+                    query.unitIds(), query.templateIds(), query.requiresAssets(), query.classIds(), query.assetIds(),
+                    query.scanModes(), query.origins(), query.severities(), categoryIds, page);
+        };
+    }
+
+    /**
+     * A finished round that is open again: what a consumer needs to withdraw what it imported, and nothing
+     * of what the round holds while it is being walked — not who has it, nor how many files it has by now.
+     */
+    private IntegrationLogSheetSummary reopened(LogSheet sheet, Map<Long, OperationalUnit> units,
+                                                Map<Long, LogSheetCategory> categories) {
+        return new IntegrationLogSheetSummary(sheet.getId(), sheet.getTemplateId(), sheet.getTemplateName(),
+                sheet.getScopeSummary(), IntegrationLogSheetQuery.REOPENED,
+                sheet.getOrigin() == null ? null : sheet.getOrigin().name(),
+                AssetScanMode.orDefault(sheet.getScanMode()).name(), categoryOf(sheet, categories),
+                unitOf(sheet.getOperationalUnitId(), units), null, null, null, null, iso(sheet.getChangedAt()),
+                null, null, null, null, null, 0, 0);
     }
 
     /**
@@ -203,6 +223,7 @@ public class IntegrationLogSheetService {
                 iso(sheet.getCompletedAt()),
                 iso(sheet.getSubmittedAt()),
                 iso(finalizedAt(sheet)),
+                iso(sheet.getChangedAt()),
                 iso(sheet.getApprovedAt()),
                 personOf(sheet.getApprovedByUserId(), users),
                 personOf(sheet.getAssigneeUserId(), users),

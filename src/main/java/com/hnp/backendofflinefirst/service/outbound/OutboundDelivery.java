@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
@@ -54,8 +55,7 @@ import java.util.concurrent.locks.ReentrantLock;
 @Slf4j
 public class OutboundDelivery {
 
-    static final int BATCH_SIZE = 25;
-    static final int MAX_BATCHES_PER_PASS = 20;
+    static final int MAX_PER_PASS = 500;
     static final int MAX_EXTERNAL_ID = 100;
     static final int MAX_TEXT = 500;
     static final String MOVED = "نشانی سامانهٔ مقصد پیش از ارسال به سرور دیگری رفت؛ درخواست فرستاده نشد.";
@@ -138,7 +138,9 @@ public class OutboundDelivery {
     }
 
     /**
-     * Sends every due request. Blocks while another pass in this JVM runs.
+     * Sends every due request, each claimed just before its own POST: a lease taken for a batch
+     * would run out on the last rows while the first ones wait for a slow receiver, and another
+     * worker would send them too (R-84). Blocks while another pass in this JVM runs.
      *
      * @return how many requests were attempted
      */
@@ -148,22 +150,13 @@ public class OutboundDelivery {
             long leaseMs = (long) settings.getConnectTimeoutMs() + settings.getRequestTimeoutMs() + 60_000L;
             int maxAttempts = maxAttempts();
             int attempted = 0;
-            for (int batch = 0; batch < MAX_BATCHES_PER_PASS; batch++) {
-                long now = System.currentTimeMillis();
-                List<UUID> ids = requiresNew.execute(status -> {
-                    List<UUID> due = requestRepository.lockDue(now, BATCH_SIZE);
-                    if (!due.isEmpty()) {
-                        requestRepository.lease(due, now, now + leaseMs);
-                    }
-                    return due;
-                });
-                if (ids == null || ids.isEmpty()) {
+            while (attempted < MAX_PER_PASS) {
+                OutboundRequest claimed = claim(leaseMs);
+                if (claimed == null) {
                     break;
                 }
-                for (UUID id : ids) {
-                    deliver(id, maxAttempts);
-                    attempted++;
-                }
+                deliver(claimed, maxAttempts);
+                attempted++;
             }
             return attempted;
         } finally {
@@ -175,11 +168,26 @@ public class OutboundDelivery {
     record Outcome(OutboundRequestState state, Integer statusCode, String error, String externalId,
                    String externalUrl, String externalMessage) {}
 
-    private void deliver(UUID requestId, int maxAttempts) {
-        OutboundRequest request = requiresNew.execute(status -> requestRepository.findById(requestId).orElse(null));
-        if (request == null || request.getState() != OutboundRequestState.QUEUED || request.getTargetId() == null) {
-            return;
-        }
+    /** The next due request, leased to this pass and its attempt counted; null when none is due. */
+    OutboundRequest claim(long leaseMs) {
+        return requiresNew.execute(status -> {
+            long now = System.currentTimeMillis();
+            List<UUID> due = requestRepository.lockDue(now, 1);
+            if (due.isEmpty()) {
+                return null;
+            }
+            requestRepository.lease(due, now, now + leaseMs);
+            return requestRepository.findById(due.get(0)).orElse(null);
+        });
+    }
+
+    /** Whether the row is still the attempt this pass claimed: after an expired lease another pass has counted its own. */
+    private static boolean owns(OutboundRequest row, OutboundRequest claimed) {
+        return row.getState() == OutboundRequestState.QUEUED && row.getAttempts() == claimed.getAttempts()
+                && Objects.equals(row.getLastAttemptAt(), claimed.getLastAttemptAt());
+    }
+
+    void deliver(OutboundRequest request, int maxAttempts) {
         Prepared prepared = requiresNew.execute(status -> prepare(request));
         Outcome outcome;
         if (prepared == null) {
@@ -189,7 +197,7 @@ public class OutboundDelivery {
         } else {
             outcome = post(request, prepared);
         }
-        requiresNew.executeWithoutResult(status -> record(requestId, outcome, maxAttempts));
+        requiresNew.executeWithoutResult(status -> record(request, outcome, maxAttempts));
     }
 
     /**
@@ -203,7 +211,7 @@ public class OutboundDelivery {
         OutboundTarget target = targetRepository.findByIdForShare(request.getTargetId()).orElse(null);
         if (target == null || !target.isActive()) {
             // Switched off between the claim and now: give the attempt back, as the alarm webhook does.
-            requestRepository.findById(request.getId()).ifPresent(row -> {
+            requestRepository.findByIdForUpdate(request.getId()).filter(row -> owns(row, request)).ifPresent(row -> {
                 row.setAttempts(Math.max(0, row.getAttempts() - 1));
                 row.setNextAttemptAt(System.currentTimeMillis());
                 requestRepository.save(row);
@@ -308,11 +316,18 @@ public class OutboundDelivery {
         return text.isEmpty() ? null : text.replaceAll("\\p{Cntrl}", " ");
     }
 
-    private void record(UUID requestId, Outcome outcome, int maxAttempts) {
+    private void record(OutboundRequest claimed, Outcome outcome, int maxAttempts) {
         // Locked: the receiver may report a status through the integration API while its answer
         // to this POST is being recorded. Whoever commits second sees the first one's state.
-        OutboundRequest row = requestRepository.findByIdForUpdate(requestId).orElse(null);
+        OutboundRequest row = requestRepository.findByIdForUpdate(claimed.getId()).orElse(null);
         if (row == null || row.getState() != OutboundRequestState.QUEUED) {
+            return;
+        }
+        boolean received = outcome.state() == OutboundRequestState.ACCEPTED || outcome.state() == OutboundRequestState.SENT;
+        if (!received && !owns(row, claimed)) {
+            // Another pass took this request over. That it was received is a fact whoever asked; a failure is the new owner's to judge.
+            log.warn("Outbound request {}: a late result of attempt {} was dropped, attempt {} is under way", row.getId(),
+                    claimed.getAttempts(), row.getAttempts());
             return;
         }
         long now = System.currentTimeMillis();

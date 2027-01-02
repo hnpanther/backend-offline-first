@@ -1285,7 +1285,7 @@ Five more from the 2026-12-07 work reuse in the same way:
 | `POST:/log-sheets/{id}/fields/instructions/{blockId}` | `POST:/log-sheets/{id}/fields` | Changing that text, while the sheet's questions are still editable |
 | `POST:/log-sheets/{id}/fields/instructions/{blockId}/retire` | `POST:/log-sheets/{id}/fields` | Retiring it, on the same condition |
 
-**One function runs with its owner's rights.** `skip_ids_after_restore()` (V85) is `SECURITY DEFINER`, because the application's role may use a sequence but not move
+**One function runs with its owner's rights.** `skip_ids_after_restore()` (V85, V91) is `SECURITY DEFINER`, because the application's role may use a sequence but not move
 it. It takes no argument, its `search_path` is fixed, and in a life of the database it has already seen it does nothing, so calling it gains nobody anything.
 
 The requests to other systems (V71) seed four permissions (§7b) and reuse them for the rest:

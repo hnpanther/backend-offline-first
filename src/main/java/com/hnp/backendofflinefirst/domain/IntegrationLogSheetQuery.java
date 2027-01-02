@@ -56,8 +56,9 @@ import java.util.stream.Collectors;
  * empty list is never constructed here: {@code unitId=} with nothing after it is the same as not
  * sending it, and that is decided once, in {@link #parseIds}.
  *
- * @param fromEpochMillis inclusive lower bound of the completion window
- * @param toEpochMillis   exclusive upper bound of the completion window
+ * @param window          which instant of a round the range is on
+ * @param fromEpochMillis inclusive lower bound of the window
+ * @param toEpochMillis   exclusive upper bound of the window
  * @param statuses        the finished statuses to include; never null, never empty
  * @param unitIds         responsible operational units, or null for every unit
  * @param templateIds     templates the round was raised from, or null for every template
@@ -80,6 +81,7 @@ import java.util.stream.Collectors;
  * @param size            rows per page, already resolved against the configured limits
  */
 public record IntegrationLogSheetQuery(
+        Window window,
         long fromEpochMillis,
         long toEpochMillis,
         Set<LogSheetStatus> statuses,
@@ -95,6 +97,40 @@ public record IntegrationLogSheetQuery(
         boolean statusesNamed,
         int page,
         int size) {
+
+    /**
+     * Which instant of a round the range is on (issue R-80).
+     *
+     * <p>A round is approved, corrected, voided or reopened after it was finished, so a consumer that
+     * only moves forward over {@link #COMPLETED} misses all of it.
+     */
+    public enum Window {
+        /** When the round was finished. The default, and all there was before V91. */
+        COMPLETED,
+        /** When the approval that stands was given. A round without one has no such instant. */
+        APPROVED,
+        /**
+         * When anything the API publishes about it last changed. Rounds that were finished and are open
+         * again are in this window too, as {@link #REOPENED}: what was imported of them no longer stands.
+         */
+        UPDATED;
+
+        static Window parse(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return COMPLETED;
+            }
+            for (Window option : values()) {
+                if (option.name().equalsIgnoreCase(raw.trim())) {
+                    return option;
+                }
+            }
+            throw new IllegalArgumentException("Unsupported window '" + raw.trim()
+                    + "'. Allowed values are [COMPLETED, APPROVED, UPDATED].");
+        }
+    }
+
+    /** The published status of a finished round that is open again; only in {@link Window#UPDATED}. */
+    public static final String REOPENED = "REOPENED";
 
     /**
      * The only statuses this API will ever return.
@@ -283,6 +319,7 @@ public record IntegrationLogSheetQuery(
     public record Params(
             String from,
             String to,
+            String window,
             String statuses,
             String unitId,
             String templateId,
@@ -358,10 +395,14 @@ public record IntegrationLogSheetQuery(
         refuseIfContradictory(assets, assetIds, "assetId");
         refuseIfContradictory(assets, severities, "severity");
 
+        Window window = Window.parse(raw.window());
+        boolean statusesNamed = raw.statuses() != null && !raw.statuses().isBlank();
         return new IntegrationLogSheetQuery(
+                window,
                 fromMillis,
                 toMillis,
-                parseStatuses(raw.statuses()),
+                // A change feed that left out voided rounds by default would hide the change that matters most.
+                window == Window.UPDATED && !statusesNamed ? EXPOSABLE_STATUSES : parseStatuses(raw.statuses()),
                 parseIds(raw.unitId(), "unitId"),
                 parseIds(raw.templateId(), "templateId"),
                 assets,
@@ -371,7 +412,7 @@ public record IntegrationLogSheetQuery(
                 parseEnums(raw.origin(), "origin", GenerationMode.class),
                 severities,
                 parseCategoryCodes(raw.category()),
-                raw.statuses() != null && !raw.statuses().isBlank(),
+                statusesNamed,
                 raw.page() == null || raw.page() < 0 ? 0 : raw.page(),
                 limits.resolve(raw.size()));
     }

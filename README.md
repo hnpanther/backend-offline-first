@@ -2629,6 +2629,7 @@ Finished log sheets whose completion instant falls in the range, paginated.
 |---|---|---|
 | `from` | **yes** | Start of range, **inclusive** |
 | `to` | **yes** | End of range, **exclusive** |
+| `window` | no | Which instant the range is on: `COMPLETED` (default), `APPROVED`, or `UPDATED` for every later change, a round opened again included (`REOPENED`) |
 | `statuses` | no | Comma-separated: `SUBMITTED`, `APPROVED`, `VOIDED`, `EXPIRED`, `CANCELLED`. Default is **both completed statuses** — `SUBMITTED` and `APPROVED` |
 | `unitId` | no | Operational unit(s). Omit for **every** unit |
 | `templateId` | no | Template(s). Omit for **every** template, custom sheets included |

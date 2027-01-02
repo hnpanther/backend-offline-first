@@ -47,6 +47,7 @@ import com.hnp.backendofflinefirst.support.AbstractPostgresIntegrationTest;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -94,6 +95,8 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
     private static final List<Received> RECEIVED = new CopyOnWriteArrayList<>();
     private static volatile int nextStatus = 200;
     private static volatile long delayMs = 0;
+    /** Run once while a POST is being answered: what another worker does in the meantime. */
+    private static final java.util.concurrent.atomic.AtomicReference<Runnable> MEANWHILE = new java.util.concurrent.atomic.AtomicReference<>();
     private static final HttpServer SERVER;
 
     static {
@@ -127,6 +130,10 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
                     exchange.getRequestHeaders().getFirst("X-Webhook-Timestamp"),
                     exchange.getRequestHeaders().getFirst("X-Webhook-Signature"),
                     new String(body, StandardCharsets.UTF_8)));
+            Runnable meanwhile = MEANWHILE.getAndSet(null);
+            if (meanwhile != null) {
+                meanwhile.run();
+            }
             if (delayMs > 0) {
                 try {
                     Thread.sleep(delayMs);
@@ -212,6 +219,7 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
         RECEIVED.clear();
         nextStatus = 200;
         delayMs = 0;
+        MEANWHILE.set(null);
         t0 = System.currentTimeMillis() - 30 * DAY;
         seed();
         var primary = endpoint("اصلی", "/hook", KEY, null, true, true);
@@ -759,6 +767,48 @@ class AlarmWebhookIntegrationTest extends AbstractPostgresIntegrationTest {
             }
         }
         throw new AssertionError("no unit with relation " + relation + " in " + units);
+    }
+
+    /** One due delivery nothing has tried, copied from a real one. */
+    private Long queued(AlarmWebhookDelivery like) {
+        return jdbc.queryForObject("""
+                INSERT INTO alarm_webhook_deliveries (event_id, endpoint_id, endpoint_name, alarm_id, event_type, payload, state, attempts, next_attempt_at, created_at)
+                SELECT gen_random_uuid()::text, endpoint_id, endpoint_name, alarm_id, event_type, payload, 'PENDING', 0, 0, created_at
+                FROM alarm_webhook_deliveries WHERE id = ? RETURNING id""", Long.class, like.getId());
+    }
+
+    @Test
+    @DisplayName("two workers (R-84): the rows behind a slow POST go out once through the other, and a late failure leaves its attempt alone")
+    void twoWorkersShareTheQueue() throws Exception {
+        rule("DANGER");
+        round(1, 120);
+        AlarmWebhookDelivery sent = onlyDelivery(liveAlarm());
+        dispatcher.drain();
+        RECEIVED.clear();
+        AlarmWebhookDispatcher other = context.getAutowireCapableBeanFactory().createBean(AlarmWebhookDispatcher.class);
+
+        List<Long> rows = List.of(queued(sent), queued(sent), queued(sent));
+        int[] byOther = new int[1];
+        MEANWHILE.set(() -> byOther[0] = other.drain());
+        assertThat(dispatcher.drain()).isEqualTo(1);
+        assertThat(byOther[0]).isEqualTo(2);
+        assertThat(RECEIVED).extracting(Received::eventId).doesNotHaveDuplicates().hasSize(3);
+        assertThat(rows).allSatisfy(id -> {
+            AlarmWebhookDelivery row = deliveryRepository.findById(id).orElseThrow();
+            assertThat(row.getState()).isEqualTo(AlarmWebhookState.DELIVERED);
+            assertThat(row.getAttempts()).isEqualTo(1);
+        });
+
+        Long late = queued(sent);
+        long leased = System.currentTimeMillis() + 600_000;
+        nextStatus = 500;
+        MEANWHILE.set(() -> jdbc.update("UPDATE alarm_webhook_deliveries SET attempts = attempts + 1, last_attempt_at = last_attempt_at + 1, "
+                + "next_attempt_at = ? WHERE id = ?", leased, late));
+        dispatcher.drain();
+        AlarmWebhookDelivery row = deliveryRepository.findById(late).orElseThrow();
+        assertThat(row.getState()).isEqualTo(AlarmWebhookState.PENDING);
+        assertThat(row.getNextAttemptAt()).isEqualTo(leased);
+        assertThat(row.getLastError()).isNull();
     }
 
     private Alarm liveAlarm() {

@@ -22,7 +22,9 @@ package com.hnp.backendofflinefirst.dto.integration;
  * @param templateId     null for a custom, template-less sheet; the name is still populated
  * @param templateName   what the round is called
  * @param scopeSummary   human-readable description of what the round covered
- * @param status         SUBMITTED, APPROVED, VOIDED, EXPIRED or CANCELLED — never an in-flight state
+ * @param status         SUBMITTED, APPROVED, VOIDED, EXPIRED or CANCELLED; and REOPENED, in {@code window=UPDATED}
+ *                       only, for a round that was finished and is open again. Such a row says nothing else
+ *                       about the round: every instant but {@code changedAt} and every person is null
  * @param origin         SCHEDULED or MANUAL
  * @param scanMode       how this round was required to identify its assets, frozen onto the sheet
  *                       when it was raised (V11): {@code NFC}, {@code QR}, {@code NFC_OR_QR} or
@@ -41,6 +43,8 @@ package com.hnp.backendofflinefirst.dto.integration;
  * @param submittedAt    when the server received it
  * @param finalizedAt    the instant the date-range filter matched on; see
  *                       {@code IntegrationLogSheetQueryService} for how it is chosen per status
+ * @param changedAt      when anything published about the round last changed, a late file included, or
+ *                       when it was reopened; what {@code window=UPDATED} matches on
  * @param approvedAt     when a supervisor accepted the round, or null if nobody has. <b>Not the
  *                       same instant as the window.</b> Approval happens after completion and
  *                       does not move {@code completedAt}, so a forward-only poller has already
@@ -74,6 +78,7 @@ public record IntegrationLogSheetSummary(
         String completedAt,
         String submittedAt,
         String finalizedAt,
+        String changedAt,
         String approvedAt,
         IntegrationReferences.Person approvedBy,
         IntegrationReferences.Person assignedTo,

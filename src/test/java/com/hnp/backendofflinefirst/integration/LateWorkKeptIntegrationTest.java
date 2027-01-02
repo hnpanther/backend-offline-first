@@ -911,6 +911,74 @@ class LateWorkKeptIntegrationTest extends AbstractPostgresIntegrationTest {
     record Fixture(Long sheetId, Long asset1, Long asset2, Long unitId, Long operatorId, String token) {}
 
     // =====================================================================================
+    // Sent again after the database was restored (issue S-61)
+    // =====================================================================================
+
+    @Test
+    void aCompletionTheServerStillHoldsIsNotKeptAsAConflictWhenItIsSentAgain() throws Exception {
+        Fixture f = seed();
+        long at = System.currentTimeMillis();
+        assertThat(submit(f, f.token(), "again", at, entry(f.asset1(), Map.of("temp", 50))).get("outcome").asText())
+                .isEqualTo("SUBMITTED");
+
+        // The tablet has since taken over a supervisor's correction: the same round, other values.
+        JsonNode again = resubmit(f, "again", at, entry(f.asset1(), Map.of("temp", 55)));
+
+        assertThat(again.get("outcome").asText()).isEqualTo("DUPLICATE");
+        assertThat(voidRepository.findByLogSheetId(f.sheetId())).isEmpty();
+        assertThat(entryFor(f, f.asset1()).getFormData()).containsEntry("temp", 50);
+    }
+
+    @Test
+    void aCompletionTheRestoredServerLostIsAcceptedUnderTheSameKey() throws Exception {
+        Fixture f = seed();
+        JsonNode again = resubmit(f, "lost", System.currentTimeMillis(), entry(f.asset1(), Map.of("temp", 50)));
+        assertThat(again.get("outcome").asText()).isEqualTo("SUBMITTED");
+        assertThat(entryFor(f, f.asset1()).getFormData()).containsEntry("temp", 50);
+    }
+
+    @Test
+    void anotherPersonsKeyIsRefusedHoweverItIsSent() throws Exception {
+        Fixture f = seed();
+        Fixture other = seed();
+        long at = System.currentTimeMillis();
+        submit(f, f.token(), "theirs", at, entry(f.asset1(), Map.of("temp", 50)));
+        JsonNode r = resubmit(new Fixture(f.sheetId(), f.asset1(), f.asset2(), f.unitId(), f.operatorId(), other.token()),
+                "theirs", at, entry(f.asset1(), Map.of("temp", 9)));
+        assertThat(r.get("outcome").asText()).isEqualTo("ERROR");
+    }
+
+    @Test
+    void lateReadingsTheRoundAlreadyHasAreAnsweredAsHeldAndKeptNowhere() throws Exception {
+        Fixture f = seed();
+        progress(f, f.token(), entry(f.asset1(), Map.of("temp", 40)));
+        pastDeadline(f);
+
+        JsonNode same = progress(f, f.token(), entry(f.asset1(), Map.of("temp", 40)));
+        assertThat(same.get("outcome").asText()).isEqualTo("EXPIRED");
+        assertThat(same.get("kept").asBoolean()).isTrue();
+        assertThat(voidRepository.findByLogSheetId(f.sheetId())).isEmpty();
+
+        progress(f, f.token(), entry(f.asset1(), Map.of("temp", 41)));
+        assertThat(voidRepository.findByLogSheetId(f.sheetId())).hasSize(1);
+        // Back to the round's own value: it still replaces what was kept a moment ago.
+        progress(f, f.token(), entry(f.asset1(), Map.of("temp", 40)));
+        assertThat((Map<String, Object>) voidRepository.findByLogSheetId(f.sheetId()).get(0).getPayload().get(0)
+                .get("formData")).containsEntry("temp", 40);
+    }
+
+    private JsonNode resubmit(Fixture f, String key, long completedAt, String entriesJson) throws Exception {
+        String body = """
+                {"logSheets":[{"serverId":%d,"localId":"local-1","clientActionId":"%s","redelivery":true,
+                  "completedAt":%d,"submittedAt":%d,"operatorName":"Op","entries":[%s]}]}
+                """.formatted(f.sheetId(), key + "-" + f.sheetId(), completedAt, completedAt, entriesJson);
+        return objectMapper.readTree(mockMvc.perform(post("/api/log-sheets/batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token()).content(body))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get(0);
+    }
+
+    // =====================================================================================
     // Late work with a photograph: expired → kept → extended → delivered, and what the tablet
     // then reads back. The photo is the part the earlier tests never carried.
     // =====================================================================================

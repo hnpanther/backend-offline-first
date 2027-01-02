@@ -15,6 +15,7 @@ import com.hnp.backendofflinefirst.entity.LogSheet;
 import com.hnp.backendofflinefirst.entity.LogSheetEntry;
 import com.hnp.backendofflinefirst.mapper.LogSheetEntryMapper;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
+import com.hnp.backendofflinefirst.repository.LogSheetRepository;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import com.hnp.backendofflinefirst.service.AssetAccessService;
 import com.hnp.backendofflinefirst.service.AssetCardService;
@@ -49,6 +50,7 @@ public class LogSheetController {
     private final LogSheetBundleService bundleService;
     private final InboxBundleVersions bundleVersions;
     private final LogSheetEntryRepository logSheetEntryRepository;
+    private final LogSheetRepository logSheetRepository;
     private final AssetCardService assetCardService;
     private final TabletVisibility tabletVisibility;
     private final LogSheetFieldService sheetFieldService;
@@ -58,19 +60,22 @@ public class LogSheetController {
     @GetMapping("/inbox")
     @PreAuthorize("hasAuthority('GET:/api/log-sheets/inbox')")
     public LogSheetInboxResponse inbox(@RequestHeader(name = "X-Entry-Schema", required = false) String schemaVersion,
+                                       @RequestHeader(name = com.hnp.backendofflinefirst.domain.ClientFeatures.HEADER, required = false) String clientFeatures,
                                        @RequestHeader(name = InboxBundleVersions.HEADER, required = false) String heldBundles) {
         Long userId = SecurityUtils.currentUserId();
         java.util.Map<Long, String> held = InboxBundleVersions.parse(heldBundles);
         List<LogSheetBundleDto> assigned = logSheetAccessService.findAssignedTo(userId).stream()
-                .filter(sheet -> compatible(sheet, schemaVersion))
-                .map(bundleService::buildFullBundle)
-                .map(bundle -> heldBundles == null ? bundle : bundleVersions.withoutWhatIsHeld(bundle, held))
+                // An app that names no schema version cannot be told «needs a newer app» either: it would store an empty round.
+                .filter(sheet -> schemaVersion != null || compatible(sheet, null))
+                .map(sheet -> bundleService.buildForInbox(sheet, clientFeatures, compatible(sheet, schemaVersion)))
+                .map(bundle -> heldBundles == null || bundle.getUpgradeRequired() != null ? bundle : bundleVersions.withoutWhatIsHeld(bundle, held))
                 .toList();
         return new LogSheetInboxResponse(
                 System.currentTimeMillis(),
                 assigned,
                 logSheetAccessService.findAvailablePool(userId).stream().filter(s -> compatible(s, schemaVersion)).toList(),
-                logSheetAccessService.findTeamOpenForSupervisor(userId).stream().filter(s -> compatible(s, schemaVersion)).toList());
+                logSheetAccessService.findTeamOpenForSupervisor(userId).stream().filter(s -> compatible(s, schemaVersion)).toList(),
+                logSheetRepository.databaseLife());
     }
 
     /** Full offline bundle for a single log sheet (metadata + entries + scoped context). */
@@ -79,7 +84,7 @@ public class LogSheetController {
     public LogSheetBundleDto bundle(@PathVariable Long id,
                                     @RequestHeader(name = "X-Entry-Schema", required = false) String schemaVersion,
                                     @RequestHeader(name = com.hnp.backendofflinefirst.domain.ClientFeatures.HEADER, required = false) String clientFeatures) {
-        return bundleService.buildFullBundle(requireCompatible(id, schemaVersion), clientFeatures);
+        return withDatabaseLife(bundleService.buildFullBundle(requireCompatible(id, schemaVersion), clientFeatures));
     }
 
     /**
@@ -159,7 +164,12 @@ public class LogSheetController {
         LogSheet visible = logSheetAccessService.requireVisibleLogSheet(id);
         bundleService.requireLayoutClient(visible, clientFeatures);
         LogSheet sheet = assignmentService.claim(id, SecurityUtils.currentUserId(), ActionSource.MOBILE);
-        return bundleService.buildFullBundle(sheet, clientFeatures);
+        return withDatabaseLife(bundleService.buildFullBundle(sheet, clientFeatures));
+    }
+
+    private LogSheetBundleDto withDatabaseLife(LogSheetBundleDto bundle) {
+        bundle.setDatabaseLife(logSheetRepository.databaseLife());
+        return bundle;
     }
 
     @PostMapping("/{id}/release")

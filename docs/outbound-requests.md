@@ -397,7 +397,9 @@ error, and «ارسال دوباره» for a failed or refused one. The buttons 
   still has the old answers.
 - Every step is a line on the record's history (a need's timeline; the history of the form or the round, an
   asset's under its round). An asset outside a round has no history but its list of requests.
-- «درخواست‌های ارسالی» (`/outbound-actions/requests`) lists every request of every record with filters and
+- The record shows its 50 newest requests and says how many older ones there are. An open request among the older
+  ones still prevents a second press.
+- «درخواست‌ها به سامانه‌های دیگر» (`/outbound-requests`) lists every request of every record with filters and
   an Excel file, and the need list shows each need's latest request and number.
 
 ### 7.1 Setting a button up — where, when and for whom

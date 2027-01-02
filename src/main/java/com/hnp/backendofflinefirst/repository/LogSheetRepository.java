@@ -36,6 +36,40 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
         JpaSpecificationExecutor<LogSheet> {
 
     /**
+     * The shape filters of every list query of the integration API; see {@link #findExposableToIntegration}.
+     * A round in flight is here only as reopened, and is not judged by the severity of what it holds now:
+     * that would tell a caller about readings of a round still being walked, and hide a withdrawal.
+     */
+    String INTEGRATION_SHAPE = """
+              AND (:unitIds IS NULL OR s.operationalUnitId IN :unitIds)
+              AND (:templateIds IS NULL OR s.templateId IN :templateIds)
+              AND (:scanModes IS NULL OR s.scanMode IN :scanModes)
+              AND (:origins IS NULL OR s.origin IN :origins)
+              AND (:categoryIds IS NULL OR s.categoryId IN :categoryIds)
+              AND (:withAssets IS NULL
+                   OR (:withAssets = TRUE AND EXISTS (
+                           SELECT 1 FROM LogSheetEntry ewith WHERE ewith.logSheetId = s.id))
+                   OR (:withAssets = FALSE AND NOT EXISTS (
+                           SELECT 1 FROM LogSheetEntry ewithout WHERE ewithout.logSheetId = s.id)))
+              AND (:classIds IS NULL OR EXISTS (
+                      SELECT 1 FROM LogSheetEntry eclass
+                      WHERE eclass.logSheetId = s.id AND eclass.classId IN :classIds))
+              AND (:assetIds IS NULL OR EXISTS (
+                      SELECT 1 FROM LogSheetEntry easset
+                      WHERE easset.logSheetId = s.id AND easset.assetId IN :assetIds))
+              AND (:severities IS NULL OR s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.PENDING,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.ASSIGNED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.IN_PROGRESS)
+                   OR EXISTS (
+                      SELECT 1 FROM LogSheetEntry esev
+                      WHERE esev.logSheetId = s.id AND esev.maxSeverity IN :severities))
+            """;
+
+    /** Which life of the database this is; it changes when a backup is restored. See V85. */
+    @Query(value = "SELECT database_life()", nativeQuery = true)
+    String databaseLife();
+
+    /**
      * The sheet row, locked, for a read-modify-write of {@code sheet_form_data}.
      *
      * <p>The round-level twin of {@code LogSheetEntryRepository.lockByLogSheetIdAndAssetId}, and
@@ -693,28 +727,76 @@ public interface LogSheetRepository extends JpaRepository<LogSheet, Long>,
               AND s.status IN :statuses
               AND COALESCE(s.completedAt, s.expiredAt, s.cancelledAt) >= :from
               AND COALESCE(s.completedAt, s.expiredAt, s.cancelledAt) <  :to
-              AND (:unitIds IS NULL OR s.operationalUnitId IN :unitIds)
-              AND (:templateIds IS NULL OR s.templateId IN :templateIds)
-              AND (:scanModes IS NULL OR s.scanMode IN :scanModes)
-              AND (:origins IS NULL OR s.origin IN :origins)
-              AND (:categoryIds IS NULL OR s.categoryId IN :categoryIds)
-              AND (:withAssets IS NULL
-                   OR (:withAssets = TRUE AND EXISTS (
-                           SELECT 1 FROM LogSheetEntry ewith WHERE ewith.logSheetId = s.id))
-                   OR (:withAssets = FALSE AND NOT EXISTS (
-                           SELECT 1 FROM LogSheetEntry ewithout WHERE ewithout.logSheetId = s.id)))
-              AND (:classIds IS NULL OR EXISTS (
-                      SELECT 1 FROM LogSheetEntry eclass
-                      WHERE eclass.logSheetId = s.id AND eclass.classId IN :classIds))
-              AND (:assetIds IS NULL OR EXISTS (
-                      SELECT 1 FROM LogSheetEntry easset
-                      WHERE easset.logSheetId = s.id AND easset.assetId IN :assetIds))
-              AND (:severities IS NULL OR EXISTS (
-                      SELECT 1 FROM LogSheetEntry esev
-                      WHERE esev.logSheetId = s.id AND esev.maxSeverity IN :severities))
+            """ + INTEGRATION_SHAPE + """
             ORDER BY COALESCE(s.completedAt, s.expiredAt, s.cancelledAt) ASC, s.id ASC
             """)
     Page<LogSheet> findExposableToIntegration(@Param("statuses") Collection<LogSheetStatus> statuses,
+                                              @Param("from") long from,
+                                              @Param("to") long to,
+                                              @Param("unitIds") Collection<Long> unitIds,
+                                              @Param("templateIds") Collection<Long> templateIds,
+                                              @Param("withAssets") Boolean withAssets,
+                                              @Param("classIds") Collection<Long> classIds,
+                                              @Param("assetIds") Collection<Long> assetIds,
+                                              @Param("scanModes") Collection<AssetScanMode> scanModes,
+                                              @Param("origins") Collection<GenerationMode> origins,
+                                              @Param("severities") Collection<String> severities,
+                                              @Param("categoryIds") Collection<Long> categoryIds,
+                                              Pageable pageable);
+
+    /** The same rounds by the instant their standing approval was given (V91, issue R-80). */
+    @Query("""
+            SELECT s FROM LogSheet s
+            WHERE s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.VOIDED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.EXPIRED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.CANCELLED)
+              AND s.status IN :statuses
+              AND s.approvedAt >= :from AND s.approvedAt < :to
+            """ + INTEGRATION_SHAPE + """
+            ORDER BY s.approvedAt ASC, s.id ASC
+            """)
+    Page<LogSheet> findApprovedForIntegration(@Param("statuses") Collection<LogSheetStatus> statuses,
+                                              @Param("from") long from,
+                                              @Param("to") long to,
+                                              @Param("unitIds") Collection<Long> unitIds,
+                                              @Param("templateIds") Collection<Long> templateIds,
+                                              @Param("withAssets") Boolean withAssets,
+                                              @Param("classIds") Collection<Long> classIds,
+                                              @Param("assetIds") Collection<Long> assetIds,
+                                              @Param("scanModes") Collection<AssetScanMode> scanModes,
+                                              @Param("origins") Collection<GenerationMode> origins,
+                                              @Param("severities") Collection<String> severities,
+                                              @Param("categoryIds") Collection<Long> categoryIds,
+                                              Pageable pageable);
+
+    /**
+     * Finished rounds by the instant they last changed, and the ones that were finished and are open again
+     * (V91, issue R-80). The second kind is the only row this API has for a round in flight: the service
+     * publishes that it was reopened and nothing of what it holds now. {@code readable} is what the key may
+     * read; a round reopened from another status was never this key's business.
+     */
+    @Query("""
+            SELECT s FROM LogSheet s
+            WHERE s.changedAt >= :from AND s.changedAt < :to
+              AND ((s.status IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.VOIDED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.EXPIRED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.CANCELLED)
+                    AND s.status IN :statuses)
+                   OR (s.status NOT IN (com.hnp.backendofflinefirst.domain.LogSheetStatus.SUBMITTED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.APPROVED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.VOIDED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.EXPIRED,
+                               com.hnp.backendofflinefirst.domain.LogSheetStatus.CANCELLED)
+                       AND s.reopenedFrom IN :readable))
+            """ + INTEGRATION_SHAPE + """
+            ORDER BY s.changedAt ASC, s.id ASC
+            """)
+    Page<LogSheet> findChangedForIntegration(@Param("statuses") Collection<LogSheetStatus> statuses,
+                                              @Param("readable") Collection<LogSheetStatus> readable,
                                               @Param("from") long from,
                                               @Param("to") long to,
                                               @Param("unitIds") Collection<Long> unitIds,

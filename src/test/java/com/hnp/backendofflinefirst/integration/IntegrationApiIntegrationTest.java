@@ -285,6 +285,25 @@ class IntegrationApiIntegrationTest extends AbstractPostgresIntegrationTest {
     }
 
     @Test
+    void theWindowParameterReachesTheQueryAndAnUnknownOneIsRefused() throws Exception {
+        var request = get(BASE).header("X-API-Key", apiKey).param("from", "2000-01-01").param("to", "2100-01-01")
+                .param("size", "200");
+        List<Long> updated = idsFrom(mockMvc.perform(request.param("window", "updated"))
+                .andExpect(status().isOk()).andReturn());
+        // Every finished status by default: a voided round is the change that matters most.
+        assertThat(updated).contains(fixture.submitted, fixture.voided, fixture.expired)
+                .doesNotContain(fixture.pending, fixture.inProgress);
+
+        mockMvc.perform(get(BASE).header("X-API-Key", apiKey).param("from", "2000-01-01").param("to", "2100-01-01")
+                        .param("window", "CREATED"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("COMPLETED, APPROVED, UPDATED")));
+        mockMvc.perform(get(BASE).header("X-API-Key", apiKey).param("from", "2000-01-01").param("to", "2100-01-01")
+                        .param("window", "UPDATED").param("statuses", "REOPENED"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void requestingAnInFlightStatusIsRefusedRatherThanSilentlyIgnored() throws Exception {
         mockMvc.perform(get(BASE).header("X-API-Key", apiKey)
                         .param("from", "2000-01-01").param("to", "2100-01-01")

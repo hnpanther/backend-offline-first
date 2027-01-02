@@ -100,6 +100,75 @@ class InboxCostIntegrationTest extends AbstractPostgresIntegrationTest {
         assertThat(pull(null).assigned.getFirst().has("version")).isFalse();
     }
 
+    /** Issue S-61: a tablet compares it with the last one it saw. */
+    @Test
+    void theInboxAndARoundSentAloneSayWhichLifeOfTheDatabaseTheyComeFrom() throws Exception {
+        rounds(1);
+        String life = jdbc.queryForObject("SELECT database_life()", String.class);
+        JsonNode inbox = json.readTree(mvc.perform(get("/api/log-sheets/inbox")).andReturn().getResponse().getContentAsByteArray());
+        assertThat(inbox.path("databaseLife").asText()).isEqualTo(life);
+        assertThat(inbox.path("assigned").get(0).has("databaseLife")).as("once is enough").isFalse();
+        JsonNode alone = json.readTree(mvc.perform(get("/api/log-sheets/{id}/bundle", sheets.getFirst()))
+                .andReturn().getResponse().getContentAsByteArray());
+        assertThat(alone.path("databaseLife").asText()).isEqualTo(life);
+    }
+
+    /** Issue R-81: the inbox keeps the rule claim and the single bundle had. */
+    @Test
+    void aRoundThisAppCannotShowIsNamedAndNotSent() throws Exception {
+        rounds(2);
+        long conditional = sheets.getFirst();
+        jdbc.update("""
+                UPDATE log_sheets SET field_definitions_snapshot = jsonb_set(field_definitions_snapshot, '{1,validation}',
+                    '{"dependsOn": {"v": 1, "effect": "SHOW", "match": "ALL", "when": [{"field": "f1", "op": "gt", "value": 1}]}}'::jsonb) WHERE id = ?
+                """, conditional);
+
+        List<JsonNode> old = inboxOf("layout-v1", "");
+        JsonNode named = old.stream().filter(b -> b.path("sheet").path("id").asLong() == conditional).findFirst().orElseThrow();
+        assertThat(named.path("upgradeRequired").asBoolean()).isTrue();
+        assertThat(named.path("sheet").path("status").asText()).isEqualTo("IN_PROGRESS");
+        assertThat(named.path("sheet").path("assigneeUserId").asLong()).isEqualTo(admin);
+        assertThat(named.path("sheet").path("entrySchema").path("version").asInt()).as("an older app stops here").isZero();
+        assertThat(named.path("sheet").path("fieldDefinitionsSnapshot").isNull()).isTrue();
+        assertThat(named.path("entries")).isEmpty();
+        assertThat(old.stream().filter(b -> b != named).findFirst().orElseThrow().path("entries")).hasSize(ASSETS);
+        mvc.perform(get("/api/log-sheets/{id}/bundle", conditional).header("X-Client-Features", "layout-v1"))
+                .andExpect(status().isConflict());
+
+        assertThat(inboxOf("layout-v1,conditional-v1", "")).allSatisfy(b -> {
+            assertThat(b.has("upgradeRequired")).isFalse();
+            assertThat(b.path("entries")).hasSize(ASSETS);
+        });
+    }
+
+    /** The same for an app that reads another version of the issued parameters; one that names none gets no round at all. */
+    @Test
+    void aRoundWhoseParametersThisAppCannotReadIsNamedToo() throws Exception {
+        rounds(1);
+        jdbc.update("UPDATE log_sheets SET entry_schema = '{\"version\": 1, \"filtered\": true, \"definitions\": [], \"byAsset\": {}}'::jsonb WHERE id = ?",
+                sheets.getFirst());
+        String all = "layout-v1,conditional-v1";
+        assertThat(inboxOf(all, "", "0")).singleElement().satisfies(b -> {
+            assertThat(b.path("upgradeRequired").asBoolean()).isTrue();
+            assertThat(b.path("sheet").path("entrySchema").path("version").asInt()).isZero();
+        });
+        assertThat(inboxOf(all, "", "1")).singleElement().satisfies(b -> assertThat(b.path("entries")).hasSize(ASSETS));
+        assertThat(inboxOf(all, "", null)).isEmpty();
+    }
+
+    private List<JsonNode> inboxOf(String features, String held) throws Exception {
+        return inboxOf(features, held, "1");
+    }
+
+    private List<JsonNode> inboxOf(String features, String held, String schema) throws Exception {
+        List<JsonNode> assigned = new ArrayList<>();
+        var request = get("/api/log-sheets/inbox").header("X-Client-Features", features).header("X-Held-Bundles", held);
+        if (schema != null) request.header("X-Entry-Schema", schema);
+        json.readTree(mvc.perform(request)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).path("assigned").forEach(assigned::add);
+        return assigned;
+    }
+
     @Test
     void costByNumberOfRounds() throws Exception {
         long perRound = 0;
@@ -112,7 +181,7 @@ class InboxCostIntegrationTest extends AbstractPostgresIntegrationTest {
                     size, ASSETS, full.queries, full.bytes / 1024, full.millis, held.queries, held.bytes / 1024, held.millis);
             perRound = full.queries / size;
         }
-        assertThat(perRound).as("queries per round do not grow with its assets").isLessThan(40);
+        assertThat(perRound).as("queries per round do not grow with its assets").isLessThanOrEqualTo(22);
     }
 
     private record Pull(List<JsonNode> assigned, long bytes, long queries, long millis) {
@@ -137,7 +206,7 @@ class InboxCostIntegrationTest extends AbstractPostgresIntegrationTest {
         context.getBean(jakarta.persistence.EntityManager.class).clear();
         long queries = statistics.getPrepareStatementCount();
         long started = System.nanoTime();
-        var request = get("/api/log-sheets/inbox");
+        var request = get("/api/log-sheets/inbox").header("X-Client-Features", "layout-v1,conditional-v1");
         if (held != null) request.header("X-Held-Bundles", held);
         byte[] body = mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         long millis = (System.nanoTime() - started) / 1_000_000;

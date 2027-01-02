@@ -219,6 +219,26 @@ public class LogSheet {
     @Column(name = "updated_at")
     private Long updatedAt;
 
+    /** When this finished round was last opened again, and the finished status it had then (V91). */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "reopened_at")
+    private Long reopenedAt;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Enumerated(EnumType.STRING)
+    @Column(name = "reopened_from")
+    private LogSheetStatus reopenedFrom;
+
+    /** What {@code window=UPDATED} of the integration API reads; the database computes it (V91). */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "changed_at", insertable = false, updatable = false)
+    private Long changedAt;
+
+    /** A finished round is opened again. Called before its status changes. */
+    public void markReopened(long now) {
+        reopenedFrom = status;
+        reopenedAt = now;
+    }
+
     /** Field-definition schema frozen at sheet generation time. */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "field_definitions_snapshot", columnDefinition = "jsonb")

@@ -269,7 +269,8 @@ public class LogSheetService {
             return new LogSheetSubmitResult(dto.getLocalId(), serverId, "Delivery key already used.", "ERROR");
         }
         boolean samePayload = receipt != null && fingerprint != null && fingerprint.equals(receipt.getPayloadHash());
-        if (samePayload && receipt.getAction() == LogSheetActionType.COMPLETE && !dto.isEvidenceOnly()) {
+        if ((samePayload || (receipt != null && dto.isRedelivery()))
+                && receipt.getAction() == LogSheetActionType.COMPLETE && !dto.isEvidenceOnly()) {
             return new LogSheetSubmitResult(dto.getLocalId(), serverId, null, "DUPLICATE");
         }
         boolean replayOfKeptVoid = receipt != null;
@@ -1367,6 +1368,9 @@ public class LogSheetService {
                 .findFirstByLogSheetIdAndSubmittedByUserIdAndLateProgressTrueAndAcceptedAtIsNull(serverId, userId)
                 .orElse(null);
         boolean created = row == null;
+        if (created && holdsAlready(sheet, item)) {
+            return new LogSheetProgressResult(item.getLocalId(), serverId, DEADLINE_PASSED, "EXPIRED", now, Boolean.TRUE);
+        }
         if (created) {
             row = new LogSheetVoidSubmission();
             row.setLogSheetId(serverId);
@@ -1414,6 +1418,25 @@ public class LogSheetService {
                     userId, null, null, now, null);
         }
         return new LogSheetProgressResult(item.getLocalId(), serverId, DEADLINE_PASSED, "EXPIRED", now, Boolean.TRUE);
+    }
+
+    /**
+     * Whether the round itself already stands exactly as this late push says: a tablet sending again
+     * after the database was restored (issue S-61). Keeping it would give a supervisor nothing to decide.
+     */
+    private boolean holdsAlready(LogSheet sheet, LogSheetProgressItem item) {
+        if (item.getSheetFormData() != null && !item.getSheetFormData().equals(sheet.getSheetFormData())) {
+            return false;
+        }
+        if (item.getEntries() == null || item.getEntries().isEmpty()) {
+            return true;
+        }
+        Map<Long, LogSheetEntry> standing = logSheetEntryRepository.findByLogSheetId(sheet.getId()).stream()
+                .collect(Collectors.toMap(LogSheetEntry::getAssetId, entry -> entry, (left, right) -> left));
+        return item.getEntries().stream().allMatch(reading -> {
+            LogSheetEntry entry = standing.get(reading.getAssetId());
+            return entry != null && Objects.equals(entry.getFormData(), reading.getFormData());
+        });
     }
 
     private void validateWebFormData(LogSheet sheet, Map<String, Map<String, Object>> entryValues) {

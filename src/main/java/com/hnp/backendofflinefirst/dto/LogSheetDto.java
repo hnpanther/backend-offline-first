@@ -41,6 +41,12 @@ public class LogSheetDto {
     // Offline completion: device-recorded time the operator finished the sheet,
     // and an idempotency key so a replayed sync is not applied twice.
     private boolean evidenceOnly;
+    /**
+     * The tablet delivered this round before and was told so, then saw the server's database restored
+     * (issue S-61). A completion the server still holds under the same key is answered as held, whatever
+     * was corrected on either side since.
+     */
+    private boolean redelivery;
     private Long completedAt;
     private String clientActionId;
 

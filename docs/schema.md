@@ -111,7 +111,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V89 | `V89__buttons_on_every_record.sql` | **Buttons to other systems on every record** (2026-12-31, roadmap §86). `outbound_actions` gains where a button is shown (`on_panel`, `on_tablet`), to whom (`all_roles`, the table `outbound_action_roles`), its form and the answers it sends; `need_action_requests` **is renamed `outbound_requests`** and takes any of five records; a filing's history gains `EXTERNAL_REQUEST`; eleven permissions, one per endpoint. Buttons and requests made before it keep their meaning: on the panel, on a need, for everybody who may press. |
 | V90 | `V90__outbound_request_binding.sql` | **A request keeps what it was made with** (2027-01-02, issues R-74 to R-77). `outbound_requests` gains `destination`, `answer_mapping`, `answer_max_bytes` and `content_digest`; existing rows take the address of their system and the rules of their button on the day of the upgrade. One permission, `POST:/outbound-requests/{id}/readdress`, for every role that may configure the systems. |
 
-**The next new change is `V91__*.sql`.** Which of V4–V90 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+| V91 | `V91__restore_jump_and_change_window.sql` | **Ids after a second restore, and the change window of the integration API** (2027-01-02, issues R-79, R-80). `skip_ids_after_restore()` adds the seconds since 2027-01-01 to its jump. `log_sheets` gains `reopened_at`, `reopened_from`, `files_changed_at` and the generated `changed_at`, two partial indexes, and a trigger on `attachments`. Rounds reopened before it have no `reopened_at`. The generated column rewrites `log_sheets` once, so the first start takes longer on a large database. |
+
+**The next new change is `V92__*.sql`.** Which of V4–V91 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -1877,6 +1879,10 @@ CREATE TABLE log_sheets (
     expired_at                 BIGINT,
     cancelled_at               BIGINT,
     submitted_at               BIGINT,
+    reopened_at                BIGINT,                               -- V91, with reopened_from
+    reopened_from              VARCHAR(30),
+    files_changed_at           BIGINT,                               -- V91, by trigger
+    changed_at                 BIGINT GENERATED ALWAYS AS (...) STORED,   -- V91, below
     approved_at                BIGINT,
     approved_by_user_id        BIGINT REFERENCES users(id) ON DELETE RESTRICT,
     synced_at                  BIGINT,
@@ -1946,6 +1952,12 @@ round's page and the void page say all of it in a sentence (`LogSheetViewHelper.
 `reportedCompletionNote`, and `lateDeliveryNote` for a round that reached the server
 `app.sync.late-delivery-notice-hours` (72) or more after its completion — computed from
 `completed_at` and `synced_at`, no column of its own).
+
+**`changed_at` (V91)** is when a finished round last changed in anything the integration API publishes, a generated column: the later of `updated_at` and
+`files_changed_at` while the round is finished, `reopened_at` while it is open again, and `NULL` for a round that was never finished. `files_changed_at` is written by the
+trigger `trg_round_file_change` on `attachments`, because files come and go in several places; `updated_at` is left alone, because a supervisor's page compares it.
+`reopened_at` and `reopened_from` (the finished status it had) stay after the round is finished again. `idx_log_sheets_changed_at` and `idx_log_sheets_approved_at` serve
+`window=UPDATED` and `window=APPROVED`.
 
 **`approved_at` / `approved_by_user_id` (V4)** are the companion timestamp for `APPROVED`, set
 and cleared with the status exactly as `completed_at`, `expired_at` and `cancelled_at` are for
@@ -3604,7 +3616,7 @@ Verified against PostgreSQL 16 after applying V1 through V38 in order. The earli
 | `log_sheet_template_assets` | `template_id`, `asset_id` |
 | `log_sheet_templates` | `id`, `name`, `description`, `scope_type`, `scope_id`, `class_id`, `asset_selection_mode`, `operational_unit_id`, `restrict_scope_to_unit`, `generation_mode`, `recurrence_unit`, `recurrence_every`, `schedule_start_at`, `schedule_active`, `next_run_at`, `last_run_at`, `completion_window_minutes`, `active`, `created_at`, `updated_at`, `scan_mode`, `category_id`, `parameter_rules`, `parameter_revision` |
 | `log_sheet_void_submissions` | `id`, `log_sheet_id`, `submitted_by_user_id`, `completed_at`, `synced_at`, `reason`, `payload`, `sheet_form_data`, `late_progress`, `payload_hash`, `completed_at_reported`, `client_clock_offset_ms` |
-| `log_sheets` | `id`, `template_id`, `template_name`, `scope_summary`, `operational_unit_id`, `status`, `origin`, `assignee_user_id`, `assignment_type`, `assigned_by_user_id`, `completed_by_user_id`, `operator_name`, `notes`, `due_at`, `assigned_at`, `claimed_at`, `started_at`, `completed_at`, `expired_at`, `cancelled_at`, `submitted_at`, `synced_at`, `draft_saved_at`, `sync_status`, `field_definitions_snapshot`, `created_at`, `updated_at`, `draft_saved_by_user_id`, `draft_source`, `approved_at`, `approved_by_user_id`, `field_overrides_snapshot`, `sheet_field_definitions_snapshot`, `layout_snapshot`, `sheet_form_data`, `sheet_form_filled_by_user_id`, `sheet_form_updated_at`, `sheet_form_source`, `scan_mode`, `category_id`, `category_name`, `completed_at_reported`, `client_clock_offset_ms`, `entry_schema`, `source_alarm_id` |
+| `log_sheets` | `id`, `template_id`, `template_name`, `scope_summary`, `operational_unit_id`, `status`, `origin`, `assignee_user_id`, `assignment_type`, `assigned_by_user_id`, `completed_by_user_id`, `operator_name`, `notes`, `due_at`, `assigned_at`, `claimed_at`, `started_at`, `completed_at`, `expired_at`, `cancelled_at`, `submitted_at`, `synced_at`, `draft_saved_at`, `sync_status`, `field_definitions_snapshot`, `created_at`, `updated_at`, `draft_saved_by_user_id`, `draft_source`, `approved_at`, `approved_by_user_id`, `field_overrides_snapshot`, `sheet_field_definitions_snapshot`, `layout_snapshot`, `sheet_form_data`, `sheet_form_filled_by_user_id`, `sheet_form_updated_at`, `sheet_form_source`, `scan_mode`, `category_id`, `category_name`, `completed_at_reported`, `client_clock_offset_ms`, `entry_schema`, `source_alarm_id`, `reopened_at`, `reopened_from`, `files_changed_at`, `changed_at` |
 | `lookup_downloads` | `id`, `list_id`, `user_id`, `session_jti`, `revision`, `item_count`, `since_updated_at`, `since_id`, `fetched_at` |
 | `lookup_items` | `id`, `list_id`, `code`, `label`, `attributes`, `parent_item_id`, `sort_order`, `active`, `deactivated_at`, `anonymised_at`, `search_text`, `created_at`, `updated_at` |
 | `lookup_list_imports` | `id`, `list_id`, `mode`, `file_name`, `file_sha256`, `rows_read`, `added`, `updated`, `unchanged`, `deactivated`, `reactivated`, `revision_after`, `actor_user_id`, `created_at` |
@@ -4077,6 +4089,18 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.record_round_file_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+    UPDATE log_sheets SET files_changed_at = (extract(epoch FROM clock_timestamp()) * 1000)::bigint
+     WHERE id = coalesce(NEW.log_sheet_id, OLD.log_sheet_id)
+       AND status IN ('SUBMITTED', 'APPROVED', 'VOIDED', 'EXPIRED', 'CANCELLED');
+    RETURN NULL;
+END;
+$function$;
+
 CREATE OR REPLACE FUNCTION public.refuse_record_delete()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -4130,6 +4154,7 @@ AS $function$
 DECLARE
     life text := public.database_life();
     seen text;
+    jump bigint := 100000 + greatest(0, extract(epoch FROM clock_timestamp())::bigint - 1798761600);
 BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('skip_ids_after_restore'));
     SELECT value INTO seen FROM public.app_settings WHERE setting_key = 'sync.database_life';
@@ -4142,9 +4167,9 @@ BEGIN
     IF seen IS NULL THEN
         RETURN false;
     END IF;
-    PERFORM setval(format('%I.%I', schemaname, sequencename)::regclass, last_value + 100000)
+    PERFORM setval(format('%I.%I', schemaname, sequencename)::regclass, last_value + jump)
        FROM pg_sequences
-      WHERE schemaname = 'public' AND last_value IS NOT NULL AND max_value - last_value > 100000;
+      WHERE schemaname = 'public' AND last_value IS NOT NULL AND max_value - last_value > jump;
     RETURN true;
 END;
 $function$;
@@ -4806,6 +4831,7 @@ CREATE INDEX idx_attachments_reclaimed ON attachments USING btree (reclaimed_at,
 CREATE INDEX idx_attachments_sheet_field ON attachments USING btree (log_sheet_id, field_key) WHERE (asset_id IS NULL);
 CREATE INDEX idx_attachments_verification_unclaimed ON attachments USING btree (verification_check_id, uploaded_at) WHERE ((verification_check_id IS NOT NULL) AND (verification_use_id IS NULL));
 CREATE INDEX idx_attachments_verification_use ON attachments USING btree (verification_use_id) WHERE (verification_use_id IS NOT NULL);
+CREATE TRIGGER trg_round_file_change AFTER INSERT OR DELETE OR UPDATE ON attachments FOR EACH ROW EXECUTE FUNCTION record_round_file_change();
 COMMENT ON COLUMN attachments.asset_id IS 'The asset this media belongs to, or NULL when it answers the ROUND''s own question — a question asked once per sheet rather than once per asset (V9/V10).';
 COMMENT ON COLUMN attachments.void_submission_id IS 'Set when the file is evidence for one voided submission rather than part of the live round; NULL otherwise.';
 
@@ -5801,6 +5827,14 @@ CREATE TABLE log_sheets (
     require_round_answers            boolean DEFAULT false NOT NULL,
     excuse_kind                      character varying(12),
     excuse_state                     character varying(12),
+    reopened_at                      bigint,
+    reopened_from                    character varying(30),
+    files_changed_at                 bigint,
+    changed_at                       bigint GENERATED ALWAYS AS (
+CASE
+    WHEN ((status)::text = ANY ((ARRAY['SUBMITTED'::character varying, 'APPROVED'::character varying, 'VOIDED'::character varying, 'EXPIRED'::character varying, 'CANCELLED'::character varying])::text[])) THEN COALESCE(GREATEST(updated_at, files_changed_at), completed_at, expired_at, cancelled_at)
+    ELSE reopened_at
+END) STORED,
     CONSTRAINT log_sheets_pkey PRIMARY KEY (id),
     CONSTRAINT fk_log_sheets_assigned_by_user FOREIGN KEY (assigned_by_user_id) REFERENCES users(id) ON DELETE RESTRICT,
     CONSTRAINT fk_log_sheets_assignee_user FOREIGN KEY (assignee_user_id) REFERENCES users(id) ON DELETE RESTRICT,
@@ -5814,11 +5848,14 @@ CREATE TABLE log_sheets (
     CONSTRAINT log_sheets_source_alarm_id_fkey FOREIGN KEY (source_alarm_id) REFERENCES alarms(id) ON DELETE SET NULL,
     CONSTRAINT ck_log_sheets_category_frozen CHECK (((category_id IS NULL) = (category_name IS NULL))),
     CONSTRAINT ck_log_sheets_draft_source CHECK (((draft_source IS NULL) OR ((draft_source)::text = ANY ((ARRAY['WEB'::character varying, 'MOBILE'::character varying])::text[])))),
-    CONSTRAINT ck_log_sheets_excuse CHECK ((((excuse_kind IS NULL) AND (excuse_state IS NULL)) OR (((excuse_kind)::text = ANY ((ARRAY['NOT_DONE'::character varying, 'UNFINISHED'::character varying])::text[])) AND ((excuse_state)::text = ANY ((ARRAY['REQUESTED'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying])::text[])))))
+    CONSTRAINT ck_log_sheets_excuse CHECK ((((excuse_kind IS NULL) AND (excuse_state IS NULL)) OR (((excuse_kind)::text = ANY ((ARRAY['NOT_DONE'::character varying, 'UNFINISHED'::character varying])::text[])) AND ((excuse_state)::text = ANY ((ARRAY['REQUESTED'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying])::text[]))))),
+    CONSTRAINT ck_log_sheets_reopened CHECK (((reopened_at IS NULL) = (reopened_from IS NULL)))
 );
+CREATE INDEX idx_log_sheets_approved_at ON log_sheets USING btree (approved_at, id) WHERE (approved_at IS NOT NULL);
 CREATE INDEX idx_log_sheets_assignee_user_id ON log_sheets USING btree (assignee_user_id);
 CREATE INDEX idx_log_sheets_awaiting_approval ON log_sheets USING btree (operational_unit_id, completed_at) WHERE ((status)::text = 'SUBMITTED'::text);
 CREATE INDEX idx_log_sheets_category_id ON log_sheets USING btree (category_id) WHERE (category_id IS NOT NULL);
+CREATE INDEX idx_log_sheets_changed_at ON log_sheets USING btree (changed_at, id) WHERE (changed_at IS NOT NULL);
 CREATE INDEX idx_log_sheets_created_at ON log_sheets USING btree (created_at);
 CREATE INDEX idx_log_sheets_due_at ON log_sheets USING btree (due_at);
 CREATE INDEX idx_log_sheets_expired_due ON log_sheets USING btree (due_at, operational_unit_id) WHERE ((status)::text = 'EXPIRED'::text);
@@ -5846,6 +5883,10 @@ COMMENT ON COLUMN log_sheets.scan_mode IS 'How THIS round identifies its assets,
 COMMENT ON COLUMN log_sheets.source_alarm_id IS 'V70: the alarm this custom round was raised from («صدور لاگ‌شیت برای این تجهیز»); NULL for every other round.';
 COMMENT ON COLUMN log_sheets.require_round_answers IS 'V79: frozen from the template when the round was raised; on a custom round, set beside its questions until the first answer';
 COMMENT ON COLUMN log_sheets.excuse_state IS 'V79: verdict on the current excuse (log_sheet_excuses); APPROVED leaves the round out of the adjusted compliance rate';
+COMMENT ON COLUMN log_sheets.reopened_at IS 'When a finished round was last opened again; kept afterwards';
+COMMENT ON COLUMN log_sheets.reopened_from IS 'The finished status it had then';
+COMMENT ON COLUMN log_sheets.files_changed_at IS 'When a file of the finished round last came or went (trigger)';
+COMMENT ON COLUMN log_sheets.changed_at IS 'What window=UPDATED of the integration API reads: NULL for a round that was never finished';
 
 CREATE TABLE lookup_downloads (
     id               bigint GENERATED BY DEFAULT AS IDENTITY NOT NULL,

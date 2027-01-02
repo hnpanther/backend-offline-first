@@ -53,10 +53,11 @@ public class LookupGrantService {
     /** Lower-cased codes of every list this round's fields and questions draw from. */
     @Transactional(readOnly = true)
     public Set<String> listsReferencedBy(LogSheet sheet) {
+        return sheet == null ? new LinkedHashSet<>() : listsReferencedBy(sheet, sheetFieldService.resolveForSheet(sheet));
+    }
+
+    private Set<String> listsReferencedBy(LogSheet sheet, List<FieldDefinition> questions) {
         Set<String> out = new LinkedHashSet<>();
-        if (sheet == null) {
-            return out;
-        }
         List<FieldDefinitionSnapshot> frozen = sheet.getFieldDefinitionsSnapshot();
         if (sheet.getEntrySchema() != null) {
             for (var fields : sheet.getEntrySchema().definitions()) {
@@ -72,7 +73,7 @@ public class LookupGrantService {
                 add(out, field.getDataType(), field.getValidation());
             }
         }
-        for (FieldDefinition question : sheetFieldService.resolveForSheet(sheet)) {
+        for (FieldDefinition question : questions) {
             add(out, question.getDataType(), question.getValidation());
         }
         return out;
@@ -117,6 +118,12 @@ public class LookupGrantService {
     @Transactional(readOnly = true)
     public List<LookupList> requiredLists(LogSheet sheet) {
         return resolveLists(listsReferencedBy(sheet));
+    }
+
+    /** The same with the round's questions the caller has already resolved. */
+    @Transactional(readOnly = true)
+    public List<LookupList> requiredLists(LogSheet sheet, List<FieldDefinition> questions) {
+        return resolveLists(listsReferencedBy(sheet, questions));
     }
 
     /** Lower-cased codes drawn from a form definition's live (non-deleted) fields. */

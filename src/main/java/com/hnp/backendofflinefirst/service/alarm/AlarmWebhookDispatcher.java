@@ -70,8 +70,7 @@ import java.util.concurrent.locks.ReentrantLock;
 @Slf4j
 public class AlarmWebhookDispatcher {
 
-    static final int BATCH_SIZE = 25;
-    static final int MAX_BATCHES_PER_PASS = 20;
+    static final int MAX_PER_PASS = 500;
     static final long MAX_BACKOFF_MS = 60 * 60_000L;
 
     private final AlarmSettings settings;
@@ -146,7 +145,9 @@ public class AlarmWebhookDispatcher {
     }
 
     /**
-     * Delivers every due event. Blocks while another pass in this JVM runs.
+     * Delivers every due event, each claimed just before its own POST, so its lease covers one
+     * request and not the ones waiting behind a slow receiver (R-84). Blocks while another pass in
+     * this JVM runs.
      *
      * @return how many deliveries were attempted
      */
@@ -157,22 +158,13 @@ public class AlarmWebhookDispatcher {
             // Read once a pass (V70): «تعداد تلاش» in the panel's settings, else the property.
             int maxAttempts = maxAttempts();
             int attempted = 0;
-            for (int batch = 0; batch < MAX_BATCHES_PER_PASS; batch++) {
-                long now = System.currentTimeMillis();
-                List<Long> ids = requiresNew.execute(status -> {
-                    List<Long> due = deliveryRepository.lockDue(now, BATCH_SIZE);
-                    if (!due.isEmpty()) {
-                        deliveryRepository.lease(due, now, now + leaseMs);
-                    }
-                    return due;
-                });
-                if (ids == null || ids.isEmpty()) {
+            while (attempted < MAX_PER_PASS) {
+                AlarmWebhookDelivery claimed = claim(leaseMs);
+                if (claimed == null) {
                     break;
                 }
-                for (Long id : ids) {
-                    deliver(id, maxAttempts);
-                    attempted++;
-                }
+                deliver(claimed, maxAttempts);
+                attempted++;
             }
             return attempted;
         } finally {
@@ -185,20 +177,35 @@ public class AlarmWebhookDispatcher {
         return appSettings.effectiveAlarmWebhookMaxAttempts(settings.getMaxAttempts());
     }
 
-    private void deliver(Long deliveryId, int maxAttempts) {
-        AlarmWebhookDelivery delivery = requiresNew.execute(status ->
-                deliveryRepository.findById(deliveryId).orElse(null));
-        if (delivery == null || delivery.getState() != AlarmWebhookState.PENDING
-                || delivery.getEndpointId() == null) {
-            return;
-        }
+    /** The next due delivery, leased to this pass and its attempt counted; null when none is due. */
+    AlarmWebhookDelivery claim(long leaseMs) {
+        return requiresNew.execute(status -> {
+            long now = System.currentTimeMillis();
+            List<Long> due = deliveryRepository.lockDue(now, 1);
+            if (due.isEmpty()) {
+                return null;
+            }
+            deliveryRepository.lease(due, now, now + leaseMs);
+            return deliveryRepository.findById(due.get(0)).orElse(null);
+        });
+    }
+
+    /** Whether the row is still the attempt this pass claimed: after an expired lease another pass has counted its own. */
+    private static boolean owns(AlarmWebhookDelivery row, AlarmWebhookDelivery claimed) {
+        return row.getState() == AlarmWebhookState.PENDING && row.getAttempts() == claimed.getAttempts()
+                && java.util.Objects.equals(row.getLastAttemptAt(), claimed.getLastAttemptAt());
+    }
+
+    void deliver(AlarmWebhookDelivery delivery, int maxAttempts) {
+        Long deliveryId = delivery.getId();
         AlarmWebhookEndpoint endpoint = requiresNew.execute(status ->
                 endpointRepository.findById(delivery.getEndpointId()).orElse(null));
         if (endpoint == null || !endpoint.isActive()) {
             // Deleted or switched off between the claim and now. The claim counted an attempt;
             // give it back, so a receiver paused for a week does not come back with its queue
             // already spent.
-            requiresNew.executeWithoutResult(status -> deliveryRepository.findById(deliveryId).ifPresent(row -> {
+            requiresNew.executeWithoutResult(status -> deliveryRepository.findByIdForUpdate(deliveryId)
+                    .filter(row -> owns(row, delivery)).ifPresent(row -> {
                 row.setAttempts(Math.max(0, row.getAttempts() - 1));
                 row.setNextAttemptAt(System.currentTimeMillis());
                 deliveryRepository.save(row);
@@ -206,7 +213,10 @@ public class AlarmWebhookDispatcher {
             return;
         }
         Outcome outcome = post(delivery, endpoint);
-        requiresNew.executeWithoutResult(status -> deliveryRepository.findById(deliveryId).ifPresent(row -> {
+        // That the event arrived is a fact whichever pass sent it; a failure is judged by the pass that owns the row now.
+        requiresNew.executeWithoutResult(status -> deliveryRepository.findByIdForUpdate(deliveryId)
+                .filter(row -> owns(row, delivery) || (outcome.delivered() && row.getState() == AlarmWebhookState.PENDING))
+                .ifPresent(row -> {
             long now = System.currentTimeMillis();
             row.setLastStatusCode(outcome.statusCode());
             if (outcome.delivered()) {

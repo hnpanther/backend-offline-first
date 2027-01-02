@@ -17,14 +17,33 @@ import java.util.UUID;
 
 public interface OutboundRequestRepository extends JpaRepository<OutboundRequest, UUID> {
 
-    /** Every request about one record, newest first. */
+    /** Every request about one record, newest first. Years of them for an asset: a page reads {@link #findRecent}. */
     List<OutboundRequest> findBySubjectAndRecordIdOrderByRequestedAtDesc(OutboundSubjectType subject, Long recordId);
+
+    /** The newest requests about one record, in an order two requests of one millisecond cannot change. */
+    @Query("SELECT r FROM OutboundRequest r WHERE r.subject = :subject AND r.recordId = :recordId ORDER BY r.requestedAt DESC, r.id DESC")
+    List<OutboundRequest> findRecent(@Param("subject") OutboundSubjectType subject, @Param("recordId") Long recordId, Pageable limit);
+
+    long countBySubjectAndRecordId(OutboundSubjectType subject, Long recordId);
+
+    /** What must be on the page whatever its age: a request still open there, and the ones asked for by id. */
+    @Query("""
+            SELECT r FROM OutboundRequest r
+            WHERE r.subject = :subject AND r.recordId = :recordId
+              AND (r.id IN :ids OR (r.exclusive = true
+                   AND r.state IN (com.hnp.backendofflinefirst.domain.OutboundRequestState.QUEUED,
+                                   com.hnp.backendofflinefirst.domain.OutboundRequestState.SENT,
+                                   com.hnp.backendofflinefirst.domain.OutboundRequestState.ACCEPTED)))
+            ORDER BY r.requestedAt DESC, r.id DESC
+            """)
+    List<OutboundRequest> findOpenOrNamed(@Param("subject") OutboundSubjectType subject, @Param("recordId") Long recordId,
+                                          @Param("ids") Collection<UUID> ids);
 
     /** The newest request of every asset of a round, for the round's own page. */
     @Query(value = """
             SELECT DISTINCT ON (r.log_sheet_entry_id) r.* FROM outbound_requests r
             WHERE r.log_sheet_id = :logSheetId AND r.log_sheet_entry_id IS NOT NULL
-            ORDER BY r.log_sheet_entry_id, r.requested_at DESC
+            ORDER BY r.log_sheet_entry_id, r.requested_at DESC, r.id DESC
             """, nativeQuery = true)
     List<OutboundRequest> findLatestOfRoundAssets(@Param("logSheetId") Long logSheetId);
 
@@ -115,12 +134,12 @@ public interface OutboundRequestRepository extends JpaRepository<OutboundRequest
     List<UUID> findFailedIds(@Param("targetId") Long targetId, Pageable pageable);
 
     /** The newest request of each need on a page — the need list's «درخواست خارجی» column. */
-    @Query("""
-            SELECT r FROM OutboundRequest r
-            WHERE r.needId IN :needIds
-            ORDER BY r.needId, r.requestedAt DESC
-            """)
-    List<OutboundRequest> findByNeedIds(@Param("needIds") Collection<Long> needIds);
+    @Query(value = """
+            SELECT DISTINCT ON (r.need_id) r.* FROM outbound_requests r
+            WHERE r.need_id IN (:needIds)
+            ORDER BY r.need_id, r.requested_at DESC, r.id DESC
+            """, nativeQuery = true)
+    List<OutboundRequest> findLatestByNeedIds(@Param("needIds") Collection<Long> needIds);
 
     List<OutboundRequest> findByTargetIdAndState(Long targetId, OutboundRequestState state);
 }

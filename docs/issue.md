@@ -2970,7 +2970,8 @@ follow-up work with a recovery path or a narrower trigger. **P3** records deferr
 reassessment trigger. A single record can race with a refresh, expose a secret or trigger a duplicate.
 The queue cap reduces volume-related risk. The clean install removes the immediate mixed-version case.
 
-**Fixed on 2027-01-02:** R-73 to R-78 and S-55 to S-59 (backend V90). Each entry says how. R-79 to R-84, S-60 and the new S-61 are open.
+**Fixed on 2027-01-02:** R-73 to R-78 and S-55 to S-59 (backend V90); R-79 to R-84, S-60 and S-61 (backend V91), and S-62, found in the check after them. Each entry says how.
+Nothing of this review is open.
 
 | Priority | Original | ID | Finding | Reason for this priority |
 |---|---:|---|---|---|
@@ -2979,20 +2980,21 @@ The queue cap reduces volume-related risk. The clean install removes the immedia
 | P1 | 2 | [R-74](#r-74) | A queued request can reach a different destination with retained credentials | Before enabling outbound delivery. One queued request can expose data. |
 | P1 | 3 | [S-56](../../offline-first-pwa/docs/issue.md#s-56) | A lost response followed by a restart can duplicate a work order | Before enabling tablet buttons. A restart lost the request ID in simulation. |
 | P1 | 8 | [R-75](#r-75) | Resending a disabled button can skip its role restriction | Before enabling panel resends. Disabling a button can broaden access. |
-| P1 | new | [S-61](../../offline-first-pwa/docs/issue.md#s-61) | A restored server empties the delivered rounds a tablet still shows | Found 2027-01-02. Before a recovery drill. |
+| P1 | new | [S-61](../../offline-first-pwa/docs/issue.md#s-61) | A restored server empties the delivered rounds a tablet still shows | Fixed 2027-01-02. |
+| P3 | new | [S-62](../../offline-first-pwa/docs/issue.md#s-62) | The clean-up of old files could drop the bytes of one just queued again | Found and fixed 2027-01-02. |
 | P2 | 6 | [S-57](../../offline-first-pwa/docs/issue.md#s-57) | A draft can be queued while the sign-out warning says it is delivered | Reproduced. The next sync can recover it if the tablet retains it. |
 | P2 | 7 | [S-58](../../offline-first-pwa/docs/issue.md#s-58) | A hidden capture can remain pending indefinitely | Reproduced. Media size and retention drive the cost even with few forms. |
 | P2 | 10 | [R-76](#r-76) | Restoring or rejecting a reading can hide an outdated request | Affects the warning shown during review. |
 | P2 | 11 | [R-77](#r-77) | An old request can use new response rules | Requires an edit during a delay or before a resend. |
 | P2 | 9 | [R-78](#r-78) | Service DEBUG logs can include confidential header values | Service logging defaults to INFO. Fix before diagnostic logging with live secrets. |
-| P2 | 12 | [R-79](#r-79) | Restoring the same backup twice can reuse IDs | Two recoveries are uncommon. Test before the recovery drill. |
+| P2 | 12 | [R-79](#r-79) | Restoring the same backup twice can reuse IDs | Fixed 2027-01-02 (V91). |
 | P2 | 13 | [S-59](../../offline-first-pwa/docs/issue.md#s-59) | A clock rollback can hide an unsent edit on another asset | Requires an earlier late receipt and non-monotonic edit times. |
-| P2 | API | [R-80](#r-80) | Completion windows can miss subsequent approvals or corrections | Contract limitation. Prioritize before relying on an incremental consumer. |
-| P3 | 4 | [R-81](#r-81) | Inbox compatibility checks differ from claim and bundle | Deferred for a clean rollout. Revisit before mixed client versions. |
-| P3 | 14 | [R-82](#r-82) | Unchanged bundles still cost server work | Deferred pending fleet measurements. The per-device queue is small. |
-| P3 | 15 | [R-83](#r-83) | Record actions load their entire request history | Deferred until histories grow. The queue limit does not bound historical rows. |
-| P3 | 16 | [S-60](../../offline-first-pwa/docs/issue.md#s-60) | Counting unsent work scans local stores | Deferred. The measured median stayed below 4 ms for 20 small completed records. |
-| P3 | 17 | [R-84](#r-84) | A batch lease can expire before its last delivery | Deferred for one worker process. Revisit before adding workers. |
+| P2 | API | [R-80](#r-80) | Completion windows can miss subsequent approvals or corrections | Fixed 2027-01-02 (V91). |
+| P3 | 4 | [R-81](#r-81) | Inbox compatibility checks differ from claim and bundle | Fixed 2027-01-02. |
+| P3 | 14 | [R-82](#r-82) | Unchanged bundles still cost server work | Measured and closed 2027-01-02. |
+| P3 | 15 | [R-83](#r-83) | Record actions load their entire request history | Fixed 2027-01-02. |
+| P3 | 16 | [S-60](../../offline-first-pwa/docs/issue.md#s-60) | Counting unsent work scans local stores | Fixed 2027-01-02. |
+| P3 | 17 | [R-84](#r-84) | A batch lease can expire before its last delivery | Fixed 2027-01-02. |
 
 **Installation checks carried forward.** Verify APK trust policy on the newly installed tablets
 ([S-26](../../offline-first-pwa/docs/issue.md#s-26)). The Android build trusts both system and plant CAs. Check the effective deployment
@@ -3162,13 +3164,18 @@ and `logging/LogSanitizer.java:39`.
 
 **Restoring the same backup twice can reuse IDs.**
 
-*P2 · Open · Original item 12*
+*P2 · Fixed 2027-01-02 · Original item 12*
 
 **Residual case after [R-72](#r-72).** Consider a V85+ dump whose last round ID is 5,000.
 The first recognized restore advances it to 105,000. A tablet takes round 105,001 offline. A second
 restore of the same original dump can advance the same counter to 105,000 again. A new round can
 reuse 105,001. If assignment, asset and schema checks also match, the old payload can reach the
 wrong round. The example assumes two restores with outstanding work. Even one offline round suffices.
+
+**Fixed.** The jump is no longer a constant. Since V91 it is 100,000 plus the seconds since 2027-01-01, so a later restore always lands higher than an earlier one of
+the same dump; a counter would have to give out more than one id a second to catch up. A UUID for each round was weighed and not built: it needs every older tablet and
+every stored round to learn a second identity, for a case that takes two restores of one dump. Tests: `RestoredDatabaseIntegrationTest`, and the live case
+«a backup restored» of `liveSyncScenarios.test.ts`, with a real `pg_dump` restored twice.
 
 **Proposed fix.** Give each issued round a durable UUID, preserve it across backup and restore, and
 verify it with the numeric ID on progress, final delivery and related files. Quarantine mismatches
@@ -3185,12 +3192,17 @@ present in the original dump still syncs. This scenario was reasoned from the se
 
 **Completion windows can miss subsequent approvals or corrections.**
 
-*P2 · Open · Integration API follow-up*
+*P2 · Fixed 2027-01-02 · Integration API follow-up*
 
 **Contract limitation.** A round completed at 10:00 is approved at 10:30. A consumer asking for
 APPROVED rounds every five minutes has passed 10:00 before approval. Its 10:30–10:35 query filters
 by completion time. A later V87 correction can likewise leave an imported reading stale. This matters
 when an external consumer relies on forward-only polling, independently of tablet volume.
+
+**Fixed.** `window=APPROVED` reads the approval and `window=UPDATED` every change of a finished round, a file that arrived later included (V91:
+`log_sheets.changed_at`, generated by the database, and a trigger on `attachments`). A finished round that is open again is a row with the status `REOPENED` and nothing
+of what it holds now. The default stays `COMPLETED`. Every row carries `changedAt`. Paging is by time and id, as before, without a cursor token. Read a few minutes of
+overlap: the time is taken just before the commit. Tests: `IntegrationChangeWindowIntegrationTest`.
 
 **Proposed fix.** Preserve the default completion window. Offer an approval window for approval
 reports and a change feed with a stable cursor for replication, covering withdrawal, void, reopen
@@ -3206,13 +3218,17 @@ replay a page. Verify the consumer converges without duplicate records and obser
 
 **Inbox compatibility checks differ from claim and bundle.**
 
-*P3 · Deferred · Original item 4*
+*P3 · Fixed 2027-01-02 · Original item 4*
 
 **Deferred from P1.** All tablets start with `conditional-v1`. The mismatch becomes relevant when
 a future update, rollback or replacement device introduces different feature sets. An assigned
 round can arrive via inbox on a client that understands `X-Entry-Schema` but lacks conditional fields.
 Claim and individual bundle fetch check capabilities. Inbox builds the complete bundle after checking
 only the entry schema. An older client can ask for a hidden value or miss a required reason offline.
+
+**Fixed.** The inbox asks the same question as the claim. A round the app cannot show arrives as its identity with `upgradeRequired`, never as a full bundle and never
+omitted, so it does not look taken away. The tablet says «این لاگ‌شیت با نسخهٔ فعلی برنامه باز نمی‌شود» and keeps a copy it already holds usable. An app that names no schema version
+at all still has it omitted, as before. Tests: `InboxCostIntegrationTest`, `restoredServer.test.ts`.
 
 **Proposed fix and trigger.** Before allowing mixed builds, use the same capability rules in the
 inbox. Mark incompatible work as requiring an upgrade while preserving assignment and any pending
@@ -3228,12 +3244,16 @@ and [conditional field rules](log-sheets.md).
 
 **Unchanged bundles still cost server work.**
 
-*P3 · Deferred · Original item 14*
+*P3 · Fixed 2027-01-02 · Original item 14*
 
 **Deferred.** The server builds each assigned bundle and hashes its JSON before returning the
 small unchanged response. For example, ten assigned rounds of 50 assets polled every 30 seconds
 mean 20 bundle builds and 1,000 entry visits per minute per continuously polling tablet. These are
 work estimates. Actual assigned counts, polling and fleet concurrency determine load.
+
+**Fixed.** Closed after measuring ([performance.md](performance.md#inbox-r82)). The premise was wrong: a tablet asks for the inbox on an event (sign-in, reconnection,
+refresh, a submit, a delivering push), not every 30 seconds. Two duplicate reads were removed: 24 to 22 queries for each round. A cache of built bundles was not added,
+because a version that misses one dependency hides a change from an operator.
 
 **Trigger and proposed check.** Measure inbox p95, SQL count, pool waits and CPU during synchronized
 reconnects. If costly, reuse immutable portions or version dependencies. Test that permission changes,
@@ -3246,11 +3266,15 @@ documents, history and alarm changes invalidate the right data. Keep the existin
 
 **Record actions load their entire request history.**
 
-*P3 · Deferred · Original item 15*
+*P3 · Fixed 2027-01-02 · Original item 15*
 
 **Deferred.** A long-lived asset can accumulate years of requests. The record view loads all
 request entities, including bodies, to render a short history. Opening the page can grow slower even
 if the tablet syncs after every 20 completions. New installations start with little history.
+
+**Fixed.** The page reads the 50 newest requests in the order of time and id, and says how many older ones there are, with a link for whoever may see the list of
+requests. Open requests and the ids the tablet asks about (`pressed`) are read on their own, so an old one still prevents a second press. The need list reads one row for
+each need. Tests: `RecordActionIntegrationTest.aLongHistory`.
 
 **Trigger and proposed check.** When histories or page times grow, measure rows, heap and latency
 on a representative asset. Page a summary projection in stable time and ID order. Fetch open requests
@@ -3263,12 +3287,16 @@ Verify access scope and confirmation after a lost response.
 
 **A batch lease can expire before its last delivery.**
 
-*P3 · Deferred · Original item 17*
+*P3 · Fixed 2027-01-02 · Original item 17*
 
 **Deferred if only one worker process runs.** One worker leases 25 rows together for the connection
 timeout plus request timeout plus 60 seconds, then sends them sequentially. If early calls are slow,
 another instance can claim the last rows after expiry. The JVM lock covers one process. A receiver
 that deduplicates `X-Event-Id` limits the effect. The tablet backlog cap does not bound this shared queue.
+
+**Fixed.** Each row is leased on its own, just before it is sent, for requests and for alarm webhooks. At the end the worker checks that the row is still its own: a
+late failure of a lost lease changes nothing, and a late success is kept, because the receiver has it. Tests with two workers, an expired lease and a slow receiver:
+`OutboundActionIntegrationTest`, `AlarmWebhookIntegrationTest`. One instance per database stays the rule.
 
 **Trigger and proposed check.** Before a second worker or overlapping deployments, lease nearer
 each send, renew ownership and verify the owner on completion. Test two workers with a slow receiver,

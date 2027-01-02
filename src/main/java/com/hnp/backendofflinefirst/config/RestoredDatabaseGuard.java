@@ -24,7 +24,7 @@ public class RestoredDatabaseGuard implements SmartInitializingSingleton {
     @Override
     public void afterSingletonsInstantiated() {
         if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT public.skip_ids_after_restore()", Boolean.class))) {
-            log.warn("This database was restored from a backup or moved: new ids start 100,000 higher, "
+            log.warn("This database was restored from a backup or moved: new ids start more than 100,000 higher, "
                     + "so that nothing a tablet still holds meets another record under the same id.");
         }
     }

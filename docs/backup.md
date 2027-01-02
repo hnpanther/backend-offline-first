@@ -609,14 +609,16 @@ restore with `pg_restore --exclude-schema=report`.
 <a id="ids-after-restore"></a>
 
 **What the tablets do afterwards, and the ids (V85).** A restored database would give out again the ids it gave after the backup, and a tablet still holding round
-4,512 of the lost day would deliver it into another round 4,512. So the first start on a restored database moves every id counter 100,000 further, before anybody is
-answered, and logs `This database was restored from a backup or moved`. The numbers of new rounds and forms jump; that is expected and is seen once for each restore,
+4,512 of the lost day would deliver it into another round 4,512. So the first start on a restored database moves every id counter further, before anybody is
+answered: by 100,000 and the seconds since the start of 2027 (V91), so the same backup restored twice never gives an id out a second time. It and logs `This database was restored from a backup or moved`. The numbers of new rounds and forms jump; that is expected and is seen once for each restore,
 fail-over or move to another cluster. Then:
 
 - A finished round or a draft the restored server does not know stays on its tablet and is shown as unsent. Nothing deletes it.
 - Each tablet reads its form history again. A form that was filed after the backup is marked «روی سرور نیست», and its author can file it again from the tablet.
-- **A round that existed at the backup and was delivered after it is emptied on the tablet too**: the server lists it again without readings and the tablet takes that
-  ([S-61](../../offline-first-pwa/docs/issue.md#s-61), open). To save those readings, keep the tablet off the network and copy them from its screen before its first sync.
+- **A round that existed at the backup and was delivered after it is delivered again by its tablet**, with its photographs, as soon as the person who did it signs in and
+  the tablet reaches the server. This needs the backend at V91 and a tablet of the same release that had contact with that server before the restore. What does not come
+  back by itself is listed in the PWA's [sync.md](../../offline-first-pwa/docs/sync.md#restored-server). **Set the delivered-work window in «تنظیمات» to at least the time
+  between two backups**: a round already removed from the tablet cannot be sent again.
 - Readings already deleted from the tablet after delivery are lost with the database. The delivered-work window in «تنظیمات» decides how much a tablet still shows.
 
 Two restores are **not** recognised, and need one step by hand **before** the application starts:

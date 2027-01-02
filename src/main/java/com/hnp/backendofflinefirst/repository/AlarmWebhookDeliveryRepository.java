@@ -48,6 +48,11 @@ public interface AlarmWebhookDeliveryRepository extends JpaRepository<AlarmWebho
     int lease(@Param("ids") Collection<Long> ids, @Param("now") long now,
               @Param("leaseUntil") long leaseUntil);
 
+    /** Row-locked, so the result of one attempt is written against the attempt the row is on now. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT d FROM AlarmWebhookDelivery d WHERE d.id = :id")
+    java.util.Optional<AlarmWebhookDelivery> findByIdForUpdate(@Param("id") Long id);
+
     Page<AlarmWebhookDelivery> findAllByOrderByIdDesc(Pageable pageable);
 
     /**

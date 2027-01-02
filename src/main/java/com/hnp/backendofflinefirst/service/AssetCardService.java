@@ -84,6 +84,13 @@ public class AssetCardService {
     @Transactional(readOnly = true)
     public Map<Long, AssetCardDto> cardsFor(Collection<Long> assetIds, Long excludeSheetId, boolean withHistory) {
         List<Long> ids = distinct(assetIds);
+        return ids.isEmpty() ? Map.of() : cardsOf(assetEntryRepository.findAllById(ids), excludeSheetId, withHistory);
+    }
+
+    /** The same for assets the caller has already read, so a round's bundle reads each asset once (R-82). */
+    @Transactional(readOnly = true)
+    public Map<Long, AssetCardDto> cardsOf(Collection<AssetEntry> assets, Long excludeSheetId, boolean withHistory) {
+        List<Long> ids = distinct(assets.stream().map(AssetEntry::getId).toList());
         if (ids.isEmpty()) {
             return Map.of();
         }
@@ -100,7 +107,7 @@ public class AssetCardService {
 
         long asOf = System.currentTimeMillis();
         Map<Long, AssetCardDto> cards = new LinkedHashMap<>();
-        for (AssetEntry asset : assetEntryRepository.findAllById(ids)) {
+        for (AssetEntry asset : assets) {
             List<Alarm> alarms = live.getOrDefault(asset.getId(), List.of());
             cards.put(asset.getId(), new AssetCardDto(
                     AssetCriticality.labelOf(asset.getCriticality()) == null ? null : asset.getCriticality(),

@@ -470,10 +470,11 @@ completion's only alarm work is one INSERT with no unique key.
 nothing (V21: receivers live in `alarm_webhook_endpoints`, not in configuration).
 
 Same shape as the evaluation: the schedule only nudges a dedicated thread (`alarm-webhook`), and
-an evaluation pass that raised or escalated anything nudges it too. A pass claims due
-`PENDING` rows twenty-five at a time (`SKIP LOCKED`), leases them for connect + request timeout +
-60 s **and counts the attempt before the POST**, then sends each **with no transaction open** and
-writes the outcome in a new one. 2xx → `DELIVERED`. Anything else → backoff (30 s … 1 h) until
+an evaluation pass that raised or escalated anything nudges it too. A pass sends at most 500 due
+`PENDING` rows, **one at a time**: it claims a row (`SKIP LOCKED`), leases it for connect + request
+timeout + 60 s **and counts the attempt before the POST**, sends it **with no transaction open** and
+writes the outcome in a new one, if the row is still its own (issue R-84: a late failure of a lost
+lease is dropped, a late success kept). 2xx → `DELIVERED`. Anything else → backoff (30 s … 1 h) until
 the attempts in force, then `FAILED`, visible on `/alarm-webhooks` and «ارسال‌های وب‌هوک»
 (`/alarm-deliveries`), resent only by an administrator (one row, or every failed one at most 500 a
 press). **The attempts (V70)** are `alarm.webhook.max_attempts` from «تنظیمات» (1–50), or
@@ -502,12 +503,12 @@ stop log-sheet generation and expiry for the duration. `AlarmWebhookIntegrationT
 (`app.alarm.webhook.poll-ms`, 15 s; first after `initial-delay-ms`, 20 s), and only a nudge: the
 work runs on its own single thread, `outbound-requests`, never on the shared scheduler thread. A
 press nudges it after its commit (a press that rolls back sends nothing). The shape is the alarm
-webhook's, deliberately: a pass claims due `QUEUED` rows of `outbound_requests` twenty-five at a
-time, at most twenty batches, with `FOR UPDATE SKIP LOCKED` joined to **active** targets (a paused
+webhook's, deliberately: a pass claims due `QUEUED` rows of `outbound_requests` one at a time,
+at most 500, with `FOR UPDATE SKIP LOCKED` joined to **active** targets (a paused
 target's requests wait unattempted; one claimed just before the pause gives its attempt back),
-leases them for connect + request timeout + 60 s **counting the attempt before the POST**, decrypts
+leases each for connect + request timeout + 60 s **counting the attempt before the POST**, decrypts
 the target's credential, sends through `SignedWebhookPost` **with no transaction open**, and writes
-the outcome in a new one. With nothing queued a pass is one indexed query
+the outcome in a new one under the same rule of ownership. With nothing queued a pass is one indexed query
 (`idx_outbound_requests_due`).
 
 What an answer does is a table in `OutboundDelivery.read` and in
@@ -585,7 +586,7 @@ and the tablet API refuses it a token. On a populated database it does nothing.
 
 **Not an `ApplicationRunner`**: those run when the web server already answers, and this must be done before a tablet can be given an id. It is a
 `SmartInitializingSingleton`, after Flyway and before the port opens. It calls `skip_ids_after_restore()` (V85): in a life of the database it has seen before nothing
-happens; in a new one every id counter moves 100,000 further and a WARN is logged (issue R-72, [backup.md](backup.md#ids-after-restore)). An advisory lock makes two
+happens; in a new one every id counter moves 100,000 and the seconds since 2027-01-01 further (V91, issue R-79) and a WARN is logged (issue R-72, [backup.md](backup.md#ids-after-restore)). An advisory lock makes two
 instances do it once. **If it fails the application does not start**, on purpose: running on would mix two records without anybody noticing.
 
 ## Alarm webhook — importing the old configured address

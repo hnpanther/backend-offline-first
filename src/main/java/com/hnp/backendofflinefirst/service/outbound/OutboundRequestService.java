@@ -64,6 +64,9 @@ import java.util.stream.Collectors;
 public class OutboundRequestService {
 
     public static final int MAX_NOTE = 500;
+    public static final int SHOWN_REQUESTS = 50;
+    /** Presses a tablet may ask about at once; one record never has more buttons waiting. */
+    static final int MAX_NAMED = 50;
 
     private final OutboundRequestRepository requestRepository;
     private final OutboundActionRepository actionRepository;
@@ -84,13 +87,15 @@ public class OutboundRequestService {
                             OutboundRequest openRequest, List<String> sentLabels) {}
 
     /**
-     * What a page or a tablet shows about one record: its buttons, every request made, and which of
-     * them were made before the record's content last changed.
+     * What a page or a tablet shows about one record: its buttons, its newest {@value #SHOWN_REQUESTS}
+     * requests with any older one that is still open or was asked for by id (R-83), and which of them
+     * were made before the record's content last changed.
      *
+     * @param older      how many more requests the record has; «درخواست‌ها به سامانه‌های دیگر» lists them all
      * @param resendable the failed or refused ones this person may send again from here
      */
     public record RecordView(ActionRecord record, List<Available> buttons, List<OutboundRequest> requests, Set<UUID> outdated,
-                             Set<UUID> resendable) {}
+                             Set<UUID> resendable, long older) {}
 
     /** Who presses, and from where. */
     public record Presser(Long userId, ActionSource source, UUID requestId) {
@@ -115,9 +120,23 @@ public class OutboundRequestService {
      */
     @Transactional(readOnly = true)
     public RecordView view(OutboundSubjectType type, Long recordId, Long userId, boolean tablet, boolean mayPress) {
+        return view(type, recordId, userId, tablet, mayPress, List.of());
+    }
+
+    /** @param named requests of this record to include whatever their age: a tablet's unanswered presses */
+    @Transactional(readOnly = true)
+    public RecordView view(OutboundSubjectType type, Long recordId, Long userId, boolean tablet, boolean mayPress,
+                           Collection<UUID> named) {
         ActionSubject subject = subjects.of(type);
         ActionRecord record = subject.view(recordId);
-        List<OutboundRequest> requests = requestRepository.findBySubjectAndRecordIdOrderByRequestedAtDesc(type, recordId);
+        List<OutboundRequest> requests = new ArrayList<>(requestRepository.findRecent(type, recordId, PageRequest.of(0, SHOWN_REQUESTS)));
+        long total = requests.size();
+        if (total == SHOWN_REQUESTS) {
+            total = requestRepository.countBySubjectAndRecordId(type, recordId);
+            Set<UUID> shown = requests.stream().map(OutboundRequest::getId).collect(Collectors.toSet());
+            requestRepository.findOpenOrNamed(type, recordId, named.stream().limit(MAX_NAMED).toList()).stream()
+                    .filter(r -> !shown.contains(r.getId())).forEach(requests::add);
+        }
         List<Available> buttons = new ArrayList<>();
         if (mayPress && record.open()) {
             List<OutboundAction> offered = actionRepository.findOffered(type.name(), record.formId(), tablet, userId);
@@ -137,7 +156,7 @@ public class OutboundRequestService {
         Set<UUID> resendable = requests.stream()
                 .filter(r -> r.getState().isResendable() && r.getActionId() != null && pressable.contains(r.getActionId()))
                 .map(OutboundRequest::getId).collect(Collectors.toSet());
-        return new RecordView(record, buttons, requests, outdated(subject, record, requests), resendable);
+        return new RecordView(record, buttons, requests, outdated(subject, record, requests), resendable, total - requests.size());
     }
 
     private static Set<UUID> outdated(ActionSubject subject, ActionRecord record, List<OutboundRequest> requests) {
@@ -471,7 +490,7 @@ public class OutboundRequestService {
         if (needIds == null || needIds.isEmpty()) {
             return latest;
         }
-        for (OutboundRequest request : requestRepository.findByNeedIds(Set.copyOf(needIds))) {
+        for (OutboundRequest request : requestRepository.findLatestByNeedIds(Set.copyOf(needIds))) {
             latest.putIfAbsent(request.getNeedId(), request);
         }
         return latest;

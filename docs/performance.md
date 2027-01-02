@@ -1571,6 +1571,18 @@ a second list of the rows existed before. The rows of a report are still in memo
 **Queries and server time are the same**: a round is still built to know that it did not change. That is the price of a version that cannot miss a change. If the
 server's time becomes the limit, the queries of `buildFullBundle` are the next thing to look at ([roadmap.md §3](roadmap.md)).
 
+<a id="inbox-r82"></a>
+**Measured again on 2027-01-02 (issue R-82)**, 47 assets a round, after two duplicate reads were removed (24 to 22 queries a round; the test fails above 22):
+
+| Rounds | Queries | Time, loaded development machine | Sent when unchanged / in full |
+|---|---|---|---|
+| 1 | 31 | 110 ms | under 1 KB / 51 KB |
+| 5 | 119 | 450 ms | 1 / 254 KB |
+| 20 | 449 | 2.0 to 2.4 s | 4 / 1,021 KB |
+
+A bundle takes about 50 ms to build, 22 of them for the asset cards; the hash takes less than 1 ms. A tablet asks on events (sign-in, reconnection, refresh, a submit, a
+delivering push) and not on a timer, and requests that overlap share one answer, so this is not multiplied by the clock. No cache was added.
+
 ## The unit page and the size of the directory (issue R-69, 2026-12-31)
 
 `/operational-units` read every user to draw its pickers. It now reads the people it shows: 47 KB, 9 queries and 4 user rows, with a small directory and with 5,000

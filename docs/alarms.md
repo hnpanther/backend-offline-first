@@ -891,7 +891,7 @@ description.
 - **Deleting a receiver** fails what was still waiting for it («Endpoint deleted before
   delivery.») and keeps every row under the receiver's frozen name; such a row cannot be resent.
 - **At-least-once.** A process killed between the receiver's 2xx and the «delivered» write sends
-  the event again when its lease expires. **The receiver must deduplicate on `X-Event-Id`.**
+  the event again when its lease expires. Each event is leased on its own, just before it is sent. **The receiver must deduplicate on `X-Event-Id`.**
 - **No call is made inside a transaction**; redirects are not followed; both timeouts are always
   set. A slow receiver holds no database connection and no row lock.
 - **Reading the answer has a deadline too** (R-58): `request-timeout-ms` once more, counted from the

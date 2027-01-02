@@ -131,7 +131,7 @@ public class OperationalListExportService {
         // V71: the newest request each need sent to another system, one query for the file.
         Map<Long, com.hnp.backendofflinefirst.entity.OutboundRequest> latestRequest = new java.util.HashMap<>();
         if (!needs.isEmpty()) {
-            for (var request : needActionRequestRepository.findByNeedIds(
+            for (var request : needActionRequestRepository.findLatestByNeedIds(
                     needs.stream().map(AssetMaintenanceNeed::getId).toList())) {
                 latestRequest.putIfAbsent(request.getNeedId(), request);
             }

@@ -122,6 +122,8 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     private static final ConcurrentLinkedQueue<Answer> ANSWERS = new ConcurrentLinkedQueue<>();
     /** The system a target is moved to: another port, so another server. */
     private static final List<Received> ELSEWHERE = new CopyOnWriteArrayList<>();
+    /** Run once while a POST is being answered: what another worker does in the meantime. */
+    private static final java.util.concurrent.atomic.AtomicReference<Runnable> MEANWHILE = new java.util.concurrent.atomic.AtomicReference<>();
     private static final HttpServer SERVER = serve(RECEIVED);
     private static final HttpServer OTHER_SERVER = serve(ELSEWHERE);
 
@@ -142,6 +144,10 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                 into.add(new Received(exchange.getRequestURI().getPath(),
                         Map.copyOf(exchange.getRequestHeaders()), new String(body, StandardCharsets.UTF_8)));
                 Answer answer = ANSWERS.poll();
+                Runnable meanwhile = MEANWHILE.getAndSet(null);
+                if (meanwhile != null) {
+                    meanwhile.run();
+                }
                 if (answer == null) {
                     answer = new Answer(200, "{}", Map.of());
                 }
@@ -213,6 +219,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
         RECEIVED.clear();
         ELSEWHERE.clear();
         ANSWERS.clear();
+        MEANWHILE.set(null);
         seed();
         var target = targetService.create(new OutboundTargetService.Form("CMMS " + suffix, url("/cmms"), true,
                 OutboundAuthKind.BEARER, null, null, TOKEN, List.of(
@@ -1266,6 +1273,66 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                 : ch.qos.logback.classic.spi.ThrowableProxyUtil.asString(e.getThrowableProxy()))).toList();
         assertThat(written).anyMatch(l -> l.contains("OutboundTargetService.create") && l.contains("X-Pass"));
         assertThat(written).noneMatch(l -> l.contains("SENTINEL"));
+    }
+
+    // ================================================================== two workers (R-84)
+
+    /** Another application instance: its own pass lock and its own claims. */
+    private OutboundDelivery otherWorker() {
+        return context.getAutowireCapableBeanFactory().createBean(OutboundDelivery.class);
+    }
+
+    @Test
+    @DisplayName("while one worker waits for a slow receiver, another sends what is behind it, and nothing is sent twice")
+    void twoWorkersShareTheQueue() {
+        OutboundAction button = plain(false);
+        List<OutboundRequest> all = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            all.add(press(need.getId(), button.getId(), Map.of(), requester.getId()));
+        }
+        OutboundDelivery other = otherWorker();
+        int[] sentByOther = new int[1];
+        // The first request is in flight and leased; the four behind it are claimed by nobody yet.
+        MEANWHILE.set(() -> sentByOther[0] = other.drain());
+        assertThat(delivery.drain()).isEqualTo(1);
+        assertThat(sentByOther[0]).isEqualTo(4);
+        assertThat(RECEIVED).extracting(r -> r.header("X-Event-Id"))
+                .containsExactlyInAnyOrderElementsOf(all.stream().map(r -> r.getId().toString()).toList());
+        assertThat(all).allSatisfy(r -> {
+            OutboundRequest row = requestRepository.findById(r.getId()).orElseThrow();
+            assertThat(row.getState()).isEqualTo(OutboundRequestState.SENT);
+            assertThat(row.getAttempts()).isEqualTo(1);
+        });
+    }
+
+    @Test
+    @DisplayName("a worker whose lease ran out neither gives up nor reschedules what another worker is sending")
+    void aLateFailureIsDropped() {
+        OutboundRequest request = press(need.getId(), plain(false).getId(), Map.of(), requester.getId());
+        ANSWERS.add(new Answer(500, "", Map.of()));
+        long leased = System.currentTimeMillis() + 600_000;
+        // Attempts are 2 here, so the late failure would have ended the request for good.
+        MEANWHILE.set(() -> takeOver(request, leased));
+        delivery.drain();
+        OutboundRequest row = requestRepository.findById(request.getId()).orElseThrow();
+        assertThat(row.getState()).isEqualTo(OutboundRequestState.QUEUED);
+        assertThat(row.getNextAttemptAt()).isEqualTo(leased);
+        assertThat(row.getLastError()).isNull();
+        assertThat(row.getLastStatusCode()).isNull();
+    }
+
+    @Test
+    @DisplayName("a late success is kept: the receiver has the request, whoever asked")
+    void aLateSuccessIsKept() {
+        OutboundRequest request = press(need.getId(), plain(false).getId(), Map.of(), requester.getId());
+        MEANWHILE.set(() -> takeOver(request, System.currentTimeMillis() + 600_000));
+        delivery.drain();
+        assertThat(state(request)).isEqualTo(OutboundRequestState.SENT);
+    }
+
+    private void takeOver(OutboundRequest request, long leasedUntil) {
+        jdbc.update("UPDATE outbound_requests SET attempts = attempts + 1, last_attempt_at = last_attempt_at + 1, next_attempt_at = ? WHERE id = ?",
+                leasedUntil, request.getId());
     }
 
     private OutboundRequestState state(OutboundRequest request) {

@@ -736,7 +736,7 @@ SELECT r.submission_id, u.username, coalesce(u.full_name, u.username) AS author,
 SELECT database_life() = (SELECT value FROM app_settings WHERE setting_key = 'sync.database_life') AS ids_are_safe;
 ```
 
-Tested 2026-12-31 on a new database at V85, the manual mark of `backup.md` included. After a restore the second query must answer `t`. If it answers `f`, the application has not been started on this database yet
+Tested 2026-12-31 on a new database at V85, the manual mark of `backup.md` included. V91 changed how far the ids move, not this check. After a restore the second query must answer `t`. If it answers `f`, the application has not been started on this database yet
 ([backup.md](backup.md#ids-after-restore)).
 
 ## 14. Reports the panel does not have (read only)

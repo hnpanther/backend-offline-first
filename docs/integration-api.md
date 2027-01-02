@@ -230,7 +230,8 @@ enough on each row to decide whether to fetch the detail.
 |---|---|---|---|
 | `from` | **yes** | one date-time | — |
 | `to` | **yes** | one date-time | — |
-| `statuses` | no | list of `SUBMITTED` `APPROVED` `VOIDED` `EXPIRED` `CANCELLED` | `SUBMITTED,APPROVED` |
+| `window` | no | `COMPLETED` / `APPROVED` / `UPDATED`: which instant of a round the range is on (since V91, below) | `COMPLETED` |
+| `statuses` | no | list of `SUBMITTED` `APPROVED` `VOIDED` `EXPIRED` `CANCELLED` | `SUBMITTED,APPROVED`; with `window=UPDATED` all five |
 | `unitId` | no | list of ids | every unit |
 | `templateId` | no | list of ids | every template, including the custom sheets that have none |
 | `assets` | no | `WITH` / `WITHOUT` / `ANY` | `ANY` |
@@ -272,11 +273,27 @@ Three rules decide the window, and all three matter:
 
    Every row echoes the instant that matched as **`finalizedAt`**, so you never have to reproduce
    that rule. Order it, compare it, store it — it is the one timestamp that is always populated
-   and always the one the filter used.
+   and, in the default window, always the one the filter used.
+
+**The other two windows (since V91).** A round changes after it was finished: it is approved, corrected, voided or opened again.
+
+| `window` | The range is on | Use it for |
+|---|---|---|
+| `COMPLETED` | `finalizedAt`, as above | reports about when the work was done |
+| `APPROVED` | `approvedAt`, the approval that stands | importing a round once it is approved |
+| `UPDATED` | `changedAt`, the last change of anything published here | keeping a copy equal to the plant |
+
+`UPDATED` also has a row for a round that **was finished and is open again**: `status` is `REOPENED`, and the row says only which round it is, its template, unit and
+category, and `changedAt`. Everything else is null or `0`, and its detail answers 404 until it is finished again. Withdraw what you imported of it. Four rules:
+
+- `REOPENED` is not a value of `statuses`; such a round appears whatever you ask for, if your key may read the status it had before.
+- With a narrow `statuses`, a round that leaves it is not reported. Leave `statuses` out when you keep a copy.
+- `severity`, and the other filters, judge the round as it is now.
+- Rounds reopened before V91 was installed are not reported.
 
 ### Ordering and paging
 
-Rows are ordered by `finalizedAt` ascending, then by `id` ascending. The tie-break is not
+Rows are ordered by the instant of the window (`finalizedAt`, `approvedAt` or `changedAt`) ascending, then by `id` ascending. The tie-break is not
 decoration: two rounds can finish in the same millisecond, and without it a page boundary could
 repeat or skip a row.
 
@@ -306,6 +323,7 @@ per-installation configuration; read them off the response rather than hard-codi
       "completedAt": "2026-08-14T14:06:04.467Z",
       "submittedAt": "2026-08-14T14:06:04.467Z",
       "finalizedAt": "2026-08-14T14:06:04.467Z",
+      "changedAt": "2026-08-14T14:06:04.467Z",
       "approvedAt": null,
       "approvedBy": null,
       "assignedTo": { "username": "a.saljooghi", "fullName": "احمد سلجوقی", "personnelCode": "4996" },
@@ -328,14 +346,15 @@ per-installation configuration; read them off the response rather than hard-codi
 | `id` | What the detail endpoint takes. Stable |
 | `templateId` / `templateName` | `templateId` is null for a custom, template-less round; the name still describes it |
 | `scopeSummary` | Free text describing what the round covered. For humans, not for parsing |
-| `status` | One of the five finished statuses |
+| `status` | One of the five finished statuses; with `window=UPDATED` also `REOPENED` |
 | `origin` | `SCHEDULED` (raised by the scheduler) or `MANUAL` (raised by a person) |
 | `scanMode` | How this round was required to identify its assets — **frozen when the round was raised**, so a template changed later does not rewrite history. `NFC`, `QR`, `NFC_OR_QR` or `NONE`. Every round raised before the setting existed answers `NFC`, which is what it was |
 | `unit` | The responsible operational unit. `code` is what an ERP joins on |
 | `dueAt` | The deadline, if the round had one |
 | `completedAt` | When the operator finished. **Device time** — it may precede `submittedAt`, and on a round finished offline it may precede it by days. Never more than a few minutes **after** the server received the round (see [§12](#12-four-things-that-will-catch-you-out), point 2) |
 | `submittedAt` | When the server received it |
-| `finalizedAt` | The instant the window matched on. Always populated |
+| `finalizedAt` | The instant the round ended. What the default window matches on. Null only on a `REOPENED` row |
+| `changedAt` | The last change of anything published here, a late file included. What `window=UPDATED` matches on |
 | `approvedAt` / `approvedBy` | When a supervisor accepted the round, and who. Null if nobody has. **Not the same instant as the window** — see [§12](#12-four-things-that-will-catch-you-out) |
 | `assignedTo` | Who the round was assigned to, if anyone |
 | `completedBy` | Who completed it. Null for an unattended expiry |
@@ -847,6 +866,23 @@ Three details that make it correct:
   stops you racing the current second.
 * **Upsert, never insert.** You will legitimately see the same round again.
 
+### Keeping a copy equal to the plant (since V91)
+
+The same loop with `window=UPDATED`, no `statuses`, and `from` set a few minutes before your cursor: a change is stamped just before it is stored, so the last moments of a
+window can still fill.
+
+```python
+r = get("/integration/v1/log-sheets", params={
+    "window": "UPDATED", "from": minus_minutes(cursor, 5), "to": boundary, "size": 200, "page": page})
+for row in r["items"]:
+    if row["status"] in ("REOPENED", "VOIDED", "CANCELLED"):
+        withdraw(row["id"])
+    else:
+        replace(get(f"/integration/v1/log-sheets/{row['id']}"))   # a 404 here: opened again meanwhile
+```
+
+Replace the whole round by its `id`. A round can change while you page; it then moves to the end of the order and you meet it again, in this pull or the next.
+
 ### Rounds with a problem, for a maintenance system
 
 ```
@@ -888,7 +924,9 @@ GET /integration/v1/log-sheets
 
 **1. A round's status changes after its window has passed.** Approval and voiding happen *after*
 completion and do **not** move `completedAt`, so a forward-only poller has already walked past a
-round by the time a supervisor approves or voids it. It will never see the change.
+round by the time a supervisor approves or voids it. It will never see the change. **Since V91 the
+answer is [`window=UPDATED`](#keeping-a-copy-equal-to-the-plant-since-v91)**; the re-read below is for a consumer that stays on the
+default window.
 
 > **Re-read a trailing window.** Nightly, re-pull the last 30 days with
 > `statuses=SUBMITTED,APPROVED,VOIDED` and reconcile: `approvedAt` tells you a review has happened

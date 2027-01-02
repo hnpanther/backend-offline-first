@@ -110,14 +110,57 @@ public class LogSheetBundleService {
     }
 
     private void requireCapableTablet(String clientFeatures, boolean hasInstruction, LogSheet sheet) {
+        if (!canShow(clientFeatures, hasInstruction, sheet)) {
+            throw new com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException(
+                    "This round needs a newer app.");
+        }
+    }
+
+    private boolean canShow(String clientFeatures, boolean hasInstruction, LogSheet sheet) {
         // Asked last: only an app that does not know dependent fields pays for looking.
         boolean hasDependentField = !com.hnp.backendofflinefirst.domain.ClientFeatures.supportsConditional(clientFeatures)
                 && (com.hnp.backendofflinefirst.domain.FieldDependencies.any(sheetFieldService.resolveForSheet(sheet))
                 || fieldDefinitionsService.hasDependentField(sheet));
-        if (!com.hnp.backendofflinefirst.domain.ClientFeatures.canShow(clientFeatures, hasInstruction, hasDependentField)) {
-            throw new com.hnp.backendofflinefirst.domain.ClientUpgradeRequiredException(
-                    "This round needs a newer app.");
+        return com.hnp.backendofflinefirst.domain.ClientFeatures.canShow(clientFeatures, hasInstruction, hasDependentField);
+    }
+
+    /**
+     * An assigned round as the inbox sends it: whole, or — to an app that would show it without its safety
+     * text or ask a dependent field of everybody — only that it is assigned and needs a newer app (issue
+     * R-81). Left out, it would read as taken away from the operator, and work held for it as orphaned.
+     */
+    @Transactional(readOnly = true)
+    public LogSheetBundleDto buildForInbox(LogSheet sheet, String clientFeatures, boolean readsItsSchema) {
+        boolean everyFeature = com.hnp.backendofflinefirst.domain.ClientFeatures.supportsLayout(clientFeatures)
+                && com.hnp.backendofflinefirst.domain.ClientFeatures.supportsConditional(clientFeatures);
+        if (readsItsSchema && (everyFeature || canShow(clientFeatures, instructionBlocks != null
+                && instructionBlocks.present(sheet, sheetFieldService.resolveForSheet(sheet)) != null, sheet))) {
+            return buildFullBundle(sheet);
         }
+        return LogSheetBundleDto.builder().upgradeRequired(true).sheet(headerOnly(sheet)).entries(List.of()).build();
+    }
+
+    /**
+     * What the list of rounds shows, and a parameter schema of a version no app reads: an app built before
+     * {@code upgradeRequired} refuses such a bundle and leaves what it holds of the round alone.
+     */
+    private static LogSheet headerOnly(LogSheet sheet) {
+        LogSheet header = new LogSheet();
+        header.setId(sheet.getId());
+        header.setTemplateId(sheet.getTemplateId());
+        header.setTemplateName(sheet.getTemplateName());
+        header.setScopeSummary(sheet.getScopeSummary());
+        header.setOperationalUnitId(sheet.getOperationalUnitId());
+        header.setStatus(sheet.getStatus());
+        header.setAssignmentType(sheet.getAssignmentType());
+        header.setAssigneeUserId(sheet.getAssigneeUserId());
+        header.setOperatorName(sheet.getOperatorName());
+        header.setDueAt(sheet.getDueAt());
+        header.setScanMode(sheet.getScanMode());
+        header.setCreatedAt(sheet.getCreatedAt());
+        header.setUpdatedAt(sheet.getUpdatedAt());
+        header.setEntrySchema(new com.hnp.backendofflinefirst.domain.IssuedEntrySchema(0, false, List.of(), Map.of()));
+        return header;
     }
 
     /** One read-only transaction, so a round is read on one connection instead of one per part. */
@@ -131,10 +174,11 @@ public class LogSheetBundleService {
         boolean showsHistory = tabletVisibility.showsAssetHistory();
         Map<Long, Map<String, String>> previousByAsset = showsHistory
                 ? previousReadings(rawEntries, sheet.getId()) : java.util.Collections.emptyMap();
+        Set<Long> assetIds = rawEntries.stream().map(LogSheetEntry::getAssetId).filter(Objects::nonNull).collect(Collectors.toSet());
+        List<AssetEntry> assets = assetIds.isEmpty() ? List.of()
+                : sortedById(assetEntryRepository.findAllById(assetIds), AssetEntry::getId);
         Map<Long, com.hnp.backendofflinefirst.dto.AssetCardDto> cards = assetCardService == null
-                ? Map.of()
-                : assetCardService.cardsFor(rawEntries.stream().map(LogSheetEntry::getAssetId).toList(), sheet.getId(),
-                        showsHistory);
+                ? Map.of() : assetCardService.cardsOf(assets, sheet.getId(), showsHistory);
         List<LogSheetEntryDto> entries = rawEntries.stream()
                 .map(entry -> {
                     LogSheetEntryDto dto = LogSheetEntryMapper.toDto(entry);
@@ -154,7 +198,7 @@ public class LogSheetBundleService {
                 })
                 .toList();
         List<FieldDefinition> questions = sheetFieldService.resolveForSheet(sheet);
-        LogSheetContextDto context = buildContext(sheet, rawEntries, questions);
+        LogSheetContextDto context = buildContext(sheet, rawEntries, assets, questions);
         List<NfcFaultReportDto> nfcFaultReports = nfcFaultReportRepository
                 .findByLogSheetIdOrderByCreatedAtDesc(sheet.getId()).stream()
                 .map(NfcFaultReportMapper::toDto)
@@ -248,18 +292,10 @@ public class LogSheetBundleService {
     }
 
     private LogSheetContextDto buildContext(LogSheet sheet, List<LogSheetEntry> rawEntries,
-                                            List<FieldDefinition> questions) {
+                                            List<AssetEntry> assetEntries, List<FieldDefinition> questions) {
         LogSheetTemplate template = sheet.getTemplateId() != null
                 ? templateRepository.findById(sheet.getTemplateId()).orElse(null)
                 : null;
-
-        Set<Long> assetIds = rawEntries.stream()
-                .map(LogSheetEntry::getAssetId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        List<AssetEntry> assetEntries = assetIds.isEmpty()
-                ? List.of()
-                : sortedById(assetEntryRepository.findAllById(assetIds), AssetEntry::getId);
 
         // Prefer SFs of assets actually on the sheet (matches generation/class filter).
         // Fall back to full template scope only for empty sheets so hierarchy labels still work.
@@ -329,7 +365,7 @@ public class LogSheetBundleService {
                 .sheetFieldDefinitions(questions)
                 // Which reference lists the device must hold for this round (roadmap §31). Read
                 // from the round's frozen definitions, with the revision each list is at now.
-                .requiredLookups(lookupGrantService.requiredLists(sheet).stream()
+                .requiredLookups(lookupGrantService.requiredLists(sheet, questions).stream()
                         .map(list -> new LogSheetContextDto.RequiredLookup(
                                 list.getCode(), list.getName(), listRepositoryRevision(list)))
                         .toList())

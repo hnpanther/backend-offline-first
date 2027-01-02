@@ -242,6 +242,9 @@ public class LogSheetAssignmentService {
         DateUtils.requireFutureWithinYears(newDueAt, now, "New deadline");
         Long previousDueAt = sheet.getDueAt();
         sheet.setDueAt(newDueAt);
+        if (sheet.getStatus() == LogSheetStatus.EXPIRED || sheet.getStatus() == LogSheetStatus.CANCELLED) {
+            sheet.markReopened(now);
+        }
         if (sheet.getStatus() == LogSheetStatus.EXPIRED && newDueAt > now) {
             sheet.setStatus(sheet.getAssigneeUserId() != null ? LogSheetStatus.IN_PROGRESS : LogSheetStatus.PENDING);
             sheet.setExpiredAt(null);
@@ -445,6 +448,7 @@ public class LogSheetAssignmentService {
         DateUtils.requireFutureWithinYears(newDueAt, now, "New deadline");
         Long previousDueAt = sheet.getDueAt();
         sheet.setDueAt(newDueAt);
+        sheet.markReopened(now);
         sheet.setStatus(sheet.getAssigneeUserId() != null ? LogSheetStatus.IN_PROGRESS : LogSheetStatus.PENDING);
         sheet.setSubmittedAt(null);
         sheet.setCompletedAt(null);

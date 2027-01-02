@@ -26,11 +26,39 @@ class RestoredDatabaseIntegrationTest extends AbstractPostgresIntegrationTest {
         jdbc.update("UPDATE app_settings SET value = 'another life' WHERE setting_key = 'sync.database_life'");
         long user = next("users");
         guard.afterSingletonsInstantiated();
-        assertThat(next("log_sheets")).isEqualTo(before + 100_002);
-        assertThat(next("users")).isEqualTo(user + 100_001);
+        long first = next("log_sheets");
+        assertThat(first).isGreaterThan(before + 100_001);
+        assertThat(next("users")).isGreaterThan(user + 100_000);
 
         guard.afterSingletonsInstantiated();
-        assertThat(next("log_sheets")).as("once per restore").isEqualTo(before + 100_003);
+        assertThat(next("log_sheets")).as("once per restore").isEqualTo(first + 1);
+    }
+
+    /** Issue R-79: what the first restore gave out is as much in tablets' hands as what the lost days did. */
+    @Test
+    void theSameBackupRestoredAgainLandsAboveEverythingGivenSinceTheFirstTime() {
+        long inTheBackup = next("log_sheets");
+        restoredAt(inTheBackup, 0);
+        long lastGiven = jdbc.queryForObject(
+                "SELECT max(nextval(pg_get_serial_sequence('log_sheets', 'id'))) FROM generate_series(1, 2000)", Long.class);
+
+        // One hour later: two thousand rounds were created in between.
+        restoredAt(inTheBackup, 3_600);
+        assertThat(next("log_sheets")).isGreaterThan(lastGiven);
+    }
+
+    /** The backup's own counter and settings, started on a server whose clock is this much further. */
+    private void restoredAt(long counter, long secondsLater) {
+        jdbc.update("UPDATE app_settings SET value = 'another life' WHERE setting_key = 'sync.database_life'");
+        jdbc.queryForObject("SELECT setval(pg_get_serial_sequence('log_sheets', 'id'), ?)", Long.class, counter);
+        // The jump reads the clock; moving its zero back is the clock moved on.
+        String body = jdbc.queryForObject("SELECT pg_get_functiondef('skip_ids_after_restore'::regproc)", String.class);
+        jdbc.execute(body.replace("1798761600", String.valueOf(1798761600L - secondsLater)));
+        try {
+            guard.afterSingletonsInstantiated();
+        } finally {
+            jdbc.execute(body);
+        }
     }
 
     @Test
@@ -53,7 +81,7 @@ class RestoredDatabaseIntegrationTest extends AbstractPostgresIntegrationTest {
             }
             return null;
         });
-        assertThat(next("log_sheets")).isEqualTo(before + 100_001);
+        assertThat(next("log_sheets")).isGreaterThan(before + 100_000);
     }
 
     private long next(String table) {

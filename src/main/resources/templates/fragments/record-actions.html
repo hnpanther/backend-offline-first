@@ -102,6 +102,11 @@
             </tbody>
         </table>
     </div>
+    <p th:if="${card.view().older() > 0}" class="small text-muted mt-2 mb-0" data-outbound-older>
+        <span th:text="${card.view().older()} + ' درخواست قدیمی‌تر نشان داده نشده است.'"></span>
+        <a sec:authorize="hasAuthority('GET:/outbound-actions')"
+           th:href="@{/outbound-requests(subject=${card.view().record().type().name()},recordId=${card.view().record().id()})}">همهٔ درخواست‌های این مورد</a>
+    </p>
 </div>
 
 <!--/* The same content in a section of a filing's or a round's own page. */-->
@@ -114,7 +119,7 @@
                 <p>فرستادن اطلاعات به سامانه‌های دیگر و نتیجهٔ هر درخواست</p>
             </div>
         </div>
-        <th:block th:replace="~{fragments/fold-count :: count(${#lists.size(card.view().requests())}, 'درخواست', '')}"></th:block>
+        <th:block th:replace="~{fragments/fold-count :: count(${#lists.size(card.view().requests()) + card.view().older()}, 'درخواست', '')}"></th:block>
     </header>
     <div class="card-body">
         <div th:replace="~{fragments/record-actions :: actions(${card}, ${base}, null, ${noun})}"></div>

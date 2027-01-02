@@ -23,4 +23,9 @@ public class LogSheetInboxResponse {
      * (release / reassign while online) — metadata only.
      */
     private List<LogSheet> teamOpen;
+    /**
+     * Which life of the database this is ({@code database_life()}, V85). A tablet that sees it change
+     * sends again what it delivered to the life before (issue S-61).
+     */
+    private String databaseLife;
 }

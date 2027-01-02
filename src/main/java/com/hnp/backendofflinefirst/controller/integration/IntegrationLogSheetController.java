@@ -96,8 +96,11 @@ public class IntegrationLogSheetController {
                     SUBMITTED and VOIDED, expiredAt for EXPIRED, cancelledAt for CANCELLED — and
                     the one that matched is echoed as `finalizedAt` on every row.
 
-                    Only finished sheets are ever returned. Requesting PENDING, ASSIGNED or
-                    IN_PROGRESS is a 400, not an empty page.
+                    That is window=COMPLETED, the default. See 'window' for the other two.
+
+                    Only finished sheets are ever returned, but for the bare REOPENED row of
+                    window=UPDATED, which says that a finished round was opened again. Requesting
+                    PENDING, ASSIGNED or IN_PROGRESS is a 400, not an empty page.
 
                     Every filter below is optional and they combine with AND. Each one that takes
                     a list accepts one value or several separated by commas, so `unitId=3` means
@@ -115,9 +118,17 @@ public class IntegrationLogSheetController {
             @Parameter(description = "End of the range, EXCLUSIVE. Same formats as 'from'.", required = true)
             @RequestParam String to,
 
+            @Parameter(description = "Which instant the range is on. COMPLETED (default): when the round was "
+                    + "finished. APPROVED: when its standing approval was given. UPDATED: when anything "
+                    + "published about it last changed — an approval or its withdrawal, a void, a corrected "
+                    + "reading, a late file — and a round that was reopened, as status REOPENED. For an "
+                    + "incremental copy use UPDATED.")
+            @RequestParam(required = false) String window,
+
             @Parameter(description = "Comma-separated statuses. Allowed: SUBMITTED, APPROVED, VOIDED, "
                     + "EXPIRED, CANCELLED. Omit for completed rounds — SUBMITTED *and* APPROVED, since "
-                    + "approval is a review step on top of completion, not a different outcome.")
+                    + "approval is a review step on top of completion, not a different outcome. With "
+                    + "window=UPDATED, omit for every finished status.")
             @RequestParam(required = false) String statuses,
 
             @Parameter(description = "Responsible operational unit(s), comma-separated. "
@@ -185,6 +196,7 @@ public class IntegrationLogSheetController {
                 IntegrationLogSheetQuery.Params.builder()
                         .from(from)
                         .to(to)
+                        .window(window)
                         .statuses(statuses)
                         .unitId(unitId)
                         .templateId(templateId)
