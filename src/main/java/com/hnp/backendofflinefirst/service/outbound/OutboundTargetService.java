@@ -11,6 +11,7 @@ import com.hnp.backendofflinefirst.repository.OutboundTargetHeaderRepository;
 import com.hnp.backendofflinefirst.repository.OutboundTargetRepository;
 import com.hnp.backendofflinefirst.service.alarm.AlarmWebhookEndpointService;
 import com.hnp.backendofflinefirst.service.alarm.AlarmWebhookTargetPolicy;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -36,6 +37,8 @@ import java.util.Set;
  *       {@code app.alarm.webhook.allowed-hosts}), here and before every request.</li>
  *   <li>A credential or secret header is write-only: typed once, stored encrypted, shown afterwards
  *       only as «تنظیم شده». A blank field on an edit keeps what is stored.</li>
+ *   <li>Moving a target to another server asks for its credential and secret headers again, and the
+ *       requests waiting for the old server do not follow (V90).</li>
  *   <li>Deleting a target that a button still uses is refused; switch the button off or point it
  *       elsewhere first. Requests still queued for a deleted target are failed with a reason.</li>
  * </ul>
@@ -56,14 +59,42 @@ public class OutboundTargetService {
     private final OutboundDelivery delivery;
 
     /** One fixed header as typed. {@code value} blank on a secret header keeps the stored one. */
-    public record HeaderForm(String name, String value, boolean secret) {}
+    public record HeaderForm(String name, @JsonIgnore String value, boolean secret) {
+
+        /** Never the value, here or in JSON: a service call is written to the log at DEBUG. */
+        @Override
+        public String toString() {
+            return "HeaderForm[" + name + ", secret=" + secret + "]";
+        }
+    }
 
     /** The add / edit form. {@code secret} blank on an edit keeps the stored credential. */
     public record Form(String name, String url, boolean active, OutboundAuthKind authKind, String authHeaderName,
-                       String authUsername, String secret, List<HeaderForm> headers) {}
+                       String authUsername, String secret, List<HeaderForm> headers) {
+
+        @Override
+        public String toString() {
+            return "Form[" + name + ", " + authKind + ", headers=" + headers + "]";
+        }
+    }
 
     /** A target as saved, with its signing secret — the one moment the secret is shown. */
-    public record WithSecret(OutboundTarget target, String signingSecret) {}
+    public record WithSecret(OutboundTarget target, String signingSecret) {
+
+        @Override
+        public String toString() {
+            return "WithSecret[" + target.getId() + "]";
+        }
+    }
+
+    /** The server an address is on: scheme, host and port. Another path of it is still the same system. */
+    static String origin(String url) {
+        URI uri = URI.create(url);
+        String scheme = uri.getScheme().toLowerCase(Locale.ROOT);
+        int port = uri.getPort();
+        boolean usual = port == -1 || port == ("https".equals(scheme) ? 443 : 80);
+        return scheme + "://" + uri.getHost().toLowerCase(Locale.ROOT) + (usual ? "" : ":" + port);
+    }
 
     @Transactional(readOnly = true)
     public List<OutboundTarget> all() {
@@ -102,13 +133,22 @@ public class OutboundTargetService {
     public OutboundTarget update(Long id, Form form, Long actorUserId) {
         OutboundTarget target = require(id);
         boolean wasActive = target.isActive();
+        String before = origin(target.getUrl());
         apply(target, form, id);
-        target.setUpdatedAt(System.currentTimeMillis());
+        boolean moved = !before.equals(origin(target.getUrl()));
+        long now = System.currentTimeMillis();
+        target.setUpdatedAt(now);
         targetRepository.save(target);
         writeHeaders(id, form.headers());
         log.info("User {} updated outbound target {} '{}' -> {} (active={})", actorUserId, id, target.getName(),
                 AlarmWebhookEndpointService.displayTarget(target.getUrl()), target.isActive());
-        if (!wasActive && target.isActive()) {
+        if (moved) {
+            // What waits for the old server is refused now, not at its next retry an hour from here.
+            int waiting = requestRepository.makeDue(id, now);
+            log.warn("User {} moved outbound target {} from {} to {}; {} waiting request(s) will not follow", actorUserId, id,
+                    before, origin(target.getUrl()), waiting);
+        }
+        if (moved || !wasActive && target.isActive()) {
             afterCommit(delivery::nudge);
         }
         return target;
@@ -160,6 +200,7 @@ public class OutboundTargetService {
         OutboundAuthKind kind = form.authKind() == null ? OutboundAuthKind.NONE : form.authKind();
         String secret = form.secret() == null ? "" : form.secret().trim();
         boolean kindChanged = target.getAuthKind() != kind;
+        boolean moved = selfId != null && !origin(target.getUrl()).equals(origin(url.toString()));
 
         String headerName = null;
         String username = null;
@@ -182,6 +223,8 @@ public class OutboundTargetService {
         } else if (!secret.isEmpty()) {
             OutboundCredentialPolicy.validateHeaderValue(secret, "رمز یا توکن");
             target.setAuthSecretEnc(encrypt(secret));
+        } else if (moved) {
+            throw new IllegalArgumentException("نشانی به سرور دیگری رفته است؛ کلید، توکن یا گذرواژهٔ همان سرور را بنویسید. رمز سرور قبلی برای آن فرستاده نمی‌شود.");
         } else if (kindChanged || target.getAuthSecretEnc() == null) {
             throw new IllegalArgumentException("برای «" + kind.labelFa() + "» مقدار کلید، توکن یا گذرواژه را بنویسید.");
         }
@@ -191,10 +234,10 @@ public class OutboundTargetService {
         target.setAuthKind(kind);
         target.setAuthHeaderName(headerName);
         target.setAuthUsername(username);
-        validateHeaders(form.headers(), selfId);
+        validateHeaders(form.headers(), selfId, moved);
     }
 
-    private void validateHeaders(List<HeaderForm> headers, Long targetId) {
+    private void validateHeaders(List<HeaderForm> headers, Long targetId, boolean moved) {
         List<HeaderForm> wanted = nonEmpty(headers);
         if (wanted.size() > OutboundCredentialPolicy.MAX_HEADERS) {
             throw new IllegalArgumentException("حداکثر ۵ هدر ثابت مجاز است.");
@@ -210,6 +253,10 @@ public class OutboundTargetService {
             String value = header.value() == null ? "" : header.value().trim();
             OutboundTargetHeader existing = stored.get(name.toLowerCase(Locale.ROOT));
             boolean keepsStored = value.isEmpty() && header.secret() && existing != null && existing.isSecret();
+            if (keepsStored && moved) {
+                throw new IllegalArgumentException("نشانی به سرور دیگری رفته است؛ مقدار هدر محرمانهٔ «" + name
+                        + "» را برای همان سرور دوباره بنویسید یا آن هدر را بردارید.");
+            }
             if (!keepsStored) {
                 OutboundCredentialPolicy.validateHeaderValue(value, name);
             }

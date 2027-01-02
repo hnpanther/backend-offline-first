@@ -120,22 +120,26 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
 
     private static final List<Received> RECEIVED = new CopyOnWriteArrayList<>();
     private static final ConcurrentLinkedQueue<Answer> ANSWERS = new ConcurrentLinkedQueue<>();
-    private static final HttpServer SERVER;
+    /** The system a target is moved to: another port, so another server. */
+    private static final List<Received> ELSEWHERE = new CopyOnWriteArrayList<>();
+    private static final HttpServer SERVER = serve(RECEIVED);
+    private static final HttpServer OTHER_SERVER = serve(ELSEWHERE);
 
-    static {
+    private static HttpServer serve(List<Received> into) {
+        HttpServer server;
         try {
-            SERVER = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
-        SERVER.createContext("/", exchange -> {
+        server.createContext("/", exchange -> {
             try {
                 if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
                     exchange.sendResponseHeaders(404, -1);
                     return;
                 }
                 byte[] body = exchange.getRequestBody().readAllBytes();
-                RECEIVED.add(new Received(exchange.getRequestURI().getPath(),
+                into.add(new Received(exchange.getRequestURI().getPath(),
                         Map.copyOf(exchange.getRequestHeaders()), new String(body, StandardCharsets.UTF_8)));
                 Answer answer = ANSWERS.poll();
                 if (answer == null) {
@@ -154,8 +158,9 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
                 exchange.close();
             }
         });
-        SERVER.setExecutor(Executors.newCachedThreadPool());
-        SERVER.start();
+        server.setExecutor(Executors.newCachedThreadPool());
+        server.start();
+        return server;
     }
 
     @DynamicPropertySource
@@ -206,6 +211,7 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
     @BeforeEach
     void setUp() {
         RECEIVED.clear();
+        ELSEWHERE.clear();
         ANSWERS.clear();
         seed();
         var target = targetService.create(new OutboundTargetService.Form("CMMS " + suffix, url("/cmms"), true,
@@ -1029,6 +1035,271 @@ class OutboundActionIntegrationTest extends AbstractPostgresIntegrationTest {
             form.add("rowSupAs", "CODES");
         }
         return form;
+    }
+
+    // ================================================================== a request keeps what it was made with (V90)
+
+    @Test
+    @DisplayName("a request made for one server never follows its system to another by itself: neither the body nor a credential")
+    void aRequestStaysWithTheServerItWasMadeFor() {
+        OutboundRequest request = press(need.getId(), plain(true).getId(), Map.of(), requester.getId());
+        ANSWERS.add(new Answer(503, "", Map.of()));
+        delivery.drain();
+        assertThat(state(request)).isEqualTo(OutboundRequestState.QUEUED);
+
+        // The old secrets do not move either: an administrator types the new server's.
+        assertThatThrownBy(() -> move(OTHER_SERVER, "", "new-header"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("سرور دیگری");
+        assertThatThrownBy(() -> move(OTHER_SERVER, "tok-new", ""))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("X-Client-Secret");
+        assertThat(targetService.require(targetId).getUrl()).isEqualTo(url("/cmms"));
+
+        move(OTHER_SERVER, "tok-new", "new-header");
+        delivery.drain();
+        assertThat(ELSEWHERE).isEmpty();
+        assertThat(state(request)).isEqualTo(OutboundRequestState.FAILED);
+        assertThat(requestRepository.findById(request.getId()).orElseThrow().getLastError()).contains("سرور دیگری");
+
+        assertThatThrownBy(() -> requestService.resend(request.getId(), requester.getId())).hasMessageContaining("سرور دیگری");
+        assertThatThrownBy(() -> resendFromPage(request)).hasMessageContaining("سرور دیگری");
+        assertThat(requestService.resendFailed(targetId, requester.getId())).isZero();
+        delivery.drain();
+        assertThat(ELSEWHERE).isEmpty();
+        assertThat(requestService.moved(List.of(requestRepository.findById(request.getId()).orElseThrow()))).containsExactly(request.getId());
+
+        // Sent there on purpose: the same request, with the new server's credentials only.
+        requestService.readdress(request.getId(), requester.getId());
+        ANSWERS.add(new Answer(200, "{\"externalId\":\"N-1\"}", Map.of()));
+        delivery.drain();
+        assertThat(ELSEWHERE).singleElement().satisfies(received -> {
+            assertThat(received.body()).isEqualTo(RECEIVED.getFirst().body());
+            assertThat(received.header("X-Event-Id")).isEqualTo(request.getId().toString());
+            assertThat(received.header("Authorization")).isEqualTo("Bearer tok-new");
+            assertThat(received.header("X-Client-Secret")).isEqualTo("new-header");
+        });
+        assertThat(RECEIVED).hasSize(1);
+        assertThat(state(request)).isEqualTo(OutboundRequestState.ACCEPTED);
+        assertThat(eventRepository.findByNeedIdOrderByOccurredAtAscIdAsc(need.getId()))
+                .extracting(AssetMaintenanceNeedEvent::getNote).anySatisfy(note -> assertThat(note)
+                        .contains("نشانی جدید", ":" + OTHER_SERVER.getAddress().getPort()));
+    }
+
+    @Test
+    @DisplayName("a new credential or another path on the same server reaches what is waiting; moving back lets a refused one go")
+    void theSameServerKeepsItsRequests() {
+        OutboundRequest request = press(need.getId(), plain(false).getId(), Map.of(), requester.getId());
+        targetService.update(targetId, target(url("/v2/cmms"), "tok-rotated", ""), requester.getId());
+        delivery.drain();
+        assertThat(RECEIVED).singleElement().satisfies(received -> {
+            assertThat(received.path()).isEqualTo("/v2/cmms");
+            assertThat(received.header("Authorization")).isEqualTo("Bearer tok-rotated");
+            assertThat(received.header("X-Client-Secret")).isEqualTo("s3cr3t-value");
+        });
+        assertThat(state(request)).isEqualTo(OutboundRequestState.SENT);
+
+        OutboundRequest waiting = press(need.getId(), plain(false).getId(), Map.of(), requester.getId());
+        move(OTHER_SERVER, "tok-new", "new-header");
+        delivery.drain();
+        assertThat(state(waiting)).isEqualTo(OutboundRequestState.FAILED);
+        move(SERVER, "tok-back", "back-header");
+        requestService.resend(waiting.getId(), requester.getId());
+        delivery.drain();
+        assertThat(state(waiting)).isEqualTo(OutboundRequestState.SENT);
+        assertThat(ELSEWHERE).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an answer is read by the rules of the press, whatever happened to the button since")
+    void theAnswerIsReadByTheRulesOfThePress() {
+        AnswerMapping atThePress = new AnswerMapping("/result/no", null, "/result/say", "/ok", "true", null);
+        OutboundAction button = action("قاعدهٔ پاسخ", OutboundBodyShape.STANDARD, false, Filters.none(), List.of(), null, atThePress);
+        OutboundRequest changed = press(need.getId(), button.getId(), Map.of(), requester.getId());
+        actionService.update(button.getId(), form(button.getLabel(), true, false, Filters.none(),
+                new AnswerMapping("/other", null, null, "/status", "\"DONE\"", null)), requester.getId());
+        String answer = "{\"ok\":true,\"result\":{\"no\":\"WO-9\",\"say\":\"ثبت شد\"}}";
+        ANSWERS.add(new Answer(200, answer, Map.of()));
+        delivery.drain();
+        assertThat(requestRepository.findById(changed.getId()).orElseThrow()).satisfies(r -> {
+            assertThat(r.getState()).isEqualTo(OutboundRequestState.ACCEPTED);
+            assertThat(r.getExternalId()).isEqualTo("WO-9");
+            assertThat(r.getExternalMessage()).isEqualTo("ثبت شد");
+        });
+
+        OutboundAction gone = action("حذف‌شونده", OutboundBodyShape.STANDARD, false, Filters.none(), List.of(), null, atThePress);
+        OutboundRequest orphan = press(need.getId(), gone.getId(), Map.of(), requester.getId());
+        actionService.delete(gone.getId(), requester.getId());
+        ANSWERS.add(new Answer(200, answer, Map.of()));
+        delivery.drain();
+        assertThat(requestRepository.findById(orphan.getId()).orElseThrow().getExternalId()).isEqualTo("WO-9");
+
+        // Made before V90 by a button deleted since: nothing is known, so the default rules, as before.
+        OutboundRequest old = press(need.getId(), plain(false).getId(), Map.of(), requester.getId());
+        jdbc.update("UPDATE outbound_requests SET answer_mapping = NULL, answer_max_bytes = NULL WHERE id = ?", old.getId());
+        ANSWERS.add(new Answer(200, "{\"externalId\":\"D-1\"}", Map.of()));
+        delivery.drain();
+        assertThat(requestRepository.findById(old.getId()).orElseThrow().getExternalId()).isEqualTo("D-1");
+    }
+
+    @Test
+    @DisplayName("a request of a button that is off or deleted goes again only from the administrator's list, under its own id")
+    void onlyTheListSendsForAButtonThatIsOff() {
+        OutboundAction button = plain(false);
+        OutboundRequest request = failed(button);
+        actionService.update(button.getId(), form(button.getLabel(), false, false, Filters.none(), AnswerMapping.defaults()), requester.getId());
+        for (int round = 0; round < 2; round++) {
+            assertThatThrownBy(() -> resendFromPage(request)).isInstanceOf(IllegalStateException.class).hasMessageContaining("غیرفعال یا حذف");
+            assertThat(requestService.resendFailed(targetId, requester.getId())).isZero();
+            assertThat(state(request)).isEqualTo(OutboundRequestState.FAILED);
+            assertThat(requestService.view(com.hnp.backendofflinefirst.domain.OutboundSubjectType.MAINTENANCE_NEED, need.getId(),
+                    requester.getId(), false, true).resendable()).isEmpty();
+            requestService.resend(request.getId(), requester.getId());
+            delivery.drain();
+            assertThat(RECEIVED).hasSize(round + 1);
+            assertThat(RECEIVED.getLast().header("X-Event-Id")).isEqualTo(request.getId().toString());
+            jdbc.update("UPDATE outbound_requests SET state = 'FAILED' WHERE id = ?", request.getId());
+            if (round == 0) {
+                actionService.delete(button.getId(), requester.getId());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a record that no longer meets the button's conditions sends nothing again, from its page, the list or the bulk")
+    void aResendNeedsTheConditionsOfTheButton() {
+        OutboundAction button = action("متوسط", OutboundBodyShape.STANDARD, false,
+                new Filters(List.of(), List.of(), List.of("MEDIUM"), List.of()), List.of(), null, AnswerMapping.defaults());
+        OutboundRequest request = failed(button);
+        assertThat(requestService.view(com.hnp.backendofflinefirst.domain.OutboundSubjectType.MAINTENANCE_NEED, need.getId(),
+                requester.getId(), false, true).resendable()).containsExactly(request.getId());
+        jdbc.update("UPDATE asset_maintenance_needs SET priority = 'LOW' WHERE id = ?", need.getId());
+
+        assertThatThrownBy(() -> resendFromPage(request)).hasMessageContaining("شرایط دکمه");
+        assertThatThrownBy(() -> requestService.resend(request.getId(), requester.getId())).hasMessageContaining("شرایط دکمه");
+        assertThat(requestService.resendFailed(targetId, requester.getId())).isZero();
+        assertThat(state(request)).isEqualTo(OutboundRequestState.FAILED);
+
+        jdbc.update("UPDATE asset_maintenance_needs SET priority = 'MEDIUM' WHERE id = ?", need.getId());
+        resendFromPage(request);
+        assertThat(state(request)).isEqualTo(OutboundRequestState.QUEUED);
+    }
+
+    @Test
+    @DisplayName("the list offers the move only for a request whose system moved, and only to whoever holds its permission")
+    void theListOffersTheMove() throws Exception {
+        OutboundRequest request = failed(plain(false));
+        move(OTHER_SERVER, "tok-new", "new-header");
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        var mayRetry = new com.hnp.backendofflinefirst.security.AppUserDetails(requester, Set.of("ADMIN"), Set.of(
+                "GET:/outbound-actions", "POST:/outbound-requests/{id}/retry", Capabilities.SCOPE_PLANT_WIDE));
+        var mayMove = new com.hnp.backendofflinefirst.security.AppUserDetails(requester, Set.of("ADMIN"), Set.of(
+                "GET:/outbound-actions", "POST:/outbound-requests/{id}/readdress", Capabilities.SCOPE_PLANT_WIDE));
+        String path = "/outbound-requests/" + request.getId() + "/readdress";
+        String row = "/outbound-requests/" + request.getId();
+
+        assertThat(mvc.perform(get("/outbound-requests").param("targetId", "" + targetId).with(user(mayRetry))).andReturn()
+                .getResponse().getContentAsString(StandardCharsets.UTF_8)).doesNotContain(row);
+        assertThat(mvc.perform(get("/outbound-requests").param("targetId", "" + targetId).with(user(mayMove))).andReturn()
+                .getResponse().getContentAsString(StandardCharsets.UTF_8)).contains(path).doesNotContain(row + "/retry");
+        mvc.perform(post(path).with(user(mayRetry)).with(csrf()));
+        assertThat(state(request)).isEqualTo(OutboundRequestState.FAILED);
+        mvc.perform(post(path).with(user(mayMove)).with(csrf())).andExpect(status().is3xxRedirection());
+        assertThat(state(request)).isEqualTo(OutboundRequestState.QUEUED);
+        assertThat(jdbc.queryForList("""
+                SELECT r.code FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p ON p.id = rp.permission_id
+                WHERE p.code = 'POST:/outbound-requests/{id}/readdress'""", String.class)).contains("ADMIN").doesNotContain("OPERATOR");
+    }
+
+    @Test
+    @DisplayName("the upgrade writes the same server name this code does, and each button's answer rules")
+    void theUpgradeFillsWhatIsKnown() throws Exception {
+        String migration = new String(getClass().getResourceAsStream("/db/migration/V90__outbound_request_binding.sql").readAllBytes(),
+                StandardCharsets.UTF_8);
+        List<String> updates = java.util.Arrays.stream(migration.split(";")).map(s -> s.replaceAll("(?m)^--.*$", "").trim())
+                .filter(s -> s.startsWith("UPDATE outbound_requests")).toList();
+        assertThat(updates).hasSize(2);
+        AnswerMapping rules = new AnswerMapping("/no", null, null, null, null, null);
+        OutboundRequest request = press(need.getId(), action("پیشین", OutboundBodyShape.STANDARD, false, Filters.none(), List.of(), null,
+                rules).getId(), Map.of(), requester.getId());
+        for (String[] address : new String[][]{
+                {"HTTPS://Cmms.Plant.local:443/api?key=a:443/", "https://cmms.plant.local"},
+                {"http://10.1.2.3:80", "http://10.1.2.3"}, {"http://10.1.2.3:8080/in", "http://10.1.2.3:8080"},
+                {"https://cmms.plant.local:80/x", "https://cmms.plant.local:80"}, {"http://[::1]:9000/x", "http://[::1]:9000"}}) {
+            jdbc.update("UPDATE outbound_targets SET url = ? WHERE id = ?", address[0], targetId);
+            jdbc.update("UPDATE outbound_requests SET destination = NULL, answer_mapping = NULL WHERE id = ?", request.getId());
+            updates.forEach(jdbc::update);
+            OutboundRequest filled = requestRepository.findById(request.getId()).orElseThrow();
+            assertThat(filled.getDestination()).isEqualTo(address[1]);
+            assertThat(filled.getAnswerMaxBytes()).isEqualTo(OutboundActionService.DEFAULT_ANSWER_BYTES);
+            assertThat(AnswerMapping.parse(filled.getAnswerMapping())).isEqualTo(rules);
+            jdbc.update("UPDATE outbound_requests SET state = 'FAILED' WHERE id = ?", request.getId());
+            assertThat(requestService.moved(List.of(requestRepository.findById(request.getId()).orElseThrow()))).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("at DEBUG no header value, credential or key in an address reaches the log, on a save or a refusal")
+    void secretsStayOutOfTheLog() {
+        var root = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger("com.hnp.backendofflinefirst.service");
+        var before = root.getLevel();
+        var lines = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        lines.start();
+        root.setLevel(ch.qos.logback.classic.Level.DEBUG);
+        root.addAppender(lines);
+        try {
+            var typed = new OutboundTargetService.Form("LOG " + suffix, url("/x?key=SENTINEL-url"), true, OutboundAuthKind.BEARER, null, null,
+                    "SENTINEL-token", List.of(new OutboundTargetService.HeaderForm("X-Pass", "SENTINEL-header", true)));
+            Long id = targetService.create(typed, requester.getId()).target().getId();
+            targetService.update(id, typed, requester.getId());
+            targetService.headers(id);
+            targetService.require(id);
+            var refused = new OutboundTargetService.Form("LOG " + suffix, url("/x"), true, OutboundAuthKind.BEARER, null, null, "SENTINEL-token",
+                    List.of(new OutboundTargetService.HeaderForm("X-Pass", "SENTINEL-header\n", true),
+                            new OutboundTargetService.HeaderForm("X-Pass", "SENTINEL-twice", true)));
+            assertThatThrownBy(() -> targetService.update(id, refused, requester.getId())).isInstanceOf(IllegalArgumentException.class);
+            assertThat(typed.toString() + new OutboundTargetService.WithSecret(targetService.require(id), "SENTINEL-signing"))
+                    .doesNotContain("SENTINEL");
+        } finally {
+            root.detachAppender(lines);
+            root.setLevel(before);
+        }
+        List<String> written = lines.list.stream().map(e -> e.getFormattedMessage() + (e.getThrowableProxy() == null ? ""
+                : ch.qos.logback.classic.spi.ThrowableProxyUtil.asString(e.getThrowableProxy()))).toList();
+        assertThat(written).anyMatch(l -> l.contains("OutboundTargetService.create") && l.contains("X-Pass"));
+        assertThat(written).noneMatch(l -> l.contains("SENTINEL"));
+    }
+
+    private OutboundRequestState state(OutboundRequest request) {
+        return requestRepository.findById(request.getId()).orElseThrow().getState();
+    }
+
+    private OutboundAction plain(boolean oneOpen) {
+        return action("دکمه " + UUID.randomUUID().toString().substring(0, 6), OutboundBodyShape.STANDARD, oneOpen, Filters.none(), List.of(), null,
+                AnswerMapping.defaults());
+    }
+
+    private OutboundRequest failed(OutboundAction button) {
+        OutboundRequest request = press(need.getId(), button.getId(), Map.of(), requester.getId());
+        jdbc.update("UPDATE outbound_requests SET state = 'FAILED' WHERE id = ?", request.getId());
+        return request;
+    }
+
+    private OutboundRequest resendFromPage(OutboundRequest request) {
+        return requestService.resendFrom(com.hnp.backendofflinefirst.domain.OutboundSubjectType.MAINTENANCE_NEED, need.getId(),
+                request.getId(), requester.getId());
+    }
+
+    private OutboundTargetService.Form target(String url, String secret, String headerSecret) {
+        return new OutboundTargetService.Form("CMMS " + suffix, url, true, OutboundAuthKind.BEARER, null, null, secret,
+                List.of(new OutboundTargetService.HeaderForm("X-Client-Secret", headerSecret, true)));
+    }
+
+    private void move(HttpServer to, String secret, String headerSecret) {
+        targetService.update(targetId, target("http://127.0.0.1:" + to.getAddress().getPort() + "/cmms", secret, headerSecret), requester.getId());
+    }
+
+    private OutboundActionService.Form form(String label, boolean active, boolean oneOpen, Filters filters, AnswerMapping answer) {
+        return new OutboundActionService.Form(OutboundActionService.Shown.ON_NEEDS, label, targetId, active, oneOpen, filters,
+                List.of(), OutboundBodyShape.STANDARD, null, answer, null, List.of());
     }
 
     private OutboundAction action(String label, OutboundBodyShape shape, boolean oneOpen, Filters filters,

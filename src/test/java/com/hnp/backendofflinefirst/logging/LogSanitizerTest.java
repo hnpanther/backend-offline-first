@@ -120,4 +120,11 @@ class LogSanitizerTest {
         assertThat(LogSanitizer.sanitize("")).isEmpty();
         assertThat(LogSanitizer.sanitize("   ")).isEqualTo("   ");
     }
+
+    @Test
+    void theQueryOfAnAddressIsNotWritten() {
+        assertThat(LogSanitizer.sanitize("{\"url\":\"https://cmms.local/in?key=s3cret&t=1\",\"name\":\"CMMS\"}"))
+                .isEqualTo("{\"url\":\"https://cmms.local/in?***\",\"name\":\"CMMS\"}");
+        assertThat(LogSanitizer.sanitize("GET http://a/b and why?")).isEqualTo("GET http://a/b and why?");
+    }
 }

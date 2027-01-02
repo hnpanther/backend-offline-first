@@ -34,8 +34,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Pressing a button on a record (V71, V89): the request is built, stored and put on the record's
@@ -84,8 +86,11 @@ public class OutboundRequestService {
     /**
      * What a page or a tablet shows about one record: its buttons, every request made, and which of
      * them were made before the record's content last changed.
+     *
+     * @param resendable the failed or refused ones this person may send again from here
      */
-    public record RecordView(ActionRecord record, List<Available> buttons, List<OutboundRequest> requests, Set<UUID> outdated) {}
+    public record RecordView(ActionRecord record, List<Available> buttons, List<OutboundRequest> requests, Set<UUID> outdated,
+                             Set<UUID> resendable) {}
 
     /** Who presses, and from where. */
     public record Presser(Long userId, ActionSource source, UUID requestId) {
@@ -128,11 +133,20 @@ public class OutboundRequestService {
                 }
             }
         }
-        Set<UUID> outdated = new LinkedHashSet<>();
-        if (record.changedAt() != null) {
-            requests.stream().filter(r -> r.getRequestedAt() < record.changedAt()).forEach(r -> outdated.add(r.getId()));
-        }
-        return new RecordView(record, buttons, requests, outdated);
+        Set<Long> pressable = buttons.stream().map(b -> b.action().getId()).collect(Collectors.toSet());
+        Set<UUID> resendable = requests.stream()
+                .filter(r -> r.getState().isResendable() && r.getActionId() != null && pressable.contains(r.getActionId()))
+                .map(OutboundRequest::getId).collect(Collectors.toSet());
+        return new RecordView(record, buttons, requests, outdated(subject, record, requests), resendable);
+    }
+
+    private static Set<UUID> outdated(ActionSubject subject, ActionRecord record, List<OutboundRequest> requests) {
+        String digest = requests.isEmpty() ? null : subject.contentDigest(record);
+        Long changedAt = record.changedAt();
+        return requests.stream()
+                .filter(r -> digest != null && r.getContentDigest() != null ? !digest.equals(r.getContentDigest())
+                        : changedAt != null && r.getRequestedAt() < changedAt)
+                .map(OutboundRequest::getId).collect(Collectors.toSet());
     }
 
     private static OutboundRequest openOf(List<OutboundRequest> requests, Long actionId) {
@@ -228,6 +242,7 @@ public class OutboundRequestService {
         request.setActionLabel(action.getLabel());
         request.setTargetId(target.getId());
         request.setTargetName(target.getName());
+        request.setDestination(OutboundTargetService.origin(target.getUrl()));
         request.setSubject(type);
         request.setRecordId(recordId);
         subject.stamp(request, record);
@@ -239,6 +254,9 @@ public class OutboundRequestService {
         request.setBody(built.body().toString());
         request.setBodyShape(action.getBodyShape());
         request.setMappingVersion(action.getMappingVersion());
+        request.setAnswerMapping(action.getAnswerMapping());
+        request.setAnswerMaxBytes(action.getAnswerMaxBytes());
+        request.setContentDigest(subject.contentDigest(record));
         request.setRequestedByUserId(by.userId());
         request.setRequestedAt(now);
         request.setAttempts(0);
@@ -286,9 +304,9 @@ public class OutboundRequestService {
     }
 
     /**
-     * Resends one of a record's own requests, from that record's page: only a request of this record,
-     * and only by a person who could press its button. A button deleted since leaves the page's
-     * permission as the only question.
+     * Resends one of a record's own requests, from that record's page: only a request of this record, and
+     * only by a person who could press its button on this record now. A button switched off or deleted
+     * since asks nobody's role any more, so its requests are the administrator's list's.
      */
     @Transactional
     public OutboundRequest resendFrom(OutboundSubjectType type, Long recordId, UUID requestId, Long actorUserId) {
@@ -296,37 +314,75 @@ public class OutboundRequestService {
                 .filter(r -> r.getSubject() == type && recordId.equals(r.getRecordId()))
                 .orElseThrow(() -> new IllegalArgumentException("درخواست پیدا نشد."));
         ActionRecord record = subjects.of(type).lock(recordId);
-        if (!mayResendFrom(request, record, actorUserId)) {
+        if (!mayUse(requireActiveButton(request), record, false, actorUserId)) {
             throw new IllegalStateException("این دکمه برای نقش شما یا برای این مورد فعال نیست.");
         }
-        return resend(request, record, actorUserId);
+        return resend(request, record, actorUserId, false);
     }
 
-    private boolean mayResendFrom(OutboundRequest request, ActionRecord record, Long actorUserId) {
-        OutboundAction action = request.getActionId() == null ? null
-                : actionRepository.findById(request.getActionId()).orElse(null);
-        return action == null || !action.isActive() || mayUse(action, record, false, actorUserId);
+    private OutboundAction requireActiveButton(OutboundRequest request) {
+        return buttonOf(request).filter(OutboundAction::isActive).orElseThrow(() -> new IllegalStateException(
+                "دکمهٔ این درخواست غیرفعال یا حذف شده است؛ فقط از فهرست «درخواست‌ها به سامانه‌های دیگر» می‌توان آن را دوباره فرستاد."));
+    }
+
+    private Optional<OutboundAction> buttonOf(OutboundRequest request) {
+        return request.getActionId() == null ? Optional.empty() : actionRepository.findById(request.getActionId());
     }
 
     /**
      * Sends a FAILED or REJECTED request again — the same id and the same body, so a target that
      * did receive it the first time can tell it is a repeat. An exclusive button's request is not
      * resent while another of its requests on the record is open.
+     *
+     * <p>This is the administrator's list: its permission stands in place of the button's roles, and a
+     * request whose button was switched off or deleted can be sent from here alone.
      */
     @Transactional
     public OutboundRequest resend(UUID requestId, Long actorUserId) {
-        // Locked before the record, the same order as the delivery and a reported status.
-        OutboundRequest request = requestRepository.findByIdForUpdate(requestId)
-                .orElseThrow(() -> new IllegalArgumentException("درخواست پیدا نشد."));
-        return resend(request, subjects.of(request.getSubject()).lock(request.getRecordId()), actorUserId);
+        return resend(locked(requestId), actorUserId, false);
     }
 
-    private OutboundRequest resend(OutboundRequest request, ActionRecord record, Long actorUserId) {
+    /**
+     * Sends a request to the address its system has now, after that system moved to another server. A
+     * decision of its own: the record's data leaves for a place it was not meant for at the press.
+     */
+    @Transactional
+    public OutboundRequest readdress(UUID requestId, Long actorUserId) {
+        return resend(locked(requestId), actorUserId, true);
+    }
+
+    /** One of «resend every failed one»: nobody reads each, so only those whose button still works. */
+    @Transactional
+    public OutboundRequest resendOrdinary(UUID requestId, Long actorUserId) {
+        OutboundRequest request = locked(requestId);
+        requireActiveButton(request);
+        return resend(request, actorUserId, false);
+    }
+
+    /** Locked before the record, the same order as the delivery and a reported status. */
+    private OutboundRequest locked(UUID requestId) {
+        return requestRepository.findByIdForUpdate(requestId)
+                .orElseThrow(() -> new IllegalArgumentException("درخواست پیدا نشد."));
+    }
+
+    private OutboundRequest resend(OutboundRequest request, Long actorUserId, boolean toNewAddress) {
+        return resend(request, subjects.of(request.getSubject()).lock(request.getRecordId()), actorUserId, toNewAddress);
+    }
+
+    private OutboundRequest resend(OutboundRequest request, ActionRecord record, Long actorUserId, boolean toNewAddress) {
         if (!request.getState().isResendable()) {
             throw new IllegalStateException("فقط درخواستی که ناموفق یا رد شده است دوباره فرستاده می‌شود.");
         }
-        if (request.getTargetId() == null || !targetRepository.existsById(request.getTargetId())) {
+        OutboundTarget target = request.getTargetId() == null ? null
+                : targetRepository.findByIdForShare(request.getTargetId()).orElse(null);
+        if (target == null) {
             throw new IllegalStateException("سامانهٔ مقصد این درخواست حذف شده است و نمی‌توان آن را دوباره فرستاد.");
+        }
+        String destination = OutboundTargetService.origin(target.getUrl());
+        boolean moved = !destination.equals(request.getDestination());
+        if (moved && !toNewAddress) {
+            throw new IllegalStateException("نشانی سامانهٔ «" + target.getName()
+                    + "» بعد از این درخواست به سرور دیگری رفته است؛ مدیر باید در فهرست درخواست‌ها آن را به نشانی جدید بفرستد.");
         }
         // The same rule as a press: a closed record sends nothing. Without it a resend — or the
         // bulk «resend every failed request» of a target — would raise a work order for
@@ -334,6 +390,10 @@ public class OutboundRequestService {
         if (!record.open()) {
             throw new IllegalStateException(record.closedReason());
         }
+        // An approval taken back, or a value corrected, since the press: the button would not be offered now.
+        buttonOf(request).filter(a -> !subjects.of(record.type()).matches(record, Filters.parse(a.getFilters()))).ifPresent(a -> {
+            throw new IllegalStateException("این مورد دیگر شرایط دکمهٔ «" + a.getLabel() + "» را ندارد؛ درخواست دوباره فرستاده نمی‌شود.");
+        });
         if (request.isExclusive() && request.getActionId() != null) {
             requestRepository.findOpen(request.getActionId(), request.getRecordId())
                     .filter(open -> !open.getId().equals(request.getId()))
@@ -344,6 +404,8 @@ public class OutboundRequestService {
         }
         long now = System.currentTimeMillis();
         request.setState(OutboundRequestState.QUEUED);
+        request.setDestination(destination);
+        request.setTargetName(target.getName());
         request.setAttempts(0);
         request.setNextAttemptAt(now);
         request.setLastError(null);
@@ -353,7 +415,9 @@ public class OutboundRequestService {
         } catch (DataIntegrityViolationException e) {
             throw new IllegalStateException("درخواست باز دیگری برای همین مورد همین حالا ثبت شد؛ صفحه را تازه کنید.");
         }
-        subjects.of(record.type()).history(request, OutboundEvent.RESENT, historyNote(request), actorUserId);
+        subjects.of(record.type()).history(request, OutboundEvent.RESENT,
+                historyNote(request) + (moved ? " — به نشانی جدید " + destination : ""), actorUserId);
+        log.info("User {} resent outbound request {} to {}{}", actorUserId, request.getId(), destination, moved ? " (moved)" : "");
         afterCommit(delivery::nudge);
         return request;
     }
@@ -364,6 +428,7 @@ public class OutboundRequestService {
     /**
      * Resends every FAILED request (of one target, or all) the actor may see, oldest first. A
      * REJECTED one is left: the target refused it, and a person should read why before it goes again.
+     * So is one whose button is off or gone, whose record no longer qualifies, or whose system moved.
      *
      * @return how many were queued again
      */
@@ -382,7 +447,7 @@ public class OutboundRequestService {
     }
 
     private void resendInOwnTransaction(UUID id, Long actorUserId) {
-        self().resend(id, actorUserId);
+        self().resendOrdinary(id, actorUserId);
     }
 
     @Transactional(readOnly = true)
@@ -410,6 +475,16 @@ public class OutboundRequestService {
             latest.putIfAbsent(request.getNeedId(), request);
         }
         return latest;
+    }
+
+    /** Of these requests, the resendable ones whose system has moved to another server since. */
+    @Transactional(readOnly = true)
+    public Set<UUID> moved(Collection<OutboundRequest> requests) {
+        Map<Long, String> origins = new HashMap<>();
+        targetRepository.findAll().forEach(t -> origins.put(t.getId(), OutboundTargetService.origin(t.getUrl())));
+        return requests.stream().filter(r -> r.getState().isResendable() && r.getTargetId() != null
+                        && !Objects.equals(origins.get(r.getTargetId()), r.getDestination()))
+                .map(OutboundRequest::getId).collect(Collectors.toSet());
     }
 
     @Transactional(readOnly = true)

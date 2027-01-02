@@ -35,6 +35,7 @@ public class OutboundTarget {
     private String name;
 
     /** Absolute http(s), fixed query parameters included. Checked by the target policy at save and per attempt. */
+    @ToString.Exclude
     @Column(name = "url", nullable = false, length = 2000)
     private String url;
 

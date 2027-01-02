@@ -43,6 +43,10 @@ public class OutboundRequest {
     @Column(name = "target_name", nullable = false, length = 100)
     private String targetName;
 
+    /** Scheme, host and port this request was made for (V90); it is never sent to another one by itself. */
+    @Column(name = "destination", length = 300)
+    private String destination;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "subject", nullable = false, length = 30, updatable = false)
     private OutboundSubjectType subject;
@@ -94,6 +98,18 @@ public class OutboundRequest {
     @Enumerated(EnumType.STRING)
     @Column(name = "body_shape", nullable = false, length = 10)
     private OutboundBodyShape bodyShape;
+
+    /** How the answer is read, as the button said at the press (V90). Null: the defaults. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "answer_mapping")
+    private String answerMapping;
+
+    @Column(name = "answer_max_bytes")
+    private Integer answerMaxBytes;
+
+    /** What the record said at the press (V90), for a kind that has {@code ActionSubject.contentDigest}. */
+    @Column(name = "content_digest", length = 64)
+    private String contentDigest;
 
     @Column(name = "mapping_version", nullable = false)
     private int mappingVersion;

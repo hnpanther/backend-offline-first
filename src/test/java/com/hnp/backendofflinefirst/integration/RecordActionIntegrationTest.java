@@ -4,6 +4,7 @@ import com.hnp.backendofflinefirst.domain.AnswerCondition;
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.OutboundBodyShape;
 import com.hnp.backendofflinefirst.domain.OutboundSubjectType;
+import com.hnp.backendofflinefirst.domain.ReadingDecisionKind;
 import com.hnp.backendofflinefirst.dto.FormSubmitRequest;
 import com.hnp.backendofflinefirst.entity.FormDefinition;
 import com.hnp.backendofflinefirst.entity.LogSheet;
@@ -11,6 +12,7 @@ import com.hnp.backendofflinefirst.entity.OutboundAction;
 import com.hnp.backendofflinefirst.entity.OutboundRequest;
 import com.hnp.backendofflinefirst.entity.OutboundTarget;
 import com.hnp.backendofflinefirst.entity.User;
+import com.hnp.backendofflinefirst.repository.LogSheetEntryRevisionRepository;
 import com.hnp.backendofflinefirst.repository.OutboundActionRepository;
 import com.hnp.backendofflinefirst.repository.OutboundRequestRepository;
 import com.hnp.backendofflinefirst.repository.OutboundTargetRepository;
@@ -18,6 +20,7 @@ import com.hnp.backendofflinefirst.repository.RoleRepository;
 import com.hnp.backendofflinefirst.service.FormDefinitionService;
 import com.hnp.backendofflinefirst.service.FormFieldService;
 import com.hnp.backendofflinefirst.service.FormSubmissionService;
+import com.hnp.backendofflinefirst.service.ReadingDecisionService;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.AnswerMapping;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyMapping;
 import com.hnp.backendofflinefirst.service.outbound.OutboundActionDefinition.BodyRow;
@@ -93,6 +96,8 @@ class RecordActionIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired FormDefinitionService forms;
     @Autowired FormFieldService formFields;
     @Autowired FormSubmissionService filings;
+    @Autowired ReadingDecisionService readings;
+    @Autowired LogSheetEntryRevisionRepository revisions;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager em;
 
@@ -276,6 +281,114 @@ class RecordActionIntegrationTest extends AbstractPostgresIntegrationTest {
         String wrong = mvc.perform(get("/log-sheets/" + one.getId() + "/entries/" + entryId(two) + "/actions").with(supervisor()))
                 .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(wrong).doesNotContain("data-outbound-action");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = OutboundSubjectType.class, names = {"LOG_SHEET", "LOG_SHEET_ASSET"})
+    @DisplayName("a request says it is outdated when the reading behind it was put back, corrected or rejected, whatever the times say")
+    void outdatedByWhatTheRecordSays(OutboundSubjectType type) {
+        LogSheet sheet = submitted(60);
+        Long record = type == OutboundSubjectType.LOG_SHEET ? sheet.getId() : entryId(sheet);
+        OutboundAction button = manyTimes(shown(type, null, true, true), Filters.none());
+        OutboundRequest about60 = pressAs(plant.supervisor, "SUPERVISOR", type, record, button, false);
+        assertThat(outdated(type, record)).isEmpty();
+
+        decide(sheet, ReadingDecisionKind.CORRECT, null, Map.of("temp", 90));
+        assertThat(outdated(type, record)).containsExactly(about60.getId());
+        OutboundRequest about90 = pressAs(plant.supervisor, "SUPERVISOR", type, record, button, false);
+        assertThat(outdated(type, record)).containsExactly(about60.getId());
+
+        // The older reading comes back with its own, older time.
+        decide(sheet, ReadingDecisionKind.RESTORE, revisions.findByLogSheetEntryIdOrderByIdAsc(entryId(sheet)).getFirst().getId(), null);
+        assertThat(plant.entry(sheet, 0).getFormData()).containsEntry("temp", 60);
+        assertThat(outdated(type, record)).containsExactly(about90.getId());
+        assertThat(pressAs(plant.supervisor, "SUPERVISOR", type, record, button, false).getContentDigest()).isEqualTo(about60.getContentDigest());
+
+        decide(sheet, ReadingDecisionKind.REJECT, null, null);
+        assertThat(outdated(type, record)).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("a request made before V90 is still compared by time")
+    void anOlderRequestIsComparedByTime() {
+        LogSheet sheet = submitted(60);
+        OutboundAction button = manyTimes(shown(OutboundSubjectType.LOG_SHEET_ASSET, null, true, true), Filters.none());
+        OutboundRequest old = pressAs(plant.supervisor, "SUPERVISOR", OutboundSubjectType.LOG_SHEET_ASSET, entryId(sheet), button, false);
+        jdbc.update("UPDATE outbound_requests SET content_digest = NULL WHERE id = ?", old.getId());
+        em.clear();
+        assertThat(outdated(OutboundSubjectType.LOG_SHEET_ASSET, entryId(sheet))).isEmpty();
+        jdbc.update("UPDATE outbound_requests SET requested_at = 1 WHERE id = ?", old.getId());
+        em.clear();
+        assertThat(outdated(OutboundSubjectType.LOG_SHEET_ASSET, entryId(sheet))).containsExactly(old.getId());
+    }
+
+    @Test
+    @DisplayName("sending again asks for the role, the channel and the approval the button asks for now")
+    void aResendIsAPress() {
+        LogSheet sheet = submitted(60);
+        jdbc.update("UPDATE log_sheets SET status = 'APPROVED' WHERE id = ?", sheet.getId());
+        em.clear();
+        OutboundSubjectType type = OutboundSubjectType.LOG_SHEET;
+        OutboundAction button = button(new Shown(type, null, true, true, false, List.of(roleId("SUPERVISOR"))),
+                filters(Offered.AFTER_APPROVAL, List.of(), List.of(), null));
+        OutboundRequest request = pressAs(plant.supervisor, "SUPERVISOR", type, sheet.getId(), button, false);
+        failed(request);
+
+        assertThatThrownBy(() -> resendAs(plant.reza, "OPERATOR", request)).hasMessageContaining("نقش شما");
+        jdbc.update("UPDATE log_sheets SET status = 'SUBMITTED' WHERE id = ?", sheet.getId());
+        em.clear();
+        assertThatThrownBy(() -> resendAs(plant.supervisor, "SUPERVISOR", request)).hasMessageContaining("شرایط دکمه");
+        assertThat(resendable(sheet)).isEmpty();
+        jdbc.update("UPDATE log_sheets SET status = 'APPROVED' WHERE id = ?", sheet.getId());
+        jdbc.update("UPDATE outbound_actions SET on_panel = FALSE WHERE id = ?", button.getId());
+        em.clear();
+        assertThatThrownBy(() -> resendAs(plant.supervisor, "SUPERVISOR", request)).hasMessageContaining("نقش شما");
+        jdbc.update("UPDATE outbound_actions SET on_panel = TRUE, active = FALSE WHERE id = ?", button.getId());
+        em.clear();
+        // Off is not «open to everybody»: this is what let an operator resend a supervisor's request.
+        assertThatThrownBy(() -> resendAs(plant.reza, "OPERATOR", request)).hasMessageContaining("غیرفعال یا حذف");
+        assertThat(requestRows.findById(request.getId()).orElseThrow().getState().name()).isEqualTo("FAILED");
+
+        jdbc.update("UPDATE outbound_actions SET active = TRUE WHERE id = ?", button.getId());
+        em.clear();
+        assertThat(resendable(sheet)).containsExactly(request.getId());
+        assertThat(resendAs(plant.supervisor, "SUPERVISOR", request).getId()).isEqualTo(request.getId());
+    }
+
+    private void failed(OutboundRequest request) {
+        em.flush();
+        jdbc.update("UPDATE outbound_requests SET state = 'FAILED' WHERE id = ?", request.getId());
+        em.clear();
+    }
+
+    private OutboundRequest resendAs(User user, String role, OutboundRequest request) {
+        return plant.as(user, role, () -> requests.resendFrom(request.getSubject(), request.getLogSheetId(), request.getId(), user.getId()));
+    }
+
+    private java.util.Set<UUID> resendable(LogSheet sheet) {
+        return plant.as(plant.supervisor, "SUPERVISOR", () -> requests.view(OutboundSubjectType.LOG_SHEET, sheet.getId(),
+                plant.supervisor.getId(), false, true).resendable());
+    }
+
+    private java.util.Set<UUID> outdated(OutboundSubjectType type, Long recordId) {
+        em.flush();
+        em.clear();
+        return plant.as(plant.supervisor, "SUPERVISOR", () -> requests.view(type, recordId, plant.supervisor.getId(), false, true).outdated());
+    }
+
+    private void decide(LogSheet sheet, ReadingDecisionKind kind, Long source, Map<String, Object> values) {
+        em.flush();
+        em.clear();
+        plant.as(plant.supervisor, "SUPERVISOR", () -> readings.decide(sheet.getId(), entryId(sheet),
+                new ReadingDecisionService.Choice(kind, source, values, "بررسی سرپرست", plant.sheet(sheet).getUpdatedAt()), plant.supervisor.getId()));
+        em.flush();
+        em.clear();
+    }
+
+    private OutboundAction manyTimes(Shown shown, Filters filters) {
+        OutboundAction button = button(shown, filters);
+        button.setOneOpen(false);
+        return actionRows.saveAndFlush(button);
     }
 
     // ------------------------------------------------------------------ a filing

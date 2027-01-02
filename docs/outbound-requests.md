@@ -321,7 +321,9 @@ is retried. Answer fast and do the work afterwards.
 | … until the attempts run out (`alarm.webhook.max_attempts`, 10 by default) | `FAILED` | by a person, «ارسال دوباره» |
 
 A resend — of a `FAILED` or `REJECTED` request — sends the **same id and the same bytes** again,
-so deduplicating on `X-Event-Id` is what keeps you from creating two work orders. Nothing is
+so deduplicating on `X-Event-Id` is what keeps you from creating two work orders. A request belongs to the scheme, host and
+port it was made for: if you move to another one, requests already made fail instead of following you, until the plant's
+administrator sends each one there («فرستادن به نشانی جدید»). A new path on the same host is followed. Nothing is
 resent once the plant has closed the maintenance need, voided or reopened the form or the round, or
 deactivated the asset.
 
@@ -331,6 +333,7 @@ If your report arrives first, your answer to the POST is not recorded over it.
 
 ### 5.1 Where the number, a link and a message are read from
 
+The rules are the ones the button had when it was pressed; a later change applies to later requests.
 By default from your JSON body: `externalId`, `url` and `message` at the top level. The plant can
 point elsewhere with JSON Pointers (`/result/woNumber`), or read the number from a response header —
 for `Location`, the last path segment (`/api/work-orders/WO-501` → `WO-501`). A header that carries a

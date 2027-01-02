@@ -799,6 +799,7 @@ public class OutboundWebController {
         model.addAttribute("failedRequests", requestService.countFailed());
         model.addAttribute("maxAttempts", delivery.maxAttempts());
         model.addAttribute("linkable", linkable(result.getContent()));
+        model.addAttribute("moved", requestService.moved(result.getContent()));
         WebListSupport.addPagination(model, result, null, page, pageSize);
         return "outbound-requests";
     }
@@ -829,6 +830,19 @@ public class OutboundWebController {
         try {
             requestService.resend(UUID.fromString(id), SecurityUtils.currentUserId());
             ra.addFlashAttribute("successMessage", "درخواست دوباره در صف قرار گرفت.");
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
+        }
+        return "redirect:/outbound-requests";
+    }
+
+    /** Sends one request to the server its system has moved to: a decision about data, so a permission of its own (V90). */
+    @PostMapping("/outbound-requests/{id}/readdress")
+    @PreAuthorize("hasAuthority('POST:/outbound-requests/{id}/readdress')")
+    public String readdress(@PathVariable String id, RedirectAttributes ra) {
+        try {
+            requestService.readdress(UUID.fromString(id), SecurityUtils.currentUserId());
+            ra.addFlashAttribute("successMessage", "درخواست برای فرستادن به نشانی جدید در صف قرار گرفت.");
         } catch (IllegalArgumentException | IllegalStateException e) {
             ra.addFlashAttribute("errorMessage", ErrorTranslator.toFa(e.getMessage()));
         }

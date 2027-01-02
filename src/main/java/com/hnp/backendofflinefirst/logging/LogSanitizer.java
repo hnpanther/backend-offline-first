@@ -64,6 +64,9 @@ public final class LogSanitizer {
             "\\b(" + SECRET_FIELD_NAME + ")\\s*=\\s*(?:Bearer\\s+)?[^,\\]\\}\\s]+",
             Pattern.CASE_INSENSITIVE);
 
+    /** The query of an address: another system's key is often there, and the address is logged by many services. */
+    private static final Pattern URL_QUERY = Pattern.compile("(https?://[^\\s\"'?]+\\?)[^\\s\"']+", Pattern.CASE_INSENSITIVE);
+
     private LogSanitizer() {}
 
     /** Whether a value of this name is a credential — for a value that stands alone, without its name beside it. */
@@ -76,6 +79,7 @@ public final class LogSanitizer {
             return input;
         }
         String masked = JSON_SECRET_FIELDS.matcher(input).replaceAll("$1\"***\"");
-        return KEY_VALUE_SECRET.matcher(masked).replaceAll("$1=***");
+        masked = KEY_VALUE_SECRET.matcher(masked).replaceAll("$1=***");
+        return URL_QUERY.matcher(masked).replaceAll("$1***");
     }
 }

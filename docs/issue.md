@@ -1,6 +1,9 @@
 # Open issues — review of 2026-11-16
 
-**Latest review.** [December 30 review of offline data integrity and delivery](#december-30-review-of-offline-data-integrity-and-delivery)
+**Latest review.** [V89 review for the first tablet rollout](#v89-review-for-the-first-tablet-rollout)
+covers S-55 to S-60 and R-73 to R-84, including the 20-record offline workload.
+
+**Previous review.** [December 30 review of offline data integrity and delivery](#december-30-review-of-offline-data-integrity-and-delivery)
 includes the shared priority list for S-42 to S-52 and R-66 to R-70.
 
 **Earlier reviews.** [December 27 review before production](#december-27-review-before-production) (R-65; PWA S-36 to S-40), following [December 26 review (V81, V82 and follow-up)](#december-26-review-v81-v82-and-follow-up) (R-61 to R-64; PWA S-32 to S-34), following [December 25 review](#december-25-review) (R-48 to R-60; PWA S-24 to S-31), [December 24 review](#december-24-review), [December 22 review](#december-22-review), [December 6 review of the working branches](#december-6-review-of-the-working-branches) (R-29 to R-32), and [December 2 verification and repair priorities](#december-2-verification-and-repair-priorities). Earlier checkpoints retain their original dates.
@@ -2942,3 +2945,333 @@ carry its own mark and is not recognised, and a copy of the data directory is no
 Backend: 4,264 tests, no failure, and the 18 files of `src/test/js`. PWA: 2,425 tests passed and 48 skipped, because they need a running server or its captures; of those, the 28 live
 scenarios were run on their own against a server and its PostgreSQL, and passed, on a new database and (27 of them, before the last one was added) after a real backup, restore and
 restart. **Not done:** the APK on a physical tablet, a real camera and microphone at the new quality levels, and an upgrade of a copy of the production database.
+
+---
+
+## V89 review for the first tablet rollout
+
+**Decision on 2026-12-31.** No tablets are in production. All receive the current build on first install.
+Plan for **at most 20 completed records offline per tablet in total**, including both forms and log sheets,
+then a sync of the whole backlog. The earlier estimate of up to 50 assets per round still applies.
+Twenty rounds could therefore carry 1,000 asset entries. A form travels through its own draft and final
+requests. The round queue groups at most 20 sheets and targets 8 MiB per chunk
+(`src/services/sync/submitChunks.ts`). The backend default of 500 counts sheets per batch.
+Keep those limits. Measure file uploads, payload bytes and simultaneous reconnects separately.
+
+**Scope.** Backend `739dc24` (V85–V89) and PWA `79548ee`. The table preserves the original review
+numbers in revised priority order. The API row records the separate integration concern. Follow each ID
+to its owning repository. These entries describe open risks and proposed checks. The verification above
+belongs to the earlier fixes. The evidence here comes from code review and isolated Node simulations
+with synthetic data and mocked dependencies. Live PostgreSQL, actual network failures, production
+settings and physical tablets remain unverified for this review.
+
+**P1** covers correctness before rollout or before enabling the affected integration. **P2** covers
+follow-up work with a recovery path or a narrower trigger. **P3** records deferred work and its
+reassessment trigger. A single record can race with a refresh, expose a secret or trigger a duplicate.
+The queue cap reduces volume-related risk. The clean install removes the immediate mixed-version case.
+
+**Fixed on 2027-01-02:** R-73 to R-78 and S-55 to S-59 (backend V90). Each entry says how. R-79 to R-84, S-60 and the new S-61 are open.
+
+| Priority | Original | ID | Finding | Reason for this priority |
+|---|---:|---|---|---|
+| P1 | 1 | [S-55](../../offline-first-pwa/docs/issue.md#s-55) | A late inbox response can undo a saved reading | One asset suffices. The simulated final payload reverted from 82 to 65. |
+| P1 | 5 | [R-73](#r-73) | An obsolete status request can still change an asset | One supervisor decision can leave the wrong request eligible. |
+| P1 | 2 | [R-74](#r-74) | A queued request can reach a different destination with retained credentials | Before enabling outbound delivery. One queued request can expose data. |
+| P1 | 3 | [S-56](../../offline-first-pwa/docs/issue.md#s-56) | A lost response followed by a restart can duplicate a work order | Before enabling tablet buttons. A restart lost the request ID in simulation. |
+| P1 | 8 | [R-75](#r-75) | Resending a disabled button can skip its role restriction | Before enabling panel resends. Disabling a button can broaden access. |
+| P1 | new | [S-61](../../offline-first-pwa/docs/issue.md#s-61) | A restored server empties the delivered rounds a tablet still shows | Found 2027-01-02. Before a recovery drill. |
+| P2 | 6 | [S-57](../../offline-first-pwa/docs/issue.md#s-57) | A draft can be queued while the sign-out warning says it is delivered | Reproduced. The next sync can recover it if the tablet retains it. |
+| P2 | 7 | [S-58](../../offline-first-pwa/docs/issue.md#s-58) | A hidden capture can remain pending indefinitely | Reproduced. Media size and retention drive the cost even with few forms. |
+| P2 | 10 | [R-76](#r-76) | Restoring or rejecting a reading can hide an outdated request | Affects the warning shown during review. |
+| P2 | 11 | [R-77](#r-77) | An old request can use new response rules | Requires an edit during a delay or before a resend. |
+| P2 | 9 | [R-78](#r-78) | Service DEBUG logs can include confidential header values | Service logging defaults to INFO. Fix before diagnostic logging with live secrets. |
+| P2 | 12 | [R-79](#r-79) | Restoring the same backup twice can reuse IDs | Two recoveries are uncommon. Test before the recovery drill. |
+| P2 | 13 | [S-59](../../offline-first-pwa/docs/issue.md#s-59) | A clock rollback can hide an unsent edit on another asset | Requires an earlier late receipt and non-monotonic edit times. |
+| P2 | API | [R-80](#r-80) | Completion windows can miss subsequent approvals or corrections | Contract limitation. Prioritize before relying on an incremental consumer. |
+| P3 | 4 | [R-81](#r-81) | Inbox compatibility checks differ from claim and bundle | Deferred for a clean rollout. Revisit before mixed client versions. |
+| P3 | 14 | [R-82](#r-82) | Unchanged bundles still cost server work | Deferred pending fleet measurements. The per-device queue is small. |
+| P3 | 15 | [R-83](#r-83) | Record actions load their entire request history | Deferred until histories grow. The queue limit does not bound historical rows. |
+| P3 | 16 | [S-60](../../offline-first-pwa/docs/issue.md#s-60) | Counting unsent work scans local stores | Deferred. The measured median stayed below 4 ms for 20 small completed records. |
+| P3 | 17 | [R-84](#r-84) | A batch lease can expire before its last delivery | Deferred for one worker process. Revisit before adding workers. |
+
+**Installation checks carried forward.** Verify APK trust policy on the newly installed tablets
+([S-26](../../offline-first-pwa/docs/issue.md#s-26)). The Android build trusts both system and plant CAs. Check the effective deployment
+values of `APP_SECURITY_ENFORCE_PRODUCTION_CONFIG`, `SERVER_SERVLET_SESSION_COOKIE_SECURE` and
+`APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS`. Their source defaults are false. Live values are unknown.
+
+**Reading the entries.** Backend Java paths start at `src/main/java/com/hnp/backendofflinefirst/`.
+A bare filename follows the preceding directory. All proposed checks below are acceptance criteria
+for future fixes. The companion register contains the other side of the shared table.
+
+### R-73
+
+**An obsolete status request can still change an asset.**
+
+*P1 · Fixed 2027-01-02 · Original item 5*
+
+**Scenario.** An asset is running. A completed round reports it stopped and raises a pending
+request. The supervisor rejects that reading or corrects it back to running. The current asset state
+already matches, so no replacement request is raised. The old request is still the newest by ID.
+The panel flags the replaced source, yet the decision service can approve the old request and change
+the asset to stopped. Keeping the historical request is intentional. The risk concerns its approval.
+
+**Fixed.** The decision locks the round and compares the request with the reading that stands: an approval of a request whose reading was rejected or replaced is refused
+in Persian, and the page no longer offers it. Rejecting the request and undoing an earlier approval work as before; a manual request has no reading and is untouched.
+Tests: `ReadingDecisionIntegrationTest`.
+
+**Proposed fix.** Recheck the standing reading and its revision when approving under the relevant
+locks. Mark a displaced proposal as superseded and retain its audit history. If an independent
+override is required, use a separate explicit decision with a reason. Keep undo of earlier approvals
+available under the existing ordering rules.
+
+**Check.** Exercise reject, correct, restore and take from a retained submission. Try approval from
+a page opened before the change. Verify the current status and its history, including a manual request.
+
+**Code.** `service/ReadingDecisionService.java:133`, `service/AssetStatusRequestService.java:92,270,325`
+and `web/AssetStatusRequestWebController.java:306`.
+
+### R-74
+
+**A queued request can reach a different destination with retained credentials.**
+
+*P1 · Fixed 2027-01-02 · Original item 2*
+
+**Scenario.** A work order for plant system A waits while A is down. An administrator edits the
+same target to point at system B. With the authentication kind unchanged, blank secret input can
+keep the previous credential. Delivery reads the target URL and headers at send time. An allowed
+new host can therefore receive both an old payload and credentials intended for A. This requires
+a configuration change and a reachable destination allowed by the installation.
+
+**Fixed.** A request keeps the scheme, host and port it was made for (`outbound_requests.destination`, V90). When the system has moved, it becomes `FAILED` with that
+reason and nothing is sent; an administrator sends each one to the new address on purpose (`POST:/outbound-requests/{id}/readdress`). Moving a system to another origin
+asks for its credential and every secret header again. A new path, or a new key on the same origin, changes nothing. Requests older than V90 took the address of the
+migration day. Tests: `OutboundActionIntegrationTest`.
+
+**Proposed fix.** Bind each request to a destination revision. On a change of origin or receiving
+service, pause outstanding deliveries and require a reviewed disposition. Require fresh credentials
+and review secret headers when the origin changes. Keep ordinary same-service credential rotation
+possible through protected references. Keep secrets out of the stored request body.
+
+**Check.** Queue for A, switch to B, resume and retry. Verify B receives neither A's data nor
+its credentials. Verify same-service rotation and a deliberate approved migration separately.
+
+**Code.** `service/outbound/OutboundTargetService.java:101,180`, `OutboundDelivery.java:203`
+and `OutboundCredentialPolicy.java:68`.
+
+### R-75
+
+**Resending a disabled button can skip its role restriction.**
+
+*P1 · Fixed 2027-01-02 · Original item 8*
+
+**Scenario.** A supervisor-only button has a failed request. The button is disabled. A user with
+record access and the general panel action permission can pass `mayResendFrom` because the inactive
+branch skips the button's role check. A resend also checks that the record is open but omits the
+original business filters. The earlier payload can leave after eligibility changes. The deleted-button
+fallback to page permission is explicitly documented in the service and needs a policy decision.
+
+**Fixed.** A resend from a record's page asks what a press asks: the button active, on the panel, for the person's role, and the record meeting its conditions. A button
+switched off or deleted leaves its requests to the administrator's list, whose permission stands in place of the roles; «all failed» skips them. The id never changes.
+Tests: `RecordActionIntegrationTest`.
+
+**Proposed fix.** Require the current channel, active button, role and record filters for ordinary
+resends. Reserve exceptions for a separate audited administrative permission. Apply the chosen policy
+to bulk retries too. Preserve the existing request ID for a legitimate retry.
+
+**Check.** Cover an inactive button, removed role, withdrawn approval and deleted button. Verify an
+unauthorized resend leaves the queue untouched and an authorized resend retains the original ID.
+
+**Code.** `web/RecordActionWebController.java:47,62,94` and
+`service/outbound/OutboundRequestService.java:294,305,324`.
+
+### R-76
+
+**Restoring or rejecting a reading can hide an outdated request.**
+
+*P2 · Fixed 2027-01-02 · Original item 10*
+
+**Scenario.** A reading of 60 at 10:00 is replaced by 90 at 11:00. A request goes out at 11:15.
+At 12:00 the supervisor restores the 10:00 reading. The entry now carries its original time, so
+comparing 11:15 with 10:00 misses the later decision. Rejection can clear the timestamp altogether.
+The round-level maximum can also move backwards. A reviewer can mistake a request based on 90 for
+one based on the standing reading.
+
+**Fixed.** A request of a round or of one asset keeps a fingerprint of the readings at the press (`content_digest`, V90), and the warning compares it with what stands now.
+A restored reading equal to the one sent is not outdated. Requests older than V90 are still compared by time. Tests: `RecordActionIntegrationTest`.
+
+**Proposed fix.** Preserve observation time and maintain a separate server-side content revision
+for each asset reading and round. Capture it on the request. Advance it on restore, take, reject,
+correction and replacement. Use it for the outdated indicator.
+
+**Check.** Run the example for both a round and its asset, including rejection of the latest reading.
+Check that earlier requests are marked and a new request reflects the restored value.
+
+**Code.** `service/ReadingDecisionService.java:153`, `service/EntryReadingWriter.java:45`,
+`service/outbound/LogSheetAssetSubject.java:65`, `LogSheetSubject.java:55` and `OutboundRequestService.java:131`.
+
+### R-77
+
+**An old request can use new response rules.**
+
+*P2 · Fixed 2027-01-02 · Original item 11*
+
+**Scenario.** A queued request expects the order number at `/externalId`. Before delivery,
+the button changes to `/result/orderNumber`. The body is frozen, but delivery reads the current
+answer mapping and size limit, or defaults after deletion. An accepted order may appear as SENT
+without its number or as REJECTED after a success-rule change. This requires a delayed attempt or resend.
+
+**Fixed.** The rules for reading the answer, and its size limit, are copied onto the request at the press (V90). Requests waiting at the upgrade took their button's rules
+of that day; one whose button was already deleted keeps the default rules. Tests: `OutboundActionIntegrationTest`.
+
+**Proposed fix.** Store an immutable reference to the response rules with each request, including
+success criteria, ID, message and link extraction and maximum bytes. Define the fallback for older
+requests whose historical rules cannot be recovered.
+
+**Check.** Change and then delete a button between enqueue and response. Retry the original request
+against the original response and verify the same external ID and state.
+
+**Code.** `service/outbound/OutboundActionService.java:196,224` and `OutboundDelivery.java:213`.
+
+### R-78
+
+**Service DEBUG logs can include confidential header values.**
+
+*P2 · Fixed 2027-01-02 · Original item 9*
+
+**Scenario.** Service DEBUG logging is enabled during diagnosis. An administrator saves a
+confidential fixed header. `HeaderForm` carries the text under `value` and the flag under `secret`.
+The logging aspect serializes service arguments before storage encryption. Name-based masking can
+leave that value readable in logs and their copies. Default service logging is INFO. This review
+identified the logging path without inspecting live credentials or logs.
+
+**Fixed.** Header values are never serialised or printed (`@JsonIgnore`, `toString`), and the log sanitizer replaces the query of every address, where a key often stands.
+`OutboundActionIntegrationTest.secretsStayOutOfTheLog` saves sentinel values at DEBUG, a refused save included; `LogSanitizerTest`. Logs written before this at DEBUG
+may still hold values: check them if DEBUG was ever on.
+
+**Proposed fix.** Log only the target ID, header names and counts for these methods. Redact header
+values before serialization on both input and output. Review retained diagnostic logs under local
+policy and rotate credentials if exposure is confirmed.
+
+**Check.** In an isolated test use synthetic sentinel values for fixed headers, create and edit,
+including validation failures. Assert the sentinels are absent in text and JSON logs at DEBUG.
+
+**Code.** `service/outbound/OutboundTargetService.java:59`, `aspect/LoggingAspect.java:167,215,451`
+and `logging/LogSanitizer.java:39`.
+
+### R-79
+
+**Restoring the same backup twice can reuse IDs.**
+
+*P2 · Open · Original item 12*
+
+**Residual case after [R-72](#r-72).** Consider a V85+ dump whose last round ID is 5,000.
+The first recognized restore advances it to 105,000. A tablet takes round 105,001 offline. A second
+restore of the same original dump can advance the same counter to 105,000 again. A new round can
+reuse 105,001. If assignment, asset and schema checks also match, the old payload can reach the
+wrong round. The example assumes two restores with outstanding work. Even one offline round suffices.
+
+**Proposed fix.** Give each issued round a durable UUID, preserve it across backup and restore, and
+verify it with the numeric ID on progress, final delivery and related files. Quarantine mismatches
+for reconciliation. Provide a migration and a safe path for older outstanding records.
+
+**Check.** Restore the same disposable dump twice, keep a tablet offline in between and recreate
+the same assignment and assets. Confirm rejection without loss of the local copy. Verify a round
+present in the original dump still syncs. This scenario was reasoned from the sequence logic.
+
+**Code.** `src/main/resources/db/migration/V85__form_removals_and_capture_quality.sql:64`,
+`config/RestoredDatabaseGuard.java:24`, `service/LogSheetService.java:253` and [restore procedure](backup.md#ids-after-restore).
+
+### R-80
+
+**Completion windows can miss subsequent approvals or corrections.**
+
+*P2 · Open · Integration API follow-up*
+
+**Contract limitation.** A round completed at 10:00 is approved at 10:30. A consumer asking for
+APPROVED rounds every five minutes has passed 10:00 before approval. Its 10:30–10:35 query filters
+by completion time. A later V87 correction can likewise leave an imported reading stale. This matters
+when an external consumer relies on forward-only polling, independently of tablet volume.
+
+**Proposed fix.** Preserve the default completion window. Offer an approval window for approval
+reports and a change feed with a stable cursor for replication, covering withdrawal, void, reopen
+and reading decisions. Until available, re-read overlapping windows and reconcile older records by
+ID. A finite overlap can still miss later decisions.
+
+**Check.** Import multiple pages, approve and correct records after the cursor passes them, then
+replay a page. Verify the consumer converges without duplicate records and observes status reversals.
+
+**Code.** `dto/integration/IntegrationLogSheetSummary.java:42` and [window semantics](integration-api.md#which-rows-come-back).
+
+### R-81
+
+**Inbox compatibility checks differ from claim and bundle.**
+
+*P3 · Deferred · Original item 4*
+
+**Deferred from P1.** All tablets start with `conditional-v1`. The mismatch becomes relevant when
+a future update, rollback or replacement device introduces different feature sets. An assigned
+round can arrive via inbox on a client that understands `X-Entry-Schema` but lacks conditional fields.
+Claim and individual bundle fetch check capabilities. Inbox builds the complete bundle after checking
+only the entry schema. An older client can ask for a hidden value or miss a required reason offline.
+
+**Proposed fix and trigger.** Before allowing mixed builds, use the same capability rules in the
+inbox. Mark incompatible work as requiring an upgrade while preserving assignment and any pending
+local work. Simply omitting an assigned round can look like revocation to the tablet.
+
+**Check.** Compare inbox, claim and direct bundle responses for clients with and without the feature.
+Verify older work still uploads and the new build can open the same round offline.
+
+**Code.** `controller/LogSheetController.java:58,82,160,199`, `service/LogSheetBundleService.java:112`
+and [conditional field rules](log-sheets.md).
+
+### R-82
+
+**Unchanged bundles still cost server work.**
+
+*P3 · Deferred · Original item 14*
+
+**Deferred.** The server builds each assigned bundle and hashes its JSON before returning the
+small unchanged response. For example, ten assigned rounds of 50 assets polled every 30 seconds
+mean 20 bundle builds and 1,000 entry visits per minute per continuously polling tablet. These are
+work estimates. Actual assigned counts, polling and fleet concurrency determine load.
+
+**Trigger and proposed check.** Measure inbox p95, SQL count, pool waits and CPU during synchronized
+reconnects. If costly, reuse immutable portions or version dependencies. Test that permission changes,
+documents, history and alarm changes invalidate the right data. Keep the existing transfer reduction.
+
+**Code.** `controller/LogSheetController.java:64`, `service/LogSheetBundleService.java:125` and
+`service/InboxBundleVersions.java:70`.
+
+### R-83
+
+**Record actions load their entire request history.**
+
+*P3 · Deferred · Original item 15*
+
+**Deferred.** A long-lived asset can accumulate years of requests. The record view loads all
+request entities, including bodies, to render a short history. Opening the page can grow slower even
+if the tablet syncs after every 20 completions. New installations start with little history.
+
+**Trigger and proposed check.** When histories or page times grow, measure rows, heap and latency
+on a representative asset. Page a summary projection in stable time and ID order. Fetch open requests
+and lookup by request ID independently so a request on an older page still prevents duplicate presses.
+Verify access scope and confirmation after a lost response.
+
+**Code.** `service/outbound/OutboundRequestService.java:112` and `repository/OutboundRequestRepository.java:21`.
+
+### R-84
+
+**A batch lease can expire before its last delivery.**
+
+*P3 · Deferred · Original item 17*
+
+**Deferred if only one worker process runs.** One worker leases 25 rows together for the connection
+timeout plus request timeout plus 60 seconds, then sends them sequentially. If early calls are slow,
+another instance can claim the last rows after expiry. The JVM lock covers one process. A receiver
+that deduplicates `X-Event-Id` limits the effect. The tablet backlog cap does not bound this shared queue.
+
+**Trigger and proposed check.** Before a second worker or overlapping deployments, lease nearer
+each send, renew ownership and verify the owner on completion. Test two workers with a slow receiver,
+expired leases and a worker restart. Verify a single external effect and consistent attempt history.
+
+**Code.** `service/outbound/OutboundDelivery.java:150`.

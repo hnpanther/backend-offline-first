@@ -537,7 +537,8 @@ public class LogSheetService {
                 .filter(entry -> entry.getAssetId() != null)
                 .collect(Collectors.toMap(LogSheetEntry::getAssetId, entry -> entry, (left, right) -> left));
         List<FieldDefinition> fieldDefs = resolveFieldDefinitions(sheet, serverEntries);
-        Map<Long, List<LogSheetEntryRevision>> setAside = revisionService.setAsideByAsset(sheet.getId());
+        Map<Long, List<LogSheetEntryRevisionService.ReplacedReading>> replaced =
+                revisionService.replacedByAsset(sheet.getId());
 
         long now = System.currentTimeMillis();
         for (LogSheetEntryDto dto : entryDtos) {
@@ -576,8 +577,8 @@ public class LogSheetService {
                             entry.getCreatedAt(), entry.getUpdatedAt(), actorUserId);
                     continue;
                 }
-                if (isReturnOfSetAsideReading(dto, entryDefs, setAside.get(assetId), actorUserId, now)) {
-                    log.info("Ignored a reading a supervisor set aside, sent again by a tablet that still holds it "
+                if (isReturnOfReplacedReading(dto, entryDefs, replaced.get(assetId), actorUserId, now)) {
+                    log.info("Ignored a reading that was replaced since, sent again by a tablet that still holds it "
                             + "— sheet {} asset {} (actor={})", sheet.getId(), assetId, actorUserId);
                     continue;
                 }
@@ -1862,23 +1863,35 @@ public class LogSheetService {
     }
 
     /**
-     * Whether the device sent back exactly a reading a supervisor took off this asset (V87).
+     * Whether the device sent back exactly a reading this asset no longer has.
      *
-     * <p>A tablet that filled the round before it was reopened may still hold its own copy as unsent
-     * work, and would undo the decision without anybody meaning to. The same answers with a device time
-     * not later than the reading set aside are that copy. Anything newer is somebody at the equipment
-     * again, and stands, even when it says the same.
+     * <p>A tablet sends every asset it holds when it finishes a round, and one of them may have been
+     * replaced since that tablet last heard: by the operator's own newer value (issue S-55), or by a
+     * supervisor in the panel. The same answers with the same device time are that old copy, and it does
+     * not replace what replaced it. A tablet gives a first reading only the time it was recorded, so that
+     * one is recognised by it. Typed again, or brought back on purpose, a reading has a time of its
+     * own and stands, even when it says the same.
+     *
+     * <p>A reading a supervisor's decision took off (V87) is judged more widely, because the tablet of a
+     * reopened round may hold an earlier state of it: any time up to the one set aside.
      */
-    private boolean isReturnOfSetAsideReading(LogSheetEntryDto dto, List<FieldDefinition> entryDefs,
-                                              List<LogSheetEntryRevision> setAside, Long actorUserId, long now) {
-        if (setAside == null || !hasEntryFormData(dto.getFormData())) {
+    private boolean isReturnOfReplacedReading(LogSheetEntryDto dto, List<FieldDefinition> entryDefs,
+                                              List<LogSheetEntryRevisionService.ReplacedReading> replaced,
+                                              Long actorUserId, long now) {
+        if (replaced == null || !hasEntryFormData(dto.getFormData())) {
             return false;
         }
-        return setAside.stream().anyMatch(kept -> (dto.getUpdatedAt() == null || kept.getRecordedAt() == null
-                || dto.getUpdatedAt() <= kept.getRecordedAt())
-                && Objects.equals(kept.getFormData(), SignatureValues.stamp(
-                        lookupAnswerService.stamp(StorableAnswers.of(dto.getFormData(), entryDefs), kept.getFormData(), entryDefs),
-                        kept.getFormData(), entryDefs, actorUserId, now)));
+        return replaced.stream().anyMatch(reading -> {
+            LogSheetEntryRevision kept = reading.revision();
+            Long sent = dto.getUpdatedAt();
+            boolean sameCopy = reading.byDecision()
+                    ? sent == null || kept.getRecordedAt() == null || sent <= kept.getRecordedAt()
+                    : sent != null ? sent.equals(kept.getRecordedAt())
+                    : dto.getCreatedAt() != null && dto.getCreatedAt().equals(kept.getReadingCreatedAt());
+            return sameCopy && Objects.equals(kept.getFormData(), SignatureValues.stamp(
+                    lookupAnswerService.stamp(StorableAnswers.of(dto.getFormData(), entryDefs), kept.getFormData(), entryDefs),
+                    kept.getFormData(), entryDefs, actorUserId, now));
+        });
     }
 
     /**

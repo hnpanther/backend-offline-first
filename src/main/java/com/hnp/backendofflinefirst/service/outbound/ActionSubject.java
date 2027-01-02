@@ -32,6 +32,15 @@ public interface ActionSubject {
     /** Whether the button's conditions hold for this record. Its state is not judged here. */
     boolean matches(ActionRecord record, Filters filters);
 
+    /**
+     * A fingerprint of what the record says now, kept on each request so a page can say that the record
+     * has changed since. Null for a kind judged by {@link ActionRecord#changedAt()}: its times only move
+     * forward, while a supervisor may put back a reading older than the request.
+     */
+    default String contentDigest(ActionRecord record) {
+        return null;
+    }
+
     /** Adds this kind's facts; the shared ones (unit, asset, a person) come from {@code shared}. */
     void facts(ActionRecord record, Map<String, Object> values, OutboundFacts shared);
 

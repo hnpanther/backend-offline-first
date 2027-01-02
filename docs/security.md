@@ -2271,6 +2271,7 @@ receiver's contract is [outbound-requests.md](outbound-requests.md); the tables 
 |---|---|---|
 | `GET:/outbound-actions` | the page «ارتباط با سامانه‌های دیگر» (targets and buttons), its Excel, the preview, «درخواست‌های ارسالی» and its Excel | every role holding `GET:/alarm-webhooks` |
 | `POST:/outbound-actions` | create, edit and delete targets and buttons, set credentials and fixed headers, regenerate a signing secret | every role holding `POST:/alarm-webhooks` |
+| `POST:/outbound-requests/{id}/readdress` (V90) | send a request made for the system's old address to its new one | every role holding `POST:/outbound-actions` |
 | `POST:/outbound-requests/{id}/retry` | resend a `FAILED` or `REJECTED` request from the list; «ارسال دوبارهٔ همهٔ ناموفق‌ها» (at most 500 a press, `FAILED` only) | every role holding `POST:/alarm-webhooks` |
 | `POST:/maintenance-needs/{id}/actions/{actionId}` | press a button on a need's page; resend one of that need's requests from the same page | every role holding `POST:/maintenance-needs/{id}/transition` |
 | `POST:/form-submissions/{id}/actions/{actionId}` (V89) | the same on a submitted form | ADMIN, SUPERVISOR, OPERATOR, and every role holding `POST:/form-submissions/submit` |
@@ -2298,9 +2299,14 @@ operations rounds and one for the safety rounds» needs no permission of its own
 Pointing this server's requests at another system is the same decision as pointing its alarm
 events somewhere, so one administrator authority covers targets and buttons alike; pressing belongs
 to whoever moves needs. A resend from the need's page reuses the press permission (§4) and first
-checks that the request belongs to that record. A resend — from the record's page, the list, or
+checks that the request belongs to that record, that its button is active, on the panel and for the person's role, and that the
+record still meets its conditions; a request whose button was switched off or deleted can be resent from the administrator's list only (V90). A resend — from the record's page, the list, or
 «ارسال دوبارهٔ همهٔ ناموفق‌ها» — is refused once the record is closed (a need done or cancelled, a form or
 round voided or reopened, an asset inactive), exactly as a press is.
+
+**A system that moves takes neither data nor keys with it (V90).** Another scheme, host or port asks for the credential and every secret
+header again, and requests already made are not sent there by themselves. Header values never reach a log, and the query of an
+address is written as `***`.
 
 **Scope.** A press, a resend and a preview all go through the record's own access rule, in its
 `ActionSubject`: `MaintenanceNeedService` for a need, `FormAccessService` for a form, `LogSheetAccessService`

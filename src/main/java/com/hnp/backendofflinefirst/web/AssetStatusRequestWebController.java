@@ -7,13 +7,11 @@ import com.hnp.backendofflinefirst.domain.AssetStatusRequestStatus;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.AssetStatusChangeRequest;
 import com.hnp.backendofflinefirst.entity.LogSheet;
-import com.hnp.backendofflinefirst.entity.LogSheetEntry;
 import com.hnp.backendofflinefirst.dto.SelectOptionDto;
 import com.hnp.backendofflinefirst.entity.User;
 import com.hnp.backendofflinefirst.repository.AssetSearchTerm;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
 import com.hnp.backendofflinefirst.repository.AssetStatusChangeRequestRepository;
-import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
 import com.hnp.backendofflinefirst.repository.UserRepository;
 import com.hnp.backendofflinefirst.service.AssetAccessService;
@@ -63,7 +61,6 @@ public class AssetStatusRequestWebController {
     private final AssetEntryRepository assetEntryRepository;
     private final AssetAccessService assetAccessService;
     private final LogSheetRepository logSheetRepository;
-    private final LogSheetEntryRepository logSheetEntryRepository;
     private final UserRepository userRepository;
     private final ListExportSupport exportSupport;
 
@@ -302,22 +299,6 @@ public class AssetStatusRequestWebController {
         };
     }
 
-    /** The requests whose reading no longer says what they ask: it was rejected, replaced or corrected since. */
-    private Set<Long> restingOnReplacedReading(List<AssetStatusChangeRequest> requests) {
-        List<Long> entryIds = requests.stream().filter(r -> r.getFieldKey() != null)
-                .map(AssetStatusChangeRequest::getLogSheetEntryId).filter(Objects::nonNull).distinct().toList();
-        if (entryIds.isEmpty()) {
-            return Set.of();
-        }
-        Map<Long, LogSheetEntry> entries = logSheetEntryRepository.findAllById(entryIds).stream()
-                .collect(Collectors.toMap(LogSheetEntry::getId, e -> e));
-        return requests.stream().filter(r -> r.getFieldKey() != null).filter(r -> {
-            LogSheetEntry entry = r.getLogSheetEntryId() == null ? null : entries.get(r.getLogSheetEntryId());
-            return entry != null && !Objects.equals(r.getRequestedStatus(), AssetStatusService.normaliseStatus(
-                    entry.getFormData() == null ? null : entry.getFormData().get(r.getFieldKey())));
-        }).map(AssetStatusChangeRequest::getId).collect(Collectors.toSet());
-    }
-
     private void addLookups(Model model, List<AssetStatusChangeRequest> requests) {
         Set<Long> assetIds = requests.stream().map(AssetStatusChangeRequest::getAssetId)
                 .filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
@@ -348,7 +329,7 @@ public class AssetStatusRequestWebController {
 
         model.addAttribute("assetById", assets);
         model.addAttribute("sheetById", sheets);
-        model.addAttribute("replacedReadingIds", restingOnReplacedReading(requests));
+        model.addAttribute("replacedReadingIds", requestService.restingOnReplacedReading(requests));
         model.addAttribute("userNameById", users);
         model.addAttribute("isLatestById", latest);
     }

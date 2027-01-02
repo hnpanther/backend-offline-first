@@ -2,6 +2,7 @@ package com.hnp.backendofflinefirst.integration;
 
 import com.hnp.backendofflinefirst.domain.ActionSource;
 import com.hnp.backendofflinefirst.domain.AlarmState;
+import com.hnp.backendofflinefirst.domain.AssetStatusRequestStatus;
 import com.hnp.backendofflinefirst.domain.LogSheetActionType;
 import com.hnp.backendofflinefirst.domain.LogSheetEntrySource;
 import com.hnp.backendofflinefirst.domain.LogSheetStatus;
@@ -22,6 +23,7 @@ import com.hnp.backendofflinefirst.repository.LogSheetActionLogRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetEntryRevisionRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetReadingDecisionRepository;
 import com.hnp.backendofflinefirst.repository.LogSheetRepository;
+import com.hnp.backendofflinefirst.service.AssetStatusRequestService;
 import com.hnp.backendofflinefirst.service.AttachmentService;
 import com.hnp.backendofflinefirst.service.IntegrationLogSheetService;
 import com.hnp.backendofflinefirst.service.LogSheetAssignmentService;
@@ -87,6 +89,7 @@ class ReadingDecisionIntegrationTest extends AbstractPostgresIntegrationTest {
     @Autowired AlarmRuleService alarmRules;
     @Autowired AlarmRepository alarms;
     @Autowired AssetStatusChangeRequestRepository statusRequests;
+    @Autowired AssetStatusRequestService requestService;
     @Autowired FieldDefinitionRepository fields;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager em;
@@ -345,6 +348,106 @@ class ReadingDecisionIntegrationTest extends AbstractPostgresIntegrationTest {
 
         correct(sheet, 0, Map.of("temp", "31", "status", "در حال کار"), "دما");
         assertThat(requestsOf(sheet)).as("the same question is not asked twice").hasSize(2);
+    }
+
+    /** Issue R-73: the request outlives its reading, and nobody may approve what nobody reports any more. */
+    @Test
+    void aRequestWhoseReadingWasRejectedIsNotApprovedUntilTheReadingComesBack() throws Exception {
+        LogSheet sheet = reportedOff();
+        Long request = requestsOf(sheet).getFirst().getId();
+        assertThat(statusPage()).as("the page as it was opened").contains(approveForm(request));
+
+        reject(sheet, 0, "تجهیز دیگری بود");
+        supervising(() -> refused(() -> requestService.decide(request, AssetStatusRequestStatus.APPROVED, null), "رد یا عوض شده"));
+        mockMvc.perform(post("/asset-status-requests/{id}/decide", request).param("target", "APPROVED")
+                        .with(authentication(plant.signIn(plant.supervisor, "SUPERVISOR"))).with(csrf()))
+                .andExpect(flash().attribute("errorMessage", containsString("رد یا عوض شده")));
+        assertThat(pumpStatus()).isEqualTo("در حال کار");
+        assertThat(statusPage()).doesNotContain(approveForm(request)).contains("data-reading-replaced");
+
+        restore(sheet, 0, 0, "درست بود");
+        assertThat(statusPage()).contains(approveForm(request));
+        supervising(() -> requestService.decide(request, AssetStatusRequestStatus.APPROVED, null));
+        assertThat(pumpStatus()).isEqualTo("خاموش");
+    }
+
+    @Test
+    void aRequestWhoseReadingWasCorrectedMayStillBeRejectedAndAskedByHand() {
+        LogSheet sheet = reportedOff();
+        Long request = requestsOf(sheet).getFirst().getId();
+        correct(sheet, 0, Map.of("temp", "30", "status", "در حال کار"), "روشن بود");
+        assertThat(requestsOf(sheet)).as("the pump is in that state already: no new request").hasSize(1);
+
+        supervising(() -> refused(() -> requestService.decide(request, AssetStatusRequestStatus.APPROVED, null), "رد یا عوض شده"));
+        supervising(() -> requestService.decide(request, AssetStatusRequestStatus.REJECTED, null));
+        supervising(() -> refused(() -> requestService.decide(request, AssetStatusRequestStatus.APPROVED, null), "رد یا عوض شده"));
+
+        Long pump = plant.assets.getFirst().getId();
+        supervising(() -> requestService.raiseManual(pump, "خاموش", "برای تعمیر"));
+        Long byHand = statusRequests.findFirstByAssetIdOrderByIdDesc(pump).orElseThrow().getId();
+        supervising(() -> requestService.decide(byHand, AssetStatusRequestStatus.APPROVED, null));
+        assertThat(pumpStatus()).isEqualTo("خاموش");
+    }
+
+    @Test
+    void anApprovalGivenBeforeTheReadingChangedMayStillBeUndone() {
+        LogSheet sheet = reportedOff();
+        Long request = requestsOf(sheet).getFirst().getId();
+        supervising(() -> requestService.decide(request, AssetStatusRequestStatus.APPROVED, null));
+        reject(sheet, 0, "تجهیز دیگری بود");
+
+        supervising(() -> requestService.decide(request, AssetStatusRequestStatus.PENDING, null));
+        assertThat(pumpStatus()).isEqualTo("در حال کار");
+        supervising(() -> refused(() -> requestService.decide(request, AssetStatusRequestStatus.APPROVED, null), "رد یا عوض شده"));
+    }
+
+    @Test
+    void takingAnotherReadingDecidesTheRequestByWhatThatOneSays() {
+        statusField();
+        LogSheet sheet = plant.round(plant.reza);
+        plant.submit(plant.reza, plant.submission(sheet, now, null, reads("خاموش")));
+        plant.submit(plant.ali, plant.submission(sheet, now, null, reads("در حال کار")));
+        Long request = requestsOf(sheet).getFirst().getId();
+
+        take(sheet, 0, "علی درست خوانده بود");
+
+        supervising(() -> refused(() -> requestService.decide(request, AssetStatusRequestStatus.APPROVED, null), "رد یا عوض شده"));
+        assertThat(pumpStatus()).isEqualTo("در حال کار");
+    }
+
+    private void statusField() {
+        plant.field("status", "وضعیت", "select", 3, Map.of("options", List.of("در حال کار", "خاموش")));
+        jdbc.update("UPDATE asset_entries SET status = 'در حال کار' WHERE id = ?", plant.assets.getFirst().getId());
+        em.clear();
+    }
+
+    /** A finished round that found the first pump off, while the panel says it runs. */
+    private LogSheet reportedOff() {
+        statusField();
+        LogSheet sheet = plant.round(plant.reza);
+        plant.submit(plant.reza, plant.submission(sheet, now, null, reads("خاموش"),
+                plant.reading(1, Map.of("temp", 30), now - 1_000L)));
+        assertThat(requestsOf(sheet)).hasSize(1);
+        return sheet;
+    }
+
+    private LogSheetEntryDto reads(String status) {
+        return plant.reading(0, Map.of("temp", 30, "status", status), now - 1_000L);
+    }
+
+    private String pumpStatus() {
+        em.flush();
+        return jdbc.queryForObject("SELECT status FROM asset_entries WHERE id = ?", String.class, plant.assets.getFirst().getId());
+    }
+
+    private String statusPage() throws Exception {
+        em.flush();
+        return mockMvc.perform(get("/asset-status-requests").with(authentication(plant.signIn(plant.supervisor, "SUPERVISOR"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString().replaceAll("\\s+", " ");
+    }
+
+    private static String approveForm(Long request) {
+        return "data-confirm-tone=\"success\" action=\"/asset-status-requests/" + request + "/decide\"";
     }
 
     @Test

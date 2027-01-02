@@ -30,6 +30,7 @@ public class OutboundTargetHeader {
 
     /** The value itself, or its ciphertext when {@link #secret}. */
     @ToString.Exclude
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @Column(name = "value_stored", nullable = false)
     private String valueStored;
 

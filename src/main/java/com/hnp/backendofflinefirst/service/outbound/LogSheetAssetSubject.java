@@ -88,6 +88,11 @@ class LogSheetAssetSubject implements ActionSubject {
     }
 
     @Override
+    public String contentDigest(ActionRecord record) {
+        return entryRepository.contentDigest(record.id());
+    }
+
+    @Override
     public void facts(ActionRecord record, Map<String, Object> v, OutboundFacts shared) {
         Reading reading = (Reading) record.source();
         rounds.facts(reading.sheet(), v, shared);

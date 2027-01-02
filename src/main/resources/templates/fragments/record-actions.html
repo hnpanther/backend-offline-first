@@ -90,7 +90,7 @@
                 </td>
                 <td class="small text-break" dir="auto" th:text="${r.externalMessage} ?: (${@deliveryErrors.toFa(r.lastError)} ?: (${r.note} ?: ''))"></td>
                 <td>
-                    <form th:if="${r.state.isResendable() and r.targetId != null and #authorization.expression('hasAuthority(''' + card.view().record().type().panelPermission() + ''')')}"
+                    <form th:if="${card.view().resendable().contains(r.id) and #authorization.expression('hasAuthority(''' + card.view().record().type().panelPermission() + ''')')}"
                           th:action="@{${base + '/requests/' + r.id + '/resend'}}" method="post"
                           data-confirm="همین درخواست با همان شناسه و همان محتوا دوباره فرستاده شود؟">
                         <button type="submit" class="btn btn-sm btn-outline-primary" title="ارسال دوباره" aria-label="ارسال دوباره">

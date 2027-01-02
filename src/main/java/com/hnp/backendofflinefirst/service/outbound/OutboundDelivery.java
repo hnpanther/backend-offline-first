@@ -4,10 +4,8 @@ import com.fasterxml.jackson.core.JsonPointer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hnp.backendofflinefirst.domain.OutboundRequestState;
 import com.hnp.backendofflinefirst.entity.OutboundRequest;
-import com.hnp.backendofflinefirst.entity.OutboundAction;
 import com.hnp.backendofflinefirst.entity.OutboundTarget;
 import com.hnp.backendofflinefirst.repository.OutboundRequestRepository;
-import com.hnp.backendofflinefirst.repository.OutboundActionRepository;
 import com.hnp.backendofflinefirst.repository.OutboundTargetHeaderRepository;
 import com.hnp.backendofflinefirst.repository.OutboundTargetRepository;
 import com.hnp.backendofflinefirst.service.AppSettingsService;
@@ -60,6 +58,7 @@ public class OutboundDelivery {
     static final int MAX_BATCHES_PER_PASS = 20;
     static final int MAX_EXTERNAL_ID = 100;
     static final int MAX_TEXT = 500;
+    static final String MOVED = "نشانی سامانهٔ مقصد پیش از ارسال به سرور دیگری رفت؛ درخواست فرستاده نشد.";
     static final String USER_AGENT = "logsheet-outbound/1";
 
     private final AlarmSettings settings;
@@ -67,7 +66,6 @@ public class OutboundDelivery {
     private final OutboundRequestRepository requestRepository;
     private final OutboundTargetRepository targetRepository;
     private final OutboundTargetHeaderRepository headerRepository;
-    private final OutboundActionRepository actionRepository;
     private final ActionSubjects subjects;
     private final OutboundCredentialPolicy credentialPolicy;
     private final SignedWebhookPost sender;
@@ -79,7 +77,6 @@ public class OutboundDelivery {
                               OutboundRequestRepository requestRepository,
                               OutboundTargetRepository targetRepository,
                               OutboundTargetHeaderRepository headerRepository,
-                              OutboundActionRepository actionRepository,
                               ActionSubjects subjects,
                               OutboundCredentialPolicy credentialPolicy,
                               SignedWebhookPost sender,
@@ -89,7 +86,6 @@ public class OutboundDelivery {
         this.requestRepository = requestRepository;
         this.targetRepository = targetRepository;
         this.headerRepository = headerRepository;
-        this.actionRepository = actionRepository;
         this.subjects = subjects;
         this.credentialPolicy = credentialPolicy;
         this.sender = sender;
@@ -188,20 +184,23 @@ public class OutboundDelivery {
         Outcome outcome;
         if (prepared == null) {
             return;
-        } else if (prepared.problem() != null) {
-            outcome = new Outcome(null, null, prepared.problem(), null, null, null);
+        } else if (prepared.refused() != null) {
+            outcome = prepared.refused();
         } else {
             outcome = post(request, prepared);
         }
         requiresNew.executeWithoutResult(status -> record(requestId, outcome, maxAttempts));
     }
 
-    /** The target, its headers decrypted now, and how to read the answer. */
+    /**
+     * The target, its headers decrypted now, and how to read the answer — as the button said at the
+     * press. {@code refused} is set when nothing may be sent.
+     */
     record Prepared(OutboundTarget target, List<Map.Entry<String, String>> headers,
-                    OutboundActionDefinition.AnswerMapping answer, int answerMaxBytes, String problem) {}
+                    OutboundActionDefinition.AnswerMapping answer, int answerMaxBytes, Outcome refused) {}
 
     private Prepared prepare(OutboundRequest request) {
-        OutboundTarget target = targetRepository.findById(request.getTargetId()).orElse(null);
+        OutboundTarget target = targetRepository.findByIdForShare(request.getTargetId()).orElse(null);
         if (target == null || !target.isActive()) {
             // Switched off between the claim and now: give the attempt back, as the alarm webhook does.
             requestRepository.findById(request.getId()).ifPresent(row -> {
@@ -211,18 +210,22 @@ public class OutboundDelivery {
             });
             return null;
         }
-        OutboundAction action = request.getActionId() == null ? null
-                : actionRepository.findById(request.getActionId()).orElse(null);
-        OutboundActionDefinition.AnswerMapping answer = action == null
+        OutboundActionDefinition.AnswerMapping answer = request.getAnswerMapping() == null
                 ? OutboundActionDefinition.AnswerMapping.defaults()
-                : OutboundActionDefinition.AnswerMapping.parse(action.getAnswerMapping());
-        int maxBytes = action == null ? OutboundActionService.DEFAULT_ANSWER_BYTES : action.getAnswerMaxBytes();
+                : OutboundActionDefinition.AnswerMapping.parse(request.getAnswerMapping());
+        int maxBytes = request.getAnswerMaxBytes() == null ? OutboundActionService.DEFAULT_ANSWER_BYTES
+                : request.getAnswerMaxBytes();
+        if (!OutboundTargetService.origin(target.getUrl()).equals(request.getDestination())) {
+            // The system was moved to another server: neither this body nor a credential goes there by itself.
+            return new Prepared(target, List.of(), answer, maxBytes,
+                    new Outcome(OutboundRequestState.FAILED, null, MOVED, null, null, null));
+        }
         try {
             return new Prepared(target, credentialPolicy.headersFor(target,
                     headerRepository.findByTargetIdOrderByPositionAsc(target.getId())), answer, maxBytes, null);
         } catch (IllegalStateException e) {
             // The key cannot open the stored credential — say so; never the value.
-            return new Prepared(target, List.of(), answer, maxBytes, e.getMessage());
+            return new Prepared(target, List.of(), answer, maxBytes, new Outcome(null, null, e.getMessage(), null, null, null));
         }
     }
 
@@ -333,7 +336,7 @@ public class OutboundDelivery {
             if (outcome.externalId() != null) {
                 eventNote += " — شماره: " + outcome.externalId();
             }
-            if (outcome.state() == OutboundRequestState.REJECTED) {
+            if (outcome.state() == OutboundRequestState.REJECTED || outcome.state() == OutboundRequestState.FAILED) {
                 eventNote += " — " + (outcome.externalMessage() != null ? outcome.externalMessage() : outcome.error());
             }
             log.info("Outbound request {} -> {} ({}, HTTP {})", row.getId(), outcome.state(), row.getTargetName(),

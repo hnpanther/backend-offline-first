@@ -26,6 +26,7 @@
         <i class="bi bi-info-circle me-1"></i>
         هر درخواست تا <strong th:text="${maxAttempts}">10</strong> بار تلاش می‌شود (همان «تعداد تلاش ارسال» تنظیمات) و بعد «ناموفق» می‌ماند
         تا کسی آن را دوباره بفرستد — با همان شناسه و همان محتوا. درخواستی که سامانهٔ مقصدش غیرفعال است در صف می‌ماند.
+        اگر نشانی سامانه به سرور دیگری برود، درخواست‌های قبلی خودبه‌خود به آن فرستاده نمی‌شوند و باید تک‌تک «فرستادن به نشانی جدید» زده شود.
     </div>
     <div class="card shadow-sm border-0 mb-3 operations-filter-card">
         <div class="card-body">
@@ -113,7 +114,12 @@
                     <td th:text="${r.lastStatusCode} ?: '—'"></td>
                     <td class="small text-break" dir="auto" th:text="${r.externalMessage} ?: (${@deliveryErrors.toFa(r.lastError)} ?: (${r.note} ?: ''))"></td>
                     <td class="text-center enterprise-operation-column">
-                        <form th:if="${r.state.isResendable() and r.targetId != null}" sec:authorize="hasAuthority('POST:/outbound-requests/{id}/retry')"
+                        <form th:if="${moved.contains(r.id)}" sec:authorize="hasAuthority('POST:/outbound-requests/{id}/readdress')"
+                              th:action="@{/outbound-requests/{id}/readdress(id=${r.id})}" method="post" class="d-inline"
+                              data-confirm="سامانهٔ مقصد بعد از این درخواست به سرور دیگری رفته است. اطلاعات این درخواست به سرور جدید فرستاده شود؟">
+                            <button type="submit" class="btn btn-sm btn-outline-warning" title="فرستادن به نشانی جدید" aria-label="فرستادن به نشانی جدید"><i class="bi bi-signpost-split" aria-hidden="true"></i></button>
+                        </form>
+                        <form th:if="${r.state.isResendable() and r.targetId != null and !moved.contains(r.id)}" sec:authorize="hasAuthority('POST:/outbound-requests/{id}/retry')"
                               th:action="@{/outbound-requests/{id}/retry(id=${r.id})}" method="post" class="d-inline">
                             <button type="submit" class="btn btn-sm btn-outline-primary" title="ارسال دوباره" aria-label="ارسال دوباره"><i class="bi bi-arrow-repeat" aria-hidden="true"></i></button>
                         </form>

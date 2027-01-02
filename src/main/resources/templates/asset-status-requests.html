@@ -219,11 +219,12 @@
                                 <i class="bi bi-clock-history"></i>
                             </a>
                             <th:block sec:authorize="hasAuthority('POST:/asset-status-requests/{id}/decide')"
-                                      th:with="latest=${isLatestById[r.id]}">
+                                      th:with="latest=${isLatestById[r.id]}, standing=${!replacedReadingIds.contains(r.id)}">
                                 <!-- Approving or undoing moves the asset's status, so both are
-                                     offered only on the asset's newest request. Rejecting a
-                                     pending one changes nothing, so it stays available. -->
-                                <form th:if="${r.status.name() == 'PENDING' and latest}"
+                                     offered only on the asset's newest request, and an approval only
+                                     while its reading still says it. Rejecting a pending one
+                                     changes nothing, so it stays available. -->
+                                <form th:if="${r.status.name() == 'PENDING' and latest and standing}"
                                       data-status-decision data-confirm-title="تأیید درخواست"
                                       data-confirm-message="از تأیید این درخواست مطمئنید؟ وضعیت دارایی به وضعیت درخواستی تغییر می‌کند."
                                       data-confirm-label="بله، تأیید شود" data-confirm-tone="success"

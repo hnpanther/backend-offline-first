@@ -7,9 +7,12 @@ import com.hnp.backendofflinefirst.domain.FieldValidationSupport;
 import com.hnp.backendofflinefirst.entity.AssetEntry;
 import com.hnp.backendofflinefirst.entity.AssetStatusChangeRequest;
 import com.hnp.backendofflinefirst.entity.LogSheet;
+import com.hnp.backendofflinefirst.entity.LogSheetEntry;
 import com.hnp.backendofflinefirst.repository.AssetEntryRepository;
 import com.hnp.backendofflinefirst.entity.FieldDefinition;
 import com.hnp.backendofflinefirst.repository.AssetStatusChangeRequestRepository;
+import com.hnp.backendofflinefirst.repository.LogSheetEntryRepository;
+import com.hnp.backendofflinefirst.repository.LogSheetRepository;
 import com.hnp.backendofflinefirst.security.Capabilities;
 import com.hnp.backendofflinefirst.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -58,6 +62,8 @@ public class AssetStatusRequestService {
     private final AssetStatusService assetStatusService;
     private final AssetAccessService assetAccessService;
     private final AssetFieldOverrideService assetFieldOverrideService;
+    private final LogSheetRepository logSheetRepository;
+    private final LogSheetEntryRepository logSheetEntryRepository;
 
     // ── Raising ──────────────────────────────────────────────────────────────
 
@@ -250,12 +256,20 @@ public class AssetStatusRequestService {
      *
      * <p>Any transition that would move the column is refused unless this is the asset's newest
      * request. See the class note for why.
+     *
+     * <p>An approval is refused as well when the reading the request came from was rejected or changed
+     * and says something else now (issue R-73): a page opened before that would put the asset in a state
+     * nobody reported. The round is locked first, as every change of a reading locks it, so the reading
+     * looked at here is the one that stands when the approval is saved.
      */
     @Transactional
     public AssetStatusChangeRequest decide(Long requestId,
                                            AssetStatusRequestStatus target,
                                            String note) {
         requireDecider();
+        if (target == AssetStatusRequestStatus.APPROVED) {
+            requestRepository.findLogSheetIdById(requestId).ifPresent(logSheetRepository::lockById);
+        }
         AssetStatusChangeRequest request = requestRepository.lockById(requestId)
                 .orElseThrow(() -> new IllegalArgumentException("درخواست تغییر وضعیت یافت نشد."));
         AssetEntry asset = assetAccessService.requireReportable(request.getAssetId());
@@ -271,6 +285,12 @@ public class AssetStatusRequestService {
             throw new IllegalStateException(
                     "فقط آخرین درخواست تغییر وضعیت این دارایی قابل تأیید یا بازگردانی است؛ "
                             + "ابتدا درخواست‌های جدیدتر را رسیدگی کنید.");
+        }
+
+        if (target == AssetStatusRequestStatus.APPROVED && !restingOnReplacedReading(List.of(request)).isEmpty()) {
+            throw new IllegalStateException(
+                    "ثبت مبنای این درخواست رد یا عوض شده است و این درخواست دیگر قابل تأیید نیست؛ آن را رد کنید. "
+                            + "اگر وضعیت دارایی باید تغییر کند، درخواست دستی ثبت کنید.");
         }
 
         long now = System.currentTimeMillis();
@@ -329,6 +349,26 @@ public class AssetStatusRequestService {
         return requestRepository.findFirstByAssetIdOrderByIdDesc(request.getAssetId())
                 .map(latest -> Objects.equals(latest.getId(), request.getId()))
                 .orElse(false);
+    }
+
+    /**
+     * Which of these requests came from a reading that no longer says what they ask: it was rejected,
+     * replaced or corrected since. A request made by hand rests on no reading and is never one of them.
+     */
+    @Transactional(readOnly = true)
+    public Set<Long> restingOnReplacedReading(Collection<AssetStatusChangeRequest> requests) {
+        List<Long> entryIds = requests.stream().filter(r -> r.getFieldKey() != null)
+                .map(AssetStatusChangeRequest::getLogSheetEntryId).filter(Objects::nonNull).distinct().toList();
+        if (entryIds.isEmpty()) {
+            return Set.of();
+        }
+        Map<Long, LogSheetEntry> entries = logSheetEntryRepository.findAllById(entryIds).stream()
+                .collect(Collectors.toMap(LogSheetEntry::getId, e -> e));
+        return requests.stream().filter(r -> r.getFieldKey() != null).filter(r -> {
+            LogSheetEntry entry = r.getLogSheetEntryId() == null ? null : entries.get(r.getLogSheetEntryId());
+            return entry != null && !Objects.equals(r.getRequestedStatus(), AssetStatusService.normaliseStatus(
+                    entry.getFormData() == null ? null : entry.getFormData().get(r.getFieldKey())));
+        }).map(AssetStatusChangeRequest::getId).collect(Collectors.toSet());
     }
 
     public Optional<AssetStatusChangeRequest> find(Long id) {

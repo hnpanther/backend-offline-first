@@ -109,8 +109,9 @@ equal to the migrations by `SchemaDdlDocumentationTest`.
 | V87 | `V87__reading_decisions.sql` | **Which reading of an asset stands** (2026-12-31; roadmap §83). The table [`log_sheet_reading_decisions`](#reading-decisions-table), `log_sheet_entry_revisions.reading_created_at`, and the permission `POST:/log-sheets/{id}/entries/{entryId}/readings` for every role that may accept a kept submission. No existing row is changed. |
 | V88 | `V88__reading_decision_permissions.sql` | **Each action on an asset's reading has its own permission** (2026-12-31). V87's single row becomes `GET:/log-sheets/{id}/entries/{entryId}/readings` with its grants; `…/take`, `…/restore` and `…/reject` go to the same roles, `…/correct` to ADMIN only. No table changes. |
 | V89 | `V89__buttons_on_every_record.sql` | **Buttons to other systems on every record** (2026-12-31, roadmap §86). `outbound_actions` gains where a button is shown (`on_panel`, `on_tablet`), to whom (`all_roles`, the table `outbound_action_roles`), its form and the answers it sends; `need_action_requests` **is renamed `outbound_requests`** and takes any of five records; a filing's history gains `EXTERNAL_REQUEST`; eleven permissions, one per endpoint. Buttons and requests made before it keep their meaning: on the panel, on a need, for everybody who may press. |
+| V90 | `V90__outbound_request_binding.sql` | **A request keeps what it was made with** (2027-01-02, issues R-74 to R-77). `outbound_requests` gains `destination`, `answer_mapping`, `answer_max_bytes` and `content_digest`; existing rows take the address of their system and the rules of their button on the day of the upgrade. One permission, `POST:/outbound-requests/{id}/readdress`, for every role that may configure the systems. |
 
-**The next new change is `V90__*.sql`.** Which of V4–V89 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
+**The next new change is `V91__*.sql`.** Which of V4–V90 a given installation has actually run is `flyway_schema_history`'s answer, not this table's — check there before assuming one is still editable.
 
 **V1 is a baseline.** Flyway records a checksum for every applied migration; editing an
 applied file makes the checksum disagree with the database and the application refuses to
@@ -3866,7 +3867,10 @@ exact bytes, built at the press from the record as it was then, and sent unchang
 a later edit of the record, the unit's supervisors or the button never changes a request already made.
 `answers` are the person's answers to the questions; since 2026-12-22 a choice answer is
 `{"label": "کلاس ۱", "value": 11}` — what was read and what was sent — and older rows keep the plain
-text. A reader takes `jsonb_typeof` into account. States:
+text. A reader takes `jsonb_typeof` into account. Since V90 a request also keeps `destination` (scheme, host and port it was made
+for; it is sent nowhere else until an administrator says so), `answer_mapping` and `answer_max_bytes` (how its answer is read; NULL for
+one made before V90 by a button deleted since, which reads with the default rules) and `content_digest` (SHA-256 of the round's or the
+asset's readings at the press; NULL for other records and older rows, which are compared by time). States:
 
 | State | Meaning |
 |---|---|
@@ -3874,7 +3878,7 @@ text. A reader takes `jsonb_typeof` into account. States:
 | `SENT` | A 2xx without a number in it. |
 | `ACCEPTED` | A 2xx with a number (`external_id`), from the answer's body or a header. |
 | `REJECTED` | A 4xx other than 408/429, or a 2xx whose success condition did not hold. Not retried. |
-| `FAILED` | The attempts ran out (`alarm.webhook.max_attempts`, shared with alarm receivers). Resendable by hand. |
+| `FAILED` | The attempts ran out (`alarm.webhook.max_attempts`, shared with alarm receivers), or the system moved to another origin before the sending (V90). Resendable by hand. |
 | `COMPLETED` | Reported later by the target through `POST /integration/v1/need-requests/{id}/status`. |
 
 `exclusive` is the button's «one open request» at the press. `ux_outbound_requests_open` makes
@@ -6191,6 +6195,10 @@ CREATE TABLE outbound_requests (
     previous_request_id  uuid,
     source               character varying(10) DEFAULT 'WEB'::character varying NOT NULL,
     record_id            bigint GENERATED ALWAYS AS (COALESCE(need_id, form_submission_id, log_sheet_entry_id, log_sheet_id, asset_id)) STORED,
+    destination          character varying(300),
+    answer_mapping       jsonb,
+    answer_max_bytes     integer,
+    content_digest       character varying(64),
     CONSTRAINT need_action_requests_pkey PRIMARY KEY (id),
     CONSTRAINT need_action_requests_action_id_fkey FOREIGN KEY (action_id) REFERENCES outbound_actions(id) ON DELETE SET NULL,
     CONSTRAINT need_action_requests_need_id_fkey FOREIGN KEY (need_id) REFERENCES asset_maintenance_needs(id) ON DELETE CASCADE,

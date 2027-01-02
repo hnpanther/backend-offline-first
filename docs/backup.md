@@ -615,6 +615,8 @@ fail-over or move to another cluster. Then:
 
 - A finished round or a draft the restored server does not know stays on its tablet and is shown as unsent. Nothing deletes it.
 - Each tablet reads its form history again. A form that was filed after the backup is marked «روی سرور نیست», and its author can file it again from the tablet.
+- **A round that existed at the backup and was delivered after it is emptied on the tablet too**: the server lists it again without readings and the tablet takes that
+  ([S-61](../../offline-first-pwa/docs/issue.md#s-61), open). To save those readings, keep the tablet off the network and copy them from its screen before its first sync.
 - Readings already deleted from the tablet after delivery are lost with the database. The delivered-work window in «تنظیمات» decides how much a tablet still shows.
 
 Two restores are **not** recognised, and need one step by hand **before** the application starts:

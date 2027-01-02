@@ -487,7 +487,8 @@ This project implements a periodic industrial inspection ("round") system where:
   chooses whether it is on the panel, on the tablet or both, which roles see it, and on which records: unit, category,
   template, class, severity, after submission or only after approval, and conditions on the answers. OPERATOR and
   SUPERVISOR may press from the start; a role made later is given the permission in «نقش‌ها». On the tablet a press needs the
-  server and is never queued, and pressing again after a lost answer does not make a second request.
+  server and is never queued, and pressing again after a lost answer, even after the tablet restarts, does not make a second request.
+  A request belongs to the address it was made for (`V90`): when a system moves to another server, nothing waiting follows it by itself.
 - ✅ **Requests to other systems** — «ارتباط با سامانه‌های دیگر» (`V71`;
   [docs/outbound-requests.md](docs/outbound-requests.md), roadmap §66). An administrator registers a
   target system (its address behind the same SSRF guard as the webhooks; a credential — API-key

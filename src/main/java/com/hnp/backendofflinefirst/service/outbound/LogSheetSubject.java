@@ -63,6 +63,11 @@ class LogSheetSubject implements ActionSubject {
     }
 
     @Override
+    public String contentDigest(ActionRecord record) {
+        return entryRepository.contentDigestOfRound(record.id());
+    }
+
+    @Override
     public void facts(ActionRecord record, Map<String, Object> v, OutboundFacts shared) {
         rounds.facts((LogSheet) record.source(), v, shared);
     }

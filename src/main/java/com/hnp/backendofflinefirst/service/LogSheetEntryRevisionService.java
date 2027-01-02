@@ -107,16 +107,26 @@ public class LogSheetEntryRevisionService {
         return repository.save(revision);
     }
 
+    /** One reading that no longer stands. {@code byDecision}: a supervisor's decision took it off its asset (V87). */
+    public record ReplacedReading(LogSheetEntryRevision revision, boolean byDecision) {
+    }
+
     /**
-     * The readings a supervisor's decision took off the assets of this round (V87), by asset id. A
-     * tablet that still holds one of them sends it again after the round was reopened, and it must not
-     * undo the decision.
+     * Every reading of this round that was replaced, by asset id. A tablet sends all it holds when a
+     * round is finished, and a value it holds may have been replaced since: that must not bring it back.
+     * A round nobody corrected costs one query.
      */
     @Transactional(readOnly = true)
-    public Map<Long, List<LogSheetEntryRevision>> setAsideByAsset(Long logSheetId) {
-        Map<Long, List<LogSheetEntryRevision>> out = new LinkedHashMap<>();
-        repository.findSetAsideOnSheet(logSheetId).forEach(revision ->
-                out.computeIfAbsent(revision.getAssetId(), k -> new java.util.ArrayList<>()).add(revision));
+    public Map<Long, List<ReplacedReading>> replacedByAsset(Long logSheetId) {
+        List<LogSheetEntryRevision> revisions = repository.findByLogSheetIdOrderByIdAsc(logSheetId);
+        if (revisions.isEmpty()) {
+            return Map.of();
+        }
+        java.util.Set<Long> decided = repository.findSetAsideOnSheet(logSheetId).stream()
+                .map(LogSheetEntryRevision::getId).collect(java.util.stream.Collectors.toSet());
+        Map<Long, List<ReplacedReading>> out = new LinkedHashMap<>();
+        revisions.forEach(revision -> out.computeIfAbsent(revision.getAssetId(), k -> new java.util.ArrayList<>())
+                .add(new ReplacedReading(revision, decided.contains(revision.getId()))));
         return out;
     }
 

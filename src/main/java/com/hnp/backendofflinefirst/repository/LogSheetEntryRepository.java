@@ -580,6 +580,22 @@ public interface LogSheetEntryRepository extends JpaRepository<LogSheetEntry, Lo
     @Query("SELECT e.logSheetId FROM LogSheetEntry e WHERE e.id = :id")
     Optional<Long> findLogSheetIdOf(@Param("id") Long id);
 
+    /** A fingerprint of one reading: its values and whose they are. The same reading back again has the same one. */
+    @Query(value = """
+            SELECT encode(sha256(convert_to(concat_ws('|', CAST(e.form_data AS text), e.filled_by_user_id), 'UTF8')), 'hex')
+              FROM log_sheet_entries e WHERE e.id = :id
+            """, nativeQuery = true)
+    String contentDigest(@Param("id") Long id);
+
+    /** The same for a whole round: its own answers and every asset's reading. */
+    @Query(value = """
+            SELECT encode(sha256(convert_to(concat_ws('|', CAST(s.sheet_form_data AS text),
+                       (SELECT string_agg(concat_ws('|', e.id, CAST(e.form_data AS text), e.filled_by_user_id), '|' ORDER BY e.id)
+                          FROM log_sheet_entries e WHERE e.log_sheet_id = s.id)), 'UTF8')), 'hex')
+              FROM log_sheets s WHERE s.id = :logSheetId
+            """, nativeQuery = true)
+    String contentDigestOfRound(@Param("logSheetId") Long logSheetId);
+
     /** When any reading of the round last changed; null for a round without assets. */
     @Query("SELECT MAX(e.updatedAt) FROM LogSheetEntry e WHERE e.logSheetId = :logSheetId")
     Long findLastChange(@Param("logSheetId") Long logSheetId);

@@ -19,7 +19,8 @@ writes SQL by hand: **a `DELETE` on `log_sheets` or on a submitted filing is ref
 `SET LOCAL app.record_purge = 'on'` ([schema.md](schema.md#record-delete-guard)); void in the panel instead. And `otp_settings.enabled` is now `scope`.
 V87 adds the table §9b reads and one column no block uses. A rejected reading leaves `log_sheet_entries`, so every block here already counts it as not read. V88 changes permission rows only. V89 renames
 `need_action_requests` to `outbound_requests` and lets a request belong to a form, a round, one of its assets or an asset: §12 and
-report 14.10 read the new name.
+report 14.10 read the new name. V90 adds four columns to `outbound_requests`. §12 changes none of them: a request it requeues after its
+system moved to another server fails again with that reason, and is sent there from the panel («فرستادن به نشانی جدید»).
 
 **A report that users should run themselves** belongs in «گزارش‌های سفارشی» ([sql-reports.md](sql-reports.md)), over views that
 already hold the unit limit, rather than here.

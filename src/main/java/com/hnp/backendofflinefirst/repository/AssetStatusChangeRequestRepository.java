@@ -16,6 +16,10 @@ import java.util.Optional;
 
 public interface AssetStatusChangeRequestRepository extends JpaRepository<AssetStatusChangeRequest, Long> {
 
+    /** The round a request came from, read without loading the request: its row is locked after the round's. */
+    @Query("SELECT r.logSheetId FROM AssetStatusChangeRequest r WHERE r.id = :id")
+    Optional<Long> findLogSheetIdById(@Param("id") Long id);
+
     /** Locked for a decision: a second approval would record the new status as the one it replaced. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM AssetStatusChangeRequest r WHERE r.id = :id")

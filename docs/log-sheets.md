@@ -1470,7 +1470,7 @@ asset is still last-writer-wins, and that is a knowing decision rather than an o
 field-level merging would settle that case too, and is a much larger change for a much rarer
 conflict.
 
-Within that, three rules — each of which exists because its absence cost real readings:
+Within that, four rules — each of which exists because its absence cost real readings:
 
 1. **`form_data` holds only answered fields.** A key is present only when the field has a real
    answer; an untouched asset is `{}`. Both write paths enforce it (`storableFormData`). A mobile
@@ -1505,6 +1505,11 @@ Within that, three rules — each of which exists because its absence cost real 
    does not match the entry's. Equality, not ordering — for an untouched entry the device is
    echoing the server's own numbers, so device clock skew cannot flip the decision. When the pair
    *does* match, a blank goes through: clearing a reading you can see is a real thing operators do.
+
+4. **An old copy that comes back does not replace what replaced it (issue S-55).** A device may still send a value this server already
+   took and somebody then replaced. Such a value equals the replaced reading **and** carries its times
+   (`log_sheet_entry_revisions.recorded_at` and `reading_created_at`); `LogSheetService.isReturnOfReplacedReading` leaves the
+   reading that stands, and the rest of the submission is taken. The same numbers read again have new times and stand.
 
 Together these are what makes the handover work: operator fills three assets and syncs, a
 supervisor reopens the sheet and fills two more in the browser, the sheet comes back to the
@@ -1758,6 +1763,12 @@ middle would roll the asset back over decisions taken since. This is what
 
 The first and third diverge whenever anything else moved the asset in between, which is exactly
 when an undo would otherwise get it wrong.
+
+### A request whose reading no longer stands
+
+A supervisor may reject or replace the reading that raised a request. The request stays in the list, and approving it is refused («ثبت مبنای
+این درخواست رد یا عوض شده است…»): the asset would take a state nobody stands behind. The check runs with the round locked, so a page opened
+before the change cannot pass it. Reject it, or raise a request by hand (issue R-73).
 
 ### The timestamp is the reading's, not the approval's
 

@@ -74,6 +74,19 @@ public interface OutboundRequestRepository extends JpaRepository<OutboundRequest
             """)
     int lease(@Param("ids") Collection<UUID> ids, @Param("now") long now, @Param("leaseUntil") long leaseUntil);
 
+    /**
+     * Makes every waiting request of a target due now. One being sent is left alone: its attempt is
+     * counted before the POST and its row is written again only after it.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE OutboundRequest r SET r.nextAttemptAt = :now
+            WHERE r.targetId = :targetId AND r.nextAttemptAt > :now
+              AND r.state = com.hnp.backendofflinefirst.domain.OutboundRequestState.QUEUED
+              AND (r.lastAttemptAt IS NULL OR r.lastAttemptAt <= r.updatedAt)
+            """)
+    int makeDue(@Param("targetId") Long targetId, @Param("now") long now);
+
     @Query("""
             SELECT r FROM OutboundRequest r
             WHERE (:state IS NULL OR r.state = :state)
